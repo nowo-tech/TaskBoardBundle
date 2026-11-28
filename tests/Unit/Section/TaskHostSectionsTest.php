@@ -355,7 +355,7 @@ final class TaskHostSectionsTest extends TestCase
         $requests = new RequestStack();
         $requests->push(new Request(attributes: ['tenantSlug' => $tenantKey]));
         $resolver = new class implements TaskBoardTenantResolverInterface {
-            public function resolve(string $tenantSlug, object $user): \Nowo\TaskBoardBundle\Tenancy\TaskBoardTenant
+            public function resolve(string $tenantSlug, object $user): TaskBoardTenant
             {
                 return new TaskBoardTenant($tenantSlug, $tenantSlug, $tenantSlug);
             }
