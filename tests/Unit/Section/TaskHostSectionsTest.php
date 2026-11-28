@@ -28,6 +28,7 @@ use Stringable;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
+use Symfony\Component\Routing\Exception\RouteNotFoundException;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use Symfony\Component\Routing\RequestContext;
 
@@ -206,6 +207,49 @@ final class TaskHostSectionsTest extends TestCase
         self::assertSame('mail', $tabs[0]['icon']);
         self::assertSame('/route/app_email?' . http_build_query(['taskId' => $this->task->getId(), 'boardId' => $this->task->getBoard()->getId(), 'tenant' => 'acme', 'mode' => 'thread']), $tabs[0]['href']);
         self::assertSame(['email', 'files'], $visibility->asked, 'by order');
+    }
+
+    public function testATabWhoseRouteFailsIsDroppedAndLogged(): void
+    {
+        $urls = new class implements UrlGeneratorInterface {
+            public function setContext(RequestContext $context): void
+            {
+            }
+
+            public function getContext(): RequestContext
+            {
+                return new RequestContext();
+            }
+
+            public function generate(string $name, array $parameters = [], int $referenceType = self::ABSOLUTE_PATH): string
+            {
+                if ($name === 'app_broken') {
+                    throw new RouteNotFoundException('secret route detail');
+                }
+
+                return '/' . $name;
+            }
+        };
+        $logs   = &$this->logs;
+        $logger = new class($logs) extends AbstractLogger {
+            /** @param list<array{string, string}> $logs */
+            public function __construct(private array &$logs)
+            {
+            }
+
+            public function log(mixed $level, string|Stringable $message, array $context = []): void
+            {
+                $this->logs[] = [(string) $level, $message . ' ' . ($context['route'] ?? '') . ' ' . ($context['class'] ?? '')];
+            }
+        };
+        $sections = new TaskHostSections($this->checker(), $urls, [], [$this->visibility(true)], [], [$this->tab('broken'), $this->tab('email')], logger: $logger);
+
+        self::assertSame(['/app_email'], array_map(static fn (array $tab): string => $tab['href'], $sections->tabs($this->task, $this->owner)));
+        self::assertCount(1, $this->logs);
+        self::assertSame('warning', $this->logs[0][0]);
+        self::assertStringContainsString('app_broken', $this->logs[0][1]);
+        self::assertStringContainsString(RouteNotFoundException::class, $this->logs[0][1]);
+        self::assertStringNotContainsString('secret route detail', $this->logs[0][1]);
     }
 
     public function testTheTabsAreSortedByOrder(): void

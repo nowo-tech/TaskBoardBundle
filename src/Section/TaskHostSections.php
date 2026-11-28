@@ -172,12 +172,21 @@ final readonly class TaskHostSections
             if (!$this->tabAllowed($tab, $viewer)) {
                 continue;
             }
+            try {
+                $href = $this->urls->generate($tab->route, $this->routeParameters($tab, $viewer));
+            } catch (Throwable $exception) {
+                // A tab whose route cannot be built (unknown route, missing or invalid parameter) is dropped; the page
+                // still renders. The route name and the exception class only.
+                $this->logger->warning('TaskBoard task tab {tab} left out: route {route} failed with {class}', ['bundle' => 'nowo_task_board', 'tab' => $tab->key, 'route' => $tab->route, 'class' => $exception::class]);
+
+                continue;
+            }
             $links[] = [
                 'key'          => $tab->key,
                 'label'        => $tab->label,
                 'label_domain' => $tab->labelDomain,
                 'icon'         => $tab->icon,
-                'href'         => $this->urls->generate($tab->route, $this->routeParameters($tab, $viewer)),
+                'href'         => $href,
             ];
         }
 

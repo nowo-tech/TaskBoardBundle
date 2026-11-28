@@ -250,7 +250,11 @@ composer update nowo-tech/task-board-bundle
 ```
 
 No BC break, no schema change, nothing to do. `templates.task_time_before` keeps working: it is now the first
-`before_time` host section (key `task_time_before`), drawn where it was. What is new, all opt-in:
+`before_time` host section (key `task_time_before`), drawn where it was. One difference: like every host section, it is
+drawn only for the signed-in user (the token user) who passes the task's view check and, with tenancy, the tenant check.
+On the bundle's own task page and panel that is the same people as before. A host that renders `task.html.twig` or
+`_task_blocks.html.twig` from its own controller for someone who is not the signed-in user no longer gets the timer
+there. What is new, all opt-in:
 
 - **Host sections** of the task page and panel: `templates.task_sections` and tagged `TaskSectionProviderInterface`
   services, at `before_time`, `after_subtasks`, `before_relations` or `after_activity`. A host that grew one wrapper

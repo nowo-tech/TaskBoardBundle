@@ -1,0 +1,21 @@
+{#
+    Since 3.8.0: one host section of the task page and panel, rendered by nowo_task_board_host_section() with the page
+    context, hostSection and position. A section without a label includes its template as it is; with a label it is drawn
+    as a task section with that heading. The template gets hostSection and its variables on top of the page variables
+    (the variables win). A failure here drops this section only (logged); the page still renders.
+#}
+{% if hostSection.label %}
+    <section class="nowo-task-detail nowo-task-section nowo-task-host-section" data-nowo-task-host-section="{{ hostSection.key }}" data-nowo-task-host-section-position="{{ position }}" aria-labelledby="nowo-task-host-section-{{ hostSection.key }}-{{ task.id }}">
+        <header class="nowo-task-section__header nowo-task-detail__section-header">
+            <h2 class="nowo-task-section__title" id="nowo-task-host-section-{{ hostSection.key }}-{{ task.id }}">
+                {%- if hostSection.icon %}{{ include('@NowoTaskBoardBundle/manage/_icon.html.twig', {name: hostSection.icon}) }}{% endif -%}
+                {{ hostSection.label|trans({}, hostSection.labelDomain) }}
+            </h2>
+        </header>
+        <div class="nowo-task-section__body">
+            {{ include(hostSection.template, hostSection.variables|merge({hostSection: hostSection})) }}
+        </div>
+    </section>
+{% else %}
+    {{ include(hostSection.template, hostSection.variables|merge({hostSection: hostSection})) }}
+{% endif %}

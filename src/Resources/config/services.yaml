@@ -451,6 +451,7 @@ services:
     Nowo\TaskBoardBundle\Twig\TaskHostSectionsTwigExtension:
         arguments:
             $tokenStorage: '@?security.token_storage'
+            $logger: '@?logger'
 
     # Since 2.0.0: the layout of the pages (web_ui.layout_template).
     Nowo\TaskBoardBundle\Ui\TaskBoardPages:

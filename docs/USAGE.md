@@ -570,7 +570,9 @@ position, lower `order` first, then configuration order: `task_time_before`, `ta
 order.
 
 **What a section template gets.** The page variables (`task`, `taskRouteExtra` for the panel's write routes, `panel`,
-`canEditTask`...), `hostSection` (the `TaskSection`) and the section's `variables`. Without a `label` the template is
+`canEditTask`...), `hostSection` (the `TaskSection`) and, for a provider's section, its `variables` (configured
+sections have none). The `variables` win over a page variable of the same name, so do not reuse `task`, `panel` or
+`taskRouteExtra` there unless you mean to replace them. Without a `label` the template is
 included as it is and draws its own markup (a timer); with a `label` the bundle draws a task section
 (`data-nowo-task-host-section="<key>"`, a heading with the translated label and the icon) and includes the template as
 its body. Use the UiKit components and the bundle's classes, no inline style or script (REQ-UI).
@@ -578,7 +580,10 @@ its body. Use the UiKit components and the bundle's classes, no inline style or 
 **Tabs.** When at least one host tab is visible, the task page draws a tab row (UiKit `tabs` partial, `level:
 secondary`, `data-testid="nowo-task-tabs"`): the task's own tab (current) and the host tabs by `order`, each
 `data-nowo-task-tab="<key>"`. In `route_parameters` the values `{taskId}`, `{boardId}` and `{tenantKey}` are replaced by
-the task's. The panel draws no tab row. The host page of a tab draws the same row with its tab current:
+the task's. The panel draws no tab row. A tab is only a link: hiding it does not protect the host page. The host route checks
+access itself (the task exists, belongs to the request's tenant, the viewer may view it, for example with
+`TaskBoardResourceAccessChecker::canViewTask()`, plus your own rule). The host page of a tab draws the same row with its
+tab current:
 
 ```twig
 {{ include('@NowoTaskBoardBundle/manage/_task_tabs.html.twig', {task: task, current: 'email'}, with_context: false) }}
@@ -593,8 +598,11 @@ the task's. The panel draws no tab row. The host page of a tab draws the same ro
 | A provider's section | The provider returned it for this viewer (it applies its own check) |
 | A tab | A `TaskTabVisibilityInterface` answered true, and no `TaskBoardEvents::TASK_TAB_CHECK` listener denied it; a listener may also grant it. Deny by default |
 
-A provider or visibility check that throws is logged (its class at warning level) and counts as nothing: the page still
-renders. A section whose key is taken (by the configuration or an earlier provider) is left out and logged. Section and
+A provider or visibility check that throws is logged (its class at warning level) and counts as nothing. A section that
+fails to render (a missing template, a template or an icon that throws) and a tab whose route cannot be built (unknown
+route, missing or invalid parameter, `{tenantKey}` without tenancy) are dropped and logged at warning level (the key, the
+template or route name and the exception class; the message at debug only). In every case the page and the panel still
+render; check the log when a section or tab does not show. A section whose key is taken (by the configuration or an earlier provider) is left out and logged. Section and
 tab keys are 1 to 64 characters of `a-z`, `0-9`, `_`, `.` and `-`; `task` is the task's own tab.
 
 Twig: `nowo_task_board_task_sections(task)` (the sections by position) and `nowo_task_board_task_tabs(task)` (the
@@ -629,7 +637,9 @@ final class ClientSections implements TaskSectionProviderInterface, TaskTabVisib
 ```
 
 Or a listener: `#[AsEventListener(event: TaskBoardEvents::TASK_TAB_CHECK)]` on `TaskTabCheckEvent` (`getTabKey()`,
-`getTaskId()`, `getUserId()`, `getViewer()`, `isDefaultGranted()`, `grant()`, `deny()`; the last call wins).
+`getTaskId()`, `getUserId()`, `getViewer()`, `isDefaultGranted()`, `grant()`, `deny()`; the last call wins). The event
+is dispatched once per host tab: check `getTabKey()` before you call `grant()`, or the listener shows every host tab to
+every viewer of the task. When several listeners decide the same tab, order them with the listener priority.
 
 Resolve everything per call: the services are shared across requests in worker mode, so keep no viewer, task or answer
 in a property (REQ-RUNTIME-002). The provider is asked once per page or panel render.

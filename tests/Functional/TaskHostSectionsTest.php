@@ -157,6 +157,31 @@ final class TaskHostSectionsTest extends FunctionalTestCase
         self::assertSame(['task', 'files'], $crawler->filter('nav[data-testid="nowo-task-tabs"] a')->each(static fn (Crawler $link): string => (string) $link->attr('data-nowo-task-tab')));
     }
 
+    public function testABrokenSectionOrTabRouteIsDroppedAndThePageStillRenders(): void
+    {
+        $this->boot(['__host_sections' => true, 'templates' => [
+            'task_sections' => [
+                ['key' => 'missing', 'template' => 'does_not_exist.html.twig', 'label' => 'Missing'],
+                ['key' => 'fine', 'template' => 'host_section.html.twig'],
+            ],
+            'task_tabs' => [
+                ['key' => 'broken', 'label' => 'Broken', 'route' => 'app_no_such_route'],
+                self::TABS[0],
+            ],
+        ]]);
+        $task                              = $this->task($this->board(), 'Robust');
+        ScriptedHostSections::$visibleTabs = ['broken', 'email'];
+
+        foreach (['', '/panel'] as $suffix) {
+            $crawler = $this->client->request('GET', self::BASE . '/task/' . $task->getId() . $suffix);
+            self::assertResponseIsSuccessful($suffix);
+            self::assertCount(0, $crawler->filter('[data-nowo-task-host-section="missing"]'), $suffix);
+            self::assertSame(['fine'], $crawler->filter('[data-testid="host-section"]')->each(static fn (Crawler $node): string => $node->text()), $suffix);
+        }
+        $crawler = $this->client->request('GET', self::BASE . '/task/' . $task->getId());
+        self::assertSame(['task', 'email'], $crawler->filter('nav[data-testid="nowo-task-tabs"] a')->each(static fn (Crawler $link): string => (string) $link->attr('data-nowo-task-tab')));
+    }
+
     public function testSomeoneWhoCannotViewTheTaskGetsNoPageAndTheProviderIsNotAsked(): void
     {
         $this->boot(['__host_sections' => true]);

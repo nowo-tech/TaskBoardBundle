@@ -8,6 +8,7 @@ use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
 use Nowo\TaskBoardBundle\Repository\TeamMemberRepositoryInterface;
 use Nowo\TaskBoardBundle\Section\TaskHostSections;
+use Nowo\TaskBoardBundle\Section\TaskSection;
 use Nowo\TaskBoardBundle\Section\TaskSectionViewer;
 use Nowo\TaskBoardBundle\Section\TaskTabVisibilityInterface;
 use Nowo\TaskBoardBundle\Security\NullTaskBoardTeamMembershipResolver;
@@ -18,8 +19,11 @@ use PHPUnit\Framework\TestCase;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorage;
 use Symfony\Component\Security\Core\Authentication\Token\UsernamePasswordToken;
+use Twig\Environment;
+use Twig\Loader\ArrayLoader;
 use Twig\TwigFunction;
 
+use function array_column;
 use function array_map;
 
 /**
@@ -53,7 +57,7 @@ final class TaskHostSectionsTwigExtensionTest extends TestCase
         $tokens    = new TokenStorage();
         $extension = new TaskHostSectionsTwigExtension($hostSections, $tokens);
 
-        self::assertSame(['nowo_task_board_task_sections', 'nowo_task_board_task_tabs'], array_map(static fn (TwigFunction $function): string => $function->getName(), $extension->getFunctions()));
+        self::assertSame(['nowo_task_board_task_sections', 'nowo_task_board_task_tabs', 'nowo_task_board_host_section'], array_map(static fn (TwigFunction $function): string => $function->getName(), $extension->getFunctions()));
         self::assertSame([], $extension->sections($task)['before_time'], 'no token: nothing');
         self::assertSame([], $extension->tabs($task));
 
@@ -67,5 +71,25 @@ final class TaskHostSectionsTwigExtensionTest extends TestCase
         $withoutService = new TaskHostSectionsTwigExtension();
         self::assertSame(['before_time' => [], 'after_subtasks' => [], 'before_relations' => [], 'after_activity' => []], $withoutService->sections($task));
         self::assertSame([], $withoutService->tabs($task));
+    }
+
+    public function testAHostSectionThatFailsToRenderIsDroppedAndLogged(): void
+    {
+        $twig = new Environment(new ArrayLoader([
+            TaskHostSectionsTwigExtension::SECTION_TEMPLATE => '{{ include(hostSection.template) }}|{{ position }}|{{ page }}',
+            'ok.html.twig'                                  => 'ok:{{ hostSection.key }}',
+        ]));
+        $logger    = new TestLogger();
+        $extension = new TaskHostSectionsTwigExtension(logger: $logger);
+
+        self::assertSame('ok:fine|before_time|P', $extension->hostSection($twig, ['page' => 'P'], new TaskSection('fine', 'ok.html.twig'), 'before_time'));
+        self::assertSame('', $extension->hostSection($twig, ['page' => 'P'], new TaskSection('missing', 'missing.html.twig'), 'after_activity'));
+        self::assertSame(['warning', 'debug'], array_column($logger->records, 0));
+        self::assertSame('missing', $logger->records[0][1]['section']);
+        self::assertSame('missing.html.twig', $logger->records[0][1]['template']);
+        self::assertArrayNotHasKey('message', $logger->records[0][1]);
+
+        // Without a logger, the section is dropped all the same.
+        self::assertSame('', (new TaskHostSectionsTwigExtension())->hostSection($twig, [], new TaskSection('missing', 'missing.html.twig'), 'before_time'));
     }
 }

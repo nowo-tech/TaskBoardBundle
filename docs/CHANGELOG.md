@@ -158,8 +158,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   autoconfigured) allows it, and `TaskBoardEvents::TASK_TAB_CHECK` (`TaskTabCheckEvent`) can grant or deny it. A host
   page draws the same row with `@NowoTaskBoardBundle/manage/_task_tabs.html.twig` and its tab as `current`.
 - Twig functions `nowo_task_board_task_sections(task)` and `nowo_task_board_task_tabs(task)`; block `nowo_task_tabs`.
-- Demo: a *Checklist* section after the activity of every task page and panel.
+- A section that fails to render (a missing template, a template or icon that throws) and a tab whose route cannot be
+  built are dropped and logged at warning level (key, template or route name and the exception class); the task page
+  and panel still render.
+- Demo: a "Demo host section" (three UiKit chips) after the activity of every task page and panel.
 
+### Changed
 
 - PHP 8.6: `composer.json` allows PHP below 8.7 (was below 8.6). CI adds a forward-compatibility workflow with a
   PHP 8.6 cell and a Symfony 8.2 cell (both stable, no allowed failures).
@@ -169,6 +173,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Documentation
 
 - Spec Kit code inventory (`specs/001-baseline/code-inventory.md`) covers all 1179 production files: 13 files of 3.3.0 to 3.7.0 added, the removed `add-column-modal-controller.ts` row dropped, `FR-AUDIT-001` added, SC-001 and the coverage summary recounted.
+- Spec Kit: `FR-SECTION-001` (host sections and tabs); the code inventory covers all 1191 production files of 3.8.0 (12 added), SC-001 and the coverage summary recounted.
 
 ## [3.7.0] - 2026-11-28
 
