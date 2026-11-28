@@ -16,6 +16,7 @@ use Nowo\TaskBoardBundle\Service\TaskGanttBuilder;
 use Nowo\TaskBoardBundle\Service\TaskManager;
 use Nowo\TaskBoardBundle\Tests\Stub\TestUser;
 use Nowo\TaskBoardBundle\Twig\TaskBoardTwigExtension;
+use Nowo\TaskBoardBundle\Twig\TaskHostSectionsTwigExtension;
 use Nowo\TaskBoardBundle\Twig\TaskMenuTwigExtension;
 use Nowo\TaskBoardBundle\Ui\TaskBoardPages;
 use Nowo\UiKitBundle\Theme\Theme;
@@ -181,6 +182,8 @@ final class RenamedRoutesRenderingTest extends TestCase
         $twig->addExtension(new ThemeExtension(new Theme()));
         // Since 2.22.0: the task menus (no user here: the pages print none).
         $twig->addExtension(new TaskMenuTwigExtension());
+        // Since 3.8.0: the host sections and tabs of the task page (none here).
+        $twig->addExtension(new TaskHostSectionsTwigExtension());
         $twig->addExtension(new RoutingExtension(new UrlGenerator($collection, new RequestContext())));
         $twig->addExtension(new TranslationExtension(new IdentityTranslator()));
         $twig->addFunction(new TwigFunction('asset', static fn (string $path): string => '/assets/' . $path));

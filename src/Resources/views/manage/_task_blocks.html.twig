@@ -13,6 +13,12 @@
         <div class="{{ nowo_ui_class('flash_info', 'NowoTaskBoardBundle') }}" role="status" data-testid="nowo-task-archived-notice">{{ 'task_board.task.archived_notice'|trans({}, 'NowoTaskBoardBundle') }}</div>
     {% endif %}
 
+    {#- Since 3.8.0: the host sections of the page and panel, by position (asked once per render). -#}
+    {% set taskHostSections = nowo_task_board_task_sections(task) %}
+
+    {#- Since 3.8.0: the task's tab row (templates.task_tabs) on the page only, when a host tab is visible. -#}
+    {% if not panel|default(false) %}{% block nowo_task_tabs %}{{ include('@NowoTaskBoardBundle/manage/_task_tabs.html.twig', {task: task, current: 'task'}, with_context: false) }}{% endblock %}{% endif %}
+
     {% set subtaskTotal = subtaskTotal|default(task.subtasks|length) %}
     {% set subtaskDone = subtaskDone|default(0) %}
 
@@ -363,15 +369,22 @@
     </section>
     {% endblock %}
 
+    {#- Since 3.8.0: host sections after the subtasks. -#}
+    {{ include('@NowoTaskBoardBundle/manage/_task_host_sections.html.twig', {sections: taskHostSections.after_subtasks|default([]), position: 'after_subtasks'}) }}
+
     {% block nowo_task_time %}
     {# Since 1.15: estimate, time spent, the deviation and the manual time entries. #}
-    {# Since 2.0.0 (TB-3): a host's part before the Time section, e.g. a timer. #}
-    {% if nowo_task_board_task_time_before|default(null) %}{{ include(nowo_task_board_task_time_before) }}{% endif %}
+    {# Since 2.0.0 (TB-3): a host's part before the Time section, e.g. a timer; since 3.8.0 the before_time host sections,
+       templates.task_time_before first. #}
+    {{ include('@NowoTaskBoardBundle/manage/_task_host_sections.html.twig', {sections: taskHostSections.before_time|default([]), position: 'before_time'}) }}
     {{ include('@NowoTaskBoardBundle/manage/_task_time_section.html.twig') }}
     {% endblock %}{% block nowo_task_repeat %}{% set _repeat = nowo_task_board_recurrence(task) %}{% if _repeat is not null %}{{ include('@NowoTaskBoardBundle/manage/_task_repeat_section.html.twig', {repeat: _repeat}) }}{% endif %}{% endblock %}
 
     {#- Since 2.23.0 (Beacon spec 242): the task's questions, before the comments (task_questions.enabled). -#}
     {% block nowo_task_questions %}{% set _questions = nowo_task_board_questions(task, taskRouteExtra|default({})) %}{% if _questions is not null %}{{ include('@NowoTaskBoardBundle/manage/_task_questions_section.html.twig', {task: task, questions: _questions}, with_context: false) }}{% endif %}{% endblock %}
+
+    {#- Since 3.8.0: host sections before the links, dependencies, documentation and activity. -#}
+    {{ include('@NowoTaskBoardBundle/manage/_task_host_sections.html.twig', {sections: taskHostSections.before_relations|default([]), position: 'before_relations'}) }}
 
     {% block nowo_task_relations %}
     <div
@@ -409,4 +422,7 @@
         {{ include('@NowoTaskBoardBundle/manage/_task_history_section.html.twig') }}
     </div>
     {% endblock %}
+
+    {#- Since 3.8.0: host sections after the activity. -#}
+    {{ include('@NowoTaskBoardBundle/manage/_task_host_sections.html.twig', {sections: taskHostSections.after_activity|default([]), position: 'after_activity'}) }}
 {% endblock %}

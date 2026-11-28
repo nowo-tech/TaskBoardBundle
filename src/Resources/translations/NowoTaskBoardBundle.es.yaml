@@ -227,6 +227,8 @@ task_board.column_set.apply_action: "Añadir columnas"
 task_board.column_set.delete_confirm: "¿Eliminar el conjunto de columnas «%name%»? Los tableros conservan sus columnas."
 task_board.column_set.delete_named: "Eliminar el conjunto de columnas %name%"
 task_board.task.open_page: "Abrir la página de la tarea"
+task_board.task.tab_task: "Tarea"
+task_board.task.tabs: "Secciones de la tarea"
 task_board.gantt.weekday_initials: 'L,M,X,J,V,S,D'
 task_board.gantt.month_names: 'ene,feb,mar,abr,may,jun,jul,ago,sep,oct,nov,dic'
 task_board.form.task.color: "Color"

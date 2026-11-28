@@ -4,6 +4,7 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 
 ## Table of contents
 
+- [To 3.8.0](#to-380)
 - [To 3.7.0](#to-370)
 - [To 3.6.0](#to-360)
 - [To 3.5.0](#to-350)
@@ -241,6 +242,33 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
   - [Install](#install)
 - [Future 1.x releases](#future-1x-releases)
   - [FormKitBundle (admin forms)](#formkitbundle-admin-forms)
+
+## To 3.8.0
+
+```bash
+composer update nowo-tech/task-board-bundle
+```
+
+No BC break, no schema change, nothing to do. `templates.task_time_before` keeps working: it is now the first
+`before_time` host section (key `task_time_before`), drawn where it was. One difference: like every host section, it is
+drawn only for the signed-in user (the token user) who passes the task's view check and, with tenancy, the tenant check.
+On the bundle's own task page and panel that is the same people as before. A host that renders `task.html.twig` or
+`_task_blocks.html.twig` from its own controller for someone who is not the signed-in user no longer gets the timer
+there. What is new, all opt-in:
+
+- **Host sections** of the task page and panel: `templates.task_sections` and tagged `TaskSectionProviderInterface`
+  services, at `before_time`, `after_subtasks`, `before_relations` or `after_activity`. A host that grew one wrapper
+  template in `task_time_before` (a timer plus more) can split it: keep the timer in `task_time_before` and move the rest
+  to `task_sections` or a provider.
+- **Host tabs** of the task page: `templates.task_tabs`, each a link to a host page, shown only when a
+  `TaskTabVisibilityInterface` service (or a `TaskBoardEvents::TASK_TAB_CHECK` listener) allows it. Without one, no tab is
+  drawn.
+- A template that overrides `_task_blocks.html.twig` blocks keeps working. A host that overrides `nowo_task_time` and
+  includes `nowo_task_board_task_time_before` itself still draws its timer; to also draw the other `before_time`
+  sections, include `@NowoTaskBoardBundle/manage/_task_host_sections.html.twig` with
+  `{sections: taskHostSections.before_time|default([]), position: 'before_time'}` instead.
+
+See [USAGE](USAGE.md#task-page-sections-and-tabs-since-380).
 
 ## To 3.7.0
 

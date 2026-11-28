@@ -227,6 +227,8 @@ task_board.column_set.apply_action: "Adicionar colunas"
 task_board.column_set.delete_confirm: "Eliminar o conjunto de colunas «%name%»? Os quadros mantêm as suas colunas."
 task_board.column_set.delete_named: "Eliminar o conjunto de colunas %name%"
 task_board.task.open_page: "Abrir a página da tarefa"
+task_board.task.tab_task: "Tarefa"
+task_board.task.tabs: "Secções da tarefa"
 task_board.gantt.weekday_initials: 'S,T,Q,Q,S,S,D'
 task_board.gantt.month_names: 'jan,fev,mar,abr,mai,jun,jul,ago,set,out,nov,dez'
 task_board.form.task.color: "Cor"

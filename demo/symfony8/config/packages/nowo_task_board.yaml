@@ -23,4 +23,7 @@ nowo_task_board:
         providers:
             clickup:
                 enabled: false
-
+    # Since 3.8.0: a host section of the task page and panel, after the activity (see templates/task_board/).
+    templates:
+        task_sections:
+            - { key: demo, template: task_board/_demo_section.html.twig, position: after_activity, label: 'Demo host section', icon: puzzle }

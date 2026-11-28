@@ -227,6 +227,8 @@ task_board.column_set.apply_action: "Spalten hinzufügen"
 task_board.column_set.delete_confirm: "Spaltenset „%name%“ löschen? Die Boards behalten ihre Spalten."
 task_board.column_set.delete_named: "Spaltenset %name% löschen"
 task_board.task.open_page: "Aufgabenseite öffnen"
+task_board.task.tab_task: "Aufgabe"
+task_board.task.tabs: "Bereiche der Aufgabe"
 task_board.gantt.weekday_initials: 'M,D,M,D,F,S,S'
 task_board.gantt.month_names: 'Jan,Feb,Mär,Apr,Mai,Jun,Jul,Aug,Sep,Okt,Nov,Dez'
 task_board.form.task.color: "Farbe"

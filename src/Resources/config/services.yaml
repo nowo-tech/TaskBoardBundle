@@ -28,6 +28,10 @@ services:
             - '../../View/TaskPage.php'
             - '../../View/TaskView.php'
             - '../../View/TaskFlowDay.php'
+            # Since 3.8.0: the host sections' values (not services).
+            - '../../Section/TaskSection.php'
+            - '../../Section/TaskSectionViewer.php'
+            - '../../Section/TaskTab.php'
             - '../../View/TaskCompletionSample.php'
             - '../../View/TaskColumnEntry.php'
             - '../../View/Views.php'
@@ -430,6 +434,24 @@ services:
             $pageHeader: '%nowo_task_board.templates.page_header%'
             $boardToolbar: '%nowo_task_board.board.toolbar%'
             $panelToolbar: '%nowo_task_board.task_panel.toolbar%'
+
+    # Since 3.8.0: the host sections and tabs of the task page and panel (templates.task_sections, templates.task_tabs,
+    # templates.task_time_before and the tagged providers / tab visibility checks).
+    Nowo\TaskBoardBundle\Section\TaskHostSections:
+        arguments:
+            $providers: !tagged_iterator nowo_task_board.task_section_provider
+            $tabVisibility: !tagged_iterator nowo_task_board.task_tab_visibility
+            $sections: '%nowo_task_board.templates.task_sections%'
+            $tabs: '%nowo_task_board.templates.task_tabs%'
+            $timeBefore: '%nowo_task_board.templates.task_time_before%'
+            $tenantContext: '@?Nowo\TaskBoardBundle\Tenancy\TaskBoardTenantContext'
+            $eventDispatcher: '@?event_dispatcher'
+            $logger: '@?logger'
+
+    Nowo\TaskBoardBundle\Twig\TaskHostSectionsTwigExtension:
+        arguments:
+            $tokenStorage: '@?security.token_storage'
+            $logger: '@?logger'
 
     # Since 2.0.0: the layout of the pages (web_ui.layout_template).
     Nowo\TaskBoardBundle\Ui\TaskBoardPages:

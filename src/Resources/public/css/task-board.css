@@ -4619,3 +4619,8 @@ html[data-nowo-ui-sortable-active] .nowo-task-cal__chip {
     display: grid;
     gap: 0.5rem;
 }
+
+/* Since 3.8.0: the task's tab row (templates.task_tabs). */
+.nowo-task-tabs {
+    margin-block-end: 1rem;
+}

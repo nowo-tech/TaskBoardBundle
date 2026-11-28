@@ -169,6 +169,9 @@ use Nowo\TaskBoardBundle\Search\Header\TaskTextMatch;
 use Nowo\TaskBoardBundle\Search\Header\TaskTextMatchFunction;
 use Nowo\TaskBoardBundle\Search\TaskTextSearchInterface;
 use Nowo\TaskBoardBundle\Search\TaskTextSearchMetadataListener;
+use Nowo\TaskBoardBundle\Section\TaskHostSections;
+use Nowo\TaskBoardBundle\Section\TaskSectionProviderInterface;
+use Nowo\TaskBoardBundle\Section\TaskTabVisibilityInterface;
 use Nowo\TaskBoardBundle\Security\AllowAllTaskBoardAccessChecker;
 use Nowo\TaskBoardBundle\Security\ConfigurableTaskBoardAccessChecker;
 use Nowo\TaskBoardBundle\Security\NullTaskBoardTeamMembershipResolver;
@@ -357,6 +360,9 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
         $container->setParameter('nowo_task_board.board.toolbar', $config['board']['toolbar']);
         $container->setParameter('nowo_task_board.task_panel.toolbar', $config['task_panel']['toolbar']);
         $container->setParameter('nowo_task_board.templates.task_time_before', $config['templates']['task_time_before']);
+        // Since 3.8.0: the host sections and tabs of the task page.
+        $container->setParameter('nowo_task_board.templates.task_sections', $config['templates']['task_sections']);
+        $container->setParameter('nowo_task_board.templates.task_tabs', $config['templates']['task_tabs']);
         $container->setParameter('nowo_task_board.templates.filters_collapse', $config['templates']['filters_collapse']);
         $container->setParameter('nowo_task_board.templates.filters_form_class', $config['templates']['filters_form_class']);
         $container->setParameter('nowo_task_board.templates.connection_badge', $config['templates']['connection_badge']);
@@ -914,6 +920,9 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
         }
         // Since 2.24.0: timed events of the calendar event sources (tagged, autoconfigured), with the calendar only.
         $container->registerForAutoconfiguration(CalendarEventSourceInterface::class)->addTag(CalendarEventCollector::TAG);
+        // Since 3.8.0: the host sections of the task page and the visibility checks of its host tabs.
+        $container->registerForAutoconfiguration(TaskSectionProviderInterface::class)->addTag(TaskHostSections::SECTION_PROVIDER_TAG);
+        $container->registerForAutoconfiguration(TaskTabVisibilityInterface::class)->addTag(TaskHostSections::TAB_VISIBILITY_TAG);
         if ($calendar) {
             $container->setDefinition(CalendarEventCollector::class, (new Definition(CalendarEventCollector::class))
                 ->setArgument('$sources', new TaggedIteratorArgument(CalendarEventCollector::TAG))

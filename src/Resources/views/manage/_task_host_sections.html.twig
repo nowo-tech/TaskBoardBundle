@@ -1,0 +1,10 @@
+{#
+    Since 3.8.0: the host sections of one position of the task page and panel (templates.task_time_before,
+    templates.task_sections and the tagged TaskSectionProviderInterface services), included with the page context.
+    Variables: sections (list of TaskSection) and position (its value). A section without a label includes its template
+    as it is; with a label it is drawn as a task section with that heading (_task_host_section.html.twig, rendered
+    through nowo_task_board_host_section() so that a broken section is dropped and logged instead of failing the page).
+#}
+{% for hostSection in sections|default([]) %}
+    {{ nowo_task_board_host_section(hostSection, position|default(hostSection.position.value)) }}
+{% endfor %}

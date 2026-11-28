@@ -1293,6 +1293,7 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *         link_visibility?: scalar|Param|null, // Service id of a Link\TaskObjectLinkVisibilityInterface. null: every host-object link reads visible: false in the client API. // Default: null
  *         file_resolver?: scalar|Param|null, // Service id of a ClientApi\Contract\TaskClientFileResolverInterface (tokens/1 images). null: every image reads visible: false. // Default: null
  *         source_link?: scalar|Param|null, // Service id of a ClientApi\Contract\TaskClientSourceLinkInterface (POST tasks with source). null: source is 400 invalid_field. // Default: null
+ *         token_revoker?: scalar|Param|null, // Since 3.7.0: service id of a ClientApi\Contract\TaskClientTokenRevokerInterface: POST <prefix>/v1/logout revokes the presented token (only it). null: logout still answers 204, but only the client forgets the token (me.features.serverLogout false). Needs principal_resolver. // Default: null
  *         file_scheme?: scalar|Param|null, // The URL scheme of the host's files in Markdown images (Beacon: beacon-file). null: no image is a host file. // Default: null
  *         prefix?: scalar|Param|null, // Base path; the routes are under <prefix>/v1 (house rule /<segment>/v<N>). // Default: "/api/task-board"
  *         context_header?: scalar|Param|null, // The request header naming the context (personal, org:<uuid>). // Default: "X-Beacon-Context"
@@ -1654,7 +1655,25 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *         import_plans?: scalar|Param|null, // Default: "@NowoTaskBoardBundle/manage/import_plans.html.twig"
  *         import_plan?: scalar|Param|null, // Default: "@NowoTaskBoardBundle/manage/import_plan.html.twig"
  *         page_header?: bool|Param, // Since 2.0.0: false leaves the page header out of the board, list, Gantt and import pages, for a host that draws its own. // Default: true
- *         task_time_before?: scalar|Param|null, // Since 2.0.0: a template included before the Time section of the task page and panel, with the page variables (task), e.g. a timer. null = nothing. // Default: null
+ *         task_time_before?: scalar|Param|null, // Since 2.0.0: a template included before the Time section of the task page and panel, with the page variables (task), e.g. a timer. null = nothing. Since 3.8.0 the first section of templates.task_sections at before_time (key task_time_before). // Default: null
+ *         task_sections?: list<array{ // Default: []
+ *             key?: scalar|Param|null, // Unique key (a-z, 0-9, "_", "." and "-", up to 64 characters), in data-nowo-task-host-section. null = section_<index>. // Default: null
+ *             template?: scalar|Param|null,
+ *             position?: "before_time"|"after_subtasks"|"before_relations"|"after_activity"|Param, // Default: "before_time"
+ *             order?: int|Param, // Lower first within the position. // Default: 0
+ *             label?: scalar|Param|null, // Translation key of the heading; null = the template draws its own markup. // Default: null
+ *             label_domain?: scalar|Param|null, // Default: "messages"
+ *             icon?: scalar|Param|null, // Icon of the heading (a Tabler icon name, as the bundle's own icons). // Default: null
+ *         }>,
+ *         task_tabs?: list<array{ // Default: []
+ *             key?: scalar|Param|null, // Unique key (a-z, 0-9, "_", "." and "-", up to 64 characters, not "task"), passed to the visibility check.
+ *             label?: scalar|Param|null, // Translation key of the tab.
+ *             label_domain?: scalar|Param|null, // Default: "messages"
+ *             icon?: scalar|Param|null, // Default: null
+ *             route?: scalar|Param|null, // Route of the host page.
+ *             route_parameters?: array<string, scalar|Param|null>,
+ *             order?: int|Param, // Lower first. // Default: 0
+ *         }>,
  *         task_panel?: scalar|Param|null, // Task editing panel without layout (since 1.11), served by the task_panel route for side drawers. // Default: "@NowoTaskBoardBundle/manage/task_panel.html.twig"
  *         filters_collapse?: scalar|Param|null, // Since 1.17: a host partial that folds the list view filters (e.g. UiKit partials/_filters_collapse.html.twig or the host wrapper of it), included as the first child of the filter form with key, fold_key, form and filter_form. Null keeps the bundle "Filters" toggle. Twig global nowo_task_board_filters_collapse. // Default: null
  *         filters_form_class?: scalar|Param|null, // Since 1.17: extra classes on the list view filter form (the host filter card, e.g. "issue-filters panel"). Twig global nowo_task_board_filters_form_class. // Default: ""

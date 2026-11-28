@@ -227,6 +227,8 @@ task_board.column_set.apply_action: "Aggiungi colonne"
 task_board.column_set.delete_confirm: "Eliminare il set di colonne «%name%»? Le bacheche mantengono le loro colonne."
 task_board.column_set.delete_named: "Elimina il set di colonne %name%"
 task_board.task.open_page: "Apri la pagina dell’attività"
+task_board.task.tab_task: "Attività"
+task_board.task.tabs: "Sezioni dell’attività"
 task_board.gantt.weekday_initials: 'L,M,M,G,V,S,D'
 task_board.gantt.month_names: 'gen,feb,mar,apr,mag,giu,lug,ago,set,ott,nov,dic'
 task_board.form.task.color: "Colore"

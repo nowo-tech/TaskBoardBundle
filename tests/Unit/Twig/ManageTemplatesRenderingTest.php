@@ -65,6 +65,7 @@ use Nowo\TaskBoardBundle\Support\TaskNavigator;
 use Nowo\TaskBoardBundle\Support\TaskTree;
 use Nowo\TaskBoardBundle\Tests\Stub\TestUser;
 use Nowo\TaskBoardBundle\Twig\TaskBoardTwigExtension;
+use Nowo\TaskBoardBundle\Twig\TaskHostSectionsTwigExtension;
 use Nowo\TaskBoardBundle\Twig\TaskMenuTwigExtension;
 use Nowo\TaskBoardBundle\Ui\TaskBoardPages;
 use Nowo\UiKitBundle\Theme\Theme;
@@ -1393,6 +1394,8 @@ final class ManageTemplatesRenderingTest extends TestCase
         $twig->addExtension(new ThemeExtension(new Theme()));
         // Since 2.22.0: the task menus (no user here: the pages print none).
         $twig->addExtension(new TaskMenuTwigExtension());
+        // Since 3.8.0: the host sections and tabs of the task page (none here).
+        $twig->addExtension(new TaskHostSectionsTwigExtension());
         // The task page's scaffold reads it; the pages with a model of their own pass theirs.
         $twig->addGlobal('page', new ShowPage(new PageHeader('Task'), bundle: TaskBoardPages::BUNDLE, layout: 'layout.html.twig'));
         $twig->addExtension(new RoutingExtension(new UrlGenerator($collection, new RequestContext())));

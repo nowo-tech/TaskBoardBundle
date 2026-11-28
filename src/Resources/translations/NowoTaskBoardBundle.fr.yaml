@@ -227,6 +227,8 @@ task_board.column_set.apply_action: "Ajouter les colonnes"
 task_board.column_set.delete_confirm: "Supprimer l’ensemble de colonnes « %name% » ? Les tableaux gardent leurs colonnes."
 task_board.column_set.delete_named: "Supprimer l’ensemble de colonnes %name%"
 task_board.task.open_page: "Ouvrir la page de la tâche"
+task_board.task.tab_task: "Tâche"
+task_board.task.tabs: "Sections de la tâche"
 task_board.gantt.weekday_initials: 'L,M,M,J,V,S,D'
 task_board.gantt.month_names: 'janv,févr,mars,avr,mai,juin,juil,août,sept,oct,nov,déc'
 task_board.form.task.color: "Couleur"
