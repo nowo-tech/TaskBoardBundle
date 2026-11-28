@@ -1253,6 +1253,22 @@ removed (their rows are gone).
 | `Resources/views/manage/_import_dialog.html.twig` | On-demand dialogs: import form content for the remote dialog (3.6.0) | FR-IMPORT-013 |
 | `Sync/Field/SyncNativeFieldReread.php` | Custom fields: next sync reads every task again after Import it again (3.3.0, audit ZCFv2-L1) | FR-FIELD-002 |
 
+## Additions 3.8.0 (task page host sections and tabs)
+
+| Source file | Spec section | Requirement IDs |
+| --- | --- | --- |
+| `Event/TaskTabCheckEvent.php` | Host tabs: TASK_TAB_CHECK grant / deny of one tab, ids only (3.8.0) | FR-SECTION-001 |
+| `Resources/views/manage/_task_host_sections.html.twig` | Host sections: one position's sections, bare or with the bundle heading (3.8.0) | FR-SECTION-001 |
+| `Resources/views/manage/_task_tabs.html.twig` | Host tabs: the task's tab row (UiKit tabs, secondary), also for host pages (3.8.0) | FR-SECTION-001 |
+| `Section/TaskHostSections.php` | Host sections and tabs for a viewer: view + tenant check, providers, deny-by-default tabs (3.8.0) | FR-SECTION-001 |
+| `Section/TaskSection.php` | Host sections: one section value (key, template, position, order, label, icon) (3.8.0) | FR-SECTION-001 |
+| `Section/TaskSectionPosition.php` | Host sections: the four positions of the task page and panel (3.8.0) | FR-SECTION-001 |
+| `Section/TaskSectionProviderInterface.php` | Host sections: tagged provider port, ids-only viewer (3.8.0) | FR-SECTION-001 |
+| `Section/TaskSectionViewer.php` | Host sections: viewer value (user, task, board, tenant ids) (3.8.0) | FR-SECTION-001 |
+| `Section/TaskTab.php` | Host tabs: one tab value (key, label, route, parameters, order) (3.8.0) | FR-SECTION-001 |
+| `Section/TaskTabVisibilityInterface.php` | Host tabs: tagged visibility port, deny by default (3.8.0) | FR-SECTION-001 |
+| `Twig/TaskHostSectionsTwigExtension.php` | Host sections and tabs: Twig functions for the signed-in user (3.8.0) | FR-SECTION-001 |
+
 ## Coverage summary
 
 | Section | Rows |
@@ -1268,10 +1284,11 @@ removed (their rows are gone).
 | Additions 2.31–3.0 (dialogs on demand, validators domain, edit-form revision lock, script banner, question counts, 3.0 port removal) | 59 |
 | Additions 3.4.0 (client API v1, personal-data export, Forget this person, token page way back) | 35 |
 | Additions 3.5.0–3.7.0 (module gate, logout, timeline source, write channel, dialogs on demand, field reread) | 13 |
-| **Rows in this file** | **1179** |
+| Additions 3.8.0 (task page host sections and tabs) | 11 |
+| **Rows in this file** | **1190** |
 
-Production files under `src/` (everything tracked except co-located Vitest files): **1179**, all named in this inventory, one row per file (rows = production files; the co-located Vitest files below have no row).
+Production files under `src/` (everything tracked except co-located Vitest files): **1190**, all named in this inventory, one row per file (rows = production files; the co-located Vitest files below have no row).
 
 Excluded (25 co-located Vitest files, test artifacts): `Resources/assets/src/anchor-utils.test.ts`, `Resources/assets/src/ask-confirm.test.ts`, `Resources/assets/src/board-create-steps-controller.test.ts`, `Resources/assets/src/board-openers.test.ts`, `Resources/assets/src/calendar-utils.test.ts`, `Resources/assets/src/column-collapse.test.ts`, `Resources/assets/src/css-vars.test.ts`, `Resources/assets/src/edit-column-current-icon.test.ts`, `Resources/assets/src/edit-column-delete-warning.test.ts`, `Resources/assets/src/edit-column-humans-only.test.ts`, `Resources/assets/src/filter-fold.test.ts`, `Resources/assets/src/gantt-scale.test.ts`, `Resources/assets/src/list-filter-utils.test.ts`, `Resources/assets/src/list-sort-utils.test.ts`, `Resources/assets/src/logger.test.ts`, `Resources/assets/src/mention-utils.test.ts`, `Resources/assets/src/option-filter-utils.test.ts`, `Resources/assets/src/storage.test.ts`, `Resources/assets/src/sync-utils.test.ts`, `Resources/assets/src/task-board-css.test.ts`, `Resources/assets/src/task-board.test.ts`, `Resources/assets/src/task-menu-shared.test.ts`, `Resources/assets/src/task-nav-utils.test.ts`, `Resources/assets/src/task-questions.test.ts`, `Resources/assets/src/time-utils.test.ts`.
 
-Audit command: `git ls-files src | wc -l` → **1204** (2026-11-28, 3.7.0); `git ls-files src | grep -vc '\.test\.ts$'` → **1179** production files.
+Audit command: `git ls-files src | wc -l` → **1215** (2026-11-28, 3.8.0); `git ls-files src | grep -vc '\.test\.ts$'` → **1190** production files.

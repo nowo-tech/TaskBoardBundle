@@ -1,0 +1,9 @@
+{#- Since 3.8.0: a host section of the task page and panel (templates.task_sections in
+    config/packages/nowo_task_board.yaml), drawn after the activity with the bundle's section heading. The page variables
+    (task, panel...) and hostSection are available; UiKit chips, no inline style or script. -#}
+<p class="nowo-task-detail__empty" data-testid="demo-host-section">This section comes from the demo application (templates.task_sections). A host draws its own content here: client links, a thread, notices.</p>
+<ul class="nowo-ui-chips" aria-label="Task facts">
+    <li>{{ include(nowo_ui_partial('chip', 'NowoTaskBoardBundle'), {label: 'Board: ' ~ task.board.name}, with_context: false) }}</li>
+    <li>{{ include(nowo_ui_partial('chip', 'NowoTaskBoardBundle'), {label: 'Subtasks: ' ~ task.subtasks|length}, with_context: false) }}</li>
+    <li>{{ include(nowo_ui_partial('chip', 'NowoTaskBoardBundle'), {label: panel|default(false) ? 'Shown in the panel' : 'Shown on the page'}, with_context: false) }}</li>
+</ul>

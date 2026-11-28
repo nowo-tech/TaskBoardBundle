@@ -227,6 +227,8 @@ task_board.column_set.apply_action: "Add columns"
 task_board.column_set.delete_confirm: "Delete the column set \"%name%\"? Boards keep their columns."
 task_board.column_set.delete_named: "Delete the column set %name%"
 task_board.task.open_page: "Open task page"
+task_board.task.tab_task: "Task"
+task_board.task.tabs: "Task sections"
 task_board.gantt.weekday_initials: 'M,T,W,T,F,S,S'
 task_board.gantt.month_names: 'Jan,Feb,Mar,Apr,May,Jun,Jul,Aug,Sep,Oct,Nov,Dec'
 task_board.form.task.color: "Colour"

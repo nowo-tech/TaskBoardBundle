@@ -218,6 +218,10 @@ final class FunctionalKernel extends Kernel
             $container->services()->set('app.timer', ScriptedTimerStarter::class);
             $container->services()->alias(TaskTimerStarterInterface::class, 'app.timer');
         }
+        // Since 3.8.0: a host section provider and tab visibility check (`__host_sections: true`); not a bundle option.
+        if (($this->taskBoard['__host_sections'] ?? false) === true) {
+            $container->services()->set('app.host_sections', ScriptedHostSections::class)->autoconfigure()->public();
+        }
         // Since 3.0.0 (W1-1): an application that autodiscovers its services from one directory of
         // tests/Fixtures/RemovedPorts (`__autodiscover`), or registers classes of it by hand (`__register`).
         $fixtures = is_string($this->taskBoard['__autodiscover'] ?? null) ? $this->taskBoard['__autodiscover'] : null;
@@ -228,7 +232,7 @@ final class FunctionalKernel extends Kernel
         foreach (is_array($this->taskBoard['__register'] ?? null) ? $this->taskBoard['__register'] : [] as $class) {
             $container->services()->set((string) $class, (string) $class);
         }
-        $taskBoard = PrivateEntityManagerReplay::configure(array_diff_key($this->taskBoard, ['__ui_kit' => true, '__worker' => true, '__timer' => true, '__search_kit_counter' => true, '__autodiscover' => true, '__register' => true, '__plain_provider' => true]));
+        $taskBoard = PrivateEntityManagerReplay::configure(array_diff_key($this->taskBoard, ['__ui_kit' => true, '__worker' => true, '__timer' => true, '__host_sections' => true, '__search_kit_counter' => true, '__autodiscover' => true, '__register' => true, '__plain_provider' => true]));
         PrivateEntityManagerReplay::alias($container);
         // Since 2.15.0: TASK_BOARD_TEST_PORTS=twin runs the suite through the framework-free twins of the host ports.
         $container->extension('nowo_task_board', ['user_class' => AppUser::class] + (TwinPortAdapters::enabled() ? TwinPortAdapters::rewrite($taskBoard) : $taskBoard));

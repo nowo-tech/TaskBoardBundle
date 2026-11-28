@@ -23,6 +23,9 @@
   - [Forms (REQ-TWIG-005)](#forms-req-twig-005)
 - [Task API (since 2.2)](#task-api-since-22)
 - [Host hooks (since 2.0.0)](#host-hooks-since-200)
+- [Task page sections and tabs (since 3.8.0)](#task-page-sections-and-tabs-since-380)
+  - [Sections and tabs: Standard Symfony host](#sections-and-tabs-standard-symfony-host)
+  - [Sections and tabs: DDD / hexagonal host](#sections-and-tabs-ddd--hexagonal-host)
 - [Layout without forking pages](#layout-without-forking-pages)
 - [Multi-tenant hosts (since 1.10)](#multi-tenant-hosts-since-110)
   - [Boards per tenant (`tenancy`)](#boards-per-tenant-tenancy)
@@ -499,7 +502,7 @@ nowo_task_board:
             access_attribute: ROLE_MANUAL  # is_granted() before rendering
             external: auto                 # auto: a new tab for a URL on another host
     templates:
-        task_time_before: tasks/_timer.html.twig   # before the Time section of the task page and panel
+        task_time_before: tasks/_timer.html.twig   # before the Time section of the task page and panel (since 3.8.0 the first before_time section)
 ```
 
 **Chrome a host draws itself.** `templates.page_header: false` leaves the header out of the board, list, Gantt and import pages. `board.toolbar: false` leaves the strip above the board out; its dialogs stay, and any element with `data-nowo-task-board-open="column-set-save"` or `"column-set-apply"` opens them. `task_panel.toolbar: false` leaves the trail and actions out of the panel. Since 2.6.0 the panel root says whether the viewer may edit the task in `data-nowo-task-can-edit="true|false"` (toolbar or not), and with `board.toolbar: false` the board keeps its reorder hint for screen readers.
@@ -543,6 +546,105 @@ page with the same form otherwise (`manage/dialog/page.html.twig`):
 A post from the dialog answers `422` with the form and its errors when it is invalid, and `204` + `X-Nowo-Redirect`
 (the same target as a page post, the flash kept) once saved; without the dialog header every answer is the 2.30 one.
 The answer and withdraw links carry `?version=` (the version the card showed), so a late answer is still refused.
+
+## Task page sections and tabs (since 3.8.0)
+
+A host adds its own parts to a task without overriding the task templates: **sections** drawn inside the task page and
+the task panel, and **tabs** above the task page that link to host pages about the task (a client thread, files, an
+invoice...).
+
+```yaml
+nowo_task_board:
+    templates:
+        task_time_before: tasks/_timer.html.twig       # kept: the first before_time section (key task_time_before)
+        task_sections:
+            - { key: notice, template: tasks/_quarantine_notice.html.twig, position: before_time, order: -10 }
+            - { key: client, template: tasks/_client.html.twig, position: after_activity, label: tasks.client, label_domain: messages, icon: users }
+        task_tabs:
+            - { key: email, label: tasks.tab.email, label_domain: messages, icon: mail, route: app_task_email, route_parameters: { taskId: '{taskId}' } }
+```
+
+**Positions.** `before_time` (before the Time section, where `task_time_before` is drawn), `after_subtasks`,
+`before_relations` (before the links, dependencies, documentation and activity) and `after_activity` (the end). Within a
+position, lower `order` first, then configuration order: `task_time_before`, `task_sections`, then the providers in tag
+order.
+
+**What a section template gets.** The page variables (`task`, `taskRouteExtra` for the panel's write routes, `panel`,
+`canEditTask`...), `hostSection` (the `TaskSection`) and the section's `variables`. Without a `label` the template is
+included as it is and draws its own markup (a timer); with a `label` the bundle draws a task section
+(`data-nowo-task-host-section="<key>"`, a heading with the translated label and the icon) and includes the template as
+its body. Use the UiKit components and the bundle's classes, no inline style or script (REQ-UI).
+
+**Tabs.** When at least one host tab is visible, the task page draws a tab row (UiKit `tabs` partial, `level:
+secondary`, `data-testid="nowo-task-tabs"`): the task's own tab (current) and the host tabs by `order`, each
+`data-nowo-task-tab="<key>"`. In `route_parameters` the values `{taskId}`, `{boardId}` and `{tenantKey}` are replaced by
+the task's. The panel draws no tab row. The host page of a tab draws the same row with its tab current:
+
+```twig
+{{ include('@NowoTaskBoardBundle/manage/_task_tabs.html.twig', {task: task, current: 'email'}, with_context: false) }}
+```
+
+**Who sees what.** Nothing is drawn unless the viewer may view the task (the task page's own check, with its
+`TASK_ACCESS_CHECK` listeners) and, with tenancy, the task belongs to the request's tenant. Then:
+
+| Part | Shown when |
+| --- | --- |
+| `task_time_before`, `task_sections` | Always, for that viewer |
+| A provider's section | The provider returned it for this viewer (it applies its own check) |
+| A tab | A `TaskTabVisibilityInterface` answered true, and no `TaskBoardEvents::TASK_TAB_CHECK` listener denied it; a listener may also grant it. Deny by default |
+
+A provider or visibility check that throws is logged (its class at warning level) and counts as nothing: the page still
+renders. A section whose key is taken (by the configuration or an earlier provider) is left out and logged. Section and
+tab keys are 1 to 64 characters of `a-z`, `0-9`, `_`, `.` and `-`; `task` is the task's own tab.
+
+Twig: `nowo_task_board_task_sections(task)` (the sections by position) and `nowo_task_board_task_tabs(task)` (the
+visible host tabs with their `href`); block `nowo_task_tabs` of `_task_blocks.html.twig`.
+
+### Sections and tabs: Standard Symfony host
+
+```php
+use Nowo\TaskBoardBundle\Section\TaskSection;
+use Nowo\TaskBoardBundle\Section\TaskSectionPosition;
+use Nowo\TaskBoardBundle\Section\TaskSectionProviderInterface;
+use Nowo\TaskBoardBundle\Section\TaskSectionViewer;
+use Nowo\TaskBoardBundle\Section\TaskTabVisibilityInterface;
+
+// Autoconfigured: tagged nowo_task_board.task_section_provider and nowo_task_board.task_tab_visibility.
+final class ClientSections implements TaskSectionProviderInterface, TaskTabVisibilityInterface
+{
+    public function __construct(private readonly ClientAccess $access) {}
+
+    public function sections(TaskSectionViewer $viewer): iterable
+    {
+        if ($this->access->mayRead($viewer->userId, $viewer->taskId, $viewer->tenantKey)) {
+            yield new TaskSection('client', 'tasks/_client.html.twig', TaskSectionPosition::AfterActivity, label: 'tasks.client', icon: 'users');
+        }
+    }
+
+    public function isTabVisible(string $tabKey, TaskSectionViewer $viewer): bool
+    {
+        return $tabKey === 'email' && $this->access->mayRead($viewer->userId, $viewer->taskId, $viewer->tenantKey);
+    }
+}
+```
+
+Or a listener: `#[AsEventListener(event: TaskBoardEvents::TASK_TAB_CHECK)]` on `TaskTabCheckEvent` (`getTabKey()`,
+`getTaskId()`, `getUserId()`, `getViewer()`, `isDefaultGranted()`, `grant()`, `deny()`; the last call wins).
+
+Resolve everything per call: the services are shared across requests in worker mode, so keep no viewer, task or answer
+in a property (REQ-RUNTIME-002). The provider is asked once per page or panel render.
+
+### Sections and tabs: DDD / hexagonal host
+
+The ports take and return bundle-owned values only: `TaskSectionViewer` (`userId`, `taskId`, `boardId`, `tenantKey`),
+`TaskSection` and a string tab key. No entity, user object or framework type reaches the host (REQ-ARCH-001 rule 3). Tag
+the services by hand when `autoconfigure` is off:
+
+```yaml
+services:
+    App\Infrastructure\Tasks\ClientSections:
+        tags: [nowo_task_board.task_section_provider, nowo_task_board.task_tab_visibility]
+```
 
 ## Layout without forking pages
 

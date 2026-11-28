@@ -1,0 +1,32 @@
+{#
+    Since 3.8.0: the tab row of a task (templates.task_tabs) — the task's own tab, then the host tabs the signed-in user
+    may see (UiKit tabs partial, level secondary). Nothing is drawn without a visible host tab.
+    Variables: task; current: the key of the current tab ('task' on the task page; a host page passes its tab key).
+    A host page includes it with {task: task, current: 'its-key'} (with_context: false).
+#}
+{% set _hostTabs = nowo_task_board_task_tabs(task) %}
+{% if _hostTabs is not empty %}
+    {% set _current = current|default('task') %}
+    {% set _items = [{
+        label: {key: 'task_board.task.tab_task', domain: 'NowoTaskBoardBundle'},
+        href: path(nowo_task_board_route('task'), {taskId: task.id}),
+        current: _current == 'task',
+        attr: {'data-nowo-task-tab': 'task'},
+    }] %}
+    {% for _tab in _hostTabs %}
+        {% set _items = _items|merge([{
+            label: {key: _tab.label, domain: _tab.label_domain},
+            href: _tab.href,
+            current: _current == _tab.key,
+            icon: _tab.icon,
+            attr: {'data-nowo-task-tab': _tab.key},
+        }]) %}
+    {% endfor %}
+    {{ include(nowo_ui_partial('tabs', 'NowoTaskBoardBundle'), {
+        items: _items,
+        aria_label: 'task_board.task.tabs'|trans({}, 'NowoTaskBoardBundle'),
+        level: 'secondary',
+        bundle: 'NowoTaskBoardBundle',
+        attr: {class: 'nowo-task-tabs', 'data-testid': 'nowo-task-tabs'},
+    }, with_context: false) }}
+{% endif %}

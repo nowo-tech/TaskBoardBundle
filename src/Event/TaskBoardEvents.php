@@ -230,6 +230,12 @@ final class TaskBoardEvents
      */
     public const TENANT_ACCESS_CHECK = 'nowo_task_board.tenant_access_check';
 
+    /**
+     * Since 3.8.0: {@see TaskTabCheckEvent}, for each host tab of the task page (`templates.task_tabs`). Default: allowed
+     * only when a `TaskTabVisibilityInterface` answered true (deny by default); a listener grants or denies.
+     */
+    public const TASK_TAB_CHECK = 'nowo_task_board.task_tab_check';
+
     /** Since 3.2.0 (CU-2): {@see ImportPlanEvent} when an import plan starts (ids and counts only). */
     public const SYNC_IMPORT_PLAN_STARTED = 'nowo_task_board.sync_import_plan_started';
 

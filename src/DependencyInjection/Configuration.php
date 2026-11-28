@@ -8,6 +8,10 @@ use DateTimeZone;
 use Nowo\TaskBoardBundle\Import\Support\DelimitedTableParser;
 use Nowo\TaskBoardBundle\Import\Support\JsonImportGuard;
 use Nowo\TaskBoardBundle\Import\TaskImportOrchestrator;
+use Nowo\TaskBoardBundle\Section\TaskHostSections;
+use Nowo\TaskBoardBundle\Section\TaskSection;
+use Nowo\TaskBoardBundle\Section\TaskSectionPosition;
+use Nowo\TaskBoardBundle\Section\TaskTab;
 use Nowo\TaskBoardBundle\Support\ColumnIcon;
 use Nowo\TaskBoardBundle\Sync\Field\SyncFieldType;
 use Nowo\TaskBoardBundle\Sync\File\HostAllowlist;
@@ -18,8 +22,13 @@ use Symfony\Component\Config\Definition\Builder\TreeBuilder;
 use Symfony\Component\Config\Definition\ConfigurationInterface;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
 
+use function array_column;
+use function array_filter;
 use function array_key_exists;
 use function array_map;
+use function array_unique;
+use function array_values;
+use function count;
 use function in_array;
 use function is_array;
 use function is_bool;
@@ -1065,7 +1074,71 @@ final class Configuration implements ConfigurationInterface
                         ->booleanNode('page_header')->defaultTrue()->info('Since 2.0.0: false leaves the page header out of the board, list, Gantt and import pages, for a host that draws its own.')->end()
                         ->scalarNode('task_time_before')
                             ->defaultNull()
-                            ->info('Since 2.0.0: a template included before the Time section of the task page and panel, with the page variables (task), e.g. a timer. null = nothing.')
+                            ->info('Since 2.0.0: a template included before the Time section of the task page and panel, with the page variables (task), e.g. a timer. null = nothing. Since 3.8.0 the first section of templates.task_sections at before_time (key task_time_before).')
+                        ->end()
+                        ->arrayNode('task_sections')
+                            ->info('Since 3.8.0: host sections of the task page and panel, each a template included with the page variables (task, taskRouteExtra, panel...) at a position. Without a label the template is included as it is; with one the bundle draws a section with that heading. Shown to whoever may view the task; tagged TaskSectionProviderInterface services add sections with their own check.')
+                            ->arrayPrototype()
+                                ->children()
+                                    ->scalarNode('key')
+                                        ->defaultNull()
+                                        ->info('Unique key (a-z, 0-9, "_", "." and "-", up to 64 characters), in data-nowo-task-host-section. null = section_<index>.')
+                                        ->validate()
+                                            ->ifTrue(static fn (mixed $value): bool => $value !== null && (!is_string($value) || preg_match(TaskSection::KEY_PATTERN, $value) !== 1))
+                                            ->thenInvalid('templates.task_sections.*.key must be 1 to 64 characters of a-z, 0-9, "_", "." and "-", starting with a letter or a digit; got %s.')
+                                        ->end()
+                                    ->end()
+                                    ->scalarNode('template')->isRequired()->cannotBeEmpty()->end()
+                                    ->enumNode('position')
+                                        ->values(TaskSectionPosition::values())
+                                        ->defaultValue(TaskSectionPosition::BeforeTime->value)
+                                    ->end()
+                                    ->integerNode('order')->defaultValue(0)->info('Lower first within the position.')->end()
+                                    ->scalarNode('label')->defaultNull()->info('Translation key of the heading; null = the template draws its own markup.')->end()
+                                    ->scalarNode('label_domain')->defaultValue('messages')->cannotBeEmpty()->end()
+                                    ->scalarNode('icon')->defaultNull()->info('Icon of the heading (a Tabler icon name, as the bundle\'s own icons).')->end()
+                                ->end()
+                            ->end()
+                            ->validate()
+                                ->ifTrue(static function (array $sections): bool {
+                                    $keys = array_values(array_filter(array_column($sections, 'key'), is_string(...)));
+
+                                    return in_array(TaskHostSections::TIME_BEFORE_KEY, $keys, true) || count(array_unique($keys)) !== count($keys);
+                                })
+                                ->thenInvalid('templates.task_sections keys must be unique and not "task_time_before".')
+                            ->end()
+                            ->defaultValue([])
+                        ->end()
+                        ->arrayNode('task_tabs')
+                            ->info('Since 3.8.0: host tabs of the task page, each a link to a host page drawn after the task\'s own tab (UiKit secondary tabs). Shown only to a viewer of the task a TaskTabVisibilityInterface service (or a TASK_TAB_CHECK listener) allows: deny by default.')
+                            ->arrayPrototype()
+                                ->children()
+                                    ->scalarNode('key')
+                                        ->isRequired()
+                                        ->info('Unique key (a-z, 0-9, "_", "." and "-", up to 64 characters, not "task"), passed to the visibility check.')
+                                        ->validate()
+                                            ->ifTrue(static fn (mixed $value): bool => !is_string($value) || $value === TaskTab::TASK_KEY || preg_match(TaskSection::KEY_PATTERN, $value) !== 1)
+                                            ->thenInvalid('templates.task_tabs.*.key must be 1 to 64 characters of a-z, 0-9, "_", "." and "-", starting with a letter or a digit, and not "task"; got %s.')
+                                        ->end()
+                                    ->end()
+                                    ->scalarNode('label')->isRequired()->cannotBeEmpty()->info('Translation key of the tab.')->end()
+                                    ->scalarNode('label_domain')->defaultValue('messages')->cannotBeEmpty()->end()
+                                    ->scalarNode('icon')->defaultNull()->end()
+                                    ->scalarNode('route')->isRequired()->cannotBeEmpty()->info('Route of the host page.')->end()
+                                    ->arrayNode('route_parameters')
+                                        ->info('Route parameters; the values {taskId}, {boardId} and {tenantKey} are replaced by the task\'s.')
+                                        ->useAttributeAsKey('name')
+                                        ->scalarPrototype()->end()
+                                        ->defaultValue([])
+                                    ->end()
+                                    ->integerNode('order')->defaultValue(0)->info('Lower first.')->end()
+                                ->end()
+                            ->end()
+                            ->validate()
+                                ->ifTrue(static fn (array $tabs): bool => count(array_unique(array_column($tabs, 'key'))) !== count($tabs))
+                                ->thenInvalid('templates.task_tabs keys must be unique.')
+                            ->end()
+                            ->defaultValue([])
                         ->end()
                         ->scalarNode('task_panel')
                             ->defaultValue('@NowoTaskBoardBundle/manage/task_panel.html.twig')

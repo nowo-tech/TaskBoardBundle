@@ -142,7 +142,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Changed
+### Added
+
+- Host sections on the task page and panel: `templates.task_sections` (each `{ key, template, position, order, label,
+  label_domain, icon }`, `position` one of `before_time`, `after_subtasks`, `before_relations`, `after_activity`) and
+  tagged `Nowo\TaskBoardBundle\Section\TaskSectionProviderInterface` services (tag
+  `nowo_task_board.task_section_provider`, autoconfigured) returning `TaskSection` values for a `TaskSectionViewer`
+  (user, task, board and tenant ids). A section without a label includes its template as it is; with a label it is drawn
+  as a task section with that heading. Sections are shown only to a viewer who may view the task, of the request's tenant,
+  and only those a provider returns for that viewer; a failing provider is logged and left out.
+- Host tabs on the task page: `templates.task_tabs` (each `{ key, label, label_domain, icon, route, route_parameters,
+  order }`, with `{taskId}`, `{boardId}` and `{tenantKey}` replaced in `route_parameters`) drawn after the task's own tab
+  with UiKit's tabs partial (`level: secondary`). Deny by default: a tab shows only when a
+  `Nowo\TaskBoardBundle\Section\TaskTabVisibilityInterface` service (tag `nowo_task_board.task_tab_visibility`,
+  autoconfigured) allows it, and `TaskBoardEvents::TASK_TAB_CHECK` (`TaskTabCheckEvent`) can grant or deny it. A host
+  page draws the same row with `@NowoTaskBoardBundle/manage/_task_tabs.html.twig` and its tab as `current`.
+- Twig functions `nowo_task_board_task_sections(task)` and `nowo_task_board_task_tabs(task)`; block `nowo_task_tabs`.
+- Demo: a *Checklist* section after the activity of every task page and panel.
+
 
 - PHP 8.6: `composer.json` allows PHP below 8.7 (was below 8.6). CI adds a forward-compatibility workflow with a
   PHP 8.6 cell and a Symfony 8.2 cell (both stable, no allowed failures).
