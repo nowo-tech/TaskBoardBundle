@@ -14,7 +14,8 @@ use Nowo\TaskBoardBundle\Event\TaskBoardQuotaCheckEvent;
 use Nowo\TaskBoardBundle\Service\TaskBoardQuota;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
-use Symfony\Component\EventDispatcher\EventDispatcherInterface;
+use Symfony\Component\EventDispatcher\EventDispatcherInterface as ListenerAwareDispatcherInterface;
+use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 use Throwable;
 
 /**
@@ -37,7 +38,7 @@ final readonly class TaskApiAudit
      */
     public function requireListener(): void
     {
-        if (!$this->dispatcher->hasListeners(TaskBoardEvents::API_WRITE)) {
+        if (!$this->hasListeners(TaskBoardEvents::API_WRITE)) {
             $this->logger->error('TaskBoard API: no listener audits API_WRITE; writes are refused.', ['bundle' => 'nowo_task_board']);
 
             throw new TaskApiRefusal(503, 'AUDIT_001', 'Writes are not available');
@@ -61,7 +62,7 @@ final readonly class TaskApiAudit
      */
     public function requireQuota(string $action, ?string $tenantKey, ?TaskBoard $board, object $actor, int $count = 1): void
     {
-        if ($this->quotaListenerRequired && !$this->dispatcher->hasListeners(TaskBoardEvents::QUOTA_CHECK)) {
+        if ($this->quotaListenerRequired && !$this->hasListeners(TaskBoardEvents::QUOTA_CHECK)) {
             throw new TaskApiRefusal(403, 'PLAN_002', 'No plan limit answers for this board');
         }
         $refusal = $this->quota->refusal($action, $tenantKey, $board, $count, $actor);
@@ -97,5 +98,14 @@ final readonly class TaskApiAudit
             // The write is saved: the client gets its answer, and the host's failure is logged by class only.
             $this->logger->error('TaskBoard API: the API_WRITE listener failed.', ['bundle' => 'nowo_task_board', 'exception_class' => $failure::class]);
         }
+    }
+
+    /**
+     * Symfony 8.2 deprecates autowiring the component interface, so the dispatcher is typed by the contracts interface,
+     * which cannot list listeners. One that cannot is assumed to have a listener (the host's own dispatcher decorator).
+     */
+    private function hasListeners(string $event): bool
+    {
+        return !$this->dispatcher instanceof ListenerAwareDispatcherInterface || $this->dispatcher->hasListeners($event);
     }
 }

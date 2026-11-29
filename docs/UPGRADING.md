@@ -4,6 +4,7 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 
 ## Table of contents
 
+- [To 3.8.1](#to-381)
 - [To 3.8.0](#to-380)
 - [To 3.7.0](#to-370)
 - [To 3.6.0](#to-360)
@@ -242,6 +243,15 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
   - [Install](#install)
 - [Future 1.x releases](#future-1x-releases)
   - [FormKitBundle (admin forms)](#formkitbundle-admin-forms)
+
+## To 3.8.1
+
+```bash
+composer update nowo-tech/task-board-bundle
+```
+
+No action. `TaskApiAudit` takes the contracts `EventDispatcherInterface` (a supertype of the component one), so a host
+that built it by hand keeps working and a host on Symfony 8.2 no longer logs the autowiring-alias deprecation.
 
 ## To 3.8.0
 
