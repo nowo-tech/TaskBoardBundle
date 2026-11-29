@@ -143,6 +143,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `TaskApiAudit` types its dispatcher with `Symfony\Contracts\EventDispatcher\EventDispatcherInterface` (was the
+  component interface): Symfony 8.2 deprecates autowiring the component interface, so every container build of a host on
+  8.2 logged a deprecation. Works on Symfony 7.4, 8.1 and 8.2. A dispatcher that cannot list its listeners is assumed to
+  have one (the kernel's dispatcher always can). No behaviour change.
+
 ## [3.8.0] - 2026-11-28
 
 ### Added
