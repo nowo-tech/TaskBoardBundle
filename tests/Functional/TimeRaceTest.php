@@ -139,7 +139,7 @@ final class TimeRaceTest extends FunctionalTestCase
             $line = trim((string) fgets($pipes[1]));
             if ($line !== 'ready') {
                 $this->holder->rollBack();
-                self::fail('A worker did not start: ' . $line . (string) file_get_contents($errors));
+                self::fail('A worker did not start: ' . $line . file_get_contents($errors));
             }
         }
         // Both workers are now (or soon) waiting on the held row.
