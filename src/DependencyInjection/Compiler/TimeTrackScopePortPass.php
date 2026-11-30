@@ -7,6 +7,7 @@ namespace Nowo\TaskBoardBundle\DependencyInjection\Compiler;
 use LogicException;
 use Nowo\TaskBoardBundle\Bridge\TimeTrack\TimeTrackTaskTimeBillableDefaultProvider;
 use Nowo\TaskBoardBundle\Bridge\TimeTrack\TimeTrackTaskTimePeriodLock;
+use Nowo\TimeTrackBundle\Port\Internal\TimesheetScopeProviderInterface;
 use Nowo\TimeTrackBundle\Timesheet\TimesheetScopePolicyInterface;
 use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -33,7 +34,7 @@ final class TimeTrackScopePortPass implements CompilerPassInterface
     public const POLICY = TimesheetScopePolicyInterface::class;
 
     /** TimeTrack 2.0's internal scope slot: present when TimeTrack has a scope port. */
-    public const TIME_TRACK_SLOT = 'Nowo\TimeTrackBundle\Port\Internal\TimesheetScopeProviderInterface';
+    public const TIME_TRACK_SLOT = TimesheetScopeProviderInterface::class;
 
     /** The bridge services that ask the scope port (argument `$scopes`). */
     private const CONSUMERS = [TimeTrackTaskTimeBillableDefaultProvider::class, TimeTrackTaskTimePeriodLock::class];

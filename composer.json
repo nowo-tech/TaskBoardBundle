@@ -65,7 +65,7 @@
         "league/commonmark": "^2.7",
         "nowo-tech/outbound-url-guard-bundle": "^1.3",
         "nowo-tech/phpstan-frankenphp": "^1.0",
-        "nowo-tech/time-track-bundle": "^1.23",
+        "nowo-tech/time-track-bundle": "^2.5",
         "nowo-tech/user-kit-bundle": "^1.24",
         "phpstan/extension-installer": "^1.0",
         "phpstan/phpstan": "^2.0",
@@ -114,7 +114,7 @@
     "suggest": {
         "nowo-tech/audit-kit-bundle": "Since 3.7: task changes and comments as an AuditKit timeline source (^2.2, TimelineSourceInterface).",
         "nowo-tech/search-kit-bundle": "Since 2.25: the header search groups tasks and boards (SearchKit ^1.11, PHP >= 8.3).",
-        "nowo-tech/time-track-bundle": "Optional time tracking (^1.23 || ^2.0): task and team directories, and automatic total_time_seconds aggregation.",
+        "nowo-tech/time-track-bundle": "Optional time tracking (^1.23 || ^2.0): task and team directories, and automatic total_time_seconds aggregation; since TaskBoard 3.9 with TimeTrack >= 2.5 the total also follows voids, unvoids and corrections.",
         "nowo-tech/tiptap-editor-bundle": "Optional rich-text description editor (TiptapEditorType).",
         "nowo-tech/tag-input-bundle": "Optional Tagify tags field (TagType).",
         "symfony/html-sanitizer": "Since 1.23: sanitizes HTML from task providers before it is stored as Markdown.",

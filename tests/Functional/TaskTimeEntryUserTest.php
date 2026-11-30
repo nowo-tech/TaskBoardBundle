@@ -91,7 +91,7 @@ final class TaskTimeEntryUserTest extends FunctionalTestCase
         self::assertSame('bob@example.com', $this->em->find(TaskTimeEntry::class, $entry->getId())?->getUserName());
     }
 
-    public function testOnlyItsAuthorOrABoardManagerRemovesAnEntry(): void
+    public function testOnlyItsAuthorOrABoardManagerVoidsAnEntry(): void
     {
         $managers   = [$this->owner->getEmail()];
         $dispatcher = self::getContainer()->get('event_dispatcher');
@@ -122,11 +122,11 @@ final class TaskTimeEntryUserTest extends FunctionalTestCase
         $third  = $this->timeLogger()->log($task, $author, 30, new DateTimeImmutable('2026-11-01'));
         $taskId = $task->getId();
 
-        // Another editor: no button, and refused.
+        // Another editor: no button, and refused. Since 3.9.0 entries are voided (owner D-20261129-21), never removed.
         $this->login($editor);
         $crawler = $this->client->request('GET', self::BASE . 'task/' . $taskId);
         self::assertResponseIsSuccessful();
-        self::assertCount(0, $crawler->filter('.nowo-task-time-entries__remove'));
+        self::assertCount(0, $crawler->filter('.nowo-task-time-entries__void'));
         $this->client->catchExceptions(true);
         $this->remove($taskId, $first->getId());
         self::assertResponseStatusCodeSame(403);
@@ -134,15 +134,15 @@ final class TaskTimeEntryUserTest extends FunctionalTestCase
         // The author; a manager.
         $this->login($author);
         $crawler = $this->client->request('GET', self::BASE . 'task/' . $taskId);
-        self::assertCount(3, $crawler->filter('.nowo-task-time-entries__remove'));
+        self::assertCount(3, $crawler->filter('.nowo-task-time-entries__void'));
         $this->remove($taskId, $first->getId());
         self::assertResponseRedirects();
         $this->login($this->owner);
         $this->remove($taskId, $second->getId());
         self::assertResponseRedirects();
-        self::assertNull($this->em->find(TaskTimeEntry::class, $first->getId()));
+        self::assertTrue($this->em->find(TaskTimeEntry::class, $first->getId())?->isVoided());
 
-        // The author is gone: a manager only.
+        // The author is gone: the entry never changes any more (as its billable flag).
         $this->em->clear();
         $entry = $this->em->find(TaskTimeEntry::class, $third->getId());
         self::assertInstanceOf(TaskTimeEntry::class, $entry);
@@ -153,12 +153,13 @@ final class TaskTimeEntryUserTest extends FunctionalTestCase
         self::assertResponseStatusCodeSame(403);
         $this->login($this->owner);
         $this->remove($taskId, $third->getId());
-        self::assertResponseRedirects();
+        self::assertResponseStatusCodeSame(403);
     }
 
+    /** Since 3.9.0: voids the entry (was: removed it). */
     private function remove(string $taskId, string $entryId): void
     {
-        $this->client->request('POST', self::BASE . 'task/' . $taskId . '/time/' . $entryId . '/remove', ['_token' => PredictableCsrfTokenManager::value('task_board_task_time_remove')]);
+        $this->client->request('POST', self::BASE . 'task/' . $taskId . '/time/' . $entryId . '/void', ['task_time_void' => ['reason' => 'Not mine', '_token' => PredictableCsrfTokenManager::value('task_time_void')]]);
     }
 
     private function refreshUsers(): void

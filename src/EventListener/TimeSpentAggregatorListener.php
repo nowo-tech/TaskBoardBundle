@@ -4,11 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\TaskBoardBundle\EventListener;
 
-use Doctrine\ORM\EntityManagerInterface;
-use Doctrine\Persistence\ManagerRegistry;
-use Nowo\TaskBoardBundle\Doctrine\ManagerOf;
-use Nowo\TaskBoardBundle\Entity\Task;
-use Nowo\TaskBoardBundle\Repository\TaskRepositoryInterface;
+use Nowo\TaskBoardBundle\Service\TaskTimeTrackTotals;
 use Nowo\TimeTrackBundle\Entity\TimeEntry;
 use Nowo\TimeTrackBundle\Event\TimeEntryCreatedEvent;
 use Nowo\TimeTrackBundle\Event\TimerStopEvent;
@@ -26,13 +22,16 @@ use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
  * TimeTrack dispatches each entry through exactly one of the two events (a timer stop never creates a manual entry and
  * `POST entries` / an accepted calendar suggestion never stops a timer), so no entry is counted twice. Entries whose task
  * is not a TaskBoard task are ignored.
+ *
+ * Since 3.9.0 (REQ-RUNTIME-003) the total moves through {@see TaskTimeTrackTotals}: one atomic UPDATE under the task's
+ * lock (was a refresh and a save from PHP, which could lose a concurrent update) and the entry's ledger row, so a
+ * repeated event adds nothing and a later void, unvoid or correction moves the total by the difference.
  */
 #[AsEventListener(event: TimeTrackEvents::TIMER_STOP)]
 final readonly class TimeSpentAggregatorListener
 {
     public function __construct(
-        private TaskRepositoryInterface $taskRepository,
-        private ?ManagerRegistry $managerRegistry = null,
+        private TaskTimeTrackTotals $totals,
     ) {
     }
 
@@ -50,32 +49,11 @@ final readonly class TimeSpentAggregatorListener
     private function addEntry(TimeEntry $entry): void
     {
         $seconds = $entry->getDurationSeconds();
-        if ($seconds <= 0) {
-            return;
-        }
-        $task = $this->taskRepository->findById($entry->getTaskId());
-        if (!$task instanceof Task) {
+        if ($seconds <= 0 || $entry->getTaskId() === '') {
             return;
         }
 
-        $this->refreshBeforeMutating($task);
-
-        $task->addTimeSeconds($seconds);
-        $this->taskRepository->save($task);
-    }
-
-    /**
-     * Under a long-running worker the task may still be in the identity map from an earlier
-     * request; reloading avoids overwriting a concurrent total_time_seconds update.
-     */
-    private function refreshBeforeMutating(Task $task): void
-    {
-        // Since 2.15.0 (audit OC-I2): the manager that holds the task, not only the one getManagerForClass() names.
-        $entityManager = ManagerOf::entity($this->managerRegistry, $task);
-        if (!$entityManager instanceof EntityManagerInterface) {
-            return;
-        }
-
-        $entityManager->refresh($task);
+        // A new entry counted nothing before.
+        $this->totals->follow($entry->getId(), $entry->getTaskId(), $seconds, newEntry: true);
     }
 }

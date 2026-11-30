@@ -11,6 +11,8 @@ parameters:
         - tests/phpstan-stubs/App/Entity/User.php
         - tests/phpstan-stubs/Nowo/TiptapEditorBundle/Form/TiptapEditorType.php
         - tests/phpstan-stubs/Nowo/TagInputBundle/Form/TagType.php
+        # Since 3.9.0 (require-dev TimeTrack ^2.5): TimeTrack 1.x's scope port, still served to 1.23+ hosts.
+        - tests/phpstan-stubs/Nowo/TimeTrackBundle/Timesheet/TimesheetScopeProviderInterface.php
     ignoreErrors: []
     reportUnmatchedIgnoredErrors: false
     treatPhpDocTypesAsCertain: false

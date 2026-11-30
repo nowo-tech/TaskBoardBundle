@@ -53,7 +53,7 @@ See [Installation](docs/INSTALLATION.md).
 
 ## Demo
 
-The bundle ships its own FrankenPHP demo (`demo/symfony8`, Symfony 8.1, MySQL, UiKit shell). The demo signs you in
+The bundle ships its own FrankenPHP demo (`demo/symfony8`, Symfony 8.2, MySQL, UiKit shell). The demo signs you in
 automatically as `demo@example.com`.
 
 ```bash

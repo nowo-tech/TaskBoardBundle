@@ -138,6 +138,23 @@ final class ApiFilesAndTimeTest extends ApiTestCase
         $this->assertRefused(403, 'PLAN_001');
     }
 
+    /** Since 3.9.0: a host time store without the void capability refuses void and unvoid; the reason is checked first. */
+    public function testAStoreWithoutTheVoidCapabilityRefusesIt(): void
+    {
+        foreach (['void', 'unvoid'] as $action) {
+            $this->send('POST', '/api/tasks/v2/team/team-1/time_entries/entry-1/' . $action, ['reason' => 'Wrong task']);
+            $this->assertRefused(403, 'TIME_003');
+        }
+        $this->send('POST', '/api/tasks/v2/team/team-1/time_entries/entry-1/void', []);
+        $this->assertRefused(400, 'INPUT_002');
+        $this->send('POST', '/api/tasks/v2/team/team-9/time_entries/entry-1/void', ['reason' => 'Wrong task']);
+        $this->assertRefused(404, 'ACCESS_001');
+
+        ApiTestHost::$planAllows = false;
+        $this->send('POST', '/api/tasks/v2/team/team-1/time_entries/entry-1/void', ['reason' => 'Wrong task']);
+        $this->assertRefused(403, 'PLAN_001');
+    }
+
     public function testTimeWithoutATaskIsReplayedForAnyWhere(): void
     {
         $this->issueToken(where: TaskApiWhere::limitedTo([], [$this->roadmap->getId()]));
@@ -186,7 +203,7 @@ final class ApiFilesAndTimeTest extends ApiTestCase
             $this->issueToken($level);
             foreach (['entry-1', 'nothing'] as $entry) {
                 $this->send('DELETE', '/api/tasks/v2/team/team-1/time_entries/' . $entry);
-                $this->assertRefused(403, 'TIME_002');
+                $this->assertRefused(410, 'TIME_002');
             }
         }
     }

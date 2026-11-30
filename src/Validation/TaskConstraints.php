@@ -6,6 +6,7 @@ namespace Nowo\TaskBoardBundle\Validation;
 
 use DateTimeInterface;
 use Nowo\TaskBoardBundle\Entity\TaskComment;
+use Nowo\TaskBoardBundle\Entity\TaskTimeEntry;
 use Nowo\TaskBoardBundle\Support\BoardIcon;
 use Nowo\TaskBoardBundle\Support\ColumnIcon;
 use Symfony\Component\Validator\Constraint;
@@ -150,6 +151,16 @@ final class TaskConstraints
     public static function timeNote(): array
     {
         return [new Length(max: self::NOTE_MAX)];
+    }
+
+    /**
+     * Since 3.9.0 (owner D-20261129-21): the required reason of a void or unvoid of a manual time entry.
+     *
+     * @return list<Constraint>
+     */
+    public static function timeVoidReason(): array
+    {
+        return [new NotBlank(normalizer: 'trim'), new Length(max: TaskTimeEntry::VOID_REASON_MAX)];
     }
 
     /** @return list<Constraint> */

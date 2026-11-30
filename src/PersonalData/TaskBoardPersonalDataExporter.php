@@ -116,7 +116,7 @@ final readonly class TaskBoardPersonalDataExporter implements TaskBoardPersonalD
                 ...array_map(static fn (array $row): array => ['type' => 'comment'] + $row, $this->rows(TaskComment::class, 'updatedBy', $user, ['x.id AS id', 'IDENTITY(x.task) AS task_id', 'x.channel AS channel', 'x.editedAt AS updated_at'])),
             ],
             'custom_field_values' => $this->customFieldValues($user),
-            'time_entries'        => $this->rows(TaskTimeEntry::class, 'user', $user, ['x.id AS id', 'IDENTITY(x.task) AS task_id', 'x.boardIdSnapshot AS board_id', 'x.minutes AS minutes', 'x.loggedAt AS logged_at', 'x.billable AS billable']),
+            'time_entries'        => $this->rows(TaskTimeEntry::class, 'user', $user, ['x.id AS id', 'IDENTITY(x.task) AS task_id', 'x.boardIdSnapshot AS board_id', 'x.minutes AS minutes', 'x.loggedAt AS logged_at', 'x.billable AS billable', 'x.voidedAt AS voided_at', 'x.voidReason AS void_reason']),
             'questions'           => $this->questions ? $this->questionRows($user, $id) : [],
             'recurrence'          => $this->recurrence ? $this->rows(TaskRecurrence::class, 'author', $user, ['x.id AS id', 'IDENTITY(x.board) AS board_id', 'IDENTITY(x.latestTask) AS latest_task_id', 'x.status AS status', 'x.createdAt AS created_at']) : [],
             'import_plans'        => $this->importPlans ? $this->plans($id) : [],

@@ -138,7 +138,9 @@ Each route has `path` and `name`. Optional `route_prefix` is prepended to every 
 | `routes.task_import` (1.18, POST) | `/tools/task-board/task/{taskId}/import` | `nowo_task_board_task_import` |
 | `routes.task_dependency_remove` (1.15) | `/tools/task-board/task/{taskId}/dependency/{dependencyId}/remove` | `nowo_task_board_task_dependency_remove` |
 | `routes.task_time` (1.15) | `/tools/task-board/task/{taskId}/time` | `nowo_task_board_task_time` |
-| `routes.task_time_remove` (1.15) | `/tools/task-board/task/{taskId}/time/{entryId}/remove` | `nowo_task_board_task_time_remove` |
+| `routes.task_time_remove` (1.15; since 3.9.0 answers 410 Gone) | `/tools/task-board/task/{taskId}/time/{entryId}/remove` | `nowo_task_board_task_time_remove` |
+| `routes.task_time_void` (3.9.0, GET dialog + POST) | `/tools/task-board/task/{taskId}/time/{entryId}/void` | `nowo_task_board_task_time_void` |
+| `routes.task_time_unvoid` (3.9.0, GET dialog + POST) | `/tools/task-board/task/{taskId}/time/{entryId}/unvoid` | `nowo_task_board_task_time_unvoid` |
 
 Renaming a route (`routes.<key>.name`) is fully supported: the bundle templates never hard-code route names, they resolve them with the Twig function `nowo_task_board_route('<key>')` (e.g. `path(nowo_task_board_route('board'), {boardId: board.id})`). Use the same function in overridden templates.
 

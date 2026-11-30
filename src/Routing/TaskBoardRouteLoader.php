@@ -130,6 +130,9 @@ final class TaskBoardRouteLoader extends Loader
         'time_delete'       => TaskApiWriteController::class . '::deleteTime',
         // Since 2.12.0: the billable flag of an own entry.
         'time_update' => TaskApiWriteController::class . '::updateTime',
+        // Since 3.9.0 (owner D-20261129-21): void / unvoid of an own entry (DELETE answers 410).
+        'time_void'   => TaskApiWriteController::class . '::voidTime',
+        'time_unvoid' => TaskApiWriteController::class . '::unvoidTime',
         // Since 2.2.0 (spec 213): management. Columns are statuses, on paths of this API's own (owner, Q-O2).
         'board_create'  => TaskApiManagementController::class . '::createBoard',
         'board_update'  => TaskApiManagementController::class . '::updateBoard',
@@ -245,7 +248,10 @@ final class TaskBoardRouteLoader extends Loader
         $this->addRoute($collection, $attributes, 'task_dependency_remove', TaskBoardManageController::class . '::removeDependency');
         $this->addRoute($collection, $attributes, 'task_import', TaskBoardManageController::class . '::importIntoTask');
         $this->addRoute($collection, $attributes, 'task_time', TaskBoardManageController::class . '::logTime');
+        // Since 3.9.0 task_time_remove answers 410 Gone; void and unvoid replace it (owner D-20261129-21).
         $this->addRoute($collection, $attributes, 'task_time_remove', TaskBoardManageController::class . '::removeTimeEntry');
+        $this->addRoute($collection, $attributes, 'task_time_void', TaskBoardManageController::class . '::voidTimeEntry');
+        $this->addRoute($collection, $attributes, 'task_time_unvoid', TaskBoardManageController::class . '::unvoidTimeEntry');
         // Since 2.12.0.
         $this->addRoute($collection, $attributes, 'task_time_billable', TaskBoardManageController::class . '::setTimeEntryBillable');
         // Since 1.16.

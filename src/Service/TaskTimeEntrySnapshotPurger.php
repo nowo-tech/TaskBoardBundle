@@ -11,6 +11,7 @@ use Nowo\TaskBoardBundle\Doctrine\TaskBoardSavepoint;
 use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Entity\TaskChangeHistory;
 use Nowo\TaskBoardBundle\Entity\TaskTimeEntry;
+use Nowo\TaskBoardBundle\Support\ActorId;
 use Nowo\TaskBoardBundle\Support\ExactKey;
 use Nowo\TaskBoardBundle\Support\Text;
 use Nowo\TaskBoardBundle\Support\UserLabel;
@@ -90,6 +91,12 @@ final readonly class TaskTimeEntrySnapshotPurger
                 ->setParameter('label', $label)->setParameter('match', $match)->execute();
             $count += (int) $this->entityManager->createQuery('UPDATE ' . TaskTimeEntry::class . ' e SET e.user = NULL' . ($forgetName ? ', e.userName = NULL' : '') . ' WHERE ' . $where)
                 ->setParameter('match', $match)->execute();
+        }
+        // Since 3.9.0: the entries this person voided keep the void, without their id (and without their name on erasure).
+        $voider = ActorId::of($user);
+        if ($voider !== null) {
+            $this->entityManager->createQuery('UPDATE ' . TaskTimeEntry::class . ' e SET e.voidedById = NULL' . ($forgetName ? ', e.voidedByName = NULL' : '') . ' WHERE e.voidedById = :voider')
+                ->setParameter('voider', $voider)->execute();
         }
         if ($batches === []) {
             return 0;

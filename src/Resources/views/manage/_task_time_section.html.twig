@@ -4,7 +4,9 @@
     on track / over / under), the subtasks' sum beside the task's own, the manual time entries and a "Log time" dialog
     for the editors. Variables: task, deviation, subtaskDeviation (null without subtasks), canEditTask, timeLogging
     (false: no time logger), timeEntryRemoveForm, taskRouteExtra; since 2.12.0 billableTimeEntryIds and
-    timeEntryBillableForm (the billable switch of each entry).
+    timeEntryBillableForm (the billable switch of each entry). Since 3.9.0 (owner D-20261129-21) entries are voided, never
+    removed: voidableTimeEntryIds (Void / Restore, each a dialog asking the reason); a voided entry stays listed, marked
+    "Voided" with who, when and why, and counts in no total. removableTimeEntryIds is always empty.
 #}
 {% set deviation = deviation|default(nowo_task_board_deviation(task)) %}
 {#- Since 2.31.0 the page gets timeLogging (the time logger is wired) and the Log time dialog loads on demand (since 3.0.0
@@ -83,9 +85,13 @@
 
     <ul class="nowo-task-rows nowo-task-time-entries" aria-labelledby="nowo-task-time-title-{{ task.id }}">
         {% for entry in task.timeEntries %}
-            <li class="nowo-task-rows__item nowo-task-time-entries__item" data-time-entry-id="{{ entry.id }}">
+            <li class="nowo-task-rows__item nowo-task-time-entries__item{{ entry.voided ? ' nowo-task-time-entries__item--voided' : '' }}" data-time-entry-id="{{ entry.id }}"{% if entry.voided %} data-voided="1"{% endif %}>
                 <time datetime="{{ entry.loggedAt|date('Y-m-d') }}" class="nowo-task-time-entries__date">{{ entry.loggedAt|date('Y-m-d') }}</time>
-                <strong class="nowo-task-time-entries__minutes">{{ entry.minutes|nowo_task_board_duration }}</strong>
+                {% if entry.voided %}
+                    <s class="nowo-task-time-entries__minutes" aria-describedby="nowo-task-time-voided-{{ entry.id }}">{{ entry.minutes|nowo_task_board_duration }}</s>
+                {% else %}
+                    <strong class="nowo-task-time-entries__minutes">{{ entry.minutes|nowo_task_board_duration }}</strong>
+                {% endif %}
                 {# Since 1.27.0: the account may be gone; the entry keeps the name it was logged with, until it is forgotten. #}
                 <span class="nowo-task-time-entries__user">{% if entry.user %}{{ memberUi.member_label(entry.user)|trim }}{% else %}{{ entry.userName|default('task_board.time.former_user'|trans({}, 'NowoTaskBoardBundle')) }}{% endif %}</span>
                 {% if entry.description %}<span class="nowo-task-time-entries__note">{{ entry.description }}</span>{% endif %}
@@ -104,16 +110,16 @@
                         aria-pressed="{{ entry.billable ? 'true' : 'false' }}"
                     >{{ (entry.billable ? 'task_board.time.mark_not_billable' : 'task_board.time.mark_billable')|trans({}, 'NowoTaskBoardBundle') }}</button>
                 {% endif %}
-                {% if _canEdit and entry.id in removableTimeEntryIds|default([]) %}
-                    <button
-                        type="submit"
-                        form="nowo-task-time-remove-form"
-                        formaction="{{ path(nowo_task_board_route('task_time_remove'), {taskId: task.id, entryId: entry.id}|merge(taskRouteExtra|default({}))) }}"
-                        class="{{ nowo_ui_class('btn_sm', 'NowoTaskBoardBundle') }} {{ nowo_ui_class('btn_secondary', 'NowoTaskBoardBundle') }} nowo-task-time-entries__remove"
-                        title="{{ 'task_board.time.remove'|trans({}, 'NowoTaskBoardBundle') }}"
-                    >
-                        {{ include('@NowoTaskBoardBundle/manage/_icon.html.twig', {name: 'trash'}) }}<span class="nowo-task-sr-only">{{ 'task_board.time.remove'|trans({}, 'NowoTaskBoardBundle') }}</span>
-                    </button>
+                {# Since 3.9.0: a voided entry says so — who, when and why; it counts in no total. #}
+                {% if entry.voided %}
+                    <span class="{{ nowo_ui_class('badge_warning', 'NowoTaskBoardBundle') }} nowo-task-badge nowo-task-time-entries__voided" id="nowo-task-time-voided-{{ entry.id }}">{{ 'task_board.time.voided'|trans({}, 'NowoTaskBoardBundle') }}</span>
+                    <span class="nowo-task-time-entries__void-detail">{{ 'task_board.time.voided_detail'|trans({'%name%': entry.voidedByName|default('task_board.time.former_user'|trans({}, 'NowoTaskBoardBundle')), '%date%': entry.voidedAt|date('Y-m-d H:i'), '%reason%': entry.voidReason}, 'NowoTaskBoardBundle') }}</span>
+                {% endif %}
+                {% if _canEdit and entry.id in voidableTimeEntryIds|default([]) %}
+                    {% set _voidRoute = entry.voided ? 'task_time_unvoid' : 'task_time_void' %}
+                    {% set _voidLabel = (entry.voided ? 'task_board.time.unvoid' : 'task_board.time.void')|trans({}, 'NowoTaskBoardBundle') %}
+                    {% set _voidSrc = path(nowo_task_board_route(_voidRoute), {taskId: task.id, entryId: entry.id}|merge(taskRouteExtra|default({}))) %}
+                    <a href="{{ _voidSrc }}" class="{{ nowo_ui_class('btn_sm', 'NowoTaskBoardBundle') }} {{ nowo_ui_class('btn_secondary', 'NowoTaskBoardBundle') }} nowo-task-time-entries__{{ entry.voided ? 'unvoid' : 'void' }}" data-testid="nowo-task-time-{{ entry.voided ? 'unvoid' : 'void' }}" {{ nowo_ui_html_attrs(nowo_ui_remote_form_opener(taskDialogId|default('nowo-task-board-task-dialog-' ~ task.id), _voidLabel, false, _voidSrc)|merge({'aria-haspopup': 'dialog'})) }}>{{ _voidLabel }}</a>
                 {% endif %}
             </li>
         {% else %}
@@ -122,14 +128,6 @@
     </ul>
 
     {% if _canEdit %}
-        {# REQ-TWIG-005: CSRF-only form; each remove button sets its own formaction. #}
-        {{ form_start(timeEntryRemoveForm, {action: '#', attr: {id: 'nowo-task-time-remove-form', hidden: 'hidden'}}) }}
-            {% for child in timeEntryRemoveForm %}
-                {% if not child.rendered %}
-                    {{ form_row(child) }}
-                {% endif %}
-            {% endfor %}
-        {{ form_end(timeEntryRemoveForm) }}
         {% if timeEntryBillableForm is defined and timeEntryBillableForm %}
             {# Since 2.12.0 (REQ-TWIG-005): CSRF-only form; each switch button sets its own formaction and value. #}
             {{ form_start(timeEntryBillableForm, {action: '#', attr: {id: 'nowo-task-time-billable-form', hidden: 'hidden'}}) }}

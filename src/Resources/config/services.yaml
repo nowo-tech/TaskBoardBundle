@@ -226,6 +226,12 @@ services:
         arguments:
             $eventDispatcher: '@Nowo\TaskBoardBundle\Service\TaskEventDeferral'
 
+    # Since 3.9.0 (owner D-20261129-21): void / unvoid of manual time entries (the extension sets the entity manager).
+    Nowo\TaskBoardBundle\Service\TaskTimeVoidService:
+        public: true
+        arguments:
+            $eventDispatcher: '@Nowo\TaskBoardBundle\Service\TaskEventDeferral'
+
     # Since 2.12.0: ports of the billable default and the period lock of manual entries. With TimeTrackBundle the extension
     # points them at its bridges; a host alias of its own wins over both.
     Nowo\TaskBoardBundle\Service\TaskTimeBillableDefaultProviderInterface:

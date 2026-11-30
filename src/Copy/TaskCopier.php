@@ -123,7 +123,7 @@ final readonly class TaskCopier
             $tracked += $task->getTotalTimeSeconds();
             foreach ($task->getTimeEntries() as $entry) {
                 ++$timeEntries;
-                $tracked += 60 * $entry->getMinutes();
+                $tracked += 60 * $entry->getCountedMinutes();
             }
             $dependencies += $task->getOutgoingDependencies()->count() + $task->getIncomingDependencies()->count();
             $links += $task->getLinks()->count();

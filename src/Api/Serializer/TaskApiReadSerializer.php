@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\TaskBoardBundle\Api\Serializer;
 
+use DateTimeImmutable;
 use DateTimeInterface;
 use Nowo\TaskBoardBundle\Api\Value\TaskApiSpace;
 use Nowo\TaskBoardBundle\Api\Value\TaskApiTaskPage;
@@ -311,6 +312,10 @@ final class TaskApiReadSerializer
             'end'         => (string) ((int) $this->ms($entry->start) + $entry->durationSeconds * 1000),
             'duration'    => (string) ($entry->durationSeconds * 1000),
             'description' => (string) $entry->description,
+            // Since 3.9.0 (owner D-20261129-21): a voided entry stays listed and counts in no total.
+            'voided'      => $entry->voidedAt instanceof DateTimeImmutable,
+            'voided_at'   => $entry->voidedAt instanceof DateTimeImmutable ? $this->ms($entry->voidedAt) : null,
+            'void_reason' => $entry->voidReason,
         ];
     }
 

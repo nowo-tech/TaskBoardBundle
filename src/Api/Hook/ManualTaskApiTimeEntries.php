@@ -17,9 +17,11 @@ use Nowo\TaskBoardBundle\Api\Value\TaskApiTimeQuery;
 use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Entity\TaskTimeEntry;
 use Nowo\TaskBoardBundle\Exception\TaskTimeBillableRefusedException;
+use Nowo\TaskBoardBundle\Exception\TaskTimeVoidRefusedException;
 use Nowo\TaskBoardBundle\Port\Internal\TaskApiTimeEntriesInterface;
 use Nowo\TaskBoardBundle\Service\TaskTimeBillableService;
 use Nowo\TaskBoardBundle\Service\TaskTimeLogger;
+use Nowo\TaskBoardBundle\Service\TaskTimeVoidService;
 use Nowo\TaskBoardBundle\Support\ActorId;
 use Nowo\TaskBoardBundle\User\TaskBoardUsers;
 use SortDirection;
@@ -29,7 +31,7 @@ use SortDirection;
  * logs them. For a host without its own time store: `api.hooks.time_entries: Nowo\TaskBoardBundle\Api\Hook\ManualTaskApiTimeEntries`.
  * It lists the token's own person's entries on tasks the token may open, and logs on a task only.
  */
-final readonly class ManualTaskApiTimeEntries implements TaskApiTimeEntriesInterface, TaskApiTimeEntryBillableInterface
+final readonly class ManualTaskApiTimeEntries implements TaskApiTimeEntriesInterface, TaskApiTimeEntryBillableInterface, TaskApiTimeEntryVoidInterface
 {
     /** The most entries one list answers. */
     public const LIMIT = 500;
@@ -43,6 +45,8 @@ final readonly class ManualTaskApiTimeEntries implements TaskApiTimeEntriesInter
         private TaskTimeBillableService $billable,
         // Since 2.15.0 (database.user_reference).
         private ?TaskBoardUsers $userReferences = null,
+        // Since 3.9.0 (owner D-20261129-21): the audited void / unvoid (none: both routes answer 403 TIME_003).
+        private ?TaskTimeVoidService $voids = null,
     ) {
     }
 
@@ -114,9 +118,49 @@ final readonly class ManualTaskApiTimeEntries implements TaskApiTimeEntriesInter
         return $this->entry($entry, $this->users->apiId($principal->user));
     }
 
+    /**
+     * Since 3.9.0 (owner D-20261129-21): voids one of the token's own entries, on a task it reaches and may work on, through
+     * {@see TaskTimeVoidService} (recorded in the task's history, post-commit event, no locked period).
+     */
+    public function void(TaskApiPrincipal $principal, string $entryId, string $reason): TaskApiTimeEntry
+    {
+        return $this->changeVoid($principal, $entryId, $reason, true);
+    }
+
+    /** Since 3.9.0: a voided own entry counts again (same rules as {@see self::void()}). */
+    public function unvoid(TaskApiPrincipal $principal, string $entryId, string $reason): TaskApiTimeEntry
+    {
+        return $this->changeVoid($principal, $entryId, $reason, false);
+    }
+
+    private function changeVoid(TaskApiPrincipal $principal, string $entryId, string $reason, bool $void): TaskApiTimeEntry
+    {
+        if (!$this->voids instanceof TaskTimeVoidService) {
+            throw new TaskApiRefusal(403, 'TIME_003', 'Time entries cannot be changed through this store');
+        }
+        $own  = $this->entityManager->getRepository(TaskTimeEntry::class)->findOneBy(['id' => $entryId, 'user' => $principal->user]);
+        $own  = $own instanceof TaskTimeEntry && !$this->exactOwnerMismatch($own, $principal) ? $own : null;
+        $task = $own instanceof TaskTimeEntry ? $own->getTask() : null;
+        if (!$task instanceof Task) {
+            throw TaskApiRefusal::notFound();
+        }
+        $task = $this->guard->task($principal, $task->getId(), TaskApiCapability::WorkOnTask);
+
+        try {
+            // @igor-ignore - Delegates to the bundle's void service (Doctrine); this store keeps nothing.
+            $entry = $void ? $this->voids->void($task, $entryId, $principal->user, $reason) : $this->voids->unvoid($task, $entryId, $principal->user, $reason);
+        } catch (TaskTimeVoidRefusedException $e) {
+            // The entry is the token's own and on this task: the edit right, the period lock or the reason can refuse it.
+            // The reason was checked by the operation (400 INPUT_002) before this store is asked.
+            throw $e->errorCode === TaskTimeVoidRefusedException::PERIOD_LOCKED ? new TaskApiRefusal(409, 'TIME_004', 'This time entry can no longer change') : TaskApiRefusal::permissionRefused();
+        }
+
+        return $this->entry($entry, $this->users->apiId($principal->user));
+    }
+
     private function entry(TaskTimeEntry $entry, string $apiId): TaskApiTimeEntry
     {
-        return new TaskApiTimeEntry($entry->getId(), $apiId, $entry->getLoggedAt(), $entry->getMinutes() * 60, $entry->getTask()?->getId(), $entry->getDescription(), $entry->getBillable());
+        return new TaskApiTimeEntry($entry->getId(), $apiId, $entry->getLoggedAt(), $entry->getMinutes() * 60, $entry->getTask()?->getId(), $entry->getDescription(), $entry->getBillable(), $entry->getVoidedAt(), $entry->getVoidReason());
     }
 
     /** Since 2.15.0: a user as a DQL parameter (the object for a relation, its id with user_reference: id). */

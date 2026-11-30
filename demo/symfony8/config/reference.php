@@ -1455,6 +1455,14 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *             path?: scalar|Param|null, // Default: "/tools/task-board/task/{taskId}/time/{entryId}/remove"
  *             name?: scalar|Param|null, // Default: "nowo_task_board_task_time_remove"
  *         },
+ *         task_time_void?: array{
+ *             path?: scalar|Param|null, // Default: "/tools/task-board/task/{taskId}/time/{entryId}/void"
+ *             name?: scalar|Param|null, // Default: "nowo_task_board_task_time_void"
+ *         },
+ *         task_time_unvoid?: array{
+ *             path?: scalar|Param|null, // Default: "/tools/task-board/task/{taskId}/time/{entryId}/unvoid"
+ *             name?: scalar|Param|null, // Default: "nowo_task_board_task_time_unvoid"
+ *         },
  *         task_time_billable?: array{
  *             path?: scalar|Param|null, // Default: "/tools/task-board/task/{taskId}/time/{entryId}/billable"
  *             name?: scalar|Param|null, // Default: "nowo_task_board_task_time_billable"

@@ -25,6 +25,9 @@ interface TaskTimeLoggerInterface
     /**
      * Removes a manual entry of the task; false when the task has none with that id. Since 1.23.2 the entry is deleted
      * explicitly (no orphan removal on the task any more: deleting a task keeps its time).
+     *
+     * @deprecated since 3.9.0 (owner D-20261129-21: tracked time is voided, never deleted): use
+     *             {@see TaskTimeVoidService::void()}; no bundle route or API calls it, removed in 4.0
      */
     public function remove(Task $task, string $entryId, object $user): bool;
 }

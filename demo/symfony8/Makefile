@@ -11,7 +11,7 @@ SERVICE_PHP = php
 .PHONY: help ensure-env up down composer-install build install database database-empty shell test update-bundle fixtures verify release-check test-e2e demo-screenshots
 
 help:
-	@echo "TaskBoard Bundle — Symfony 8.1 Demo"
+	@echo "TaskBoard Bundle — Symfony 8.2 Demo"
 	@echo ""
 	@echo "  up             Start demo (FrankenPHP, port from .env)"
 	@echo "  down           Stop containers"

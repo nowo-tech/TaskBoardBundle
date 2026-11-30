@@ -10,6 +10,10 @@
         <field name="taskExternalId" type="string" column="task_external_id" length="128" nullable="true"/>
         <field name="userName" type="string" column="user_name" length="180" nullable="true"/>
         <field name="billable" type="boolean" nullable="true"/>
+        <field name="voidedAt" type="datetime_immutable" column="voided_at" nullable="true"/>
+        <field name="voidedById" type="string" column="voided_by_id" length="64" nullable="true"/>
+        <field name="voidedByName" type="string" column="voided_by_name" length="180" nullable="true"/>
+        <field name="voidReason" type="string" column="void_reason" length="500" nullable="true"/>
         <field name="minutes" type="integer"/>
         <field name="loggedAt" type="datetime_immutable" column="logged_at"/>
         <field name="description" type="string" length="512" nullable="true"/>

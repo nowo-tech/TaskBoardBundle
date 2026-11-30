@@ -8,6 +8,7 @@ use LogicException;
 use Nowo\TaskBoardBundle\Api\Hook\TaskApiAttachmentStoreInterface;
 use Nowo\TaskBoardBundle\Api\Hook\TaskApiRequestAuthenticatorInterface;
 use Nowo\TaskBoardBundle\Api\Hook\TaskApiTimeEntryBillableInterface;
+use Nowo\TaskBoardBundle\Api\Hook\TaskApiTimeEntryVoidInterface;
 use Nowo\TaskBoardBundle\Api\Hook\TaskApiTimeStoreInterface;
 use Nowo\TaskBoardBundle\Assignee\TaskAssigneePolicyInterface;
 use Nowo\TaskBoardBundle\Comment\TaskCommentCauseTextInterface;
@@ -164,12 +165,15 @@ final class Ports
     }
 
     /**
-     * A twin that also implements {@see TaskApiTimeEntryBillableInterface} keeps `PUT .../time_entries/{timer_id}`.
+     * A twin that also implements {@see TaskApiTimeEntryBillableInterface} keeps `PUT .../time_entries/{timer_id}`; since
+     * 3.9.0 one that implements {@see TaskApiTimeEntryVoidInterface} keeps the void and unvoid routes.
      */
     public static function apiTimeEntries(object $service): TaskApiTimeEntriesInterface
     {
         return match (true) {
-            $service instanceof TaskApiTimeEntriesInterface && self::isOwn($service::class)                        => $service,
+            $service instanceof TaskApiTimeEntriesInterface && self::isOwn($service::class) => $service,
+            // Since 3.9.0: a twin that can void entries keeps POST .../time_entries/{timer_id}/void and /unvoid.
+            $service instanceof TaskApiTimeStoreInterface && $service instanceof TaskApiTimeEntryVoidInterface     => new TaskApiVoidableTimeStoreGate($service),
             $service instanceof TaskApiTimeStoreInterface && $service instanceof TaskApiTimeEntryBillableInterface => new TaskApiBillableTimeStoreGate($service),
             $service instanceof TaskApiTimeStoreInterface                                                          => new TaskApiTimeStoreGate($service),
             default                                                                                                => throw self::neither($service, TaskApiTimeStoreInterface::class),

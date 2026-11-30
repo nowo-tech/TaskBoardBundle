@@ -21,6 +21,8 @@ and which tests prove it on which databases. Worker mode (kernel not reset) is c
 - [The application's entity manager](#the-applications-entity-manager)
 - [Residual risks](#residual-risks)
 - [Tests](#tests)
+- [Voided time entries (3.9)](#voided-time-entries-39)
+- [Task totals from TimeTrack (3.9)](#task-totals-from-timetrack-39)
 
 ## Databases tested
 
@@ -203,6 +205,9 @@ Accepted. None of them leaks data or bypasses a permission.
 - **Stale run lock.** A run that stops without releasing its lock blocks the board's sync for up to 10 minutes; a run
   that lives longer without a heartbeat can be overtaken by a second one (pages stay idempotent: items are keyed by
   connection and external id).
+- **TimeTrack removals carry sums, not entries (3.9).** `TIME_ENTRIES_REMOVED` subtracts per-task sums without the
+  ledger, so the removed entries keep their ledger rows. They move nothing unless TimeTrack later reuses the same entry
+  id for a new entry on the same task (it does not: imported entries get new ids).
 
 ## Tests
 
@@ -311,3 +316,37 @@ caller's commit, which may still roll back; audit ZCS-I8). A failure rolls back 
 and rethrows. The erasure path (`forget()`, inside `detachUser()`) keeps its caller's transaction. Test:
 `ForgetPersonTest::testTheCounterIsReadUnderTheLockAndAPersonForgottenMeanwhileIsLeftAlone`.
 
+## Voided time entries (3.9)
+
+`TaskTimeVoidService::void()` / `unvoid()` (task page, Task API, host callers), owner D-20261129-21:
+
+- **Check, then write on the row.** The reason, the entry, its person and the right (`canEditTimeEntry()`) are checked
+  before the transaction. Inside one transaction of the bundle's manager (a savepoint inside a host's) the period lock is
+  asked (TimeTrack's guard reads the timesheet with a locking read), then the entry changes with **one conditional UPDATE**
+  (`… WHERE id = ? AND voided_at IS NULL`, or `IS NOT NULL` for an unvoid). The database decides on the current row: of
+  two concurrent voids (or a void and an unvoid) exactly one changes it, the other finds it already in that state.
+- **Idempotent.** A call that changed nothing writes no history row and dispatches no event.
+- **Events after the commit** (`TaskEventDeferral`; after the host's commit with `events.after_host_commit`).
+- Test: `TimeRaceTest::testTwoVoidsOfOneManualEntryAtOnceChangeItOnce` (two processes released together: one history
+  row), on MySQL 8.4 / 9, MariaDB 11.4 and PostgreSQL 16; `TaskTimeVoidTest` on every database.
+
+## Task totals from TimeTrack (3.9)
+
+`TaskTimeTrackTotals::follow()` (every TimeTrack listener: timer stop, created, imported, voided, unvoided, corrected):
+
+- **Lock order.** One write unit at the connection's level. The TaskBoard task rows involved (the entry's task now,
+  before, and the one its ledger row names) are locked first in ascending id (`SELECT … FOR UPDATE`), then the entry's
+  ledger row (`task_board_time_track_counts`, `SELECT … FOR UPDATE`).
+- **No read-modify-write in PHP.** Each total moves by one `UPDATE … SET total_time_seconds = total_time_seconds + ?`,
+  then a clamp at 0 on the row already locked. Before 3.9 the timer and import listeners refreshed the task and saved it
+  from PHP, which could lose a concurrent change of the total.
+- **Idempotent and ordered.** The ledger row says what the entry counts now and since when (the event's time). A change
+  moves the totals by the difference only: the same event twice moves nothing; an event older than the row is ignored.
+- **First change of an entry.** Two first changes of one entry that lock different tasks may both try to insert its
+  ledger row: one gets the unique key violation, its unit is rolled back (savepoint) and replayed once, reading the row.
+- **Lock conflicts** (deadlock, lock wait timeout, PostgreSQL `lock_timeout`) roll the unit back and throw
+  `TransientStorageFailure`; nothing was written.
+- **Loaded tasks** take the stored total after the commit without a refresh (a caller's pending changes are kept).
+- Tests: `TimeRaceTest::testConcurrentChangesOfTwoEntriesBothLand` and
+  `testTheSameVoidAppliedTwiceAtOnceMovesTheTotalOnce` (two processes, MySQL 8.4 / 9, MariaDB 11.4, PostgreSQL 16);
+  `TimeTrackTotalsFollowTest` (replays, late events, entries counted before 3.9, clamp) on every database.

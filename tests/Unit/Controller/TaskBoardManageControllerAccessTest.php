@@ -184,7 +184,8 @@ final class TaskBoardManageControllerAccessTest extends TestCase
         yield 'add dependency' => ['addDependency', ['task', 'request'], []];
         yield 'remove dependency' => ['removeDependency', ['task', 'dependency', 'request'], []];
         yield 'log time' => ['logTime', ['task', 'request'], []];
-        yield 'remove time entry' => ['removeTimeEntry', ['task', 'entry', 'request'], []];
+        yield 'void time entry' => ['voidTimeEntry', ['task', 'entry', 'request'], []];
+        yield 'unvoid time entry' => ['unvoidTimeEntry', ['task', 'entry', 'request'], []];
         yield 'comment' => ['addComment', ['task', 'request'], []];
         yield 'edit comment' => ['editComment', ['task', 'comment', 'request'], []];
         yield 'delete comment' => ['deleteComment', ['task', 'comment', 'request'], []];
@@ -1011,8 +1012,8 @@ final class TaskBoardManageControllerAccessTest extends TestCase
             }
         }
 
-        $this->expectException(AccessDeniedException::class);
-        $this->controller($this->owner, realFormFactory: $this->realFormFactory(false), csrfValid: false)->removeTimeEntry($this->task->getId(), 'x', Request::create('/', 'POST', ['_token' => 'bad']));
+        // Since 3.9.0 the remove route answers 410 Gone before anything else (no CSRF check, nothing read).
+        self::assertSame(410, $this->controller($this->owner)->removeTimeEntry()->getStatusCode());
     }
 
     public function testARefusedTaskSaysWhyInAFlash(): void
@@ -1147,16 +1148,9 @@ final class TaskBoardManageControllerAccessTest extends TestCase
 
         $this->controller($this->owner)->logTime($this->task->getId(), Request::create('/', 'POST'));
 
-        $entry = $this->task->getTimeEntries()->first();
-        self::assertNotFalse($entry);
-        $request = Request::create('/', 'POST', ['_token' => 'ok']);
-        $this->controller($this->owner, realFormFactory: $this->realFormFactory(), currentRequest: $request)->removeTimeEntry($this->task->getId(), $entry->getId(), $request);
-        self::assertSame(['task_board.flash.time_removed'], $request->getSession()->getFlashBag()->get('success'));
-        self::assertSame(0, $this->task->getLoggedMinutes());
-
-        $request = Request::create('/', 'POST', ['_token' => 'ok']);
-        $this->controller($this->owner, realFormFactory: $this->realFormFactory(), currentRequest: $request)->removeTimeEntry($this->task->getId(), 'missing', $request);
-        self::assertSame([], $request->getSession()->getFlashBag()->all());
+        // Since 3.9.0 (owner D-20261129-21) nothing is removed: the route answers 410 Gone and the time stays.
+        self::assertSame(410, $this->controller($this->owner)->removeTimeEntry()->getStatusCode());
+        self::assertSame(45, $this->task->getLoggedMinutes());
     }
 
     public function testTaskViewPassesTheDependencyAndTimeFormsAndTheDeviation(): void

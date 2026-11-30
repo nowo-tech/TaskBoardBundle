@@ -7,6 +7,8 @@ namespace Nowo\TaskBoardBundle\Tests\Functional\Api\App;
 use Doctrine\Bundle\DoctrineBundle\DependencyInjection\Configuration as DoctrineConfiguration;
 use Doctrine\Bundle\DoctrineBundle\DoctrineBundle;
 use Nowo\FormKitBundle\NowoFormKitBundle;
+use Nowo\TaskBoardBundle\ClientApi\Model\TaskClientPrincipal;
+use Nowo\TaskBoardBundle\ClientApi\Security\TaskClientApiListener;
 use Nowo\TaskBoardBundle\Event\TaskBoardEvents;
 use Nowo\TaskBoardBundle\Service\TaskTimeBillableDefaultProviderInterface;
 use Nowo\TaskBoardBundle\Service\TaskTimePeriodLockInterface;
@@ -206,5 +208,14 @@ final class ApiKernel extends Kernel
     private function configureRoutes(RoutingConfigurator $routes): void
     {
         $routes->import('.', 'nowo_task_board');
+        // Since 3.9.0 (ClientApiHostRoutesTest): host routes under the client API's prefix that declare the scope they need.
+        $routes->add('app_host_client_probe', '/api/task-board/v1/host/probe')
+            ->controller(HostClientRouteController::class)
+            ->defaults([TaskClientApiListener::ROUTE_SCOPE => TaskClientPrincipal::SCOPE_WRITE, '_format' => 'json'])
+            ->methods(['GET']);
+        $routes->add('app_host_notification_preview', '/api/task-board/v1/notifications/preview/{id}')
+            ->controller(HostClientRouteController::class)
+            ->defaults([TaskClientApiListener::ROUTE_SCOPE => TaskClientPrincipal::SCOPE_READ, '_format' => 'json'])
+            ->methods(['GET']);
     }
 }

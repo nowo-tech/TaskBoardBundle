@@ -38,6 +38,7 @@ use Nowo\TaskBoardBundle\Dto\TaskImportFormData;
 use Nowo\TaskBoardBundle\Dto\TaskLinkFormData;
 use Nowo\TaskBoardBundle\Dto\TaskMemberFormData;
 use Nowo\TaskBoardBundle\Dto\TaskTimeEntryFormData;
+use Nowo\TaskBoardBundle\Dto\TaskTimeVoidFormData;
 use Nowo\TaskBoardBundle\Dto\TaskWindow;
 use Nowo\TaskBoardBundle\Entity\BoardColumn;
 use Nowo\TaskBoardBundle\Entity\ColumnSet;
@@ -60,6 +61,7 @@ use Nowo\TaskBoardBundle\Exception\InvalidTaskScheduleException;
 use Nowo\TaskBoardBundle\Exception\TaskChangedException;
 use Nowo\TaskBoardBundle\Exception\TaskReopenRefusedException;
 use Nowo\TaskBoardBundle\Exception\TaskTimeBillableRefusedException;
+use Nowo\TaskBoardBundle\Exception\TaskTimeVoidRefusedException;
 use Nowo\TaskBoardBundle\Exception\UnassignableUserException;
 use Nowo\TaskBoardBundle\Field\TaskCustomFieldForm;
 use Nowo\TaskBoardBundle\Field\TaskCustomFieldListView;
@@ -83,6 +85,7 @@ use Nowo\TaskBoardBundle\Form\TaskPriorityFormType;
 use Nowo\TaskBoardBundle\Form\TaskScheduleFormType;
 use Nowo\TaskBoardBundle\Form\TaskTemplatePickerType;
 use Nowo\TaskBoardBundle\Form\TaskTimeEntryFormType;
+use Nowo\TaskBoardBundle\Form\TaskTimeVoidFormType;
 use Nowo\TaskBoardBundle\Gantt\WeekStartResolverInterface;
 use Nowo\TaskBoardBundle\Import\Dto\TaskImportOptions;
 use Nowo\TaskBoardBundle\Import\Dto\TaskImportResult;
@@ -125,6 +128,7 @@ use Nowo\TaskBoardBundle\Service\TaskMemberAssigner;
 use Nowo\TaskBoardBundle\Service\TaskTimeBillableDefaultProviderInterface;
 use Nowo\TaskBoardBundle\Service\TaskTimeBillableService;
 use Nowo\TaskBoardBundle\Service\TaskTimeLogger;
+use Nowo\TaskBoardBundle\Service\TaskTimeVoidService;
 use Nowo\TaskBoardBundle\Support\ColumnIcon;
 use Nowo\TaskBoardBundle\Support\TaskContentDigest;
 use Nowo\TaskBoardBundle\Support\TaskDeviation;
@@ -231,6 +235,12 @@ final class TaskBoardManageController extends AbstractController
 
     public const DIALOG_DEPENDENCY = 'dependency';
 
+    /** Since 3.9.0: the "Void time entry" dialog (the required reason). */
+    public const DIALOG_TIME_VOID = 'time_void';
+
+    /** Since 3.9.0: the "Restore time entry" dialog (the required reason). */
+    public const DIALOG_TIME_UNVOID = 'time_unvoid';
+
     private const TASK_DIALOGS = [
         self::DIALOG_MEMBERS        => ['@NowoTaskBoardBundle/manage/_task_members_modal.html.twig', 'task_board.task.members_modal_title'],
         self::DIALOG_PRIORITY       => ['@NowoTaskBoardBundle/manage/_task_priority_modal.html.twig', 'task_board.task.priority_modal_title'],
@@ -238,6 +248,8 @@ final class TaskBoardManageController extends AbstractController
         self::DIALOG_TIME           => ['@NowoTaskBoardBundle/manage/_task_time_dialog.html.twig', 'task_board.time.log'],
         self::DIALOG_LINK           => ['@NowoTaskBoardBundle/manage/_task_links_modal.html.twig', 'task_board.task.links_modal_add_title'],
         self::DIALOG_DEPENDENCY     => ['@NowoTaskBoardBundle/manage/_task_dependency_dialog.html.twig', 'task_board.dependency.add'],
+        self::DIALOG_TIME_VOID      => ['@NowoTaskBoardBundle/manage/_task_time_void_dialog.html.twig', 'task_board.time.void'],
+        self::DIALOG_TIME_UNVOID    => ['@NowoTaskBoardBundle/manage/_task_time_void_dialog.html.twig', 'task_board.time.unvoid'],
     ];
 
     /** Route variables never forwarded from the query by the default-view redirect (audit EX-L1). */
@@ -346,6 +358,8 @@ final class TaskBoardManageController extends AbstractController
         // Since 3.3.0: `web_ui.custom_fields_page` (the board's Custom fields page) and who may open it.
         private readonly bool $customFieldsPage = false,
         private readonly ?TaskBoardRestructurePolicyInterface $restructurePolicy = null,
+        // Since 3.9.0 (owner D-20261129-21): void / unvoid of manual time entries (they are never deleted).
+        private readonly ?TaskTimeVoidService $timeVoid = null,
     ) {
     }
 
@@ -2109,31 +2123,104 @@ final class TaskBoardManageController extends AbstractController
     }
 
     /**
-     * Since 1.15: removes a manual time entry of the task (POST + CSRF, edit access).
+     * Since 1.15: removed a manual time entry. Since 3.9.0 (owner D-20261129-21) tracked time is never deleted: the route
+     * stays and answers `410 Gone` (nothing is read or written); void the entry instead ({@see self::voidTimeEntry()}).
      */
     #[Route('/tools/task-board/task/{taskId}/time/{entryId}/remove', name: 'nowo_task_board_task_time_remove', methods: ['POST'])]
-    public function removeTimeEntry(string $taskId, string $entryId, Request $request): Response
+    public function removeTimeEntry(): Response
     {
-        $user = $this->requireUser();
-        $this->denyUnlessValidCsrfForm($request, $this->csrfActionForm('task_board_task_time_remove'));
-        $task   = $this->findTask($taskId, $user, true);
-        $logger = $this->timeLogger ?? throw new NotFoundHttpException('Time entries are not available.');
-        // Audit GWd-M2: the author of the entry or a manager of the board.
-        foreach ($task->getTimeEntries() as $entry) {
-            if ($entry->getId() === $entryId && !$this->resourceAccessChecker->canRemoveTimeEntry($user, $entry, $task)) {
-                $this->logRefused('time_entry_not_own');
+        return new Response('Time entries are no longer deleted: void them instead.', Response::HTTP_GONE, ['Content-Type' => 'text/plain; charset=UTF-8', 'Cache-Control' => 'no-store']);
+    }
 
-                throw $this->createAccessDeniedException('Only its author or a board manager may remove a time entry.');
+    /**
+     * Since 3.9.0 (owner D-20261129-21): voids a manual time entry of the task — it stays listed, marked voided, and counts
+     * in no total. GET answers the dialog with the reason field (on demand); POST + CSRF writes it. Its author or a board
+     * manager, never in a locked period ({@see TaskTimeVoidService}).
+     */
+    #[Route('/tools/task-board/task/{taskId}/time/{entryId}/void', name: 'nowo_task_board_task_time_void', methods: ['GET', 'POST'])]
+    public function voidTimeEntry(string $taskId, string $entryId, Request $request): Response
+    {
+        return $this->changeTimeEntryVoid($taskId, $entryId, $request, true);
+    }
+
+    /**
+     * Since 3.9.0: a voided manual time entry counts again (GET: the dialog with the reason field; POST + CSRF: the write).
+     */
+    #[Route('/tools/task-board/task/{taskId}/time/{entryId}/unvoid', name: 'nowo_task_board_task_time_unvoid', methods: ['GET', 'POST'])]
+    public function unvoidTimeEntry(string $taskId, string $entryId, Request $request): Response
+    {
+        return $this->changeTimeEntryVoid($taskId, $entryId, $request, false);
+    }
+
+    private function changeTimeEntryVoid(string $taskId, string $entryId, Request $request, bool $void): Response
+    {
+        $user    = $this->requireUser();
+        $task    = $this->findTask($taskId, $user, true);
+        $service = $this->timeVoid ?? throw new NotFoundHttpException('Time entries are not available.');
+        $entry   = null;
+        foreach ($task->getTimeEntries() as $candidate) {
+            if ($candidate->getId() === $entryId) {
+                $entry = $candidate;
             }
         }
+        if (!$entry instanceof TaskTimeEntry) {
+            throw new NotFoundHttpException('No such time entry.');
+        }
+        if ($entry->getUser() === null || !$this->resourceAccessChecker->canEditTimeEntry($user, $entry, $task)) {
+            $this->logRefused('time_entry_not_own');
 
-        // @igor-ignore - HTTP handler delegates to services; no controller worker state.
-        if ($logger->remove($task, $entryId, $user)) {
-            $this->logWrite('task_time_remove', ['task_id' => $taskId, 'entry_id' => $entryId]);
-            $this->addFlash('success', 'task_board.flash.time_removed');
+            throw $this->createAccessDeniedException('Only its author or a board manager may void a time entry.');
+        }
+        $dialog = $void ? self::DIALOG_TIME_VOID : self::DIALOG_TIME_UNVOID;
+        $form   = $this->createTimeVoidForm($task, $entry, $void, $this->dialogRouteExtra($request));
+        if ($this->isReadRequest($request)) {
+            return $this->renderTaskDialog($request, $task, $dialog, ['timeVoidForm' => $form->createView(), 'timeEntry' => $entry, 'timeVoid' => $void]);
+        }
+        $form->handleRequest($request);
+        if (!$form->isSubmitted()) {
+            throw new BadRequestHttpException('The reason is missing.');
+        }
+        $this->denyOnRootErrors($form);
+        if ($this->invalidInDialog($request, $form)) {
+            return $this->renderTaskDialog($request, $task, $dialog, ['timeVoidForm' => $form->createView(), 'timeEntry' => $entry, 'timeVoid' => $void], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+        /** @var TaskTimeVoidFormData $data */
+        $data = $form->getData();
+        if (!$form->isValid()) {
+            $this->addFlash('error', 'task_board.flash.time_void_reason_required');
+
+            return $this->afterTaskWrite($request, $task, $user);
         }
 
+        try {
+            // @igor-ignore - HTTP handler delegates to services; no controller worker state.
+            $void ? $service->void($task, $entryId, $user, (string) $data->reason) : $service->unvoid($task, $entryId, $user, (string) $data->reason);
+        } catch (TaskTimeVoidRefusedException $e) {
+            // Checked above: only the period lock (or a reason the form let through) can refuse it here.
+            $this->addFlash('error', $e->errorCode === TaskTimeVoidRefusedException::PERIOD_LOCKED ? 'task_board.flash.time_void_locked' : 'task_board.flash.time_void_reason_required');
+
+            return $this->afterTaskWrite($request, $task, $user);
+        }
+        $this->logWrite($void ? 'task_time_void' : 'task_time_unvoid', ['task_id' => $taskId, 'entry_id' => $entryId]);
+        $this->addFlash('success', $void ? 'task_board.flash.time_voided' : 'task_board.flash.time_unvoided');
+
         return $this->afterTaskWrite($request, $task, $user);
+    }
+
+    /**
+     * Since 3.9.0: the reason form of a void (`$void`) or unvoid of the entry, posting to its own route.
+     *
+     * @param array<string, string> $routeExtra
+     *
+     * @return FormInterface<TaskTimeVoidFormData>
+     */
+    private function createTimeVoidForm(Task $task, TaskTimeEntry $entry, bool $void, array $routeExtra = []): FormInterface
+    {
+        $route = $this->routes[$void ? 'task_time_void' : 'task_time_unvoid']['name'] ?? null;
+
+        return $this->createForm(TaskTimeVoidFormType::class, new TaskTimeVoidFormData(), [
+            'action' => is_string($route) ? $this->generateUrl($route, ['taskId' => $task->getId(), 'entryId' => $entry->getId()] + $routeExtra) : '',
+        ]);
     }
 
     /**
@@ -2420,11 +2507,14 @@ final class TaskBoardManageController extends AbstractController
             'dependencyRemoveForm' => $this->csrfActionForm('task_board_task_dependency_remove')->createView(),
             // Since 1.18: import subtasks with their Gantt relations (editors only); since 1.26.2 only when the
             // ACTION_IMPORT_TASKS decision allows it, as importIntoTask() enforces.
-            'canImportIntoTask'   => $this->resourceAccessChecker->canImportIntoTask($user, $task),
-            'timeLogging'         => $this->timeLogger instanceof TaskTimeLogger,
+            'canImportIntoTask' => $this->resourceAccessChecker->canImportIntoTask($user, $task),
+            'timeLogging'       => $this->timeLogger instanceof TaskTimeLogger,
+            // Since 3.9.0 (owner D-20261129-21) nothing is removed: kept for template overrides, with no removable entry.
             'timeEntryRemoveForm' => $this->csrfActionForm('task_board_task_time_remove')->createView(),
             // Since 1.27.0: the entries this user may remove (their own, or all for a board manager).
-            'removableTimeEntryIds' => array_values(array_map(static fn (TaskTimeEntry $entry): string => $entry->getId(), array_filter($task->getTimeEntries()->toArray(), fn (TaskTimeEntry $entry): bool => $this->resourceAccessChecker->canRemoveTimeEntry($user, $entry, $task)))),
+            'removableTimeEntryIds' => [],
+            // Since 3.9.0: the entries this person may void or restore (its author or a board manager; never an anonymised one).
+            'voidableTimeEntryIds' => $this->timeVoid instanceof TaskTimeVoidService ? array_values(array_map(static fn (TaskTimeEntry $entry): string => $entry->getId(), array_filter($task->getTimeEntries()->toArray(), fn (TaskTimeEntry $entry): bool => $entry->getUser() !== null && $this->resourceAccessChecker->canEditTimeEntry($user, $entry, $task)))) : [],
             // Since 2.12.0: the entries whose billable flag this user may switch (same people; not a deleted user's entry).
             'billableTimeEntryIds'  => $this->timeBillable instanceof TaskTimeBillableService ? array_values(array_map(static fn (TaskTimeEntry $entry): string => $entry->getId(), array_filter($task->getTimeEntries()->toArray(), fn (TaskTimeEntry $entry): bool => $entry->getUser() !== null && $this->resourceAccessChecker->canEditTimeEntry($user, $entry, $task)))) : [],
             'timeEntryBillableForm' => $this->csrfActionForm('task_board_task_time_billable')->createView(),

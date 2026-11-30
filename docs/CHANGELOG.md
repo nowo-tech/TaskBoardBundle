@@ -144,6 +144,60 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Target 3.9.0.
+
+### Added
+
+- Owner D-20261129-21: manual time entries are **voided, never deleted**. *Void* and *Restore* (unvoid) on the task's
+  time list, each a dialog loaded on demand (`routes.task_time_void` / `task_time_unvoid`, GET + POST + CSRF,
+  `TaskTimeVoidFormType`) with a required reason (1–500 characters). A voided entry stays listed, struck through and
+  marked *Voided* with who, when and why, and counts in no total (`Task::getLoggedMinutes()`, the deviation, the Task
+  API's manual minutes, the copy and move previews). New columns on `task_board_task_time_entries`: `voided_at`,
+  `voided_by_id`, `voided_by_name`, `void_reason`; `TaskTimeEntry::isVoided()`, `getCountedMinutes()`, `getVoidedAt()`,
+  `getVoidedById()`, `getVoidedByName()`, `getVoidReason()`.
+- `Service\TaskTimeVoidService::void()` / `unvoid()` (public): its author or a board manager with the edit right, never an
+  anonymised entry, never in a locked period; one conditional UPDATE in one transaction with the period-lock check
+  (REQ-RUNTIME-003: of two concurrent voids exactly one changes the entry; a repeated call writes nothing).
+  Refusals: `TaskTimeVoidRefusedException` (`not_found`, `forbidden`, `anonymised`, `period_locked`, `reason_required`).
+- Audit: history rows `time_voided` / `time_unvoided` (minutes, reason, day) and post-commit events
+  `TaskBoardEvents::TASK_TIME_VOIDED` / `TASK_TIME_UNVOIDED` (`TaskTimeVoidedEvent` / `TaskTimeUnvoidedEvent`, ids and
+  scalars: entry, task, board, tenant, user, actor, minutes, day, reason, occurredAt, cause), relayed after the host's
+  commit with `events.after_host_commit`.
+- Task API: `POST /v2/team/{team_id}/time_entries/{timer_id}/void` and `/unvoid` (`reason` required) for the token's own
+  entries; time entries answer `voided`, `voided_at`, `void_reason`. Optional time-store capability
+  `Api\Hook\TaskApiTimeEntryVoidInterface` (implemented by `ManualTaskApiTimeEntries`; without it 403 `TIME_003`).
+- Beacon D-20261129-07: `Task::$totalTimeSeconds` follows TimeTrack 2.5's `TIME_ENTRY_VOIDED`, `TIME_ENTRY_UNVOIDED` and
+  `TIME_ENTRY_CORRECTED` from every channel (`Bridge\TimeTrack\TimeEntryChangesTotalListener`, registered only with
+  TimeTrack >= 2.5): a void subtracts the entry's seconds, an unvoid adds them back, a correction moves the difference (old
+  task − / new task + when the task changed; a voided entry moves nothing).
+- `Service\TaskTimeTrackTotals` and the per-entry ledger table `task_board_time_track_counts` (entry id, task id,
+  seconds counted, applied at): every TimeTrack change moves the totals by the difference only, under the task rows'
+  locks (ascending id) with atomic clamped UPDATEs — idempotent, late events ignored, entries counted before 3.9.0 taken
+  from the event's "before".
+- docs/CLIENT-API.md "Host routes under the prefix": a host route under `<client_api.prefix>/v1` that sets
+  `TaskClientApiListener::ROUTE_SCOPE` gets the client API's checks (guaranteed by `ClientApiHostRoutesTest`); the bundle
+  routes no `notifications/…` path.
+- Translations (7 locales) for void / restore, the dialog, flashes and history.
+
+### Changed
+
+- **BC:** `routes.task_time_remove` (`TaskBoardManageController::removeTimeEntry()`) answers **410 Gone** and deletes
+  nothing; the task page no longer draws a remove button (`removableTimeEntryIds` is always empty; the new
+  `voidableTimeEntryIds` drives *Void* / *Restore*).
+- **BC:** the Task API's `DELETE /v2/team/{team_id}/time_entries/{timer_id}` answers **410** `TIME_002` (was 403).
+- `TimeSpentAggregatorListener` and `ImportedTimeAggregatorListener` move the total through `TaskTimeTrackTotals` (atomic
+  UPDATE under the task's lock, ledger) instead of refreshing the task and saving it from PHP (REQ-RUNTIME-003: a
+  concurrent change of the total could be lost); their constructors take `TaskTimeTrackTotals`.
+- Personal-data export: `time_entries` rows carry `voided_at` and `void_reason`; erasing a user clears the
+  `voided_by_id` of the entries they voided (and the name, with `forgetName`).
+- Dev: `nowo-tech/time-track-bundle` `^2.5` in `require-dev` (runtime still `^1.23 || ^2.0`).
+- Demo: Symfony 8.2.
+
+### Deprecated
+
+- `TaskTimeLoggerInterface::remove()` / `TaskTimeLogger::remove()`: no bundle route or API calls it any more (tracked time
+  is voided); it will be removed in 4.0.
+
 ## [3.8.1] - 2026-11-29
 
 ### Fixed
