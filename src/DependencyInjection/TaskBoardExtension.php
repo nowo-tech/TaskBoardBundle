@@ -39,6 +39,7 @@ use Nowo\TaskBoardBundle\Bridge\AuditKit\TaskTimelineSource;
 use Nowo\TaskBoardBundle\Bridge\SearchKit\BoardSearchDefinition;
 use Nowo\TaskBoardBundle\Bridge\SearchKit\TaskSearchDefinition;
 use Nowo\TaskBoardBundle\Bridge\TimeTrack\ImportedTimeAggregatorListener;
+use Nowo\TaskBoardBundle\Bridge\TimeTrack\TaskBoardRecomputeTimeTrackTotalsCommand;
 use Nowo\TaskBoardBundle\Bridge\TimeTrack\TaskBoardTaskDirectory;
 use Nowo\TaskBoardBundle\Bridge\TimeTrack\TaskBoardTeamDirectory;
 use Nowo\TaskBoardBundle\Bridge\TimeTrack\TimeEntryChangesTotalListener;
@@ -244,6 +245,7 @@ use Nowo\TimeTrackBundle\Event\TimeEntryVoidedEvent;
 use Nowo\TimeTrackBundle\Event\TimeTrackEvents;
 use Nowo\TimeTrackBundle\Integration\TaskDirectoryInterface;
 use Nowo\TimeTrackBundle\Integration\TimeEntryBillableDefaultProviderInterface;
+use Nowo\TimeTrackBundle\Repository\TimeEntryRepositoryInterface;
 use Nowo\TimeTrackBundle\Repository\TimesheetRepositoryInterface;
 use Nowo\TimeTrackBundle\Service\TimerService;
 use Nowo\TimeTrackBundle\Timesheet\PeriodLockGuard;
@@ -328,6 +330,9 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
         private readonly string $timeTrackVoidedEvent = self::TIME_TRACK_VOIDED_EVENT,
     ) {
     }
+
+    /** Since 3.9.0 (audit ZFT-I1): TimeTrack's entry repository service, which also answers the per-task effort. */
+    public const TIME_TRACK_ENTRY_REPOSITORY = TimeEntryRepositoryInterface::class;
 
     /** Since 3.9.0: TimeTrack 2.5's void event (a string: TimeTrack 1.x has no such class). */
     public const TIME_TRACK_VOIDED_EVENT = TimeEntryVoidedEvent::class;
@@ -1474,6 +1479,11 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
                 ->addTag('kernel.event_listener', ['event' => TimeTrackEvents::TIME_ENTRY_VOIDED, 'method' => 'onVoided'])
                 ->addTag('kernel.event_listener', ['event' => TimeTrackEvents::TIME_ENTRY_UNVOIDED, 'method' => 'onUnvoided'])
                 ->addTag('kernel.event_listener', ['event' => TimeTrackEvents::TIME_ENTRY_CORRECTED, 'method' => 'onCorrected']);
+            // Audit ZFT-I1: the one-off recompute of the totals from TimeTrack's non-voided entries.
+            $container->register(TaskBoardRecomputeTimeTrackTotalsCommand::class, TaskBoardRecomputeTimeTrackTotalsCommand::class)
+                ->setAutowired(true)
+                ->setArgument('$effort', new Reference(self::TIME_TRACK_ENTRY_REPOSITORY, ContainerInterface::NULL_ON_INVALID_REFERENCE))
+                ->addTag('console.command');
         }
 
         // Since 1.26.1: manual and calendar entries (TimeTrack >= 1.14, contract §9.3). Older TimeTrack has neither the

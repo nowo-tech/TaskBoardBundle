@@ -18,6 +18,7 @@ services:
             - '../../Bridge/TimeTrack/TimeTrackScopeKeys.php'
             # Since 3.9.0: registered by the extension only with TimeTrack >= 2.5 (void / unvoid / correction events).
             - '../../Bridge/TimeTrack/TimeEntryChangesTotalListener.php'
+            - '../../Bridge/TimeTrack/TaskBoardRecomputeTimeTrackTotalsCommand.php'
 
     # Since 3.9.0 (REQ-RUNTIME-003): the per-entry ledger behind every TimeTrack total change (the extension sets the
     # bundle's entity manager).

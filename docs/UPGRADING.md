@@ -278,6 +278,9 @@ CREATE TABLE task_board_time_track_counts (entry_id VARCHAR(64) NOT NULL, task_i
     PRIMARY KEY (entry_id));
 ```
 
+On MySQL / MariaDB `voided_by_id`, `entry_id` and `task_id` get the binary collation of the bundle's other key columns
+(REQ-SEC-006, audit ZFT-L4): the diff shows it.
+
 Down: `ALTER TABLE task_board_task_time_entries DROP voided_at, DROP voided_by_id, DROP voided_by_name, DROP void_reason;
 DROP TABLE task_board_time_track_counts;`. A host on `database.mapping_type: xml` gets the same columns from the
 updated XML files.
@@ -316,7 +319,27 @@ the total for those changes, or it moves twice:
   dispatches, web channel included.
 
 `adjustTotalTime()` itself stays for other adjustments. Entries changed before the upgrade are handled from each event's
-"before" values. `TimeSpentAggregatorListener` and `ImportedTimeAggregatorListener` now take `TaskTimeTrackTotals` in
+"before" values.
+
+**Already on TimeTrack >= 2.5 with TaskBoard <= 3.8 and no bridge of your own** (audit ZFT-I1): your totals still hold
+the time of entries voided or corrected back then, and from 3.9.0 on each later change moves them by the difference, so
+a first unvoid would count an entry twice. Recompute once, after the migration, while no time is being tracked:
+
+```bash
+php bin/console nowo:task-board:time-track:recompute-totals --dry-run   # how many totals differ
+php bin/console nowo:task-board:time-track:recompute-totals             # set them (500 tasks a unit; --board <id> for one board)
+```
+
+or in SQL (the same rule: a task's tracked total is the sum of its non-voided TimeTrack entries; manual TaskBoard
+entries are not part of it, they are added when read and already skip voided ones):
+
+```sql
+UPDATE task_board_tasks t
+SET total_time_seconds = COALESCE((SELECT SUM(e.duration_seconds) FROM time_track_entries e
+                                   WHERE e.task_id = t.id AND e.voided_at IS NULL), 0);
+```
+
+Beacon does not need it (its bridge listener kept the totals in step). `TimeSpentAggregatorListener` and `ImportedTimeAggregatorListener` now take `TaskTimeTrackTotals` in
 their constructors (a host that built them by hand passes it; through the container nothing changes). With TimeTrack 1.x
 nothing changes.
 

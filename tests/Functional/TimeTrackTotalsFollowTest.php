@@ -7,6 +7,7 @@ namespace Nowo\TaskBoardBundle\Tests\Functional;
 use DateTimeImmutable;
 use Doctrine\DBAL\Exception\LockWaitTimeoutException;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
+use Nowo\TaskBoardBundle\Bridge\TimeTrack\TaskBoardRecomputeTimeTrackTotalsCommand;
 use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Entity\TaskTimeTrackCount;
 use Nowo\TaskBoardBundle\Service\TaskTimeTrackTotals;
@@ -25,10 +26,14 @@ use Nowo\TimeTrackBundle\Event\TimeTrackEvents;
 use Nowo\TimeTrackBundle\Import\ImportedTimeEntryOutcome;
 use Nowo\TimeTrackBundle\Import\ImportedTimeEntryRemoval;
 use Nowo\TimeTrackBundle\Query\TimeEntryRecord;
+use Nowo\TimeTrackBundle\Repository\TaskEffortRepositoryInterface;
 use Nowo\TransactionContract\TransientStorageFailure;
 use RuntimeException;
+use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 
+use function array_flip;
+use function array_intersect_key;
 use function class_exists;
 
 /**
@@ -209,6 +214,45 @@ final class TimeTrackTotalsFollowTest extends FunctionalTestCase
         ScriptedSqlFault::reset();
         self::assertTrue($this->totals()->follow($entry->getId(), $task->getId(), 600), 'the retry succeeds');
         self::assertSame(600, $this->total($task));
+    }
+
+    /** Audit ZFT-I1: the one-off recompute sets each total to what TimeTrack counts (dry run first, then idempotent). */
+    public function testTheRecomputeCommandSetsTotalsToWhatTimeTrackCounts(): void
+    {
+        $board = $this->board();
+        $one   = $this->task($board, 'One');
+        $two   = $this->task($this->board('Other'), 'Two');
+        $this->em->getConnection()->executeStatement('UPDATE task_board_tasks SET total_time_seconds = 900 WHERE id = ?', [$one->getId()]);
+        $effort = new class([$one->getId() => 300, $two->getId() => 60]) implements TaskEffortRepositoryInterface {
+            /** @param array<string, int> $seconds */
+            public function __construct(private readonly array $seconds)
+            {
+            }
+
+            public function loggedSecondsByTask(array $taskIds, ?string $userId = null): array
+            {
+                return array_intersect_key($this->seconds, array_flip($taskIds));
+            }
+        };
+        $command = new CommandTester(new TaskBoardRecomputeTimeTrackTotalsCommand($this->em, $this->totals(), $effort));
+
+        self::assertSame(0, $command->execute(['--dry-run' => true]));
+        self::assertStringContainsString('2 of 2 task totals differ', $command->getDisplay());
+        self::assertSame([900, 0], [$this->total($one), $this->total($two)]);
+        self::assertSame(0, $command->execute(['--board' => $board->getId()]));
+        self::assertStringContainsString('1 of 1 task totals set', $command->getDisplay());
+        self::assertSame([300, 0], [$this->total($one), $this->total($two)]);
+        $command->execute([]);
+        self::assertSame([300, 60], [$this->total($one), $this->total($two)]);
+        $command->execute([]);
+        self::assertStringContainsString('0 of 2 task totals set', $command->getDisplay());
+        self::assertSame([], $this->totals()->recompute([], []));
+        $command->execute(['--board' => 'no-such-board']);
+        self::assertStringContainsString('0 of 0 task totals set', $command->getDisplay());
+
+        $without = new CommandTester(new TaskBoardRecomputeTimeTrackTotalsCommand($this->em, $this->totals()));
+        self::assertSame(1, $without->execute([]));
+        self::assertStringContainsString('TaskEffortRepositoryInterface', $without->getDisplay());
     }
 
     private function requireSqlite(): void

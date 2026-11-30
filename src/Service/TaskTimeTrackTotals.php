@@ -119,6 +119,41 @@ final readonly class TaskTimeTrackTotals
     }
 
     /**
+     * Since 3.9.0 (audit ZFT-I1): sets the totals of these tasks to what TimeTrack counts for them now (`$secondsByTask`,
+     * task id => seconds of its non-voided entries; a task left out counts 0), each task row locked, in one unit. For the
+     * one-off recompute of a host that ran TimeTrack >= 2.5 before TaskBoard 3.9. Returns the tasks whose total changed.
+     *
+     * @param list<string> $taskIds
+     * @param array<string, int> $secondsByTask
+     *
+     * @throws TransientStorageFailure
+     *
+     * @return list<string>
+     */
+    public function recompute(array $taskIds, array $secondsByTask): array
+    {
+        if ($taskIds === []) {
+            return [];
+        }
+        $changed = $this->unit(function () use ($taskIds, $secondsByTask): array {
+            $changed = [];
+            foreach ($this->lockTasks($taskIds) as $id) {
+                $changed[] = (int) $this->entityManager->createQuery('UPDATE ' . Task::class . ' t SET t.totalTimeSeconds = :total WHERE t.id = :id AND t.totalTimeSeconds <> :total')
+                    ->setParameter('total', max(0, $secondsByTask[$id] ?? 0))
+                    ->setParameter('id', $id)
+                    ->execute() === 1 ? $id : null;
+            }
+
+            return array_values(array_filter($changed, is_string(...)));
+        });
+        foreach ($changed as $id) {
+            $this->follows($id);
+        }
+
+        return $changed;
+    }
+
+    /**
      * @param list<string> $candidates
      *
      * @return list<string> the tasks whose total moved

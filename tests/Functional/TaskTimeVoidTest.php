@@ -252,6 +252,21 @@ final class TaskTimeVoidTest extends FunctionalTestCase
         self::assertResponseStatusCodeSame(403);
     }
 
+    /** Audit ZFT-L3: a reason equal to the minutes ("30" on a 30-minute entry) is still recorded, for void and unvoid. */
+    public function testAReasonEqualToTheMinutesIsRecorded(): void
+    {
+        $task  = $this->task($this->board(), 'Work');
+        $entry = $this->timeLogger()->log($task, $this->owner, 30, new DateTimeImmutable('2026-11-02'));
+        $this->login($this->owner);
+
+        $this->post($task->getId(), $entry->getId(), 'void', '30');
+        $this->post($task->getId(), $entry->getId(), 'unvoid', '30');
+
+        $rows = (int) $this->em->getConnection()->fetchOne("SELECT COUNT(*) FROM task_board_task_change_history WHERE task_id = ? AND change_type IN ('time_voided', 'time_unvoided') AND old_value = '30' AND new_value = '30'", [$task->getId()]);
+        self::assertSame(2, $rows);
+        self::assertCount(2, $this->events);
+    }
+
     public function testTheOldRemoveRouteAnswersGoneAndDeletesNothing(): void
     {
         $task  = $this->task($this->board(), 'Work');

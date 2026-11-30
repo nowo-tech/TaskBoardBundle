@@ -18,7 +18,9 @@ use Nowo\TaskBoardBundle\Support\UserLabel;
 use Nowo\TaskBoardBundle\Sync\People\SyncUser;
 use Nowo\TaskBoardBundle\User\TaskBoardUsers;
 
+use function array_chunk;
 use function count;
+use function spl_object_id;
 
 /**
  * Since 1.25 (audit FA-L2 / EX-D2): erasure helper for the task snapshots of **detached** manual time entries.
@@ -92,12 +94,7 @@ final readonly class TaskTimeEntrySnapshotPurger
             $count += (int) $this->entityManager->createQuery('UPDATE ' . TaskTimeEntry::class . ' e SET e.user = NULL' . ($forgetName ? ', e.userName = NULL' : '') . ' WHERE ' . $where)
                 ->setParameter('match', $match)->execute();
         }
-        // Since 3.9.0: the entries this person voided keep the void, without their id (and without their name on erasure).
-        $voider = ActorId::of($user);
-        if ($voider !== null) {
-            $this->entityManager->createQuery('UPDATE ' . TaskTimeEntry::class . ' e SET e.voidedById = NULL' . ($forgetName ? ', e.voidedByName = NULL' : '') . ' WHERE e.voidedById = :voider')
-                ->setParameter('voider', $voider)->execute();
-        }
+        $this->detachVoider($user, $forgetName);
         if ($batches === []) {
             return 0;
         }
@@ -110,6 +107,35 @@ final readonly class TaskTimeEntrySnapshotPurger
         $this->entityManager->flush();
 
         return $count;
+    }
+
+    /**
+     * Since 3.9.0: the entries this person voided keep the void, without their id (and without their name on erasure).
+     * Audit ZFT-L4 (REQ-SEC-006): only the rows whose `voided_by_id` is equal byte for byte (a look-alike id a `*_ci` or
+     * PAD SPACE column also matches is left alone), by primary key in chunks; loaded entries follow.
+     */
+    private function detachVoider(object $user, bool $forgetName): void
+    {
+        // A user without an id voided nothing: '' matches no row (a void always stores an id or null).
+        $voider = ActorId::of($user) ?? '';
+        foreach (array_chunk(TaskBoardUsers::exactRowIds($this->entityManager, TaskTimeEntry::class, 'voidedById', $voider), ExactKey::CHUNK) as $ids) {
+            $this->entityManager->createQuery('UPDATE ' . TaskTimeEntry::class . ' e SET e.voidedById = NULL' . ($forgetName ? ', e.voidedByName = NULL' : '') . ' WHERE e.id IN (:ids)')
+                ->setParameter('ids', $ids)->execute();
+        }
+        $metadata = $this->entityManager->getClassMetadata(TaskTimeEntry::class);
+        $unit     = $this->entityManager->getUnitOfWork();
+        foreach ($unit->getIdentityMap()[TaskTimeEntry::class] ?? [] as $entry) {
+            if (!$entry instanceof TaskTimeEntry || $entry->getVoidedById() !== $voider) {
+                continue;
+            }
+            $fields = $forgetName ? ['voidedById', 'voidedByName'] : ['voidedById'];
+            foreach ($fields as $field) {
+                // @igor-ignore - Request data: a row this call already cleared in the database, loaded in the manager; not service state.
+                $metadata->setFieldValue($entry, $field, null);
+                // @igor-ignore - The unit of work's copy of the same row follows, so a flush writes nothing back.
+                $unit->setOriginalEntityProperty(spl_object_id($entry), $field, null);
+            }
+        }
     }
 
     /**

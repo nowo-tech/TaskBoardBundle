@@ -432,6 +432,9 @@ events, and the `adjustTotalTime()` call of a correction page that goes through 
 
 With TimeTrack 1.x (no void events) only the first four rows apply, as before.
 
+Upgrading from TaskBoard <= 3.8 on TimeTrack >= 2.5 without a bridge of your own: run
+`nowo:task-board:time-track:recompute-totals` once (see [UPGRADING](UPGRADING.md#timetrack-hosts-taskboard-owns-the-task-totals)).
+
 ## Teams
 
 Boards can be linked to a `Team`. Team members (manager/member roles) can track time on team tasks via `TaskAccessGuard`.

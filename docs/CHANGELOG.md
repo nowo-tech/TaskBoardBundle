@@ -179,6 +179,11 @@ Target 3.9.0.
   routes no `notifications/…` path.
 - Translations (7 locales) for void / restore, the dialog, flashes and history.
 
+- `nowo:task-board:time-track:recompute-totals` (`--dry-run`, `--board`; TimeTrack >= 2.5): sets each task's tracked
+  total to the sum of its non-voided TimeTrack entries, once, for a host that voided or corrected entries on TaskBoard
+  <= 3.8 (audit ZFT-I1); `TaskTimeTrackTotals::recompute()`.
+- Demo: migration `Version20261130120000` for the 3.9.0 schema (audit ZFT-L5).
+
 ### Changed
 
 - **BC:** `routes.task_time_remove` (`TaskBoardManageController::removeTimeEntry()`) answers **410 Gone** and deletes
@@ -192,6 +197,14 @@ Target 3.9.0.
   `voided_by_id` of the entries they voided (and the name, with `forgetName`).
 - Dev: `nowo-tech/time-track-bundle` `^2.5` in `require-dev` (runtime still `^1.23 || ^2.0`).
 - Demo: Symfony 8.2.
+
+### Fixed (audit ZFT, before the tag)
+
+- ZFT-L3: a void or unvoid whose reason equals the entry's minutes ("30" on a 30-minute entry) is recorded in the
+  history too (`TaskChangeRecorder` no longer skips `time_voided` / `time_unvoided` when old and new values match).
+- ZFT-L4 (REQ-SEC-006): erasing a person clears `voided_by_id` only on rows whose id is equal byte for byte (look-alike
+  ids a `*_ci` column also matches keep their voider), by primary key; loaded entries follow. `voided_by_id` and the
+  ledger's `entry_id` / `task_id` are key columns (binary collation on MySQL / MariaDB).
 
 ### Deprecated
 

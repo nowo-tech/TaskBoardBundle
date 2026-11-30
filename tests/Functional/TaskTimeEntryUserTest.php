@@ -80,6 +80,34 @@ final class TaskTimeEntryUserTest extends FunctionalTestCase
         self::assertSame(0, $this->purger()->detachUser($ana));
     }
 
+    /** Since 3.9.0 (audit ZFT-L4): detaching a person clears who voided an entry, in the database and on loaded entries. */
+    public function testDetachingAVoiderKeepsTheVoidWithoutTheirId(): void
+    {
+        $bob    = $this->user('bob@example.com');
+        $task   = $this->task($this->board(), 'Work');
+        $voided = $this->timeLogger()->log($task, $this->owner, 10, new DateTimeImmutable('2026-11-01'));
+        $other  = $this->timeLogger()->log($task, $this->owner, 20, new DateTimeImmutable('2026-11-01'));
+        $this->em->getConnection()->executeStatement('UPDATE task_board_task_time_entries SET voided_at = ?, voided_by_id = ?, voided_by_name = ?, void_reason = ? WHERE id = ?', ['2026-11-02 10:00:00', (string) $bob->getId(), 'bob@example.com', 'Wrong task', $voided->getId()]);
+        $this->em->getConnection()->executeStatement('UPDATE task_board_task_time_entries SET voided_at = ?, voided_by_id = ?, voided_by_name = ?, void_reason = ? WHERE id = ?', ['2026-11-02 10:00:00', (string) $this->owner->getId(), 'owner@example.com', 'Mine', $other->getId()]);
+        $this->em->refresh($voided);
+        $this->em->refresh($other);
+
+        $this->purger()->detachUser($bob);
+        self::assertSame([null, 'bob@example.com', 'Wrong task'], [$voided->getVoidedById(), $voided->getVoidedByName(), $voided->getVoidReason()], 'loaded entry follows');
+        // On erasure the name goes too.
+        $this->em->getConnection()->executeStatement('UPDATE task_board_task_time_entries SET voided_by_id = ? WHERE id = ?', [(string) $bob->getId(), $voided->getId()]);
+        $this->em->refresh($voided);
+        $this->purger()->detachUser($bob, true);
+        self::assertSame([null, null], [$voided->getVoidedById(), $voided->getVoidedByName()]);
+        $this->em->flush();
+        $this->em->clear();
+        $row = $this->em->getConnection()->fetchAssociative('SELECT voided_at, voided_by_id, voided_by_name FROM task_board_task_time_entries WHERE id = ?', [$voided->getId()]);
+        self::assertIsArray($row);
+        self::assertNotNull($row['voided_at'], 'the void stays');
+        self::assertSame([null, null], [$row['voided_by_id'], $row['voided_by_name']]);
+        self::assertSame((string) $this->owner->getId(), $this->em->find(TaskTimeEntry::class, $other->getId())?->getVoidedById(), 'other voiders untouched');
+    }
+
     public function testEntriesOfBefore127AreBackfilled(): void
     {
         $bob   = $this->user('bob@example.com');
