@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# CI helper: ensure TimeTrack from Packagist + full update (Symfony 7.4 via composer.json constraints).
+# CI helper: ensure TimeTrack ^2.5 from Packagist (3.9.0: void and correction events) + full update (Symfony 7.4 via composer.json constraints).
 set -euo pipefail
 
 jq '
-  ."require-dev"["nowo-tech/time-track-bundle"] = "^1.23" |
+  ."require-dev"["nowo-tech/time-track-bundle"] = "^2.5" |
   del(.require["nowo-tech/time-track-bundle"]) |
   .require["symfony/clock"] = "^7.4" |
   .require["symfony/config"] = "^7.4" |

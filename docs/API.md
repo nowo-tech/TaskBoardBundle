@@ -95,7 +95,7 @@ Levels are not a chain: *Read* changes nothing, while *My tasks* works on its ow
 
 ### Logging time
 
-Since 2.4.0, `POST /v2/team/{team_id}/time_entries` with a `tid` checks `TaskBoardResourceAccessChecker::canTrackTime()` where other task writes check `canEditTask()`. It dispatches `TASK_ACCESS_CHECK` with `TaskAccessCheckEvent::ACTION_TRACK_TIME` (`track_time`): `grant()` allows a person who may view the task to log time on it without editing it, `deny()` refuses an editor too (403 `ACCESS_002`) and sticks against a later listener's `grant()`, and with no answer (or a grant marked read-only) the edit right decides, as before 2.4.0. Reach and level are checked first, as for every task: *My tasks* logs time on its own tasks only, *Read* is refused (`TOKEN_001`). Listing time needs only the read level and is unchanged; deleting time is always refused; there is no update route.
+Since 2.4.0, `POST /v2/team/{team_id}/time_entries` with a `tid` checks `TaskBoardResourceAccessChecker::canTrackTime()` where other task writes check `canEditTask()`. It dispatches `TASK_ACCESS_CHECK` with `TaskAccessCheckEvent::ACTION_TRACK_TIME` (`track_time`): `grant()` allows a person who may view the task to log time on it without editing it, `deny()` refuses an editor too (403 `ACCESS_002`) and sticks against a later listener's `grant()`, and with no answer (or a grant marked read-only) the edit right decides, as before 2.4.0. Reach and level are checked first, as for every task: *My tasks* logs time on its own tasks only, *Read* is refused (`TOKEN_001`). Listing time needs only the read level and is unchanged; deleting time is always refused (410 since 3.9.0: void it).
 
 A `track_time` grant ignores a read-only board (as any explicit task grant does), so a listener that freezes boards should check that itself. A read-only mark from any listener on the `track_time` event cancels the grant and falls back to the edit right: listeners that mark tasks read-only should return early on `ACTION_TRACK_TIME` when the grant should apply. The task page's *Log time* form still needs the edit right.
 
@@ -166,7 +166,9 @@ Every write goes through the services the UI uses: its plan limits, events (noti
 | `POST /v2/task/{id}/attachment` | Tasks | Multipart, field `attachment`. The host stores it through `TaskApiAttachmentStoreInterface`, with all its upload checks (content sniffing, plan storage, sizes); its refusal is the answer. The file's bytes are part of an idempotency key's request |
 | `POST /v2/team/{team_id}/time_entries` | My tasks (own task) | `start` and `duration` (1 minute to 7 days) in milliseconds, `tid`, `description`. The token's own person's time only: another `assignee` is 403 `TOKEN_001`. With `tid`, the person needs the time-tracking decision, not the edit right (since 2.4.0; see [Logging time](#logging-time)). Without `tid`, the host's time store decides; `ManualTaskApiTimeEntries` needs a task. Since 2.12.0 `billable` (boolean; absent or null = the host default) |
 | `PUT /v2/team/{team_id}/time_entries/{id}` | My tasks (own task) | Since 2.12.0: `billable` (required boolean) of one of the token's own entries; other fields are warnings. Own entries only (another person's is 404); the board-manager path is the task page. The edit right on the task applies (403 `ACCESS_002`); 409 `TIME_004` when its period is locked or submitted (TimeTrack timesheets); 403 `TIME_003` when the time store does not implement `TaskApiTimeEntryBillableInterface` |
-| `DELETE /v2/team/{team_id}/time_entries/{id}` | — | Always 403 `TIME_002`, before anything is looked up: tracked time is never deleted through the API |
+| `POST /v2/team/{team_id}/time_entries/{id}/void` | My tasks (own task) | Since 3.9.0 (owner D-20261129-21): voids one of the token's own entries — kept and listed (`voided: true`, `voided_at`, `void_reason`), counted in no total. `reason` (required, 1–500 characters; else 400 `INPUT_002`). Own entries only (another person's is 404); the edit right on the task applies (403 `ACCESS_002`); 409 `TIME_004` in a locked or submitted period; 403 `TIME_003` when the time store does not implement `TaskApiTimeEntryVoidInterface`. Voiding a voided entry changes nothing |
+| `POST /v2/team/{team_id}/time_entries/{id}/unvoid` | My tasks (own task) | Since 3.9.0: a voided own entry counts again; same rules as `void` |
+| `DELETE /v2/team/{team_id}/time_entries/{id}` | — | Always refused before anything is looked up: tracked time is never deleted through the API. Since 3.9.0 **410** `TIME_002` (was 403): void it instead |
 
 ## Column transitions, revisions and bulk updates (since 2.16)
 
@@ -226,7 +228,7 @@ Moving a board into or out of a folder, and moving tasks between boards, go thro
 
 Tags exist on tasks only: there is no space tag to create, rename or delete. Board members are not managed through the API.
 
-**Time store.** `api.hooks.time_entries` lists and logs time; it has no delete. A host without its own may use `Nowo\TaskBoardBundle\Api\Hook\ManualTaskApiTimeEntries`: the bundle's manual entries, logged through `TaskTimeLogger` as the task page logs them, and listed for the token's own person on tasks the token may open (at most 500).
+**Time store.** `api.hooks.time_entries` lists and logs time; it has no delete. Since 3.9.0 a store that also implements `Api\Hook\TaskApiTimeEntryVoidInterface` voids and unvoids the token's own entries (`void()` / `unvoid()`, the reason already checked); `ManualTaskApiTimeEntries` does, through `TaskTimeVoidService`. A host without its own may use `Nowo\TaskBoardBundle\Api\Hook\ManualTaskApiTimeEntries`: the bundle's manual entries, logged through `TaskTimeLogger` as the task page logs them, and listed for the token's own person on tasks the token may open (at most 500).
 
 **Before any write.** A host must listen to `TaskBoardEvents::API_WRITE` (else 503 `AUDIT_001`), and, with `api.quota_listener_required` (the default), to `QUOTA_CHECK` for creates (else 403 `PLAN_002`). A refused limit is 403 `PLAN_002` with the host's reason.
 
@@ -368,7 +370,7 @@ Every refusal is `{"err": "…", "ECODE": "…"}` (since 2.16.0 `TASK_409` adds 
 | `FIELD_001` | 409 | Setting a provider's custom field (native fields are writable since 2.19.0) |
 | `FILE_001` | 403 | No attachment store; the host's store may answer its own `FILE_*` |
 | `TIME_001` | 403 | No time store; the host's store may answer its own `TIME_*` |
-| `TIME_002` | 403 | Deleting a time entry |
+| `TIME_002` | 410 | Deleting a time entry (403 before 3.9.0): void it |
 | `TIME_003` | 403 | Since 2.12.0: the time store cannot change an entry's `billable` flag |
 | `TIME_004` | 409 | Since 2.12.0: the time entry's period is locked or waiting for approval |
 | `IDEMP_001` … `IDEMP_004` | 409, 409, 400, 503 | Idempotency: in flight, another request, bad key, store down |
@@ -402,6 +404,7 @@ Every refusal is `{"err": "…", "ECODE": "…"}` (since 2.16.0 `TASK_409` adds 
 | `*: *.creator.email: extra` | A creator has an email field (null unless the host shows it). |
 | `*: *.profileInfo: missing` | No profile details beyond name, email, colour and picture. |
 | `getauthorizeduser: .user.*: missing` | No timezone, week start or font settings. |
+| `gettimeentrieswithinadaterange: .data[].void*: extra` | Since 3.9.0 voided entries stay listed: voided, voided_at, void_reason. |
 | `*: *custom_item_id: missing` | No task types. |
 | `*: *.locations: missing` | A task is on one board. |
 | `*: *permission_level: missing` | Permissions are the host's; not reported per object. |

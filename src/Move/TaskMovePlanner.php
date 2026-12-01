@@ -131,7 +131,7 @@ final readonly class TaskMovePlanner
             $counts['seconds'] += $node->getTotalTimeSeconds();
             foreach ($node->getTimeEntries() as $entry) {
                 ++$counts['entries'];
-                $counts['seconds'] += 60 * $entry->getMinutes();
+                $counts['seconds'] += 60 * $entry->getCountedMinutes();
                 $people[SyncUser::id($entry->getUser()) ?? 'name:' . $entry->getUserName()] = true;
             }
         }

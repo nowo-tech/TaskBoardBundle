@@ -22,7 +22,6 @@ use Nowo\TaskBoardBundle\Sync\People\TaskSyncPeopleReassigner;
 use Nowo\TaskBoardBundle\ValueObject\Uuid;
 use SortDirection;
 
-use function max;
 use function strtolower;
 
 #[ORM\Entity]
@@ -668,13 +667,13 @@ class Task
 
     /**
      * Whole minutes logged on the task: time aggregated from TimeTrack timers (total_time_seconds,
-     * 0 when TimeTrackBundle is not installed) plus manual TaskTimeEntry rows.
+     * 0 when TimeTrackBundle is not installed) plus manual TaskTimeEntry rows. Since 3.9.0 a voided entry counts 0.
      */
     public function getLoggedMinutes(): int
     {
         $minutes = intdiv($this->totalTimeSeconds, 60);
         foreach ($this->timeEntries as $entry) {
-            $minutes += $entry->getMinutes();
+            $minutes += $entry->getCountedMinutes();
         }
 
         return $minutes;
@@ -685,24 +684,6 @@ class Task
         if ($seconds > 0) {
             // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
             $this->totalTimeSeconds += $seconds;
-            // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
-            $this->updatedAt = new DateTimeImmutable();
-        }
-
-        return $this;
-    }
-
-    /**
-     * Since 1.25: removes aggregated TimeTrack seconds (imported entries deleted in TimeTrack); the total never goes
-     * below 0. Values ≤ 0 are ignored.
-     *
-     * @internal used by the TimeTrack bridge
-     */
-    public function subtractTimeSeconds(int $seconds): self
-    {
-        if ($seconds > 0) {
-            // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
-            $this->totalTimeSeconds = max(0, $this->totalTimeSeconds - $seconds);
             // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
             $this->updatedAt = new DateTimeImmutable();
         }

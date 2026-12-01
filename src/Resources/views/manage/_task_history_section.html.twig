@@ -107,6 +107,11 @@
                                     {# Since 1.15: the minutes and the day of a manual time entry. #}
                                     <span class="{{ entry.changeType.value == 'time_removed' ? 'nowo-task-activity__old' : '' }}">{{ ((entry.newValue ?? entry.oldValue) + 0)|nowo_task_board_duration }}</span>
                                     {% if entry.context %}<time datetime="{{ entry.context }}">{{ entry.context }}</time>{% endif %}
+                                {% elseif entry.changeType.value in ['time_voided', 'time_unvoided'] %}
+                                    {# Since 3.9.0 (owner D-20261129-21): the entry's minutes (struck through when voided), the reason and the day. #}
+                                    <span class="{{ entry.changeType.value == 'time_voided' ? 'nowo-task-activity__old' : '' }}">{{ (entry.oldValue + 0)|nowo_task_board_duration }}</span>
+                                    {% if entry.newValue %}<span class="nowo-task-activity__reason">{{ entry.newValue }}</span>{% endif %}
+                                    {% if entry.context %}<time datetime="{{ entry.context }}">{{ entry.context }}</time>{% endif %}
                                 {% elseif entry.changeType.value == 'time_billable' %}
                                     {# Since 2.12.0: the billable flag of a manual entry (unset, yes, no) and its day. #}
                                     <span class="nowo-task-activity__old">{{ (entry.oldValue == 'true' ? 'task_board.time.billable_yes' : (entry.oldValue == 'false' ? 'task_board.time.billable_no' : 'task_board.time.billable_unset'))|trans({}, 'NowoTaskBoardBundle') }}</span>

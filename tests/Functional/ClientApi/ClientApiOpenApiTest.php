@@ -13,6 +13,7 @@ use function file_get_contents;
 use function is_array;
 use function preg_match_all;
 use function sort;
+use function str_starts_with;
 use function strlen;
 use function strtolower;
 use function substr;
@@ -33,7 +34,8 @@ final class ClientApiOpenApiTest extends ClientApiTestCase
         self::assertInstanceOf(RouterInterface::class, $router);
         $routes = [];
         foreach ($router->getRouteCollection()->all() as $route) {
-            if ($route->hasDefault(TaskClientApiListener::ROUTE_SCOPE)) {
+            // Since 3.9.0 the test kernel has host routes under the prefix (ClientApiHostRoutesTest): not the bundle's.
+            if ($route->hasDefault(TaskClientApiListener::ROUTE_SCOPE) && !str_starts_with((string) $route->getDefault('_controller'), 'Nowo\\TaskBoardBundle\\Tests\\')) {
                 foreach ($route->getMethods() as $method) {
                     $routes[] = strtolower($method) . ' ' . substr($route->getPath(), strlen(self::V1));
                 }

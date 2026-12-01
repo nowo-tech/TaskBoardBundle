@@ -889,7 +889,8 @@ final class ManageTemplatesRenderingTest extends TestCase
         self::assertStringContainsString('data-testid="nowo-task-time-open"', $html);
         $timeDialog = $this->twig()->render('@NowoTaskBoardBundle/manage/_task_time_dialog.html.twig', ['task' => $task, 'timeEntryForm' => $timeEntryForm, 'dialog_fragment' => true]);
         self::assertStringContainsString('name="task_time_entry[minutes]"', $timeDialog);
-        self::assertStringContainsString('id="nowo-task-time-remove-form"', $html);
+        // Since 3.9.0 entries are voided, never removed: no remove form on the page.
+        self::assertStringNotContainsString('id="nowo-task-time-remove-form"', $html);
         // Since 2.12.0: the Billable switch (checked: the host default), the entry's badge and its switch button, the history row.
         self::assertMatchesRegularExpression('~<input type="checkbox" id="task_time_entry_billable" name="task_time_entry\[billable\]"[^>]*checked~', $timeDialog);
         self::assertStringContainsString('data-billable="1"', $html);

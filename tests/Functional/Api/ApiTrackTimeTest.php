@@ -169,7 +169,7 @@ final class ApiTrackTimeTest extends ApiTestCase
         foreach (TaskApiLevel::cases() as $level) {
             $this->issueToken($level);
             $this->send('DELETE', self::PATH . '/entry-1');
-            $this->assertRefused(403, 'TIME_002');
+            $this->assertRefused(410, 'TIME_002');
         }
     }
 

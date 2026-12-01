@@ -68,6 +68,8 @@ final class HostCommitEventRelay implements EventDispatcherInterface, EventSubsc
         TaskBoardEvents::TASK_TIME_LOGGED,
         TaskBoardEvents::TASK_TIME_REMOVED,
         TaskBoardEvents::TASK_TIME_BILLABLE_CHANGED,
+        TaskBoardEvents::TASK_TIME_VOIDED,
+        TaskBoardEvents::TASK_TIME_UNVOIDED,
         TaskBoardEvents::TASK_DEPENDENCY_ADDED,
         TaskBoardEvents::TASK_DEPENDENCY_REMOVED,
         TaskBoardEvents::TASK_LINK_ADDED,

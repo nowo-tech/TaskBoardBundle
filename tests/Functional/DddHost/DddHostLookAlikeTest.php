@@ -84,8 +84,9 @@ final class DddHostLookAlikeTest extends KernelTestCase
         }
         $metadata = $em->getMetadataFactory()->getAllMetadata();
         foreach ($metadata as $class) {
-            foreach ($class->fieldMappings as $field) {
-                if ($field->type === TaskBoardUserRefType::NAME) {
+            foreach ($class->fieldMappings as $name => $field) {
+                // Since 3.9.0 (audit ZFT-L4): who voided an entry too.
+                if ($field->type === TaskBoardUserRefType::NAME || ($class->getName() === TaskTimeEntry::class && $name === 'voidedById')) {
                     $field->options = ['collation' => $collation];
                 }
             }
@@ -170,9 +171,12 @@ final class DddHostLookAlikeTest extends KernelTestCase
 
         $reassigner = $container->get(TaskSyncPeopleReassigner::class);
         self::assertInstanceOf(TaskSyncPeopleReassigner::class, $reassigner);
+        $table = $em->getClassMetadata(TaskTimeEntry::class)->getTableName();
+        // Since 3.9.0 (audit ZFT-L4): Bruno voided the entry; erasing the look-alike keeps his id on it.
+        $em->getConnection()->executeStatement('UPDATE ' . $table . ' SET voided_at = ?, voided_by_id = ?, voided_by_name = ? WHERE id = ?', ['2026-11-13 10:00:00', 'u-bruno', 'Bruno', $entryId]);
         $reassigner->detachUser($upper, $bruno);
         $em->clear();
-        $table = $em->getClassMetadata(TaskTimeEntry::class)->getTableName();
+        self::assertSame('u-bruno', $em->getConnection()->fetchOne('SELECT voided_by_id FROM ' . $table . ' WHERE id = ?', [$entryId]), 'Bruno stays the voider');
         self::assertSame('u-bruno', $em->getConnection()->fetchOne('SELECT user_id FROM ' . $table . ' WHERE id = ?', [$entryId]), 'Bruno keeps his rows');
         self::assertSame('u-bruno', $repository->findById($task->getId())?->getCreator()?->getId());
 

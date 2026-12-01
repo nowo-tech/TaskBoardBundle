@@ -190,6 +190,12 @@ final class TaskBoardEvents
     /** Since 2.12.0: {@see TaskTimeBillableChangedEvent}, ids only, after the `billable` flag of a manual time entry changed. */
     public const TASK_TIME_BILLABLE_CHANGED = 'nowo_task_board.task_time_billable_changed';
 
+    /** Since 3.9.0 (owner D-20261129-21): {@see TaskTimeVoidedEvent}, ids and scalars, after a manual time entry was voided (post-commit). */
+    public const TASK_TIME_VOIDED = 'nowo_task_board.task_time_voided';
+
+    /** Since 3.9.0: {@see TaskTimeUnvoidedEvent}, ids and scalars, after a voided manual time entry counts again (post-commit). */
+    public const TASK_TIME_UNVOIDED = 'nowo_task_board.task_time_unvoided';
+
     /** Since 2.11.0 (DDD audit G3): {@see TaskDependencyAddedEvent}, ids only, after a dependency is added. */
     public const TASK_DEPENDENCY_ADDED = 'nowo_task_board.task_dependency_added';
 

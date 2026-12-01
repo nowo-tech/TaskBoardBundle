@@ -50,6 +50,8 @@ final class TimeSpentAggregationTest extends FunctionalTestCase
         $task = $this->task($this->board(), 'Untouched');
         $this->em->flush();
 
+        // Since 3.9.0: an entry of no duration moves nothing either.
+        $this->dispatcher()->dispatch(new TimerStopEvent($this->owner, $this->entry($task->getId(), 0, TimeEntrySource::Web)), TimeTrackEvents::TIMER_STOP);
         foreach (['PROJ-42', '', 'clickup:86c0abcd', $task->getId() . '-other'] as $foreignId) {
             $this->dispatcher()->dispatch(new TimeEntryCreatedEvent($this->entry($foreignId, 900, TimeEntrySource::Calendar), 'calendar'), TimeTrackEvents::TIME_ENTRY_CREATED);
         }

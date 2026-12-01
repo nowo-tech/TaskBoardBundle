@@ -48,3 +48,6 @@ composer.json.tmp
 
 /coverage-php.txt
 /coverage-ts.txt
+
+# Symfony 8.2 writes the config JSON schema at cache warmup (generated, ~1 MB; config/reference.php stays committed)
+/demo/symfony8/config/schema.json

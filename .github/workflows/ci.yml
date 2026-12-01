@@ -441,7 +441,8 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.mode != 'light' }}
     env:
-      # Since 3.0.0 (audit ZAS-3): TaskBoard 3.0 supports time-track-bundle ^1.23 || ^2.0; the other jobs install 1.x.
+      # Since 3.0.0 (audit ZAS-3): TaskBoard 3.0 supports time-track-bundle ^1.23 || ^2.0. Since 3.9.0 the other jobs
+      # install ^2.5 and time-track-1 keeps 1.x covered.
       # TimeTrack 2.0.0 is tagged: this job installs the released 2.x line.
       TIME_TRACK_2: '^2.0'
 
@@ -465,6 +466,36 @@ jobs:
           composer show nowo-tech/time-track-bundle | grep -E '^(versions|source)'
 
       - name: Run the suite with TimeTrack 2.0
+        run: composer test
+
+  time-track-1:
+    name: Unit + functional suite with TimeTrack 1.x
+    runs-on: ubuntu-latest
+    # Since 3.9.0 the other jobs install TimeTrack ^2.5 (require-dev); the runtime still supports ^1.23 (no void events:
+    # the 2.5-only listener is not registered and its tests skip). Light mode: skipped.
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.mode != 'light' }}
+
+    steps:
+      - name: Checkout TaskBoardBundle
+        uses: actions/checkout@v7
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: json
+          coverage: none
+          tools: composer:v2
+
+      - name: Install dependencies (Symfony 7.4, TimeTrack 1.x)
+        run: |
+          bash .github/ci/composer-install.sh 7.4 '^2.10'
+          composer require --dev --no-update "nowo-tech/time-track-bundle:^1.23"
+          composer update --with-all-dependencies --no-interaction --prefer-dist --no-progress
+          composer show nowo-tech/time-track-bundle | grep -E '^(versions|source)'
+
+      - name: Run the suite with TimeTrack 1.x
         run: composer test
 
   code-style:

@@ -9,10 +9,12 @@ use LogicException;
 use Nowo\TaskBoardBundle\Api\Hook\TaskApiAttachmentStoreInterface;
 use Nowo\TaskBoardBundle\Api\Hook\TaskApiRequestAuthenticatorInterface;
 use Nowo\TaskBoardBundle\Api\Hook\TaskApiTimeEntryBillableInterface;
+use Nowo\TaskBoardBundle\Api\Hook\TaskApiTimeEntryVoidInterface;
 use Nowo\TaskBoardBundle\Api\Hook\TaskApiTimeStoreInterface;
 use Nowo\TaskBoardBundle\Api\TaskApiAuthFailure;
 use Nowo\TaskBoardBundle\Api\TaskApiLevel;
 use Nowo\TaskBoardBundle\Api\TaskApiPrincipal;
+use Nowo\TaskBoardBundle\Api\TaskApiRefusal;
 use Nowo\TaskBoardBundle\Api\TaskApiWhere;
 use Nowo\TaskBoardBundle\Api\Value\TaskApiAttachment;
 use Nowo\TaskBoardBundle\Api\Value\TaskApiNewTimeEntry;
@@ -40,6 +42,7 @@ use Nowo\TaskBoardBundle\Port\Ports;
 use Nowo\TaskBoardBundle\Port\SyncPersonDirectoryGate;
 use Nowo\TaskBoardBundle\Port\TaskApiBillableTimeStoreGate;
 use Nowo\TaskBoardBundle\Port\TaskApiTimeStoreGate;
+use Nowo\TaskBoardBundle\Port\TaskApiVoidableTimeStoreGate;
 use Nowo\TaskBoardBundle\Port\TaskBoardTargetIdsGate;
 use Nowo\TaskBoardBundle\Repository\TaskBoardRepositoryInterface;
 use Nowo\TaskBoardBundle\Sync\Hook\AttributionOnlyPolicyInterface;
@@ -375,6 +378,96 @@ final class PortGatesTest extends TestCase
         self::assertSame($entry, $gate->log($this->principal(), null, $new));
         self::assertSame($entry, $gate->setBillable($this->principal(), 'e-1', true));
         self::assertSame([$task->getId(), null, ['e-1', true]], $billable->calls);
+    }
+
+    /** Since 3.9.0: a host time store that can void, with and without the billable capability. */
+    public function testTimeStoreThatVoids(): void
+    {
+        $task  = $this->task();
+        $entry = new TaskApiTimeEntry('e-1', 'u-1', new DateTimeImmutable('2026-11-01'), 60, voidedAt: new DateTimeImmutable('2026-11-02'), voidReason: 'Wrong');
+        $store = new class($entry) implements TaskApiTimeStoreInterface, TaskApiTimeEntryVoidInterface {
+            /** @var list<mixed> */
+            public array $calls = [];
+
+            public function __construct(private readonly TaskApiTimeEntry $entry)
+            {
+            }
+
+            public function list(TaskApiPrincipal $principal, TaskApiTimeQuery $query): TaskApiTimePage
+            {
+                return new TaskApiTimePage([$this->entry]);
+            }
+
+            public function log(TaskApiPrincipal $principal, ?TaskSnapshot $task, TaskApiNewTimeEntry $entry): TaskApiTimeEntry
+            {
+                $this->calls[] = $task?->id;
+
+                return $this->entry;
+            }
+
+            public function void(TaskApiPrincipal $principal, string $entryId, string $reason): TaskApiTimeEntry
+            {
+                $this->calls[] = ['void', $entryId, $reason];
+
+                return $this->entry;
+            }
+
+            public function unvoid(TaskApiPrincipal $principal, string $entryId, string $reason): TaskApiTimeEntry
+            {
+                $this->calls[] = ['unvoid', $entryId, $reason];
+
+                return $this->entry;
+            }
+        };
+        $gate = Ports::apiTimeEntries($store);
+        self::assertInstanceOf(TaskApiVoidableTimeStoreGate::class, $gate);
+        $new = new TaskApiNewTimeEntry('team-1', new DateTimeImmutable('2026-11-01'), 60);
+        self::assertSame([$entry], $gate->list($this->principal(), new TaskApiTimeQuery('t-1'))->entries);
+        self::assertSame($entry, $gate->log($this->principal(), $task, $new));
+        self::assertSame($entry, $gate->log($this->principal(), null, $new));
+        self::assertSame($entry, $gate->void($this->principal(), 'e-1', 'Wrong'));
+        self::assertSame($entry, $gate->unvoid($this->principal(), 'e-1', 'Right'));
+        self::assertSame([$task->getId(), null, ['void', 'e-1', 'Wrong'], ['unvoid', 'e-1', 'Right']], $store->calls);
+        try {
+            $gate->setBillable($this->principal(), 'e-1', true);
+            self::fail('A store without the billable capability refuses it.');
+        } catch (TaskApiRefusal $refusal) {
+            self::assertSame([403, 'TIME_003'], [$refusal->status, $refusal->ecode]);
+        }
+
+        $both = new class($entry) implements TaskApiTimeStoreInterface, TaskApiTimeEntryVoidInterface, TaskApiTimeEntryBillableInterface {
+            public function __construct(private readonly TaskApiTimeEntry $entry)
+            {
+            }
+
+            public function list(TaskApiPrincipal $principal, TaskApiTimeQuery $query): TaskApiTimePage
+            {
+                return new TaskApiTimePage([]);
+            }
+
+            public function log(TaskApiPrincipal $principal, ?TaskSnapshot $task, TaskApiNewTimeEntry $entry): TaskApiTimeEntry
+            {
+                return $this->entry;
+            }
+
+            public function void(TaskApiPrincipal $principal, string $entryId, string $reason): TaskApiTimeEntry
+            {
+                return $this->entry;
+            }
+
+            public function unvoid(TaskApiPrincipal $principal, string $entryId, string $reason): TaskApiTimeEntry
+            {
+                return $this->entry;
+            }
+
+            public function setBillable(TaskApiPrincipal $principal, string $entryId, bool $billable): TaskApiTimeEntry
+            {
+                return $this->entry;
+            }
+        };
+        $gate = Ports::apiTimeEntries($both);
+        self::assertInstanceOf(TaskApiVoidableTimeStoreGate::class, $gate);
+        self::assertSame($entry, $gate->setBillable($this->principal(), 'e-1', false));
     }
 
     public function testTimeReceivers(): void

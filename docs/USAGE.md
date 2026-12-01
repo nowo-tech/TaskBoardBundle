@@ -14,6 +14,10 @@
   - [Deleting and renaming outside the UI (since 2.2)](#deleting-and-renaming-outside-the-ui-since-22)
 - [TimeTrack integration (optional)](#timetrack-integration-optional)
   - [Billable manual entries (since 2.12)](#billable-manual-entries-since-212)
+  - [Voided time entries (since 3.9)](#voided-time-entries-since-39)
+  - [Voids: Standard Symfony host](#voids-standard-symfony-host)
+  - [Voids: DDD / hexagonal host](#voids-ddd--hexagonal-host)
+  - [Task totals follow TimeTrack (since 3.9)](#task-totals-follow-timetrack-since-39)
 - [Teams](#teams)
 - [Import tasks from ClickUp, Jira, or Trello](#import-tasks-from-clickup-jira-or-trello)
 - [Custom access control](#custom-access-control)
@@ -287,7 +291,8 @@ The UI has no delete task or rename board. A host calling the services can: `Tas
 When TimeTrack is installed and configured with `nowo_task_board.task_provider`:
 
 - Users can start/stop timers on trackable tasks (assignee or team member).
-- On timer stop, `TimeSpentAggregatorListener` adds duration to `task.total_time_seconds`.
+- On timer stop, `TimeSpentAggregatorListener` adds duration to `task.total_time_seconds`. Since 3.9.0 the total also
+  follows TimeTrack 2.5's voids, unvoids and corrections ([below](#task-totals-follow-timetrack-since-39)).
 - Team context for TimeTrack comes from `nowo_task_board.team_context_provider`.
 - Since 2.28.0 both services implement TimeTrack's framework-free 1.23 interfaces (`TaskDirectoryInterface`,
   `TeamDirectoryInterface`): TaskBoard needs `nowo-tech/time-track-bundle` `^1.23 || ^2.0`.
@@ -330,6 +335,105 @@ public function onBillable(TaskTimeBillableChangedEvent $event): void
 Task API: `billable` on `POST /v2/team/{team_id}/time_entries`, and `PUT /v2/team/{team_id}/time_entries/{timer_id}`
 `{"billable": true}` for the token's own entries (see [openapi.yaml](openapi.yaml)). Time entries are never deleted
 through the API.
+
+### Voided time entries (since 3.9)
+
+Owner decision D-20261129-21: tracked time is **voided, never deleted**. A manual entry (*Log time*) has *Void* and,
+once voided, *Restore* — each a dialog (loaded on demand, `task_time_void` / `task_time_unvoid`, GET + POST + CSRF) that
+asks a **required reason** (1–500 characters). A voided entry:
+
+- stays in the task's list, struck through and marked **Voided** with who voided it, when and why;
+- counts in **no total**: `Task::getLoggedMinutes()` (the task page, the deviation, the subtasks' sum), the Task API's
+  manual minutes, the copy and move previews (`TaskTimeEntry::getCountedMinutes()` is 0);
+- is listed by the Task API with `voided: true`, `voided_at` and `void_reason`.
+
+Who: the entry's author or a manager of the board, with the edit right on the task (`canEditTimeEntry()`, as the billable
+switch); never an entry whose person was deleted, never in a locked or submitted period (`TaskTimePeriodLockInterface`:
+TimeTrack's `PeriodLockGuard` when installed).
+
+Audit: each real change is a history row (`time_voided` / `time_unvoided`: the minutes, the reason, the day) and a
+post-commit event — `TaskBoardEvents::TASK_TIME_VOIDED` (`TaskTimeVoidedEvent`) or `TASK_TIME_UNVOIDED`
+(`TaskTimeUnvoidedEvent`), ids and scalars: `entryId`, `taskId`, `boardId`, `tenantKey`, `userId` (whose time),
+`actorId` (who), `minutes`, `loggedOn`, `reason`, `occurredAt`, `cause`. Inside a host transaction they wait for its
+commit (`events.after_host_commit`). Voiding a voided entry (or restoring a counting one) writes and dispatches nothing.
+
+The old `task_time_remove` route stays registered and answers **410 Gone** (nothing is read or deleted); the Task API's
+`DELETE /v2/team/{team_id}/time_entries/{timer_id}` answers **410** `TIME_002`. See [UPGRADING](UPGRADING.md#to-390).
+
+### Voids: Standard Symfony host
+
+Nothing to do: the task page draws *Void* / *Restore* for whoever may use them. To void from your own code, call the
+public service:
+
+```php
+use Nowo\TaskBoardBundle\Exception\TaskTimeVoidRefusedException;
+use Nowo\TaskBoardBundle\Service\TaskTimeVoidService;
+
+final class CorrectionController extends AbstractController
+{
+    public function __construct(private readonly TaskTimeVoidService $voids) {}
+
+    public function __invoke(Task $task, string $entryId, Request $request): Response
+    {
+        try {
+            $this->voids->void($task, $entryId, $this->getUser(), (string) $request->request->get('reason'));
+        } catch (TaskTimeVoidRefusedException $e) {
+            // not_found, forbidden, anonymised, period_locked, reason_required
+            $this->addFlash('error', 'time.' . $e->errorCode);
+        }
+
+        return $this->redirectToRoute('nowo_task_board_task', ['taskId' => $task->getId()]);
+    }
+}
+```
+
+An audit listener stores the event as it is:
+
+```php
+#[AsEventListener(event: TaskBoardEvents::TASK_TIME_VOIDED)]
+public function onVoided(TaskTimeVoidedEvent $event): void
+{
+    $this->audit->record('task_time.voided', $event->entryId, $event->actorId, ['reason' => $event->reason, 'minutes' => $event->minutes]);
+}
+```
+
+### Voids: DDD / hexagonal host
+
+Your application layer depends on the service (or wraps it behind a port of yours) and never on the entity's fields: the
+events carry ids and scalars only (REQ-ARCH-001 rule 4), so an audit or projection adapter in your infrastructure maps
+them to your own records. A host time store of the Task API (`api.hooks.time_entries`, `TaskApiTimeStoreInterface`) that
+can void entries implements the optional `Api\Hook\TaskApiTimeEntryVoidInterface` (`void()` / `unvoid()` of the token's
+own entry, the reason already checked); without it the void routes answer 403 `TIME_003`. The bundle's own
+`ManualTaskApiTimeEntries` has it.
+
+### Task totals follow TimeTrack (since 3.9)
+
+`Task::$totalTimeSeconds` (the time TimeTrack tracked on the task) follows every later change TimeTrack 2.5 makes to an
+entry, from **every channel** (web, desktop, extension, api, mcp, cli, system):
+
+| TimeTrack event | The task total |
+|---|---|
+| `TIMER_STOP`, `TIME_ENTRY_CREATED` | + the entry's seconds |
+| `TIME_ENTRY_IMPORTED` | the entry's seconds on its task (minus what it counted before, on its previous task) |
+| `TIME_ENTRIES_REMOVED` | − the per-task sums |
+| `TIME_ENTRY_VOIDED` (>= 2.5) | − the entry's seconds |
+| `TIME_ENTRY_UNVOIDED` (>= 2.5) | + the entry's seconds |
+| `TIME_ENTRY_CORRECTED` (>= 2.5) | the difference; old task − / new task + when the task changed; nothing for a voided entry |
+
+Each change goes through `Service\TaskTimeTrackTotals` and its per-entry ledger (`task_board_time_track_counts`: what
+each entry counts now, and since when): the total moves by the difference only, so a repeated event moves nothing and an
+event older than the one applied is ignored. An entry counted before 3.9.0 (no ledger row yet) is taken from the event's
+own "before". Concurrency: see [CONCURRENCY](CONCURRENCY.md#task-totals-from-timetrack-39).
+
+**TaskBoard owns these totals from 3.9.0 on.** A host must not move them itself for TimeTrack's changes, or they move
+twice: drop a bridging listener that called `TaskCommandsInterface::adjustTotalTime()` on void / unvoid / correction
+events, and the `adjustTotalTime()` call of a correction page that goes through `TimeEntryOperationsInterface::correct()`
+(the bundle follows the resulting `TIME_ENTRY_CORRECTED`). `adjustTotalTime()` stays for other host adjustments.
+
+With TimeTrack 1.x (no void events) only the first four rows apply, as before.
+
+Upgrading from TaskBoard <= 3.8 on TimeTrack >= 2.5 without a bridge of your own: run
+`nowo:task-board:time-track:recompute-totals` once (see [UPGRADING](UPGRADING.md#timetrack-hosts-taskboard-owns-the-task-totals)).
 
 ## Teams
 
@@ -1403,7 +1507,7 @@ The detail's **Time tracking** section shows the estimate, the time spent (TimeT
 the deviation — the difference in time and %, coloured *on track* / *over* / *under* (`Support\TaskDeviation`: *over*
 when more was spent than estimated, *under* when a completed task used less than 90 % of it) — the subtasks' sum
 beside the task's own, the manual entries and **Log time** (minutes, day, note; `TaskTimeLogger`, recorded as
-`TimeLogged` / `TimeRemoved`). Durations read "45 min", "2 h", "1 h 30 min" (Twig filter `nowo_task_board_duration`,
+`TimeLogged`; since 3.9.0 entries are voided, never removed: [Voided time entries](#voided-time-entries-since-39)). Durations read "45 min", "2 h", "1 h 30 min" (Twig filter `nowo_task_board_duration`,
 function `nowo_task_board_deviation(task)`).
 
 ### List: folding filters and time columns

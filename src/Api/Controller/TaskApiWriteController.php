@@ -186,11 +186,36 @@ final readonly class TaskApiWriteController
         return $this->answer(['data' => $this->serializer->timeEntry($entry, $teamId)], $input);
     }
 
-    /** Tracked time is never deleted through the API (owner, Q-O7): refused before anything is read or looked up. */
+    /**
+     * Tracked time is never deleted through the API (owner, Q-O7): refused before anything is read or looked up. Since
+     * 3.9.0 (owner D-20261129-21) `410 Gone` (was 403), same code `TIME_002`: void the entry instead.
+     */
     #[Route('/v2/team/{teamId}/time_entries/{timerId}', name: 'nowo_task_board_api_time_delete', methods: ['DELETE'])]
     public function deleteTime(): JsonResponse
     {
-        throw new TaskApiRefusal(403, 'TIME_002', 'Time entries are not deleted through the API');
+        throw new TaskApiRefusal(410, 'TIME_002', 'Time entries are not deleted: POST .../time_entries/{timer_id}/void');
+    }
+
+    /** Since 3.9.0 (owner D-20261129-21): voids one of the token's own entries; `reason` is required. */
+    #[Route('/v2/team/{teamId}/time_entries/{timerId}/void', name: 'nowo_task_board_api_time_void', methods: ['POST'])]
+    public function voidTime(Request $request, string $teamId, string $timerId): JsonResponse
+    {
+        $input           = $this->input($request);
+        [$board, $entry] = $this->time->voidTime($this->principal($request), $teamId, $timerId, $input, true);
+        TaskApiIdempotencyListener::target($request, $board);
+
+        return $this->answer(['data' => $this->serializer->timeEntry($entry, $teamId)], $input);
+    }
+
+    /** Since 3.9.0: a voided own entry counts again; `reason` is required. */
+    #[Route('/v2/team/{teamId}/time_entries/{timerId}/unvoid', name: 'nowo_task_board_api_time_unvoid', methods: ['POST'])]
+    public function unvoidTime(Request $request, string $teamId, string $timerId): JsonResponse
+    {
+        $input           = $this->input($request);
+        [$board, $entry] = $this->time->voidTime($this->principal($request), $teamId, $timerId, $input, false);
+        TaskApiIdempotencyListener::target($request, $board);
+
+        return $this->answer(['data' => $this->serializer->timeEntry($entry, $teamId)], $input);
     }
 
     #[Route('/v2/task/{taskId}/tag/{tagName}', name: 'nowo_task_board_api_tag_add', methods: ['POST'])]

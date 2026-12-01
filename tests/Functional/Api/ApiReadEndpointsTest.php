@@ -307,6 +307,9 @@ final class ApiReadEndpointsTest extends ApiTestCase
             'end'         => '1790003600000',
             'duration'    => '3600000',
             'description' => 'Review',
+            'voided'      => false,
+            'voided_at'   => null,
+            'void_reason' => null,
         ]], $this->listOf('data'));
         $query = ApiTestHost::$timeQueries[0];
         self::assertSame(['a', 'b'], $query->assigneeIds);

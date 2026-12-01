@@ -22,6 +22,7 @@ use Nowo\TaskBoardBundle\Entity\TaskDocument;
 use Nowo\TaskBoardBundle\Entity\TaskLink;
 use Nowo\TaskBoardBundle\Entity\TaskMember;
 use Nowo\TaskBoardBundle\Entity\TaskTimeEntry;
+use Nowo\TaskBoardBundle\Entity\TaskTimeTrackCount;
 use Nowo\TaskBoardBundle\Entity\Team;
 use Nowo\TaskBoardBundle\Entity\TeamMember;
 use Nowo\TaskBoardBundle\Number\Entity\TaskNumberCounter;
@@ -77,6 +78,9 @@ final readonly class TaskBoardMetadataListener
         // Since 2.23.0 (Beacon spec 242): the host's opaque recipient ids, mapped only with `task_questions.enabled`.
         TaskQuestionRecipient::class => ['subjectId'],
         TaskQuestionAnswer::class    => ['answeredBySubject'],
+        // Since 3.9.0 (audit ZFT-L4, REQ-SEC-006): who voided a manual entry, and the TimeTrack ledger's ids.
+        TaskTimeEntry::class      => ['voidedById'],
+        TaskTimeTrackCount::class => ['entryId', 'taskId'],
     ];
 
     public function __construct(

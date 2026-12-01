@@ -15,6 +15,7 @@ use Nowo\TaskBoardBundle\Provenance\WriteProvenanceProviderInterface;
 use Nowo\TaskBoardBundle\Support\UserLabel;
 use Nowo\TaskBoardBundle\Sync\People\SyncUser;
 
+use function in_array;
 use function is_array;
 use function is_bool;
 
@@ -66,7 +67,8 @@ final readonly class TaskChangeRecorder
         ?string $context = null,
     ): void {
         // Since 2.20.0 (audit PX-L2): a parent change is told by its caller, which compares ids; two parents may share a title.
-        if ($oldValue === $newValue && $changeType !== TaskChangeType::Created && $changeType !== TaskChangeType::Parent) {
+        // Since 3.9.0 (audit ZFT-L3): a void / unvoid is always recorded (its values are the minutes and the reason).
+        if ($oldValue === $newValue && !in_array($changeType, [TaskChangeType::Created, TaskChangeType::Parent, TaskChangeType::TimeVoided, TaskChangeType::TimeUnvoided], true)) {
             return;
         }
 

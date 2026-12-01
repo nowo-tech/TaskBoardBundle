@@ -39,8 +39,10 @@ use Nowo\TaskBoardBundle\Bridge\AuditKit\TaskTimelineSource;
 use Nowo\TaskBoardBundle\Bridge\SearchKit\BoardSearchDefinition;
 use Nowo\TaskBoardBundle\Bridge\SearchKit\TaskSearchDefinition;
 use Nowo\TaskBoardBundle\Bridge\TimeTrack\ImportedTimeAggregatorListener;
+use Nowo\TaskBoardBundle\Bridge\TimeTrack\TaskBoardRecomputeTimeTrackTotalsCommand;
 use Nowo\TaskBoardBundle\Bridge\TimeTrack\TaskBoardTaskDirectory;
 use Nowo\TaskBoardBundle\Bridge\TimeTrack\TaskBoardTeamDirectory;
+use Nowo\TaskBoardBundle\Bridge\TimeTrack\TimeEntryChangesTotalListener;
 use Nowo\TaskBoardBundle\Bridge\TimeTrack\TimeTrackScopeKeys;
 use Nowo\TaskBoardBundle\Bridge\TimeTrack\TimeTrackTaskTimeBillableDefaultProvider;
 use Nowo\TaskBoardBundle\Bridge\TimeTrack\TimeTrackTaskTimePeriodLock;
@@ -185,6 +187,7 @@ use Nowo\TaskBoardBundle\Service\TaskLinkAttacher;
 use Nowo\TaskBoardBundle\Service\TaskTimeBillableDefaultProviderInterface;
 use Nowo\TaskBoardBundle\Service\TaskTimeBillableService;
 use Nowo\TaskBoardBundle\Service\TaskTimePeriodLockInterface;
+use Nowo\TaskBoardBundle\Service\TaskTimeVoidService;
 use Nowo\TaskBoardBundle\Support\ColumnIcon;
 use Nowo\TaskBoardBundle\Sync\Field\SyncCustomFieldWriter;
 use Nowo\TaskBoardBundle\Sync\File\OutboundUrlGuardAdapter;
@@ -238,9 +241,11 @@ use Nowo\TaskBoardBundle\User\TaskBoardUsers;
 use Nowo\TaskBoardBundle\View\NullTaskBoardDefaultViewResolver;
 use Nowo\TimeTrackBundle\Event\TimeEntryCreatedEvent;
 use Nowo\TimeTrackBundle\Event\TimeEntryImportedEvent;
+use Nowo\TimeTrackBundle\Event\TimeEntryVoidedEvent;
 use Nowo\TimeTrackBundle\Event\TimeTrackEvents;
 use Nowo\TimeTrackBundle\Integration\TaskDirectoryInterface;
 use Nowo\TimeTrackBundle\Integration\TimeEntryBillableDefaultProviderInterface;
+use Nowo\TimeTrackBundle\Repository\TimeEntryRepositoryInterface;
 use Nowo\TimeTrackBundle\Repository\TimesheetRepositoryInterface;
 use Nowo\TimeTrackBundle\Service\TimerService;
 use Nowo\TimeTrackBundle\Timesheet\PeriodLockGuard;
@@ -321,8 +326,16 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
         private readonly string $timeTrackLegacyScopeProvider = self::TIME_TRACK_LEGACY_SCOPE_PROVIDER,
         // Since 3.7.0 (Beacon spec 235): interface whose presence (AuditKit >= 2.2) registers the task timeline source.
         private readonly string $timelineSourceInterface = self::AUDIT_KIT_TIMELINE_SOURCE,
+        // Since 3.9.0: event class whose presence (TimeTrack >= 2.5) makes the task total follow voids and corrections.
+        private readonly string $timeTrackVoidedEvent = self::TIME_TRACK_VOIDED_EVENT,
     ) {
     }
+
+    /** Since 3.9.0 (audit ZFT-I1): TimeTrack's entry repository service, which also answers the per-task effort. */
+    public const TIME_TRACK_ENTRY_REPOSITORY = TimeEntryRepositoryInterface::class;
+
+    /** Since 3.9.0: TimeTrack 2.5's void event (a string: TimeTrack 1.x has no such class). */
+    public const TIME_TRACK_VOIDED_EVENT = TimeEntryVoidedEvent::class;
 
     /** Since 2.28.0: TimeTrack's deprecated 1.x scope port (TimeTrack < 2.0). */
     public const TIME_TRACK_LEGACY_SCOPE_PROVIDER = TimesheetScopeProviderInterface::class;
@@ -875,6 +888,8 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
             ->setArgument('$resourceAccess', new Reference(TaskBoardResourceAccessChecker::class));
         // Since 2.12.0 (audit MV-B-L2): the billable change runs the period lock check and the save in one transaction.
         $container->getDefinition(TaskTimeBillableService::class)->setArgument('$entityManager', $manager);
+        // Since 3.9.0: the void's period-lock check and its conditional UPDATE in one transaction of the bundle's manager.
+        $container->getDefinition(TaskTimeVoidService::class)->setArgument('$entityManager', $manager);
         $container->getDefinition(TaskCopier::class)
             ->setArgument('$entityManager', $manager)
             ->setArgument('$maxSubtasks', $move['max_subtasks'])
@@ -1455,6 +1470,20 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
                 ->setAutowired(true)
                 ->addTag('kernel.event_listener', ['event' => TimeTrackEvents::TIME_ENTRY_IMPORTED, 'method' => 'onImported'])
                 ->addTag('kernel.event_listener', ['event' => TimeTrackEvents::TIME_ENTRIES_REMOVED, 'method' => 'onRemoved']);
+        }
+
+        // Since 3.9.0 (Beacon D-20261129-07): the total follows voids, unvoids and corrections (TimeTrack >= 2.5).
+        if (class_exists($this->timeTrackVoidedEvent) && defined(TimeTrackEvents::class . '::TIME_ENTRY_VOIDED')) {
+            $container->register(TimeEntryChangesTotalListener::class, TimeEntryChangesTotalListener::class)
+                ->setAutowired(true)
+                ->addTag('kernel.event_listener', ['event' => TimeTrackEvents::TIME_ENTRY_VOIDED, 'method' => 'onVoided'])
+                ->addTag('kernel.event_listener', ['event' => TimeTrackEvents::TIME_ENTRY_UNVOIDED, 'method' => 'onUnvoided'])
+                ->addTag('kernel.event_listener', ['event' => TimeTrackEvents::TIME_ENTRY_CORRECTED, 'method' => 'onCorrected']);
+            // Audit ZFT-I1: the one-off recompute of the totals from TimeTrack's non-voided entries.
+            $container->register(TaskBoardRecomputeTimeTrackTotalsCommand::class, TaskBoardRecomputeTimeTrackTotalsCommand::class)
+                ->setAutowired(true)
+                ->setArgument('$effort', new Reference(self::TIME_TRACK_ENTRY_REPOSITORY, ContainerInterface::NULL_ON_INVALID_REFERENCE))
+                ->addTag('console.command');
         }
 
         // Since 1.26.1: manual and calendar entries (TimeTrack >= 1.14, contract §9.3). Older TimeTrack has neither the

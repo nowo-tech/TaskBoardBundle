@@ -18,6 +18,7 @@ the routes by `ClientApiOpenApiTest`.
 - [Ports the host implements](#ports-the-host-implements)
 - [Conventions](#conventions)
 - [Routes](#routes)
+- [Host routes under the prefix](#host-routes-under-the-prefix)
 - [Text: tokens/1](#text-tokens1)
 - [Permission filtering per reader (R2)](#permission-filtering-per-reader-r2)
 - [Writes, revisions and idempotency](#writes-revisions-and-idempotency)
@@ -135,6 +136,28 @@ scope.
 | `POST logout` | Since 3.7.0 (Beacon Desktop BDA13-L2, as ChatKit 2.4.1 and the TimeTrack client API): signs the client out. The host's revoker revokes the presented token, and only it, then `TaskBoardEvents::CLIENT_API_LOGGED_OUT` (`TaskClientLoggedOutEvent`: token id, user id, `revoked`, network; ids only) is dispatched. **Always `204` with no body** when a Bearer token is sent — also for a token already revoked, expired or unknown (no oracle, no event, nothing revoked), so the client may retry freely; no Bearer token is `401 invalid_token`. No scope, account, context or budget check (a token may always be given up, also after the person lost Tasks); the context header is ignored. Afterwards every call with that token is `401 invalid_token`. A failing revoker is `500 server_error` (`409 unavailable` on a lock conflict): retry, the token is still valid. **Budgets** (audit ZDX-TB-L2, as ChatKit's): an IP whose failed-token budget (`api.hooks.rate_limiter` `failedTokenState()`) is spent gets `429 rate_limited` + `Retry-After` before the resolver is asked; a refused token still answers `204` but is counted (`registerFailedToken()`) and reported (`TaskClientApiDeniedEvent` reason `logout_unknown_token`, no token id), so probing is visible; a valid token spends a logout budget of its own (`consume()` with token id `logout:<tokenId>`, apart from its reads, so they never starve its sign-out): `429` + `Retry-After`, the token is not revoked yet. **Account checks:** the bundle runs none, but a firewall `user_checker` that refuses a disabled account (`AccountStatusException`) makes logout answer `401` without revoking: revoke a person's client tokens when you disable the account (audit ZDX-TB-I2). Route `nowo_task_board_client_v1_logout`. |
 
 Every answer that shows one task carries its revision as `ETag`.
+
+## Host routes under the prefix
+
+Since 3.9.0 this is a documented guarantee (covered by `ClientApiHostRoutesTest`). A host may add its own routes under
+`<client_api.prefix>/v1` (for example a notifications preview for Beacon Desktop). To get the client API's checks — the
+Bearer token through your principal resolver, the account check, the scope, the context header and its policy, the
+person's budget, `Cache-Control: no-store, private`, no cookie and the client API's error shape — a host route sets the
+default `Nowo\TaskBoardBundle\ClientApi\Security\TaskClientApiListener::ROUTE_SCOPE` (`_nowo_task_board_client_scope`) to the
+scope it needs (`TaskClientPrincipal::SCOPE_READ` or `SCOPE_WRITE`):
+
+```php
+// config/routes.php
+$routes->add('app_desktop_notification_preview', '/api/task-board/v1/notifications/preview/{id}')
+    ->controller(NotificationPreviewController::class)
+    ->defaults([TaskClientApiListener::ROUTE_SCOPE => TaskClientPrincipal::SCOPE_READ, '_format' => 'json'])
+    ->methods(['GET']);
+```
+
+Your controller then reads the checked call from the request (`TaskClientCall::ATTRIBUTE`). A host route under the
+prefix **without** that default is not the client API's: the listener leaves it alone and only your firewall protects
+it. The bundle never routes a path under `notifications/` (it takes none of `notifications/preview/{id}`), and its own
+paths are the ones in the table above.
 
 ## Text: tokens/1
 

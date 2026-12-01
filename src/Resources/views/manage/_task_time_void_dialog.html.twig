@@ -1,0 +1,42 @@
+{#
+    Since 3.9.0 (owner D-20261129-21): the "Void time entry" / "Restore time entry" dialog of a manual time entry, loaded on
+    demand from the GET of task_time_void / task_time_unvoid (dialog_fragment: body and actions only). Variables: task,
+    timeEntry, timeVoid (true: void, false: restore), timeVoidForm (the required reason).
+#}
+{% set _title = (timeVoid ? 'task_board.time.void' : 'task_board.time.unvoid')|trans({}, 'NowoTaskBoardBundle') %}
+{% set _formId = 'nowo-task-time-void-form-' ~ timeEntry.id %}
+{% set _body %}
+    {{ form_start(timeVoidForm, {method: 'POST', attr: {id: _formId, class: 'nowo-task-dialog__body'}}) }}
+        <p class="nowo-task-time-void__entry">
+            <time datetime="{{ timeEntry.loggedAt|date('Y-m-d') }}">{{ timeEntry.loggedAt|date('Y-m-d') }}</time>
+            <strong>{{ timeEntry.minutes|nowo_task_board_duration }}</strong>
+            {% if timeEntry.description %}<span>{{ timeEntry.description }}</span>{% endif %}
+        </p>
+        <p class="nowo-task-time-void__help">{{ (timeVoid ? 'task_board.time.void_help' : 'task_board.time.unvoid_help')|trans({}, 'NowoTaskBoardBundle') }}</p>
+        <div class="nowo-task-field">{{ form_row(timeVoidForm.reason, dialog_fragment|default(false) ? {attr: timeVoidForm.reason.vars.attr|merge({autofocus: 'autofocus'})} : {}) }}</div>
+        {% for child in timeVoidForm %}
+            {% if not child.rendered %}
+                {{ form_row(child) }}
+            {% endif %}
+        {% endfor %}
+    {{ form_end(timeVoidForm) }}
+{% endset %}
+{% set _footer %}
+    {{ include('@NowoTaskBoardBundle/manage/dialog/_cancel.html.twig', {label: 'task_board.action.cancel'}) }}
+    <button type="submit" form="{{ _formId }}" class="{{ nowo_ui_class('btn_primary', 'NowoTaskBoardBundle') }}" data-testid="nowo-task-time-void-submit">{{ _title }}</button>
+{% endset %}
+{% if dialog_fragment|default(false) %}
+    {{ _body }}
+    <div class="nowo-task-dialog__footer nowo-task-dialog__actions" data-nowo-ui-dialog-actions>{{ _footer }}</div>
+{% else %}
+    {{ include(nowo_ui_partial('dialog', 'NowoTaskBoardBundle'), {
+        id: 'nowo-task-time-void-dialog-' ~ timeEntry.id,
+        title: _title,
+        bundle: 'NowoTaskBoardBundle',
+        root_class: 'nowo-task-dialog nowo-task-dialog--native',
+        attr: {'data-dialog': timeVoid ? 'time_void' : 'time_unvoid'},
+        body: _body,
+        footer: _footer,
+        footer_attr: {class: 'nowo-task-dialog__footer nowo-task-dialog__actions'},
+    }, false) }}
+{% endif %}

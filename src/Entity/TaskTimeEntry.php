@@ -27,6 +27,9 @@ use Nowo\TaskBoardBundle\ValueObject\Uuid;
 #[ORM\Table(name: 'task_board_task_time_entries')]
 class TaskTimeEntry
 {
+    /** Since 3.9.0: the longest void or unvoid reason. */
+    public const VOID_REASON_MAX = 500;
+
     #[ORM\Id]
     #[ORM\Column(type: 'string', length: 36)]
     private string $id;
@@ -59,6 +62,26 @@ class TaskTimeEntry
     /** Since 2.12.0 (Beacon D-20261111-12): billable flag; null = not set (rows logged before 2.12). */
     #[ORM\Column(type: 'boolean', nullable: true)]
     private ?bool $billable = null;
+
+    /** Since 3.9.0 (owner D-20261129-21): when the entry was voided (null = it counts). A voided entry stays listed. */
+    #[ORM\Column(name: 'voided_at', type: 'datetime_immutable', nullable: true)]
+    // @phpstan-ignore property.unusedType (written by TaskTimeVoidService's conditional DQL UPDATE)
+    private ?DateTimeImmutable $voidedAt = null;
+
+    /** Since 3.9.0: the id of who voided it (null while it counts). */
+    #[ORM\Column(name: 'voided_by_id', type: 'string', length: 64, nullable: true)]
+    // @phpstan-ignore property.unusedType (written by TaskTimeVoidService's conditional DQL UPDATE)
+    private ?string $voidedById = null;
+
+    /** Since 3.9.0: the name of who voided it, kept when that account is deleted. */
+    #[ORM\Column(name: 'voided_by_name', type: 'string', length: Task::USER_NAME_MAX, nullable: true)]
+    // @phpstan-ignore property.unusedType (written by TaskTimeVoidService's conditional DQL UPDATE)
+    private ?string $voidedByName = null;
+
+    /** Since 3.9.0: the reason given for the void (required). */
+    #[ORM\Column(name: 'void_reason', type: 'string', length: self::VOID_REASON_MAX, nullable: true)]
+    // @phpstan-ignore property.unusedType (written by TaskTimeVoidService's conditional DQL UPDATE)
+    private ?string $voidReason = null;
 
     public function __construct(
         Task $task,
@@ -233,5 +256,41 @@ class TaskTimeEntry
         $this->billable = $billable;
 
         return true;
+    }
+
+    /** Since 3.9.0 (owner D-20261129-21): whether the entry is voided (kept and listed, counted in no total). */
+    public function isVoided(): bool
+    {
+        return $this->voidedAt instanceof DateTimeImmutable;
+    }
+
+    /** Since 3.9.0: the minutes the entry counts in a total (0 while voided). */
+    public function getCountedMinutes(): int
+    {
+        return $this->isVoided() ? 0 : $this->minutes;
+    }
+
+    /** Since 3.9.0. */
+    public function getVoidedAt(): ?DateTimeImmutable
+    {
+        return $this->voidedAt;
+    }
+
+    /** Since 3.9.0. */
+    public function getVoidedById(): ?string
+    {
+        return $this->voidedById;
+    }
+
+    /** Since 3.9.0. */
+    public function getVoidedByName(): ?string
+    {
+        return $this->voidedByName;
+    }
+
+    /** Since 3.9.0. */
+    public function getVoidReason(): ?string
+    {
+        return $this->voidReason;
     }
 }

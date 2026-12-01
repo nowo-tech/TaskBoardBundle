@@ -6,6 +6,7 @@ namespace Nowo\TaskBoardBundle\Api\Operation;
 
 use Nowo\TaskBoardBundle\Api\Hook\TaskApiPlanGateInterface;
 use Nowo\TaskBoardBundle\Api\Hook\TaskApiTimeEntryBillableInterface;
+use Nowo\TaskBoardBundle\Api\Hook\TaskApiTimeEntryVoidInterface;
 use Nowo\TaskBoardBundle\Api\Hook\TaskApiUsersInterface;
 use Nowo\TaskBoardBundle\Api\Hook\TaskApiWorkspaceInterface;
 use Nowo\TaskBoardBundle\Api\Security\TaskApiGuard;
@@ -17,11 +18,13 @@ use Nowo\TaskBoardBundle\Api\Value\TaskApiNewTimeEntry;
 use Nowo\TaskBoardBundle\Api\Value\TaskApiTimeEntry;
 use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
+use Nowo\TaskBoardBundle\Entity\TaskTimeEntry;
 use Nowo\TaskBoardBundle\Port\Internal\TaskApiTimeEntriesInterface;
 use Nowo\TaskBoardBundle\Validation\TaskConstraints;
 
 use function intdiv;
 use function mb_strlen;
+use function trim;
 
 /**
  * Since 2.2.0 (spec 213): time through the host's time store. A token logs its own person's time only. Deleting time is
@@ -116,6 +119,37 @@ final readonly class TaskApiTimeOperations
         // Audit MV-B-I2: the audit row names the entry's board (the store already checked the task with the same rule).
         $board = $entry->taskId === null ? null : $this->guard->task($principal, $entry->taskId, TaskApiCapability::WorkOnTask)->getBoard();
         $this->audit->written($principal, 'time.billable', $board, $entry->taskId, ['entry' => $entry->id], ['billable']);
+
+        return [$board, $entry];
+    }
+
+    /**
+     * Since 3.9.0 (owner D-20261129-21): `POST /v2/team/{team_id}/time_entries/{timer_id}/void` (`$void`) or `/unvoid` with
+     * a required `reason` (1–500 characters). A store without {@see TaskApiTimeEntryVoidInterface} answers 403 `TIME_003`.
+     *
+     * @throws TaskApiRefusal
+     *
+     * @return array{0: ?TaskBoard, 1: TaskApiTimeEntry}
+     */
+    public function voidTime(TaskApiPrincipal $principal, string $teamId, string $entryId, TaskApiInput $input, bool $void): array
+    {
+        $this->audit->requireListener();
+        if (!$this->planGate->allowsTasks($principal->user, null)) {
+            throw TaskApiRefusal::planRefused();
+        }
+        $this->requireTeam($principal, $teamId);
+        $reason = trim((string) $input->string('reason'));
+        if ($reason === '' || mb_strlen($reason) > TaskTimeEntry::VOID_REASON_MAX) {
+            throw new TaskApiRefusal(400, 'INPUT_002', 'Invalid reason');
+        }
+        if (!$this->timeEntries instanceof TaskApiTimeEntryVoidInterface) {
+            throw new TaskApiRefusal(403, 'TIME_003', 'Time entries cannot be changed through this store');
+        }
+
+        // @igor-ignore - The time store writes through the bundle's void service (Doctrine); ManualTaskApiTimeEntries is final readonly and keeps nothing.
+        $entry = $void ? $this->timeEntries->void($principal, $entryId, $reason) : $this->timeEntries->unvoid($principal, $entryId, $reason);
+        $board = $entry->taskId === null ? null : $this->guard->task($principal, $entry->taskId, TaskApiCapability::WorkOnTask)->getBoard();
+        $this->audit->written($principal, $void ? 'time.void' : 'time.unvoid', $board, $entry->taskId, ['entry' => $entry->id], ['voided']);
 
         return [$board, $entry];
     }

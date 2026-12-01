@@ -78,6 +78,7 @@ final class ApiClickUpContractTest extends ApiTestCase
         '*: *.custom_fields[].*: missing'                      => 'A task\'s custom field values carry id, name, type and value only.',
         'getaccessiblecustomfields: .fields[].*: missing'      => 'Imported fields carry the options the provider gave; no per-type config.',
         'getaccessiblecustomfields: .fields[].required: extra' => 'Imported fields say they are not required.',
+        'gettimeentrieswithinadaterange: .data[].void*: extra' => 'Since 3.9.0 voided entries stay listed: voided, voided_at, void_reason.',
         '*: *inbound_address: missing'                         => 'No email-in address for boards.',
         '*: .due_date_time: missing'                           => 'Boards have no dates.',
         '*: .start_date_time: missing'                         => 'Boards have no dates.',

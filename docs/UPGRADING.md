@@ -4,6 +4,11 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 
 ## Table of contents
 
+- [To 3.9.0](#to-390)
+  - [Schema change for every host: voids and the TimeTrack ledger](#schema-change-for-every-host-voids-and-the-timetrack-ledger)
+  - [BC: time entries are voided, never deleted](#bc-time-entries-are-voided-never-deleted)
+  - [TimeTrack hosts: TaskBoard owns the task totals](#timetrack-hosts-taskboard-owns-the-task-totals)
+  - [Host routes under the client API prefix](#host-routes-under-the-client-api-prefix)
 - [To 3.8.1](#to-381)
 - [To 3.8.0](#to-380)
 - [To 3.7.0](#to-370)
@@ -243,6 +248,105 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
   - [Install](#install)
 - [Future 1.x releases](#future-1x-releases)
   - [FormKitBundle (admin forms)](#formkitbundle-admin-forms)
+
+## To 3.9.0
+
+```bash
+composer update nowo-tech/task-board-bundle
+```
+
+Owner decision D-20261129-21 (tracked time is voided, never deleted) and Beacon D-20261129-07 (task totals follow
+TimeTrack 2.5). Run a migration, then read the BC notes.
+
+### Schema change for every host: voids and the TimeTrack ledger
+
+Four nullable columns on `task_board_task_time_entries` and one new table. Existing entries stay as they are (not
+voided); the ledger starts empty and fills as TimeTrack changes arrive.
+
+```bash
+php bin/console doctrine:migrations:diff   # or make:migration
+php bin/console doctrine:migrations:migrate
+```
+
+The diff should contain (MySQL shown; PostgreSQL uses `TIMESTAMP(0) WITHOUT TIME ZONE` and `VARCHAR`):
+
+```sql
+ALTER TABLE task_board_task_time_entries ADD voided_at DATETIME DEFAULT NULL, ADD voided_by_id VARCHAR(64) DEFAULT NULL,
+    ADD voided_by_name VARCHAR(180) DEFAULT NULL, ADD void_reason VARCHAR(500) DEFAULT NULL;
+CREATE TABLE task_board_time_track_counts (entry_id VARCHAR(64) NOT NULL, task_id VARCHAR(36) DEFAULT NULL,
+    seconds INT NOT NULL, applied_at DATETIME NOT NULL, INDEX idx_task_board_time_track_counts_task (task_id),
+    PRIMARY KEY (entry_id));
+```
+
+On MySQL / MariaDB `voided_by_id`, `entry_id` and `task_id` get the binary collation of the bundle's other key columns
+(REQ-SEC-006, audit ZFT-L4): the diff shows it.
+
+Down: `ALTER TABLE task_board_task_time_entries DROP voided_at, DROP voided_by_id, DROP voided_by_name, DROP void_reason;
+DROP TABLE task_board_time_track_counts;`. A host on `database.mapping_type: xml` gets the same columns from the
+updated XML files.
+
+### BC: time entries are voided, never deleted
+
+- **Task page.** The trash button of a manual entry is gone; *Void* / *Restore* open a dialog that asks a reason. A
+  Twig override of `manage/_task_time_section.html.twig` still gets `timeEntryRemoveForm`, but `removableTimeEntryIds`
+  is always `[]`; draw *Void* / *Restore* from the new `voidableTimeEntryIds` (and `entry.voided`, `entry.voidReason`,
+  `entry.voidedByName`, `entry.voidedAt`), with links to `nowo_task_board_route('task_time_void')` /
+  `('task_time_unvoid')` opened as a remote dialog, as the bundle's template does.
+- **`routes.task_time_remove`** stays registered and answers **410 Gone** with a plain-text message; nothing is read or
+  deleted. A host link or form that posted to it should post a reason to `task_time_void` instead.
+- **Task API.** `DELETE /v2/team/{team_id}/time_entries/{timer_id}` answers **410** `TIME_002` (was 403 `TIME_002`;
+  same code). Void with `POST …/time_entries/{timer_id}/void` `{"reason": "…"}`. Time entries carry `voided`,
+  `voided_at`, `void_reason`. A host time store (`api.hooks.time_entries`) that can void implements the optional
+  `TaskApiTimeEntryVoidInterface`; without it the void routes answer 403 `TIME_003`.
+- **Totals.** A voided entry counts in no total. A host that sums `task_board_task_time_entries.minutes` itself adds
+  `AND voided_at IS NULL` (or reads `TaskTimeEntry::getCountedMinutes()`).
+- **PHP.** `TaskTimeLoggerInterface::remove()` / `TaskTimeLogger::remove()` are deprecated (removed in 4.0); call
+  `TaskTimeVoidService::void($task, $entryId, $actor, $reason)`. `TaskApiTimeEntry` gains two optional trailing
+  arguments (`voidedAt`, `voidReason`): a host that builds it positionally keeps working.
+- **Audit.** Listen to `TaskBoardEvents::TASK_TIME_VOIDED` / `TASK_TIME_UNVOIDED` (post-commit, ids and scalars).
+  `TASK_TIME_REMOVED` is no longer dispatched by the bundle's routes.
+
+### TimeTrack hosts: TaskBoard owns the task totals
+
+With TimeTrack >= 2.5, `Task::$totalTimeSeconds` follows `TIME_ENTRY_VOIDED`, `TIME_ENTRY_UNVOIDED` and
+`TIME_ENTRY_CORRECTED` from **every** channel. In the same release that adopts 3.9.0, remove anything of yours that moves
+the total for those changes, or it moves twice:
+
+- a listener of those events calling `TaskCommandsInterface::adjustTotalTime()` (Beacon:
+  `App\TimeTrack\Infrastructure\Kit\TaskTimeFollowsEntryChangesListener`);
+- the `adjustTotalTime()` call that follows a `TimeEntryOperationsInterface::correct()` in your own correction page
+  (Beacon: `OwnEntryCorrector::moveTaskTotal()`): the bundle follows the `TIME_ENTRY_CORRECTED` that `correct()`
+  dispatches, web channel included.
+
+`adjustTotalTime()` itself stays for other adjustments. Entries changed before the upgrade are handled from each event's
+"before" values.
+
+**Already on TimeTrack >= 2.5 with TaskBoard <= 3.8 and no bridge of your own** (audit ZFT-I1): your totals still hold
+the time of entries voided or corrected back then, and from 3.9.0 on each later change moves them by the difference, so
+a first unvoid would count an entry twice. Recompute once, after the migration, while no time is being tracked:
+
+```bash
+php bin/console nowo:task-board:time-track:recompute-totals --dry-run   # how many totals differ
+php bin/console nowo:task-board:time-track:recompute-totals             # set them (500 tasks a unit; --board <id> for one board)
+```
+
+or in SQL (the same rule: a task's tracked total is the sum of its non-voided TimeTrack entries; manual TaskBoard
+entries are not part of it, they are added when read and already skip voided ones):
+
+```sql
+UPDATE task_board_tasks t
+SET total_time_seconds = COALESCE((SELECT SUM(e.duration_seconds) FROM time_track_entries e
+                                   WHERE e.task_id = t.id AND e.voided_at IS NULL), 0);
+```
+
+Beacon does not need it (its bridge listener kept the totals in step). `TimeSpentAggregatorListener` and `ImportedTimeAggregatorListener` now take `TaskTimeTrackTotals` in
+their constructors (a host that built them by hand passes it; through the container nothing changes). With TimeTrack 1.x
+nothing changes.
+
+### Host routes under the client API prefix
+
+Nothing to do. If you add routes under `<client_api.prefix>/v1`, set the `TaskClientApiListener::ROUTE_SCOPE` default to
+get the client API's checks: see [CLIENT-API](CLIENT-API.md#host-routes-under-the-prefix).
 
 ## To 3.8.1
 

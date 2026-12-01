@@ -135,8 +135,18 @@ the board.
 - **FR-COLSET-001** (1.11): column sets — save a board's columns, add a set's columns to a board, choose a set for a new board, delete (creator or manage role, `ColumnSetAccessCheckEvent`); column icon, colour, rename and delete.
 - **FR-PANEL-001** (1.11): `task_panel` — the task editing fragment without layout for side drawers; its writes come back to a local `_target_path` or answer the refreshed fragment.
 - **FR-DEP-001** (1.15): task dependencies (`TaskDependencyType`: blocks, blocked by, related, duplicates) inside one board; self, duplicate, cross-board and cyclic dependencies are refused (`InvalidTaskDependencyException`).
-- **FR-TIME-001** (1.15): manual time entries per task (`TaskTimeLogger`), CSRF-protected add / remove by editors.
+- **FR-TIME-001** (1.15): manual time entries per task (`TaskTimeLogger`), CSRF-protected add by editors (remove until 3.8; since 3.9.0 void, FR-TIME-003).
 - **FR-TIME-002** (1.15): estimate vs spent deviation of a task and of its subtasks (`TaskDeviation`).
+- **FR-TIME-003** (3.9.0, owner D-20261129-21): manual time entries are voided, never deleted — `TaskTimeVoidService`
+  void / unvoid with a required reason, actor and time (its author or a board manager, never an anonymised entry, never in
+  a locked period; one conditional UPDATE, idempotent); a voided entry stays listed, marked voided, and counts in no total;
+  history rows `time_voided` / `time_unvoided` and post-commit `TASK_TIME_VOIDED` / `TASK_TIME_UNVOIDED`; the remove
+  route answers 410; Task API `POST …/time_entries/{id}/void|unvoid` (optional `TaskApiTimeEntryVoidInterface`),
+  `DELETE` 410 `TIME_002`.
+- **FR-TIME-004** (3.9.0, Beacon D-20261129-07): `Task::$totalTimeSeconds` follows TimeTrack's created, imported,
+  removed, voided, unvoided and corrected entries through `TaskTimeTrackTotals` and the per-entry ledger
+  `task_board_time_track_counts` (task rows locked in id order, atomic clamped UPDATEs, idempotent, late events ignored;
+  REQ-RUNTIME-003).
 - **FR-GANTT-001** (1.15): Gantt scales (hours, days, weeks, months), week start from config or a `WeekStartResolverInterface`, dependency arrows.
 - **FR-COMMENT-001** (1.16): comments on a task — readers too unless `comments.readers_can_comment: false`; the author edits, the author or an editor deletes (soft delete); mentions are validated against the candidates and dispatched once.
 - **FR-COMMENT-002** (1.16): @mention candidates (`TaskMentionCandidatesResolverInterface`, default `DefaultTaskMentionCandidatesResolver`: assignable users, else creator and members).
@@ -159,7 +169,7 @@ the board.
 - **FR-SYNC-REPORT-001** (1.27): a per-key completeness report after each run (`FieldCoverageProviderInterface`), covering every task read, at most 200 keys per run; what could not be read is shown as *Not read* or *Unavailable*, never as imported.
 - **FR-SYNC-BUDGET-001** (1.27): reply requests (`sync.comments.max_reply_calls_per_run`), task details (`sync.watchers.max_detail_calls_per_run`) and time in status are bounded per run; a failed page defers every task not finished.
 - **FR-SYNC-VIEW-001** (1.27): the list reads custom fields and custom ids only for the rows drawn, never `remote_meta`.
-- **FR-SYNC-TIME-001** (owner rule): deleting a task, a board or a user keeps all tracked time (manual and imported), detached, with the user's name until it is forgotten; a sync never deletes it; a manual entry is removed only by its author or a board manager (a manager alone when the author is gone); imported time is deleted only by an explicit manager action in TimeTrack.
+- **FR-SYNC-TIME-001** (owner rule): deleting a task, a board or a user keeps all tracked time (manual and imported), detached, with the user's name until it is forgotten; a sync never deletes it; a manual entry is voided (since 3.9.0 never removed, FR-TIME-003) only by its author or a board manager, and never once its person was deleted; imported time is deleted only by an explicit manager action in TimeTrack.
 
 ### Import
 
@@ -288,6 +298,8 @@ the board.
 
 ### Additions 3.4.0
 
+- **FR-CLIENT-002** (3.9.0): host routes under `<client_api.prefix>/v1` that set `TaskClientApiListener::ROUTE_SCOPE`
+  get the client API's checks; the bundle routes no `notifications/…` path (docs/CLIENT-API.md).
 - **FR-CLIENT-001** (3.4.0, Beacon Desktop BD-3b, `BEACON_DESKTOP_TASKS.md`): the client API v1 at `<client_api.prefix>/v1`, a stateless facade over the Task API's guard, operations, audit and idempotency store — ports `TaskClientPrincipalResolverInterface`, `TaskClientContextPolicyInterface` (required), `TaskClientReferenceResolverInterface`, `TaskClientFileResolverInterface`, `TaskClientSourceLinkInterface`, `TaskObjectLinkVisibilityInterface` (optional, deny by default); the stateless authenticator `nowo_task_board.client_api.authenticator`; scopes `task-board:read` (level Read) and `task-board:write` (level Tasks), channel `app` (`ColumnTransitionVia::APP`, a person for *humans only*); read routes me, my-tasks, boards, board, board tasks, task, subtasks, comments, questions, waiting questions, people, changes; core writes create, patch, move, members, checklist items, with `If-Match` required (428 / 409) and `Idempotency-Key` required on creates; tokens/1 text with per-reader references and images (R2); `TaskClientApiDeniedEvent`; OpenAPI 3.1 `docs/openapi/task-board-client-v1.yaml`; worker test (REQ-RUNTIME-002) and two-connection race tests (REQ-RUNTIME-003).
 - **FR-PD-001** (3.4.0, Beacon WORKLIST): `TaskBoardPersonalDataExporterInterface`, one export section per account-erasure step (`ERASURE_SECTIONS` pinned against `TaskSyncPeopleReassigner::ERASURE_STEPS` and `TaskRecurrenceManager::forgetAuthor()`), ids and metadata only, never a secret or token; UserKit's `task_board` section when UserKit is installed (`personal_data.user_kit`).
 - **FR-SYNC-016** (3.4.0, Beacon spec 208 E): "Forget this person" on the People page (`sync.people_forget`): `SyncPersonForgetCheckEvent` (deny by default), CSRF POST behind a UiKit confirm dialog, `TaskSyncPeopleDirectoryService::anonymise()` in a short locked transaction (directory, then person), idempotent, audited by id.

@@ -306,6 +306,8 @@ final readonly class TaskApiQueryRepository
             ->select('IDENTITY(e.task) AS task', 'SUM(e.minutes) AS minutes')
             ->from(TaskTimeEntry::class, 'e')
             ->where('e.task IN (:tasks)')
+            // Since 3.9.0 (owner D-20261129-21): a voided entry counts in no total.
+            ->andWhere('e.voidedAt IS NULL')
             ->setParameter('tasks', $taskIds)
             ->groupBy('e.task')
             ->getQuery()

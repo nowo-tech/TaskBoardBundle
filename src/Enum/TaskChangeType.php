@@ -32,6 +32,10 @@ enum TaskChangeType: string
     case TimeRemoved       = 'time_removed';
     /** Since 2.12.0: the `billable` flag of a manual time entry (old / new `true`, `false` or null; context = the day). */
     case TimeBillable = 'time_billable';
+    /** Since 3.9.0 (owner D-20261129-21): a manual time entry was voided (old = its minutes, new = the reason; context = the day). */
+    case TimeVoided = 'time_voided';
+    /** Since 3.9.0: a voided manual time entry counts again (old = its minutes, new = the reason; context = the day). */
+    case TimeUnvoided = 'time_unvoided';
     /** Since 1.23: a provider sync kept a field edited here and the provider changed it too. */
     case SyncConflict = 'sync_conflict';
     /** Since 1.23. */

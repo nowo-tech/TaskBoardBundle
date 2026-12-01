@@ -606,6 +606,44 @@
                 "condition": ""
             },
             {
+                "name": "nowo_task_board_task_time_void",
+                "path": "/tools/task-board/task/{taskId}/time/{entryId}/void",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::voidTimeEntry"
+                },
+                "requirements": [],
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "nowo_task_board_task_time_unvoid",
+                "path": "/tools/task-board/task/{taskId}/time/{entryId}/unvoid",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::unvoidTimeEntry"
+                },
+                "requirements": [],
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
                 "name": "nowo_task_board_task_time_billable",
                 "path": "/tools/task-board/task/{taskId}/time/{entryId}/billable",
                 "host": "",
@@ -1808,6 +1846,44 @@
                 "condition": ""
             },
             {
+                "name": "nowo_task_board_task_time_void",
+                "path": "/acme/tools/task-board/task/{taskId}/time/{entryId}/void",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::voidTimeEntry"
+                },
+                "requirements": [],
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "nowo_task_board_task_time_unvoid",
+                "path": "/acme/tools/task-board/task/{taskId}/time/{entryId}/unvoid",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::unvoidTimeEntry"
+                },
+                "requirements": [],
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
                 "name": "nowo_task_board_task_time_billable",
                 "path": "/acme/tools/task-board/task/{taskId}/time/{entryId}/billable",
                 "host": "",
@@ -2744,6 +2820,48 @@
                 "condition": ""
             },
             {
+                "name": "app_project_nowo_task_board_task_time_void",
+                "path": "/projects/{tenantSlug}/tasks/task/{taskId}/time/{entryId}/void",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::voidTimeEntry"
+                },
+                "requirements": {
+                    "tenantSlug": "p\\-[A-Za-z0-9_-]+"
+                },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "app_project_nowo_task_board_task_time_unvoid",
+                "path": "/projects/{tenantSlug}/tasks/task/{taskId}/time/{entryId}/unvoid",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::unvoidTimeEntry"
+                },
+                "requirements": {
+                    "tenantSlug": "p\\-[A-Za-z0-9_-]+"
+                },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
                 "name": "app_project_nowo_task_board_task_time_billable",
                 "path": "/projects/{tenantSlug}/tasks/task/{taskId}/time/{entryId}/billable",
                 "host": "",
@@ -3628,6 +3746,48 @@
                 ],
                 "defaults": {
                     "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::removeTimeEntry"
+                },
+                "requirements": {
+                    "tenantSlug": "[a-z]+"
+                },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "app_team_nowo_task_board_task_time_void",
+                "path": "/teams/{tenantSlug}/task/{taskId}/time/{entryId}/void",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::voidTimeEntry"
+                },
+                "requirements": {
+                    "tenantSlug": "[a-z]+"
+                },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "app_team_nowo_task_board_task_time_unvoid",
+                "path": "/teams/{tenantSlug}/task/{taskId}/time/{entryId}/unvoid",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::unvoidTimeEntry"
                 },
                 "requirements": {
                     "tenantSlug": "[a-z]+"
@@ -5130,6 +5290,74 @@
                 "condition": ""
             },
             {
+                "name": "nowo_task_board_api_time_void",
+                "path": "/rest/tasks/v2/team/{teamId}/time_entries/{timerId}/void",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Api\\Controller\\TaskApiWriteController::voidTime",
+                    "_nowo_task_board_api": true,
+                    "_stateless": true
+                },
+                "requirements": {
+                    "teamId": "[^/]+",
+                    "spaceId": "[^/]+",
+                    "listId": "[^/]+",
+                    "taskId": "[^/]+",
+                    "tagName": "[^/]+",
+                    "fieldId": "[^/]+",
+                    "linksTo": "[^/]+",
+                    "checklistId": "[^/]+",
+                    "itemId": "[^/]+",
+                    "timerId": "[^/]+",
+                    "statusId": "[^/]+",
+                    "commentId": "[^/]+",
+                    "folderId": "[^/]+"
+                },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "nowo_task_board_api_time_unvoid",
+                "path": "/rest/tasks/v2/team/{teamId}/time_entries/{timerId}/unvoid",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Api\\Controller\\TaskApiWriteController::unvoidTime",
+                    "_nowo_task_board_api": true,
+                    "_stateless": true
+                },
+                "requirements": {
+                    "teamId": "[^/]+",
+                    "spaceId": "[^/]+",
+                    "listId": "[^/]+",
+                    "taskId": "[^/]+",
+                    "tagName": "[^/]+",
+                    "fieldId": "[^/]+",
+                    "linksTo": "[^/]+",
+                    "checklistId": "[^/]+",
+                    "itemId": "[^/]+",
+                    "timerId": "[^/]+",
+                    "statusId": "[^/]+",
+                    "commentId": "[^/]+",
+                    "folderId": "[^/]+"
+                },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
                 "name": "nowo_task_board_api_board_create",
                 "path": "/rest/tasks/v2/space/{spaceId}/list",
                 "host": "",
@@ -5599,6 +5827,46 @@
                     "commentId": "[^/]+",
                     "folderId": "[^/]+"
                 },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "app_host_client_probe",
+                "path": "/api/task-board/v1/host/probe",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Tests\\Functional\\Api\\App\\HostClientRouteController",
+                    "_nowo_task_board_client_scope": "task-board:write",
+                    "_format": "json"
+                },
+                "requirements": [],
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "app_host_notification_preview",
+                "path": "/api/task-board/v1/notifications/preview/{id}",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Tests\\Functional\\Api\\App\\HostClientRouteController",
+                    "_nowo_task_board_client_scope": "task-board:read",
+                    "_format": "json"
+                },
+                "requirements": [],
                 "options": {
                     "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
                     "utf8": true
@@ -6206,6 +6474,44 @@
                 ],
                 "defaults": {
                     "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::removeTimeEntry"
+                },
+                "requirements": [],
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "nowo_task_board_task_time_void",
+                "path": "/tools/task-board/task/{taskId}/time/{entryId}/void",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::voidTimeEntry"
+                },
+                "requirements": [],
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "nowo_task_board_task_time_unvoid",
+                "path": "/tools/task-board/task/{taskId}/time/{entryId}/unvoid",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::unvoidTimeEntry"
                 },
                 "requirements": [],
                 "options": {
@@ -7747,6 +8053,74 @@
                 "condition": ""
             },
             {
+                "name": "nowo_task_board_api_time_void",
+                "path": "/api/tasks/v2/team/{teamId}/time_entries/{timerId}/void",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Api\\Controller\\TaskApiWriteController::voidTime",
+                    "_nowo_task_board_api": true,
+                    "_stateless": true
+                },
+                "requirements": {
+                    "teamId": "[^/]+",
+                    "spaceId": "[^/]+",
+                    "listId": "[^/]+",
+                    "taskId": "[^/]+",
+                    "tagName": "[^/]+",
+                    "fieldId": "[^/]+",
+                    "linksTo": "[^/]+",
+                    "checklistId": "[^/]+",
+                    "itemId": "[^/]+",
+                    "timerId": "[^/]+",
+                    "statusId": "[^/]+",
+                    "commentId": "[^/]+",
+                    "folderId": "[^/]+"
+                },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "nowo_task_board_api_time_unvoid",
+                "path": "/api/tasks/v2/team/{teamId}/time_entries/{timerId}/unvoid",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Api\\Controller\\TaskApiWriteController::unvoidTime",
+                    "_nowo_task_board_api": true,
+                    "_stateless": true
+                },
+                "requirements": {
+                    "teamId": "[^/]+",
+                    "spaceId": "[^/]+",
+                    "listId": "[^/]+",
+                    "taskId": "[^/]+",
+                    "tagName": "[^/]+",
+                    "fieldId": "[^/]+",
+                    "linksTo": "[^/]+",
+                    "checklistId": "[^/]+",
+                    "itemId": "[^/]+",
+                    "timerId": "[^/]+",
+                    "statusId": "[^/]+",
+                    "commentId": "[^/]+",
+                    "folderId": "[^/]+"
+                },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
                 "name": "nowo_task_board_api_board_create",
                 "path": "/api/tasks/v2/space/{spaceId}/list",
                 "host": "",
@@ -8182,6 +8556,46 @@
                     "commentId": "[^/]+",
                     "folderId": "[^/]+"
                 },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "app_host_client_probe",
+                "path": "/api/task-board/v1/host/probe",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Tests\\Functional\\Api\\App\\HostClientRouteController",
+                    "_nowo_task_board_client_scope": "task-board:write",
+                    "_format": "json"
+                },
+                "requirements": [],
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "app_host_notification_preview",
+                "path": "/api/task-board/v1/notifications/preview/{id}",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Tests\\Functional\\Api\\App\\HostClientRouteController",
+                    "_nowo_task_board_client_scope": "task-board:read",
+                    "_format": "json"
+                },
+                "requirements": [],
                 "options": {
                     "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
                     "utf8": true
@@ -8789,6 +9203,44 @@
                 ],
                 "defaults": {
                     "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::removeTimeEntry"
+                },
+                "requirements": [],
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "nowo_task_board_task_time_void",
+                "path": "/acme/tools/task-board/task/{taskId}/time/{entryId}/void",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::voidTimeEntry"
+                },
+                "requirements": [],
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "nowo_task_board_task_time_unvoid",
+                "path": "/acme/tools/task-board/task/{taskId}/time/{entryId}/unvoid",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::unvoidTimeEntry"
                 },
                 "requirements": [],
                 "options": {
@@ -9852,6 +10304,48 @@
                 "condition": ""
             },
             {
+                "name": "app_project_nowo_task_board_task_time_void",
+                "path": "/projects/{tenantSlug}/tasks/tools/task-board/task/{taskId}/time/{entryId}/void",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::voidTimeEntry"
+                },
+                "requirements": {
+                    "tenantSlug": "p\\-[A-Za-z0-9_-]+"
+                },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "app_project_nowo_task_board_task_time_unvoid",
+                "path": "/projects/{tenantSlug}/tasks/tools/task-board/task/{taskId}/time/{entryId}/unvoid",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::unvoidTimeEntry"
+                },
+                "requirements": {
+                    "tenantSlug": "p\\-[A-Za-z0-9_-]+"
+                },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
                 "name": "app_project_nowo_task_board_task_time_billable",
                 "path": "/projects/{tenantSlug}/tasks/tools/task-board/task/{taskId}/time/{entryId}/billable",
                 "host": "",
@@ -10852,6 +11346,48 @@
                 "condition": ""
             },
             {
+                "name": "app_team_nowo_task_board_task_time_void",
+                "path": "/teams/{tenantSlug}/tools/task-board/task/{taskId}/time/{entryId}/void",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::voidTimeEntry"
+                },
+                "requirements": {
+                    "tenantSlug": "[a-z]+"
+                },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "app_team_nowo_task_board_task_time_unvoid",
+                "path": "/teams/{tenantSlug}/tools/task-board/task/{taskId}/time/{entryId}/unvoid",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::unvoidTimeEntry"
+                },
+                "requirements": {
+                    "tenantSlug": "[a-z]+"
+                },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
                 "name": "app_team_nowo_task_board_task_time_billable",
                 "path": "/teams/{tenantSlug}/tools/task-board/task/{taskId}/time/{entryId}/billable",
                 "host": "",
@@ -11748,6 +12284,44 @@
                 "condition": ""
             },
             {
+                "name": "nowo_task_board_task_time_void",
+                "path": "/tools/task-board/task/{taskId}/time/{entryId}/void",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::voidTimeEntry"
+                },
+                "requirements": [],
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "nowo_task_board_task_time_unvoid",
+                "path": "/tools/task-board/task/{taskId}/time/{entryId}/unvoid",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::unvoidTimeEntry"
+                },
+                "requirements": [],
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
                 "name": "nowo_task_board_task_time_billable",
                 "path": "/tools/task-board/task/{taskId}/time/{entryId}/billable",
                 "host": "",
@@ -12554,6 +13128,44 @@
                 ],
                 "defaults": {
                     "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::removeTimeEntry"
+                },
+                "requirements": [],
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "nowo_task_board_task_time_void",
+                "path": "/tools/task-board/task/{taskId}/time/{entryId}/void",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::voidTimeEntry"
+                },
+                "requirements": [],
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "nowo_task_board_task_time_unvoid",
+                "path": "/tools/task-board/task/{taskId}/time/{entryId}/unvoid",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::unvoidTimeEntry"
                 },
                 "requirements": [],
                 "options": {
@@ -13407,6 +14019,44 @@
                 ],
                 "defaults": {
                     "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::removeTimeEntry"
+                },
+                "requirements": [],
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "nowo_task_board_task_time_void",
+                "path": "/tools/task-board/task/{taskId}/time/{entryId}/void",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::voidTimeEntry"
+                },
+                "requirements": [],
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "nowo_task_board_task_time_unvoid",
+                "path": "/tools/task-board/task/{taskId}/time/{entryId}/unvoid",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::unvoidTimeEntry"
                 },
                 "requirements": [],
                 "options": {
@@ -14445,6 +15095,48 @@
                 "condition": ""
             },
             {
+                "name": "app_project_nowo_task_board_task_time_void",
+                "path": "/projects/{tenantSlug}/tasks/task/{taskId}/time/{entryId}/void",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::voidTimeEntry"
+                },
+                "requirements": {
+                    "tenantSlug": "p\\-[A-Za-z0-9_-]+"
+                },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "app_project_nowo_task_board_task_time_unvoid",
+                "path": "/projects/{tenantSlug}/tasks/task/{taskId}/time/{entryId}/unvoid",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::unvoidTimeEntry"
+                },
+                "requirements": {
+                    "tenantSlug": "p\\-[A-Za-z0-9_-]+"
+                },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
                 "name": "app_project_nowo_task_board_task_time_billable",
                 "path": "/projects/{tenantSlug}/tasks/task/{taskId}/time/{entryId}/billable",
                 "host": "",
@@ -15432,6 +16124,48 @@
                 ],
                 "defaults": {
                     "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::removeTimeEntry"
+                },
+                "requirements": {
+                    "tenantSlug": "[a-z]+"
+                },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "app_team_nowo_task_board_task_time_void",
+                "path": "/teams/{tenantSlug}/task/{taskId}/time/{entryId}/void",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::voidTimeEntry"
+                },
+                "requirements": {
+                    "tenantSlug": "[a-z]+"
+                },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "app_team_nowo_task_board_task_time_unvoid",
+                "path": "/teams/{tenantSlug}/task/{taskId}/time/{entryId}/unvoid",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::unvoidTimeEntry"
                 },
                 "requirements": {
                     "tenantSlug": "[a-z]+"
@@ -17037,6 +17771,74 @@
                 "condition": ""
             },
             {
+                "name": "nowo_task_board_api_time_void",
+                "path": "/api/tasks/v2/team/{teamId}/time_entries/{timerId}/void",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Api\\Controller\\TaskApiWriteController::voidTime",
+                    "_nowo_task_board_api": true,
+                    "_stateless": true
+                },
+                "requirements": {
+                    "teamId": "[^/]+",
+                    "spaceId": "[^/]+",
+                    "listId": "[^/]+",
+                    "taskId": "[^/]+",
+                    "tagName": "[^/]+",
+                    "fieldId": "[^/]+",
+                    "linksTo": "[^/]+",
+                    "checklistId": "[^/]+",
+                    "itemId": "[^/]+",
+                    "timerId": "[^/]+",
+                    "statusId": "[^/]+",
+                    "commentId": "[^/]+",
+                    "folderId": "[^/]+"
+                },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "nowo_task_board_api_time_unvoid",
+                "path": "/api/tasks/v2/team/{teamId}/time_entries/{timerId}/unvoid",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Api\\Controller\\TaskApiWriteController::unvoidTime",
+                    "_nowo_task_board_api": true,
+                    "_stateless": true
+                },
+                "requirements": {
+                    "teamId": "[^/]+",
+                    "spaceId": "[^/]+",
+                    "listId": "[^/]+",
+                    "taskId": "[^/]+",
+                    "tagName": "[^/]+",
+                    "fieldId": "[^/]+",
+                    "linksTo": "[^/]+",
+                    "checklistId": "[^/]+",
+                    "itemId": "[^/]+",
+                    "timerId": "[^/]+",
+                    "statusId": "[^/]+",
+                    "commentId": "[^/]+",
+                    "folderId": "[^/]+"
+                },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
                 "name": "nowo_task_board_api_board_create",
                 "path": "/api/tasks/v2/space/{spaceId}/list",
                 "host": "",
@@ -17682,6 +18484,46 @@
                     "folderId": "[^/]+",
                     "questionId": "[^/]+"
                 },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "app_host_client_probe",
+                "path": "/api/task-board/v1/host/probe",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Tests\\Functional\\Api\\App\\HostClientRouteController",
+                    "_nowo_task_board_client_scope": "task-board:write",
+                    "_format": "json"
+                },
+                "requirements": [],
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "app_host_notification_preview",
+                "path": "/api/task-board/v1/notifications/preview/{id}",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Tests\\Functional\\Api\\App\\HostClientRouteController",
+                    "_nowo_task_board_client_scope": "task-board:read",
+                    "_format": "json"
+                },
+                "requirements": [],
                 "options": {
                     "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
                     "utf8": true

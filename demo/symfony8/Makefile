@@ -11,7 +11,7 @@ SERVICE_PHP = php
 .PHONY: help ensure-env up down composer-install build install database database-empty shell test update-bundle fixtures verify release-check test-e2e demo-screenshots
 
 help:
-	@echo "TaskBoard Bundle — Symfony 8.1 Demo"
+	@echo "TaskBoard Bundle — Symfony 8.2 Demo"
 	@echo ""
 	@echo "  up             Start demo (FrankenPHP, port from .env)"
 	@echo "  down           Stop containers"
@@ -84,10 +84,14 @@ install:
 database:
 	@$(COMPOSE) exec -T $(SERVICE_PHP) composer database
 
+# Since TaskBoard 3.9.0 (audit ZFT-L5): the schema from the mapping, then every migration marked as run (as `install`
+# does); replaying the chain on an empty MySQL database stopped at Version20261101120000 (FK collation mismatch).
 database-empty:
 	@$(COMPOSE) exec -T $(SERVICE_PHP) php bin/console doctrine:database:drop --force --if-exists
 	@$(COMPOSE) exec -T $(SERVICE_PHP) php bin/console doctrine:database:create --if-not-exists
-	@$(COMPOSE) exec -T $(SERVICE_PHP) php bin/console doctrine:migrations:migrate --no-interaction
+	@$(COMPOSE) exec -T $(SERVICE_PHP) php bin/console doctrine:schema:create --no-interaction
+	@$(COMPOSE) exec -T $(SERVICE_PHP) php bin/console doctrine:migrations:sync-metadata-storage --no-interaction
+	@$(COMPOSE) exec -T $(SERVICE_PHP) php bin/console doctrine:migrations:version --add --all --no-interaction
 	@$(COMPOSE) exec -T $(SERVICE_PHP) php bin/console doctrine:fixtures:load --no-interaction
 	@echo "Database emptied and fixtures reloaded."
 
