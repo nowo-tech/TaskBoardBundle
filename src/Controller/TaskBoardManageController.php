@@ -570,7 +570,7 @@ final class TaskBoardManageController extends AbstractController
         $calendar = $request->query->getBoolean('calendar');
         $picker   = $calendar ? [] : $this->templatePicker($user, $board, $data);
         // Since 3.11.0 (Beacon 2026-12-01): the parent among the board's tasks.
-        $form   = $this->createForm(TaskFormType::class, $data, ['column_choices' => $choices, 'parent_choices' => $this->parentChoices($this->parentTasks($board))]);
+        $form   = $this->createForm(TaskFormType::class, $data, ['column_choices' => $choices, 'parent_choices' => $this->parentChoices($this->parentTasks($board, $user))]);
         $query  = $calendar ? ['calendar' => 1] : [];
         $target = $this->safeTargetPath($request);
         if ($calendar && $target !== null) {
@@ -995,7 +995,7 @@ final class TaskBoardManageController extends AbstractController
         // the hidden column, normal priority) — and comes back to `_target_path` (the board or the list).
         // Since 3.11.0 (Beacon 2026-12-01): the quick add takes one task per line; the dialog chooses a parent.
         $inline  = $request->query->getBoolean('inline');
-        $parents = $inline ? [] : $this->parentTasks($board);
+        $parents = $inline ? [] : $this->parentTasks($board, $user);
         $form    = $this->createForm(TaskFormType::class, new TaskFormData(), [
             'column_choices' => $this->buildColumnChoices($board),
             'compact'        => $inline,
@@ -1007,7 +1007,7 @@ final class TaskBoardManageController extends AbstractController
         if ($form->isSubmitted() && $form->isValid()) {
             /** @var TaskFormData $data */
             $data = $form->getData();
-            // The form accepts only the offered parents (an active task of this board).
+            // The form accepts only the offered parents (an active task of this board the user may edit).
             $this->createTasks($board, $data, $inline ? TaskConstraints::quickAddLines($data->title) : [$data->title], $user, $parents[(string) $data->parentId][0] ?? null);
         } elseif ($form->isSubmitted()) {
             // Since 1.15: a refused task (e.g. a title over 255 characters) says why instead of vanishing.
@@ -1029,6 +1029,14 @@ final class TaskBoardManageController extends AbstractController
      */
     private function createTasks(TaskBoard $board, TaskFormData $data, array $titles, UserInterface $user, ?Task $parent): void
     {
+        // Since 3.11.1 (audit ZGN-L1): the subtask route's rule — the parent needs the per-task edit right, checked again
+        // at the write (a host's TASK_ACCESS_CHECK may have changed its answer since the dialog was shown).
+        if ($parent instanceof Task && !$this->resourceAccessChecker->canEditTask($user, $parent)) {
+            $this->logRefused('task_parent_not_editable');
+            $this->addFlash('error', 'task_board.flash.parent_not_editable');
+
+            return;
+        }
         $refusal = $this->quota->refusal(TaskBoardQuotaCheckEvent::ACTION_TASK_CREATE, $board->getTenantKey(), $board, count($titles), $user);
         if ($refusal !== null) {
             $this->addFlash('error', $refusal);
@@ -1062,14 +1070,20 @@ final class TaskBoardManageController extends AbstractController
      * Since 3.11.0 (Beacon 2026-12-01): the parents the add task dialog offers — the board's active tasks (as the board
      * page loads them, at most `board.max_tasks`), each under its ancestors, by id. The form's choices are their ids (a
      * posted id that is not one of them is refused by the form); the labels are indented by depth.
+     * Since 3.11.1 (audit ZGN-L1): only the tasks `$user` may edit ({@see TaskBoardResourceAccessChecker::taskEditDecider()},
+     * the subtask route's `canEditTask()` rule); a task kept out still orders its descendants.
      *
      * @return array<string, array{0: Task, 1: string}> id => [task, label]
      */
-    private function parentTasks(TaskBoard $board): array
+    private function parentTasks(TaskBoard $board, UserInterface $user): array
     {
         [$tasks] = $this->boardTasks($board);
+        $canEdit = $this->resourceAccessChecker->taskEditDecider($user, $board);
         $parents = [];
         foreach (TaskTree::fromTasks($tasks)->ordered() as [$task, $depth]) {
+            if (!$canEdit($task)) {
+                continue;
+            }
             $number                  = $this->taskNumbers instanceof TaskNumberLedger ? $task->getNumber() : null;
             $prefix                  = $number === null ? '' : ($task->getBoard()->getNumberPrefix() !== null ? $task->getBoard()->getNumberPrefix() . '-' . $number : '#' . $number) . ' ';
             $parents[$task->getId()] = [$task, str_repeat('— ', $depth) . $prefix . $task->getTitle()];

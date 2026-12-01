@@ -266,6 +266,11 @@ services:
     Nowo\TaskBoardBundle\Service\TaskBoardDeleteContinuationInterface:
         alias: Nowo\TaskBoardBundle\Service\TerminateTaskBoardDeleteContinuation
         public: true
+    # Since 3.11.1 (audit ZGN-L4): the provider link is read again before each slice after the response.
+    Nowo\TaskBoardBundle\Service\TerminateTaskBoardDeleteContinuation:
+        arguments:
+            $logger: '@?logger'
+            $syncStore: '@?Nowo\TaskBoardBundle\Sync\Repository\SyncStore'
     Nowo\TaskBoardBundle\Service\TaskCommentManagerInterface:
         alias: Nowo\TaskBoardBundle\Service\TaskCommentManager
         public: true
@@ -522,6 +527,8 @@ services:
     Nowo\TaskBoardBundle\Service\TaskBoardEraser:
         arguments:
             $cursorSecret: '%kernel.secret%'
+            # Since 3.11.1 (audit ZGN-L2): TASK_ERASED through the deferral (and the host-commit relay when on).
+            $eventDispatcher: '@Nowo\TaskBoardBundle\Service\TaskEventDeferral'
 
     # Since 1.10: host object links (TaskLinkType::HostObject) resolved by the host's resolvers.
     Nowo\TaskBoardBundle\Link\TaskObjectLinkResolver:

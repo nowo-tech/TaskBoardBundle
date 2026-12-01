@@ -60,7 +60,8 @@ final class TaskFormType extends AbstractType
                 'empty_data'  => '',
                 'label'       => 'task_board.form.task.title',
                 'constraints' => TaskConstraints::quickAddTitles(),
-                'attr'        => ['rows' => 1],
+                // Since 3.11.1 (audit ZGN-I5): the raw text is bounded in the browser too.
+                'attr' => ['rows' => 1, 'maxlength' => TaskConstraints::QUICK_ADD_MAX_LENGTH],
             ]);
         } else {
             $this->addText($builder, 'title', [

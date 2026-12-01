@@ -20,6 +20,7 @@ use Nowo\TaskBoardBundle\Tests\Functional\App\RecordingAttachmentStorage;
 use Nowo\TaskBoardBundle\Tests\Functional\App\RecordingLogger;
 use Nowo\TaskBoardBundle\Tests\Functional\App\RecordingQuotaListener;
 use Nowo\TaskBoardBundle\Tests\Functional\App\ScriptedMemberBadges;
+use Nowo\TaskBoardBundle\Tests\Functional\App\ScriptedQuestionRecipients;
 use Nowo\TaskBoardBundle\Tests\Functional\App\ScriptedTimeBillable;
 use Nowo\TaskBoardBundle\Tests\Functional\App\TestCredentialResolver;
 use Nowo\TaskBoardBundle\Tests\Functional\App\TestSyncLimitChecker;
@@ -129,6 +130,8 @@ final class ApiKernel extends Kernel
         // write_provenance_provider).
         $container->services()->set('app.member_badges', ScriptedMemberBadges::class)->public();
         $container->services()->set('app.write_provenance', PathWriteProvenance::class)->autowire()->public();
+        // Since 3.11.1: a host question resolver with external contacts (client API recipients).
+        $container->services()->set('app.question_recipients', ScriptedQuestionRecipients::class)->autowire()->public();
         // Since 2.16.0 (spec 234): a column transition policy that records what it is asked.
         $services->set('app.transition_policy', RecordingTransitionPolicy::class)->public();
         $container->extension('doctrine', [

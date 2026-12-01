@@ -16,9 +16,7 @@ use Nowo\TaskBoardBundle\Form\TaskBoardDeleteFormType;
 use Nowo\TaskBoardBundle\Form\TaskBoardFormType;
 use Nowo\TaskBoardBundle\Provenance\Attribute\AsWriteChannel;
 use Nowo\TaskBoardBundle\Provenance\WriteChannel;
-use Nowo\TaskBoardBundle\Repository\BoundedTaskRepositoryInterface;
 use Nowo\TaskBoardBundle\Repository\TaskBoardRepositoryInterface;
-use Nowo\TaskBoardBundle\Repository\TaskRepositoryInterface;
 use Nowo\TaskBoardBundle\Security\TaskBoardAccessCheckerInterface;
 use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
 use Nowo\TaskBoardBundle\Service\TaskBoardDeleteContinuationInterface;
@@ -53,7 +51,6 @@ use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 use Symfony\Contracts\Translation\TranslatorInterface;
 use Twig\Environment;
 
-use function count;
 use function implode;
 use function is_object;
 use function is_string;
@@ -99,7 +96,6 @@ final class TaskBoardSettingsController extends AbstractController
         private readonly TaskBoardAccessCheckerInterface $accessChecker,
         private readonly TaskBoardResourceAccessChecker $resourceAccessChecker,
         private readonly TaskBoardRepositoryInterface $boardRepository,
-        private readonly TaskRepositoryInterface $taskRepository,
         private readonly TaskBoardSettingsEditor $settingsEditor,
         private readonly TaskBoardEraser $eraser,
         private readonly TaskBoardDeleteContinuationInterface $continuation,
@@ -165,12 +161,15 @@ final class TaskBoardSettingsController extends AbstractController
     {
         $user  = $this->user();
         $board = $this->managedBoard($boardId, $user);
-        $tasks = $this->taskRepository instanceof BoundedTaskRepositoryInterface ? $this->taskRepository->countByBoard($board, true) : count($this->taskRepository->findByBoard($board, true));
+        // Since 3.11.1 (audit ZGN-L3): every task the eraser erases, archived ones included.
+        $tasks = $this->eraser->taskCount($board);
         $check = new BoardDeleteCheckEvent($board->getId(), $board->getTenantKey(), $tasks, $user);
         $this->eventDispatcher?->dispatch($check, TaskBoardEvents::BOARD_DELETE_CHECK);
         $refusal = $this->deleteRefusal($board, $check);
         $form    = $this->createForm(TaskBoardDeleteFormType::class, null, [
-            'board_name'       => $board->getName(),
+            'board_name' => $board->getName(),
+            // Since 3.11.1 (audit ZGN-I4): forced by the caller (the CSRF extension's default wins over the type's).
+            'csrf_protection'  => true,
             'mismatch_message' => $this->translator->trans('task_board.board_delete.mismatch', [], TaskBoardPages::DOMAIN),
             'action'           => $this->generateUrl($this->routes['board_delete']['name'], ['boardId' => $board->getId()] + $this->targetQuery($request)),
         ]);
@@ -269,7 +268,10 @@ final class TaskBoardSettingsController extends AbstractController
         }
 
         return $factory->createNamed('task_board_settings', TaskBoardFormType::class, $data, [
-            'settings'              => true,
+            'settings' => true,
+            // Since 3.11.1 (audit ZGN-I4): CSRF whatever the framework's default (the token id is the form's name); the
+            // CSRF extension's default would win over a type default, so the caller sets it.
+            'csrf_protection'       => true,
             'action'                => $this->generateUrl($this->routes['board_settings']['name'], ['boardId' => $board->getId()] + $this->targetQuery($request)),
             'icon_too_long_message' => $this->translator->trans('task_board.form.board.icon_too_long', [], TaskBoardPages::DOMAIN),
             'icon_invalid_message'  => $this->translator->trans('task_board.form.board.icon_invalid', [], TaskBoardPages::DOMAIN),

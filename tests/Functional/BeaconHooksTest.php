@@ -112,7 +112,7 @@ final class BeaconHooksTest extends FunctionalTestCase
         $warning = $crawler->filter('[data-testid="nowo-task-column-delete-warning"]');
         self::assertCount(1, $warning);
         self::assertStringContainsString('2 automation rules use this column; they will pause.', $warning->text());
-        self::assertStringContainsString("2 automation rules use this column; they will pause.\n<b>Second</b> line", (string) $crawler->filter('form#nowo-task-board-column-delete-form')->attr('data-confirm'));
+        self::assertStringContainsString("\n\n2 automation rules use this column; they will pause.\n<b>Second</b> line", (string) $crawler->filter('form#nowo-task-board-column-delete-form')->attr('data-confirm'));
         self::assertStringNotContainsString('<b>Second</b>', (string) $this->client->getResponse()->getContent());
 
         // A column without warnings shows none.

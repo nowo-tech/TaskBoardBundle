@@ -4,6 +4,8 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 
 ## Table of contents
 
+- [To 3.11.1](#to-3111)
+  - [Client API question recipients](#client-api-question-recipients)
 - [To 3.11.0](#to-3110)
   - [Board management UI (Beacon request 2026-12-01)](#board-management-ui-beacon-request-2026-12-01)
   - [Realtime changes (audit ZGI)](#realtime-changes-audit-zgi)
@@ -258,6 +260,25 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
   - [Install](#install)
 - [Future 1.x releases](#future-1x-releases)
   - [FormKitBundle (admin forms)](#formkitbundle-admin-forms)
+
+## To 3.11.1
+
+No configuration change and no new host port.
+
+### Client API question recipients
+
+- **Clients** read the people they may ask from `GET <prefix>/v1/tasks/{id}/questions/recipients` and send each
+  `subjectId` (`user:<public id>`) back unchanged in `POST tasks/{id}/questions` `recipients[]`. An unknown person or one
+  the caller may not ask is `422 invalid_recipient` (`field: recipients`), nothing stored. The resolver's own id of a
+  candidate (what a 3.10 client may have sent) is still accepted.
+- **Question rows** of the client API name people by public id: `recipients[].id` and `answer(s)[].subject_id` are
+  `user:<public id>` (or `null` for an external recipient), `asked_by.id`, `answered_by.id` and `withdrawn.by.id` are
+  public ids (or `null`). A client that compared these with internal ids compares them with public ids (`GET me` →
+  `user.id`) instead. The Task API and MCP are unchanged.
+- **Hosts**: the translation uses `Api\Hook\TaskApiUsersInterface::find()` / `apiId()` (already wired for the client
+  API) and the question recipient resolver's `subjectIdsOf()`; nothing to add.
+- **Delete board**: each eraser batch now holds the board row's write lock in its own transaction (audit ZGN-I8); a host
+  that wraps `TaskBoardEraser` calls in its own transaction keeps it (the batches become savepoints).
 
 ## To 3.11.0
 

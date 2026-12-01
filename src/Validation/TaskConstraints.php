@@ -66,6 +66,12 @@ final class TaskConstraints
     /** Since 3.11.0: the most tasks one quick add creates (one per line). */
     public const QUICK_ADD_MAX_LINES = 50;
 
+    /**
+     * Since 3.11.1 (audit ZGN-I5): the most characters a quick add posts, blank lines included — 50 lines of a 255-character
+     * title and its line break. Checked before the text is split, and the textarea's `maxlength`.
+     */
+    public const QUICK_ADD_MAX_LENGTH = self::QUICK_ADD_MAX_LINES * 256;
+
     /** @return list<Constraint> */
     public static function taskTitle(): array
     {
@@ -76,13 +82,20 @@ final class TaskConstraints
     /**
      * Since 3.11.0 (Beacon 2026-12-01): the quick add of a column takes one task per line — at least one title, at most
      * {@see self::QUICK_ADD_MAX_LINES} lines, each at most {@see self::TITLE_MAX} characters. Blank lines are skipped.
+     * Since 3.11.1 (audit ZGN-I5): at most {@see self::QUICK_ADD_MAX_LENGTH} characters in all, checked first.
      *
      * @return list<Constraint>
      */
     public static function quickAddTitles(): array
     {
         return [new NotBlank(), new Callback(static function (mixed $value, ExecutionContextInterface $context): void {
-            $titles = self::quickAddLines(is_string($value) ? $value : '');
+            $text = is_string($value) ? $value : '';
+            if (mb_strlen($text) > self::QUICK_ADD_MAX_LENGTH) {
+                self::violation($context, message: 'task_board.quick_add.too_large', max: self::QUICK_ADD_MAX_LENGTH);
+
+                return;
+            }
+            $titles = self::quickAddLines($text);
             if (count($titles) > self::QUICK_ADD_MAX_LINES) {
                 self::violation($context, message: 'task_board.quick_add.too_many', max: self::QUICK_ADD_MAX_LINES);
 

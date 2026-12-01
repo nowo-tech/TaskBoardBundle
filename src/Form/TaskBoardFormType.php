@@ -129,6 +129,9 @@ final class TaskBoardFormType extends AbstractType
         $resolver->setAllowedTypes('description_form_options', 'array');
         $resolver->setAllowedTypes('advanced_slug', 'bool');
         $resolver->setAllowedTypes('settings', 'bool');
+        // Since 3.11.1 (audit ZGN-I4): the settings dialog passes `csrf_protection: true`; defined here too, so the option
+        // is known even when a host turned the framework's CSRF extension off.
+        $resolver->setDefined('csrf_protection');
     }
 
     /**

@@ -2,7 +2,7 @@
 
 **Baseline spec**: [`spec.md`](spec.md)  
 **Package**: `nowo-tech/task-board-bundle`  
-**Last audited**: 2026-12-01 (3.11.0: 20 files — board management UI, quick add of several tasks; FR-BOARD-MANAGE-001, FR-BOARD-MANAGE-002); 2026-11-30 (3.9.0: 14 files — voided time entries, task totals follow TimeTrack; FR-TIME-003, FR-TIME-004); 2026-11-28 (3.7.0: 13 files of 3.3.0–3.7.0 added, `add-column-modal-controller.ts` row removed; 3.4.0: client API v1, personal-data export, Forget this person, token page way back; FR-CLIENT-001, FR-PD-001, FR-SYNC-016, FR-SYNC-017); 2026-11-26 (3.3.0: native custom fields from the import and the Custom fields page, FR-FIELD-002); 2026-11-25 (3.2.0: ClickUp import plans, FR-SYNC-015); 2026-11-25 (3.1.0: ClickUp OAuth, FR-SYNC-014); 2026-11-24 (3.0.0: every tracked file of `src/`, releases 1.10–3.0; 2026-11-22: v2.30.0)
+**Last audited**: 2026-12-01 (3.11.1: 1 file — client API question recipients by public id; FR-CLIENT-008); 2026-12-01 (3.11.0: 20 files — board management UI, quick add of several tasks; FR-BOARD-MANAGE-001, FR-BOARD-MANAGE-002); 2026-11-30 (3.9.0: 14 files — voided time entries, task totals follow TimeTrack; FR-TIME-003, FR-TIME-004); 2026-11-28 (3.7.0: 13 files of 3.3.0–3.7.0 added, `add-column-modal-controller.ts` row removed; 3.4.0: client API v1, personal-data export, Forget this person, token page way back; FR-CLIENT-001, FR-PD-001, FR-SYNC-016, FR-SYNC-017); 2026-11-26 (3.3.0: native custom fields from the import and the Custom fields page, FR-FIELD-002); 2026-11-25 (3.2.0: ClickUp import plans, FR-SYNC-015); 2026-11-25 (3.1.0: ClickUp OAuth, FR-SYNC-014); 2026-11-24 (3.0.0: every tracked file of `src/`, releases 1.10–3.0; 2026-11-22: v2.30.0)
 
 Production scope excludes Vitest sources (`*.test.ts`).
 
@@ -1339,6 +1339,12 @@ removed (their rows are gone).
 | `Resources/views/manage/_board_delete_dialog.html.twig` | Delete board dialog fragment (3.11.0) | FR-BOARD-MANAGE-001 |
 | `Resources/views/manage/board_delete.html.twig` | Delete board page (3.11.0) | FR-BOARD-MANAGE-001 |
 
+## Additions 3.11.1 (client API question recipients)
+
+| Source file | Spec section | Requirement IDs |
+| --- | --- | --- |
+| `ClientApi/TaskClientQuestionPeople.php` | Question recipients and people by public id in the client API (3.11.1) | FR-CLIENT-008 |
+
 ## Coverage summary
 
 | Section | Rows |
@@ -1359,10 +1365,11 @@ removed (their rows are gone).
 | Additions 3.9.1 (TimeTrack totals reconcile with the entry's current state; 3.9.2 adds no file) | 4 |
 | Additions 3.10.0 (Beacon Desktop BD-4 client API, humans only tighten) | 10 |
 | Additions 3.11.0 (board management UI, quick add of several tasks) | 20 |
-| **Rows in this file** | **1240** |
+| Additions 3.11.1 (client API question recipients) | 1 |
+| **Rows in this file** | **1241** |
 
-Production files under `src/` (everything tracked except co-located Vitest files): **1240**, all named in this inventory, one row per file (rows = production files; the co-located Vitest files below have no row).
+Production files under `src/` (everything tracked except co-located Vitest files): **1241**, all named in this inventory, one row per file (rows = production files; the co-located Vitest files below have no row).
 
 Excluded (26 co-located Vitest files, test artifacts): `Resources/assets/src/anchor-utils.test.ts`, `Resources/assets/src/board-manage-utils.test.ts`, `Resources/assets/src/ask-confirm.test.ts`, `Resources/assets/src/board-create-steps-controller.test.ts`, `Resources/assets/src/board-openers.test.ts`, `Resources/assets/src/calendar-utils.test.ts`, `Resources/assets/src/column-collapse.test.ts`, `Resources/assets/src/css-vars.test.ts`, `Resources/assets/src/edit-column-current-icon.test.ts`, `Resources/assets/src/edit-column-delete-warning.test.ts`, `Resources/assets/src/edit-column-humans-only.test.ts`, `Resources/assets/src/filter-fold.test.ts`, `Resources/assets/src/gantt-scale.test.ts`, `Resources/assets/src/list-filter-utils.test.ts`, `Resources/assets/src/list-sort-utils.test.ts`, `Resources/assets/src/logger.test.ts`, `Resources/assets/src/mention-utils.test.ts`, `Resources/assets/src/option-filter-utils.test.ts`, `Resources/assets/src/storage.test.ts`, `Resources/assets/src/sync-utils.test.ts`, `Resources/assets/src/task-board-css.test.ts`, `Resources/assets/src/task-board.test.ts`, `Resources/assets/src/task-menu-shared.test.ts`, `Resources/assets/src/task-nav-utils.test.ts`, `Resources/assets/src/task-questions.test.ts`, `Resources/assets/src/time-utils.test.ts`.
 
-Audit command: `git ls-files src | wc -l` → **1266** (2026-12-01, 3.11.0); `git ls-files src | grep -vc '\.test\.ts$'` → **1240** production files.
+Audit command: `git ls-files src | wc -l` → **1267** (2026-12-01, 3.11.1); `git ls-files src | grep -vc '\.test\.ts$'` → **1241** production files.

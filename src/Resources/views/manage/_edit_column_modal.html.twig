@@ -36,7 +36,7 @@
             id: 'nowo-task-board-column-delete-form',
             class: 'nowo-task-column-delete-form',
             hidden: 'hidden',
-            'data-confirm': ('task_board.board.delete_column_confirm'|trans({}, 'NowoTaskBoardBundle')) ~ ((columnDeleteWarning|default('')) != '' ? "\n\n" ~ columnDeleteWarning : ''),
+            'data-confirm': ('task_board.board.delete_column_confirm'|trans({}, 'NowoTaskBoardBundle')) ~ ((columnDeleteWarning|default('')) != '' ? '\n\n' ~ columnDeleteWarning : ''),
         }}) }}
             {% for child in columnDeleteForm %}
                 {% if not child.rendered %}

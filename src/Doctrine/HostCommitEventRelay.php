@@ -79,6 +79,12 @@ final class HostCommitEventRelay implements EventDispatcherInterface, EventSubsc
         TaskBoardEvents::COLUMN_UPDATED,
         TaskBoardEvents::COLUMN_DELETED,
         TaskBoardEvents::COLUMNS_REORDERED,
+        // Since 3.11.1 (audit ZGN-L2): every change the realtime collector reads waits for the commit too.
+        TaskBoardEvents::TASK_REMOTE_ARCHIVED,
+        TaskBoardEvents::TASK_REMOTE_RESTORED,
+        TaskBoardEvents::TASK_QUESTION_ASKED,
+        TaskBoardEvents::TASK_QUESTION_ANSWERED,
+        TaskBoardEvents::TASK_QUESTION_WITHDRAWN,
     ];
 
     /** @var list<array{event: object, name: string, level: int}> held until the outermost commit */

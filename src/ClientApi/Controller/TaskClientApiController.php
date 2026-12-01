@@ -45,25 +45,27 @@ final readonly class TaskClientApiController
 {
     /** The routes: name => [method, path after `/v1`, action, scope]. */
     public const ROUTES = [
-        'me'                    => ['GET', '/me', 'me', TaskClientPrincipal::SCOPE_READ],
-        'my_tasks'              => ['GET', '/my-tasks', 'myTasks', TaskClientPrincipal::SCOPE_READ],
-        'boards'                => ['GET', '/boards', 'boards', TaskClientPrincipal::SCOPE_READ],
-        'board'                 => ['GET', '/boards/{boardId}', 'board', TaskClientPrincipal::SCOPE_READ],
-        'board_tasks'           => ['GET', '/boards/{boardId}/tasks', 'boardTasks', TaskClientPrincipal::SCOPE_READ],
-        'task'                  => ['GET', '/tasks/{taskId}', 'task', TaskClientPrincipal::SCOPE_READ],
-        'task_subtasks'         => ['GET', '/tasks/{taskId}/subtasks', 'subtasks', TaskClientPrincipal::SCOPE_READ],
-        'task_comments'         => ['GET', '/tasks/{taskId}/comments', 'comments', TaskClientPrincipal::SCOPE_READ],
-        'task_questions'        => ['GET', '/tasks/{taskId}/questions', 'questions', TaskClientPrincipal::SCOPE_READ],
-        'questions_waiting'     => ['GET', '/questions/waiting', 'waiting', TaskClientPrincipal::SCOPE_READ],
-        'people'                => ['GET', '/people', 'people', TaskClientPrincipal::SCOPE_READ],
-        'changes'               => ['GET', '/changes', 'changes', TaskClientPrincipal::SCOPE_READ],
-        'task_create'           => ['POST', '/tasks', 'create', TaskClientPrincipal::SCOPE_WRITE],
-        'task_update'           => ['PATCH', '/tasks/{taskId}', 'update', TaskClientPrincipal::SCOPE_WRITE],
-        'task_move'             => ['POST', '/tasks/{taskId}/move', 'move', TaskClientPrincipal::SCOPE_WRITE],
-        'task_member_put'       => ['PUT', '/tasks/{taskId}/members/{userId}', 'memberPut', TaskClientPrincipal::SCOPE_WRITE],
-        'task_member_delete'    => ['DELETE', '/tasks/{taskId}/members/{userId}', 'memberDelete', TaskClientPrincipal::SCOPE_WRITE],
-        'checklist_item_create' => ['POST', '/tasks/{taskId}/checklist-items', 'checklistItemCreate', TaskClientPrincipal::SCOPE_WRITE],
-        'checklist_item_update' => ['PATCH', '/tasks/{taskId}/checklist-items/{itemId}', 'checklistItemUpdate', TaskClientPrincipal::SCOPE_WRITE],
+        'me'             => ['GET', '/me', 'me', TaskClientPrincipal::SCOPE_READ],
+        'my_tasks'       => ['GET', '/my-tasks', 'myTasks', TaskClientPrincipal::SCOPE_READ],
+        'boards'         => ['GET', '/boards', 'boards', TaskClientPrincipal::SCOPE_READ],
+        'board'          => ['GET', '/boards/{boardId}', 'board', TaskClientPrincipal::SCOPE_READ],
+        'board_tasks'    => ['GET', '/boards/{boardId}/tasks', 'boardTasks', TaskClientPrincipal::SCOPE_READ],
+        'task'           => ['GET', '/tasks/{taskId}', 'task', TaskClientPrincipal::SCOPE_READ],
+        'task_subtasks'  => ['GET', '/tasks/{taskId}/subtasks', 'subtasks', TaskClientPrincipal::SCOPE_READ],
+        'task_comments'  => ['GET', '/tasks/{taskId}/comments', 'comments', TaskClientPrincipal::SCOPE_READ],
+        'task_questions' => ['GET', '/tasks/{taskId}/questions', 'questions', TaskClientPrincipal::SCOPE_READ],
+        // Since 3.11.1 (Beacon Desktop): the people the caller may ask on the task.
+        'task_question_recipients' => ['GET', '/tasks/{taskId}/questions/recipients', 'questionRecipients', TaskClientPrincipal::SCOPE_READ],
+        'questions_waiting'        => ['GET', '/questions/waiting', 'waiting', TaskClientPrincipal::SCOPE_READ],
+        'people'                   => ['GET', '/people', 'people', TaskClientPrincipal::SCOPE_READ],
+        'changes'                  => ['GET', '/changes', 'changes', TaskClientPrincipal::SCOPE_READ],
+        'task_create'              => ['POST', '/tasks', 'create', TaskClientPrincipal::SCOPE_WRITE],
+        'task_update'              => ['PATCH', '/tasks/{taskId}', 'update', TaskClientPrincipal::SCOPE_WRITE],
+        'task_move'                => ['POST', '/tasks/{taskId}/move', 'move', TaskClientPrincipal::SCOPE_WRITE],
+        'task_member_put'          => ['PUT', '/tasks/{taskId}/members/{userId}', 'memberPut', TaskClientPrincipal::SCOPE_WRITE],
+        'task_member_delete'       => ['DELETE', '/tasks/{taskId}/members/{userId}', 'memberDelete', TaskClientPrincipal::SCOPE_WRITE],
+        'checklist_item_create'    => ['POST', '/tasks/{taskId}/checklist-items', 'checklistItemCreate', TaskClientPrincipal::SCOPE_WRITE],
+        'checklist_item_update'    => ['PATCH', '/tasks/{taskId}/checklist-items/{itemId}', 'checklistItemUpdate', TaskClientPrincipal::SCOPE_WRITE],
         // Since 3.7.0 (Beacon Desktop BDA13-L2): no scope (a token may always be given up).
         'logout' => ['POST', '/logout', 'logout', TaskClientApiListener::NO_SCOPE],
         // Since 3.10.0 (Beacon Desktop BD-4, Beacon spec 267 blocks C, D, comments and questions).
@@ -221,6 +223,12 @@ final readonly class TaskClientApiController
         $state = $request->query->all()['state'] ?? null;
 
         return $this->json($this->reader->questions(TaskClientCall::of($request), $taskId, is_string($state) && $state !== '' ? $state : null));
+    }
+
+    /** Since 3.11.1: `GET tasks/{id}/questions/recipients` — `{recipients: [{subjectId, label, user?}]}`. */
+    public function questionRecipients(Request $request, string $taskId): JsonResponse
+    {
+        return $this->json(($this->discussion ?? throw TaskClientApiException::notFound())->recipients(TaskClientCall::of($request), $this->taskId($taskId)));
     }
 
     public function waiting(Request $request): JsonResponse

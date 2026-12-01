@@ -53,7 +53,7 @@ final class ClientApiOpenApiTest extends ClientApiTestCase
         }
         sort($routes);
         sort($documented);
-        self::assertCount(25, $routes);
+        self::assertCount(26, $routes);
         self::assertSame($routes, $documented);
 
         $text = (string) file_get_contents(self::FILE);

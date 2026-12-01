@@ -124,6 +124,9 @@ final readonly class TaskBoardSyncService
         // Since 3.0.0 (audit ZAS-V1): TaskBoard rows the application's manager holds are read again by id at each write
         // entry (none: a service built by hand works on the rows it is given, as in 2.x).
         private ?TaskBoardEntityManager $rows = null,
+        // Since 3.11.1 (audit ZGN-L2): the dispatcher of the task change events (TASK_REMOTE_ARCHIVED / RESTORED), so
+        // they reach the host-commit relay with `events.after_host_commit` (null: `$eventDispatcher`, as before).
+        private ?EventDispatcherInterface $taskEvents = null,
     ) {
     }
 
@@ -656,10 +659,11 @@ final readonly class TaskBoardSyncService
             if (!$task instanceof Task) {
                 continue;
             }
+            $events = $this->taskEvents ?? $this->eventDispatcher;
             if ($kind === 'archived') {
-                $this->eventDispatcher?->dispatch(new TaskRemoteArchivedEvent($task, $ctx->provider->id(), $externalId, $ctx->runId), TaskBoardEvents::TASK_REMOTE_ARCHIVED);
+                $events?->dispatch(new TaskRemoteArchivedEvent($task, $ctx->provider->id(), $externalId, $ctx->runId), TaskBoardEvents::TASK_REMOTE_ARCHIVED);
             } else {
-                $this->eventDispatcher?->dispatch(new TaskRemoteRestoredEvent($task, $ctx->provider->id(), $externalId, $ctx->runId), TaskBoardEvents::TASK_REMOTE_RESTORED);
+                $events?->dispatch(new TaskRemoteRestoredEvent($task, $ctx->provider->id(), $externalId, $ctx->runId), TaskBoardEvents::TASK_REMOTE_RESTORED);
             }
         }
     }

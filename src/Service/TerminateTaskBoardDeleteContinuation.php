@@ -6,6 +6,8 @@ namespace Nowo\TaskBoardBundle\Service;
 
 use Nowo\TaskBoardBundle\Dto\EraseCursor;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
+use Nowo\TaskBoardBundle\Sync\Entity\TaskBoardConnection;
+use Nowo\TaskBoardBundle\Sync\Repository\SyncStore;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
@@ -19,6 +21,15 @@ use Throwable;
  * before the request boundary clears the private manager), one eraser slice after another, with the same person, until
  * the board is gone or {@see self::MAX_SLICES} slices ran. A board still there afterwards keeps its remaining tasks:
  * deleting it again goes on from there. A failure is logged by class and never reaches the response.
+ *
+ * Since 3.11.1 (audit ZGN-L4): before each slice the board's provider link is read again ({@see SyncStore::findConnection()});
+ * a board linked to a provider since the delete was confirmed stops the deletion with a warning (the slice would unlink
+ * it silently): its remaining tasks stay, and the *Delete board* dialog refuses it until it is unlinked.
+ *
+ * It runs after the response, with no current request (audits ZGN-I2, ZGN-I3): the worker (or PHP-FPM process) stays
+ * busy for up to {@see self::MAX_SLICES} eraser time budgets, a mod_php client may wait for it, and a host access
+ * listener that reads the current request sees none. Big boards are better finished by a Messenger handler through
+ * `board.delete_continuation`.
  *
  * Worker mode (REQ-RUNTIME-003): the scheduled deletions belong to the running request only; they are taken at its
  * terminate and dropped by {@see self::reset()} between requests.
@@ -35,6 +46,8 @@ final class TerminateTaskBoardDeleteContinuation implements TaskBoardDeleteConti
         private readonly TaskBoardEraser $eraser,
         private readonly LoggerInterface $logger = new NullLogger(),
         private readonly int $batchSize = 200,
+        // Since 3.11.1 (audit ZGN-L4): the provider link, read again before each slice (null: sync is not wired).
+        private readonly ?SyncStore $syncStore = null,
     ) {
     }
 
@@ -70,6 +83,11 @@ final class TerminateTaskBoardDeleteContinuation implements TaskBoardDeleteConti
         $boardId = $board->getId();
         try {
             for ($slice = 0; $slice < self::MAX_SLICES; ++$slice) {
+                if ($this->syncStore?->findConnection($board) instanceof TaskBoardConnection) {
+                    $this->logger->warning('TaskBoard: a board deletion stopped after the response: the board was linked to a provider meanwhile; unlink it and delete it again.', ['bundle' => 'nowo_task_board', 'board_id' => $boardId]);
+
+                    return;
+                }
                 $progress = $this->eraser->deleteBoard($board, $actor, $this->batchSize, $cursor);
                 if ($progress->done || !$progress->cursor instanceof EraseCursor) {
                     $this->logger->info('TaskBoard write: {action}', ['bundle' => 'nowo_task_board', 'action' => 'board_delete_continued', 'board_id' => $boardId]);

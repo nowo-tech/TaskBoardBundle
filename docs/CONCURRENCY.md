@@ -245,13 +245,25 @@ Accepted. None of them leaks data or bypasses a permission.
   changed or deleted meanwhile is refused (409 in the web UI), nothing written. A slug another board of the tenant took
   between the check and the flush is answered by the unique index: the transaction is rolled back to the entry level
   (the connection closed if that rollback fails at the outermost level) and refused as a taken slug; any other failure
-  is rethrown as it is. `BOARD_UPDATED` follows the commit.
+  is rethrown as it is. `BOARD_UPDATED` follows the commit. Since 3.11.1 (audit ZGN-I1): a board **with no tenant** has
+  no such guarantee — NULL is distinct in a unique index, so two saves (or a save and a create) at the same moment can
+  store the same slug, as SECURITY.md says for creates. The bundle routes by id; a host that reads a NULL-tenant board by
+  slug alone must not rely on one row.
 - **Delete board (3.11.0).** One eraser slice in the request (its own transactions and signed cursor, as before); the
   rest at `kernel.terminate` of the same request (`TerminateTaskBoardDeleteContinuation`, before the realtime collector
   publishes and before the request boundary clears the private manager), or by the host's `board.delete_continuation`.
   The pending deletions are request state, emptied by `reset()` (worker mode). Two people deleting the same board: the
   second request finds the board gone (404) or resumes nothing (each run has its own cursor; the eraser deletes what is
-  left).
+  left). Since 3.11.1 (audit ZGN-I8): two runs on one board at the same moment (a double delete, a delete while a
+  continuation still runs) take turns — each batch of tasks, and the columns with the board, are read and deleted in one
+  transaction holding the board row's write lock (rolled back to the entry level on failure, the original exception
+  rethrown) — so no task is erased or announced twice, and the run that finds the board gone ends without a second
+  `BOARD_DELETED`. Since 3.11.1 (audit ZGN-L4) each slice after the response reads the provider link again and stops
+  (warning logged) when the board was linked meanwhile. The continuation keeps the worker (or PHP-FPM process) busy for
+  up to 15 eraser time budgets after the response, a mod_php client may wait for it and a fatal error there is not in
+  the request's log; it runs with no current request, so a host access listener that reads the request sees none
+  (audits ZGN-I2, ZGN-I3; Beacon's checks do not read it). Big boards are better finished by a Messenger handler through
+  `board.delete_continuation`.
 - **Quick add (3.11.0).** Each line is one `TaskManager::create()` (its own write, as one task was); one quota check for
   all the lines first. The first refusal (column policy, subtask depth) stops the rest; the tasks created before it stay
   and the flash says how many were added.

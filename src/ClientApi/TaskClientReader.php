@@ -117,6 +117,8 @@ final readonly class TaskClientReader
         private ?int $subtaskDepth = null,
         // Since 3.7.0: whether `POST logout` revokes the token on the server (`client_api.token_revoker`).
         private bool $serverLogout = false,
+        // Since 3.11.1: question rows speak of people and recipients by their public ids (null: questions are off).
+        private ?TaskClientQuestionPeople $questionPeople = null,
     ) {
     }
 
@@ -676,6 +678,7 @@ final readonly class TaskClientReader
     {
         $subjects = $this->subjects($call);
         $rows     = [];
+        $memo     = [];
         foreach ($questions as $question) {
             $row                 = TaskApiQuestionController::question(TaskQuestionSnapshot::of($question));
             $row['context']      = $this->text->of($question->getContext(), $call->principal->user);
@@ -685,7 +688,7 @@ final readonly class TaskClientReader
                     $row['waitingForMe'] = $row['waitingForMe'] || in_array($recipient->getSubjectId(), $subjects, true);
                 }
             }
-            $rows[] = $row;
+            $rows[] = $this->questionPeople instanceof TaskClientQuestionPeople ? $this->questionPeople->row($row, $question, $memo) : $row;
         }
 
         return $rows;

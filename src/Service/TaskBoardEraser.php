@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace Nowo\TaskBoardBundle\Service;
 
+use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 use Nowo\TaskBoardBundle\Doctrine\TaskBoardEntityManager;
 use Nowo\TaskBoardBundle\Doctrine\TaskBoardSavepoint;
+use Nowo\TaskBoardBundle\Doctrine\TransactionRollback;
 use Nowo\TaskBoardBundle\Dto\EraseCursor;
 use Nowo\TaskBoardBundle\Dto\EraseProgress;
 use Nowo\TaskBoardBundle\Entity\BoardColumn;
@@ -31,6 +33,7 @@ use Stringable;
 use Symfony\Component\Clock\NativeClock;
 use Symfony\Component\Security\Core\Exception\AccessDeniedException;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
+use Throwable;
 
 use function array_flip;
 use function array_intersect_key;
@@ -163,6 +166,15 @@ final readonly class TaskBoardEraser implements TaskBoardEraserInterface
         $this->logger->info('TaskBoard task erased', ['bundle' => 'nowo_task_board', 'board_id' => $boardId, 'tasks' => $deleted]);
 
         return $deleted;
+    }
+
+    /**
+     * Since 3.11.1 (audit ZGN-L3): every task of the board, archived and completed ones included — what
+     * {@see self::emptyBoard()} and {@see self::deleteBoard()} erase.
+     */
+    public function taskCount(TaskBoard $board): int
+    {
+        return $this->remaining($this->own($board));
     }
 
     /**
@@ -313,26 +325,38 @@ final readonly class TaskBoardEraser implements TaskBoardEraserInterface
         if ($phase === EraseCursor::PHASE_TASKS) {
             $refs += $this->unlink($board, $actor);
             while (true) {
-                $leaves = $this->leaves($board, $batchSize);
-                if ($leaves === []) {
+                // Since 3.11.1 (audit ZGN-I8): each batch reads and deletes its leaves under the board row's write lock, so
+                // two runs on one board (a double delete, a delete during a continuation) take turns and never erase or
+                // announce the same task twice. A board another run deleted meanwhile ends this run, with no event.
+                $batch = $this->locked($board, function () use ($board, $batchSize, $boardId, &$refs): array {
+                    $leaves = $this->leaves($board, $batchSize);
+                    $events = [];
+                    foreach ($leaves as $task) {
+                        $taskId   = $task->getId();
+                        $events[] = new TaskErasedEvent($taskId, $boardId, $task->getTitle(), $refs[$taskId] ?? [], count($task->getTimeEntries()));
+                        unset($refs[$taskId]);
+                        // @igor-ignore - Request data: the row the caller passed, or TaskBoard's own copy of it (own(), audit ZAS-V1); not service state.
+                        $board->getTasks()->removeElement($task);
+                        $task->getParent()?->getSubtasks()->removeElement($task);
+                        // PreRemove detaches the manual time entries (task = null, snapshots refreshed): never deleted.
+                        $this->entityManager->remove($task);
+                    }
+                    if ($leaves !== []) {
+                        $this->entityManager->flush();
+                    }
+
+                    return $events;
+                });
+                if ($batch === null) {
+                    return new EraseProgress($deleted, 0, true, null);
+                }
+                if ($batch === []) {
                     $phase = $deleteBoard ? EraseCursor::PHASE_COLUMNS : EraseCursor::PHASE_BOARD;
                     break;
                 }
-                $events = [];
-                foreach ($leaves as $task) {
-                    $taskId   = $task->getId();
-                    $events[] = new TaskErasedEvent($taskId, $boardId, $task->getTitle(), $refs[$taskId] ?? [], count($task->getTimeEntries()));
-                    unset($refs[$taskId]);
-                    // @igor-ignore - Request data: the row the caller passed, or TaskBoard's own copy of it (own(), audit ZAS-V1); not service state.
-                    $board->getTasks()->removeElement($task);
-                    $task->getParent()?->getSubtasks()->removeElement($task);
-                    // PreRemove detaches the manual time entries (task = null, snapshots refreshed): never deleted.
-                    $this->entityManager->remove($task);
-                }
-                $this->entityManager->flush();
-                // Since 3.0.0 (audit ZAS-V1): after the flush only (see eraseTask()).
-                $this->dispatchErased($events);
-                $deleted += count($leaves);
+                // Since 3.0.0 (audit ZAS-V1): after the commit only (see eraseTask()).
+                $this->dispatchErased($batch);
+                $deleted += count($batch);
                 // Out of time: stop, unless the board is empty (finish now: no unfinished cursor of an empty board).
                 if ($this->clock->now()->getTimestamp() >= $deadline && ($remaining = $this->remaining($board)) > 0) {
                     break;
@@ -341,28 +365,34 @@ final readonly class TaskBoardEraser implements TaskBoardEraserInterface
         }
         $tasks += $deleted;
 
-        if ($deleteBoard && $phase === EraseCursor::PHASE_COLUMNS) {
-            foreach ($board->getColumns()->toArray() as $column) {
-                if ($column instanceof BoardColumn) {
-                    // @igor-ignore - Request data: the row the caller passed, or TaskBoard's own copy of it (own(), audit ZAS-V1); not service state.
-                    $board->getColumns()->removeElement($column);
-                    $this->entityManager->remove($column);
-                    ++$columns;
-                }
-            }
-            $this->entityManager->flush();
-            $phase = EraseCursor::PHASE_BOARD;
-        }
-
-        if ($phase !== EraseCursor::PHASE_BOARD) {
+        if ($phase !== EraseCursor::PHASE_BOARD && $phase !== EraseCursor::PHASE_COLUMNS) {
             $next = new EraseCursor($phase, $tasks, $columns, $refs, null, $runId, $this->clock->now()->getTimestamp(), $this->anchor($board));
 
             return new EraseProgress($deleted, $remaining, false, $this->cursorSigner->sign($next, $boardId, $actorId, $deleteBoard));
         }
 
         if ($deleteBoard) {
-            $this->entityManager->remove($board);
-            $this->entityManager->flush();
+            // Since 3.11.1 (audit ZGN-I8): the columns and the board in one transaction under the board row's lock; when
+            // another run already deleted the board, this one ends without a second BOARD_DELETED.
+            $removed = $this->locked($board, function () use ($board): int {
+                $count = 0;
+                foreach ($board->getColumns()->toArray() as $column) {
+                    if ($column instanceof BoardColumn) {
+                        // @igor-ignore - Request data: the row the caller passed, or TaskBoard's own copy of it (own(), audit ZAS-V1); not service state.
+                        $board->getColumns()->removeElement($column);
+                        $this->entityManager->remove($column);
+                        ++$count;
+                    }
+                }
+                $this->entityManager->remove($board);
+                $this->entityManager->flush();
+
+                return $count;
+            });
+            if ($removed === null) {
+                return new EraseProgress($deleted, 0, true, null);
+            }
+            $columns += $removed;
         }
         $this->eventDispatcher?->dispatch(new BoardErasedEvent($boardId, $tasks, $columns, $deleteBoard, $actorId, $runId), $deleteBoard ? TaskBoardEvents::BOARD_DELETED : TaskBoardEvents::BOARD_EMPTIED);
         $this->logger->info('TaskBoard board erased', ['bundle' => 'nowo_task_board', 'board_id' => $boardId, 'tasks' => $tasks, 'columns' => $columns, 'board_deleted' => $deleteBoard, 'run_id' => $runId]);
@@ -478,6 +508,42 @@ final readonly class TaskBoardEraser implements TaskBoardEraserInterface
         $this->syncService->unlink($board, $actor);
 
         return $refs;
+    }
+
+    /**
+     * Since 3.11.1 (audit ZGN-I8): runs `$write` in a transaction holding the board row's write lock; null (nothing run)
+     * when the board row is gone. A failure rolls back to the entry level (the connection is closed only when the server
+     * already ended the transaction) and the original exception is rethrown.
+     *
+     * @template T
+     *
+     * @param callable(): T $write
+     *
+     * @return T|null
+     */
+    private function locked(TaskBoard $board, callable $write): mixed
+    {
+        $connection = $this->entityManager->getConnection();
+        $level      = $connection->getTransactionNestingLevel();
+        $connection->beginTransaction();
+        try {
+            $row = $this->entityManager->createQueryBuilder()
+                ->select('b.id')
+                ->from(TaskBoard::class, 'b')
+                ->where('b.id = :id')
+                ->setParameter('id', $board->getId())
+                ->getQuery()
+                ->setLockMode(LockMode::PESSIMISTIC_WRITE)
+                ->getOneOrNullResult();
+            $result = $row === null ? null : $write();
+            $connection->commit();
+        } catch (Throwable $failure) {
+            TransactionRollback::toLevel($connection, $level);
+
+            throw $failure;
+        }
+
+        return $result;
     }
 
     /**

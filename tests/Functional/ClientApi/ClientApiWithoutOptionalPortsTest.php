@@ -36,5 +36,8 @@ final class ClientApiWithoutOptionalPortsTest extends ClientApiTestCase
         $this->assertError(404, 'not_found');
         $this->call('POST', '/questions/q-1/answer', ['options' => [], 'version' => 1]);
         $this->assertError(404, 'not_found');
+        // 3.11.1: and so are the recipients.
+        $this->call('GET', '/tasks/' . $taskId . '/questions/recipients');
+        $this->assertError(404, 'not_found');
     }
 }
