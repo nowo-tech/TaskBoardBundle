@@ -43,6 +43,7 @@ use Nowo\TaskBoardBundle\Bridge\TimeTrack\TaskBoardRecomputeTimeTrackTotalsComma
 use Nowo\TaskBoardBundle\Bridge\TimeTrack\TaskBoardTaskDirectory;
 use Nowo\TaskBoardBundle\Bridge\TimeTrack\TaskBoardTeamDirectory;
 use Nowo\TaskBoardBundle\Bridge\TimeTrack\TimeEntryChangesTotalListener;
+use Nowo\TaskBoardBundle\Bridge\TimeTrack\TimeTrackEntryStateReader;
 use Nowo\TaskBoardBundle\Bridge\TimeTrack\TimeTrackScopeKeys;
 use Nowo\TaskBoardBundle\Bridge\TimeTrack\TimeTrackTaskTimeBillableDefaultProvider;
 use Nowo\TaskBoardBundle\Bridge\TimeTrack\TimeTrackTaskTimePeriodLock;
@@ -187,6 +188,7 @@ use Nowo\TaskBoardBundle\Service\TaskLinkAttacher;
 use Nowo\TaskBoardBundle\Service\TaskTimeBillableDefaultProviderInterface;
 use Nowo\TaskBoardBundle\Service\TaskTimeBillableService;
 use Nowo\TaskBoardBundle\Service\TaskTimePeriodLockInterface;
+use Nowo\TaskBoardBundle\Service\TaskTimeTrackTotals;
 use Nowo\TaskBoardBundle\Service\TaskTimeVoidService;
 use Nowo\TaskBoardBundle\Support\ColumnIcon;
 use Nowo\TaskBoardBundle\Sync\Field\SyncCustomFieldWriter;
@@ -245,6 +247,7 @@ use Nowo\TimeTrackBundle\Event\TimeEntryVoidedEvent;
 use Nowo\TimeTrackBundle\Event\TimeTrackEvents;
 use Nowo\TimeTrackBundle\Integration\TaskDirectoryInterface;
 use Nowo\TimeTrackBundle\Integration\TimeEntryBillableDefaultProviderInterface;
+use Nowo\TimeTrackBundle\Query\TimeEntryQueryInterface;
 use Nowo\TimeTrackBundle\Repository\TimeEntryRepositoryInterface;
 use Nowo\TimeTrackBundle\Repository\TimesheetRepositoryInterface;
 use Nowo\TimeTrackBundle\Service\TimerService;
@@ -1479,6 +1482,12 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
                 ->addTag('kernel.event_listener', ['event' => TimeTrackEvents::TIME_ENTRY_VOIDED, 'method' => 'onVoided'])
                 ->addTag('kernel.event_listener', ['event' => TimeTrackEvents::TIME_ENTRY_UNVOIDED, 'method' => 'onUnvoided'])
                 ->addTag('kernel.event_listener', ['event' => TimeTrackEvents::TIME_ENTRY_CORRECTED, 'method' => 'onCorrected']);
+            // Since 3.9.1 (audit ZFT-L1/L2): every change reconciles the entry with its current state, read through
+            // TimeTrack's public read port (null when the host has no such service: the events only, as in 3.9.0).
+            $container->register(TimeTrackEntryStateReader::class, TimeTrackEntryStateReader::class)
+                ->setArgument('$query', new Reference(TimeEntryQueryInterface::class, ContainerInterface::NULL_ON_INVALID_REFERENCE))
+                ->setArgument('$store', new Reference(self::TIME_TRACK_ENTRY_REPOSITORY, ContainerInterface::NULL_ON_INVALID_REFERENCE));
+            $container->getDefinition(TaskTimeTrackTotals::class)->setArgument('$entries', new Reference(TimeTrackEntryStateReader::class));
             // Audit ZFT-I1: the one-off recompute of the totals from TimeTrack's non-voided entries.
             $container->register(TaskBoardRecomputeTimeTrackTotalsCommand::class, TaskBoardRecomputeTimeTrackTotalsCommand::class)
                 ->setAutowired(true)

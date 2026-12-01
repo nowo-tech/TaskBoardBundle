@@ -145,6 +145,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Audit ZFT-L1 / ZFT-L2 (Low): `TaskTimeTrackTotals` no longer trusts the order of TimeTrack's events. Under the
+  ledger lock (task rows in ascending id, then the ledger row, as before) it reads the entry's current state through
+  TimeTrack's public read port (`TimeEntryQueryInterface::find()`: task, seconds, void mark) and moves the totals from
+  what the ledger row says the entry counts to what it counts now, so every event is an idempotent reconcile of one
+  entry. A void and an unvoid of the same second handled the other way round no longer leave the entry uncounted for
+  good (L1), and a void handled before the entry's `TIMER_STOP` / creation event no longer takes off time that was never
+  counted (L2); a correction racing a void and replays end at TimeTrack's state too. An entry the ledger does not know
+  counts nothing yet when TimeTrack wrote it after the ledger's epoch (a reserved ledger row written on first use), and
+  its event's "before" when written earlier (counted by TaskBoard <= 3.8). When the ledger row or TimeTrack names a task
+  the unit did not lock, the unit is rolled back and run again with it locked (at most 3 runs, then
+  `TransientStorageFailure`). Without the read port, or for an entry it does not return (ownerless, anonymised), the
+  3.9.0 rule applies. Clamp at 0 kept.
+- Audit ZFT-I2: no ledger row is written for an entry that never counted on a TaskBoard task;
+  `TIME_ENTRIES_REMOVED` now prunes the ledger rows of the removed entries (`TaskTimeTrackTotals::prune()`); the
+  `READ_ONLY` assumption behind subtracting the removal's sums is pinned in `ImportedTimeAggregatorListener`.
+- Audit ZFT-v-L1: a row is pruned only when TimeTrack's store confirms the entry is gone
+  (`TimeTrackEntryStateReaderInterface::gone()`), never for an ownerless or anonymised entry the read port hides; and an
+  import's "before" is authoritative for an entry without a ledger row (`follow(..., beforeIsKnown: true)`), so an
+  ownerless import whose person is mapped later and re-imported is counted once (was twice).
+- Audit ZFT-v-I1 / I2: `follow()` refuses the epoch's reserved id; inside a host's transaction a task that changed
+  before the locks is a `TransientStorageFailure` at once instead of a rerun (the savepoint keeps the locks taken).
+- `nowo:task-board:time-track:recompute-totals` also drops the ledger rows of the tasks it sets and moves the ledger's
+  epoch, so a later change of those entries starts from the recomputed total instead of a stale row.
+
+### Added
+
+- Audit ZFT-I3: personal-data export section `voids_made` — the voids the person made on anyone's manual entries
+  (entry id, task, `voided_at`, `void_reason`), exact id match (REQ-SEC-006); the `time_entries` erasure step clears it
+  (`TaskBoardPersonalDataExporter::ALSO_ERASED_SECTIONS`). Void reasons are free text kept with the entry, like comment
+  bodies (documented in SECURITY).
+- `Service\TimeTrackEntryStateReaderInterface` / `TimeTrackEntryState` and `Bridge\TimeTrack\TimeTrackEntryStateReader`
+  (registered with TimeTrack >= 2.5); `TaskTimeTrackTotals` takes it as an optional third argument.
+
 ## [3.9.0] - 2026-12-01
 
 Target 3.9.0.

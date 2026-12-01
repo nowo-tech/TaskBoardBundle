@@ -26,6 +26,8 @@ use function sprintf;
  * corrected entries with TimeTrack >= 2.5 while on TaskBoard <= 3.8 (whose totals did not follow): run it once after the
  * upgrade, while no time is being tracked. 500 tasks a unit, keyset on the id; `--board` one board, `--dry-run` counts only.
  * Manual entries are not part of this total (they are added when read). Registered with TimeTrack >= 2.5 only.
+ * Since 3.9.1 each unit also drops the ledger rows of its tasks and moves the ledger's epoch to now
+ * ({@see TaskTimeTrackTotals::recompute()}), so a later change of those entries starts from the recomputed total.
  */
 #[AsCommand(
     name: 'nowo:task-board:time-track:recompute-totals',

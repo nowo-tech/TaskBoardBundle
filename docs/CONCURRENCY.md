@@ -206,8 +206,14 @@ Accepted. None of them leaks data or bypasses a permission.
   that lives longer without a heartbeat can be overtaken by a second one (pages stay idempotent: items are keyed by
   connection and external id).
 - **TimeTrack removals carry sums, not entries (3.9).** `TIME_ENTRIES_REMOVED` subtracts per-task sums without the
-  ledger, so the removed entries keep their ledger rows. They move nothing unless TimeTrack later reuses the same entry
-  id for a new entry on the same task (it does not: imported entries get new ids).
+  ledger: right only because imported entries are read-only in TimeTrack (never voided or corrected). Since 3.9.1 the
+  ledger rows of those tasks whose entry TimeTrack's store confirms is gone are pruned after it. An entry the read port
+  only hides (ownerless, anonymised) keeps its row (audit ZFT-v-L1), and an import's "before" is authoritative for an
+  entry without a row, so a person mapped later and re-imported is never counted twice.
+- **Unknown entries around the epoch (3.9.1).** An entry with no ledger row whose creation event is still to come is
+  told from one counted by TaskBoard <= 3.8 by TimeTrack's `created_at` against the ledger's epoch, written on first
+  use. A void handled before the creation event of an entry written just before that first use is taken as counted
+  (the 3.9.0 behaviour) — once per host.
 
 ## Tests
 
@@ -342,6 +348,18 @@ and rethrows. The erasure path (`forget()`, inside `detachUser()`) keeps its cal
   from PHP, which could lose a concurrent change of the total.
 - **Idempotent and ordered.** The ledger row says what the entry counts now and since when (the event's time). A change
   moves the totals by the difference only: the same event twice moves nothing; an event older than the row is ignored.
+- **Reconciled with TimeTrack (3.9.1, audits ZFT-L1/L2).** After the locks the entry is read again through TimeTrack's
+  public read port, and the totals move from the ledger row to that state, whatever the event says. TimeTrack dispatches
+  after its commit, so the handler of the entry's last change reads that change; events handled out of order (a void
+  and an unvoid of the same second, a void before the creation event, a correction racing a void) end at TimeTrack's
+  state. An unknown entry written after the ledger's epoch counted nothing yet; one written before it, its event's
+  "before". If the ledger row or TimeTrack names a task whose row the unit did not lock, the unit is rolled back and run
+  again with it locked (lock order kept; at most 3 runs, then `TransientStorageFailure`). Inside a host's transaction
+  (a savepoint, whose rollback keeps the locks taken) it is not rerun: `TransientStorageFailure` at once, so the lock
+  order is never broken (audit ZFT-v-I2). The epoch's reserved id is never followed as an entry (ZFT-v-I1). The read is a plain read: on
+  MySQL / MariaDB `REPEATABLE READ` it takes its snapshot after the locks when the unit is the outermost transaction; a
+  host that calls inside its own older transaction reads that transaction's snapshot — only when TimeTrack shares
+  TaskBoard's connection; the drift lasts until the entry's next event or a recompute.
 - **First change of an entry.** Two first changes of one entry that lock different tasks may both try to insert its
   ledger row: one gets the unique key violation, its unit is rolled back (savepoint) and replayed once, reading the row.
 - **Lock conflicts** (deadlock, lock wait timeout, PostgreSQL `lock_timeout`) roll the unit back and throw
@@ -349,4 +367,7 @@ and rethrows. The erasure path (`forget()`, inside `detachUser()`) keeps its cal
 - **Loaded tasks** take the stored total after the commit without a refresh (a caller's pending changes are kept).
 - Tests: `TimeRaceTest::testConcurrentChangesOfTwoEntriesBothLand` and
   `testTheSameVoidAppliedTwiceAtOnceMovesTheTotalOnce` (two processes, MySQL 8.4 / 9, MariaDB 11.4, PostgreSQL 16);
-  `TimeTrackTotalsFollowTest` (replays, late events, entries counted before 3.9, clamp) on every database.
+  `TimeTrackTotalsFollowTest` (replays, late events, entries counted before 3.9, clamp) on every database. Since 3.9.1:
+  `TimeRaceTest::testAVoidAndAnUnvoidHandledAtOnceLeaveTheEntryCounted`, `testAVoidAndItsTimerStopHandledAtOnceCountNothing`,
+  `testACorrectionAndAVoidHandledAtOnceEndAtTimeTracksState` (two processes) and `TimeTrackTotalsReconcileTest` (the
+  audit's out-of-order probes, replays, epoch, prune, recompute) on every database.

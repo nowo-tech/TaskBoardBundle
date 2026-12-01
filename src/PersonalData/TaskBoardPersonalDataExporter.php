@@ -21,6 +21,7 @@ use Nowo\TaskBoardBundle\Question\Entity\TaskQuestion;
 use Nowo\TaskBoardBundle\Question\Entity\TaskQuestionAnswer;
 use Nowo\TaskBoardBundle\Question\Entity\TaskQuestionRecipient;
 use Nowo\TaskBoardBundle\Recurrence\Entity\TaskRecurrence;
+use Nowo\TaskBoardBundle\Support\ActorId;
 use Nowo\TaskBoardBundle\Support\ExactKey;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncImportPlan;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncPersonMapping;
@@ -79,8 +80,14 @@ final readonly class TaskBoardPersonalDataExporter implements TaskBoardPersonalD
     /** Sections no erasure step changes: the database removes the assignments with the user; values stay on the task. */
     public const EXTRA_SECTIONS = ['task_memberships', 'custom_field_values'];
 
+    /**
+     * Since 3.9.1 (audit ZFT-I3): sections a step clears besides its own (section => erasure step). `voids_made`: the
+     * voids the person made, on anyone's manual entries — the `time_entries` step clears their `voided_by_id`.
+     */
+    public const ALSO_ERASED_SECTIONS = ['voids_made' => 'time_entries'];
+
     /** Every section, in the order of the document. */
-    public const SECTIONS = ['boards', 'tasks_created', 'task_memberships', 'comments', 'documents', 'history', 'member_history', 'last_writes', 'custom_field_values', 'time_entries', 'questions', 'recurrence', 'import_plans', 'sync_people'];
+    public const SECTIONS = ['boards', 'tasks_created', 'task_memberships', 'comments', 'documents', 'history', 'member_history', 'last_writes', 'custom_field_values', 'time_entries', 'voids_made', 'questions', 'recurrence', 'import_plans', 'sync_people'];
 
     public function __construct(
         private EntityManagerInterface $entityManager,
@@ -117,6 +124,7 @@ final readonly class TaskBoardPersonalDataExporter implements TaskBoardPersonalD
             ],
             'custom_field_values' => $this->customFieldValues($user),
             'time_entries'        => $this->rows(TaskTimeEntry::class, 'user', $user, ['x.id AS id', 'IDENTITY(x.task) AS task_id', 'x.boardIdSnapshot AS board_id', 'x.minutes AS minutes', 'x.loggedAt AS logged_at', 'x.billable AS billable', 'x.voidedAt AS voided_at', 'x.voidReason AS void_reason']),
+            'voids_made'          => $this->voidsMade($user),
             'questions'           => $this->questions ? $this->questionRows($user, $id) : [],
             'recurrence'          => $this->recurrence ? $this->rows(TaskRecurrence::class, 'author', $user, ['x.id AS id', 'IDENTITY(x.board) AS board_id', 'IDENTITY(x.latestTask) AS latest_task_id', 'x.status AS status', 'x.createdAt AS created_at']) : [],
             'import_plans'        => $this->importPlans ? $this->plans($id) : [],
@@ -152,6 +160,33 @@ final readonly class TaskBoardPersonalDataExporter implements TaskBoardPersonalD
             $rows  = array_merge($rows, array_map($this->plain(...), $found));
         }
         usort($rows, static fn (array $a, array $b): int => [$a['created_at'] ?? $a['logged_at'] ?? $a['updated_at'] ?? '', $a['id']] <=> [$b['created_at'] ?? $b['logged_at'] ?? $b['updated_at'] ?? '', $b['id']]);
+
+        return $rows;
+    }
+
+    /**
+     * Since 3.9.1 (audit ZFT-I3): the voids the person made, on their own or anyone else's manual entries — entry id,
+     * task, when, and the reason they wrote (free text, kept like a comment's body until the entry goes; erasure clears
+     * only the voider's id, and their name with `forgetName`). The voider is stored by id in every `user_reference` mode,
+     * and only ids equal byte for byte are kept (REQ-SEC-006, as the erasure), oldest void first.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function voidsMade(object $user): array
+    {
+        $rows = [];
+        // A user without an id voided nothing: '' matches no row (a void always stores an id or null).
+        foreach (array_chunk(TaskBoardUsers::exactRowIds($this->entityManager, TaskTimeEntry::class, 'voidedById', ActorId::of($user) ?? ''), ExactKey::CHUNK) as $ids) {
+            /** @var list<array<string, mixed>> $found */
+            $found = $this->entityManager->createQueryBuilder()
+                ->select('x.id AS id', 'IDENTITY(x.task) AS task_id', 'x.voidedAt AS voided_at', 'x.voidReason AS void_reason')
+                ->from(TaskTimeEntry::class, 'x')
+                ->where('x.id IN (:ids)')
+                ->setParameter('ids', $ids)
+                ->getQuery()->getArrayResult();
+            $rows = array_merge($rows, array_map($this->plain(...), $found));
+        }
+        usort($rows, static fn (array $a, array $b): int => [$a['voided_at'], $a['id']] <=> [$b['voided_at'], $b['id']]);
 
         return $rows;
     }

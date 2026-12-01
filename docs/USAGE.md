@@ -425,6 +425,13 @@ each entry counts now, and since when): the total moves by the difference only, 
 event older than the one applied is ignored. An entry counted before 3.9.0 (no ledger row yet) is taken from the event's
 own "before". Concurrency: see [CONCURRENCY](CONCURRENCY.md#task-totals-from-timetrack-39).
 
+Since 3.9.1 (audits ZFT-L1 / ZFT-L2) the event only names the entry: under the ledger lock the entry is read again
+through TimeTrack's public read port (`TimeEntryQueryInterface::find()`) and the totals move from what the ledger says it
+counts to what it counts in TimeTrack now. Events handled out of order — a void and an unvoid of the same second, a void
+before the entry's `TIMER_STOP`, a correction racing a void, a replay — end at TimeTrack's state. An entry the port does
+not return (ownerless, anonymised) keeps the rule above, and an import's own "before" is authoritative.
+`TIME_ENTRIES_REMOVED` also prunes the ledger rows of entries TimeTrack's store confirms are gone.
+
 **TaskBoard owns these totals from 3.9.0 on.** A host must not move them itself for TimeTrack's changes, or they move
 twice: drop a bridging listener that called `TaskCommandsInterface::adjustTotalTime()` on void / unvoid / correction
 events, and the `adjustTotalTime()` call of a correction page that goes through `TimeEntryOperationsInterface::correct()`
