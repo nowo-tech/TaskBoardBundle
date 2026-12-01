@@ -184,6 +184,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (scope `jira`) never collide. Only a file of the site is resolved with the credential; other addresses (external
   inline images) are downloaded as they are (ZGV-L1). A search answer without `issues` fails the deletions scan and the
   time window instead of looking complete (ZGV-L2). Table rows and cells count against the ADF node budget (ZGV-I2).
+- A run whose credential names another site than the board's link (same connection reference, site changed) is refused
+  before any request with `foreign_workspace` (audit ZGW-L1); a new site needs a new connection.
 - `ProviderCredential::__debugInfo()` redacts the `email` option like the secret. ClickUp keeps refusing a `basic`
   credential with `unsupported_credential`.
 

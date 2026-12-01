@@ -513,6 +513,7 @@ task_board.sync.error.provider_unavailable: "Este proveedor no está disponible.
 task_board.sync.error.credential_unavailable: "La conexión guardada ya no existe o ya no se permite en este tablero."
 task_board.sync.error.actor_not_allowed: "El usuario de esta sincronización ya no puede gestionar la conexión del tablero."
 task_board.sync.error.board_linked_elsewhere: "El tablero está vinculado a otra lista."
+task_board.sync.error.foreign_workspace: "La conexión guardada apunta ahora a otro sitio o espacio de trabajo distinto del que se usó al vincular este tablero. Desvincula el tablero y vuelve a vincularlo con esa conexión."
 task_board.sync.error.mass_archive_guard: "No se han archivado %count% de %total% tareas vinculadas: el proveedor ya no las lista."
 task_board.sync.error.deletions_skipped: "Esta vez no se han comprobado las tareas borradas (no se ha podido leer la lista completa del proveedor)."
 task_board.sync.error.paging_stopped: "La lista del proveedor dejó de avanzar (una página no trajo tareas nuevas); el resto no se leyó."

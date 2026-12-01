@@ -184,6 +184,29 @@ final class JiraSyncTest extends SyncFunctionalTestCase
     }
 
     /**
+     * Audit ZGW-L1: a connection whose site changed under the same reference is refused before any request (a new site
+     * needs a new connection); a credential that is no longer valid is refused with its own code.
+     */
+    public function testASiteChangedUnderTheSameConnectionIsRefused(): void
+    {
+        $provider = $this->jiraProvider();
+        $board    = $this->board('Moved', ['To Do', 'In Progress', 'Done']);
+        self::assertSame(3, $this->service()->run($this->freshBoard($board), $provider, $this->credentialFor(self::SITE), '10000', new SyncOptions(actor: $this->owner))->created);
+        $this->refreshOwner();
+
+        $this->calls = [];
+        $moved       = $this->service()->run($this->freshBoard($board), $provider, $this->credentialFor(self::OTHER_SITE), '10000', new SyncOptions(actor: $this->owner));
+        self::assertSame([SyncStatus::Failed, 'foreign_workspace'], [$moved->status, $moved->errors[0]->code ?? null]);
+        self::assertSame([], $this->calls, 'no request at all');
+        $this->refreshOwner();
+        $broken = $this->service()->run($this->freshBoard($board), $provider, $this->credentialFor('https://evil.test'), '10000', new SyncOptions(actor: $this->owner));
+        self::assertSame([SyncStatus::Failed, 'unsafe_url'], [$broken->status, $broken->errors[0]->code ?? null]);
+        self::assertSame([], $this->calls);
+        $this->em->clear();
+        self::assertSame(['Build the API', 'Design the board', 'Write the tests'], $this->titles($board), 'nothing archived or changed');
+    }
+
+    /**
      * @return list<string>
      */
     private function titles(TaskBoard $board): array

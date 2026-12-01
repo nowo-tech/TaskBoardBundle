@@ -385,7 +385,13 @@ new ProviderCredential($apiToken, $connectionRef, [
   fewer than it has; entries are filtered by their exact start. At most 20 search pages per window and 20 worklog pages
   per issue: past that the window fails (`response_too_large`) rather than look complete. Worklog comments are plain text.
 - 429 answers wait `Retry-After` inline (up to `sync.http.max_inline_wait`) or pause the run (`rate_limited`), as for
-  ClickUp; every call takes from the token's shared budget (`sync.rate_limit`).
+  ClickUp; every call takes from the token's shared budget (`sync.rate_limit`). That budget's `default_limit` (100 a
+  minute) is ClickUp's; Jira Cloud's limits are cost-based and usually higher, so a Jira host may raise
+  `sync.rate_limit.default_limit` (the budget is per connection reference, shared by every provider's connections). A
+  run is paused rather than failed when Jira answers 429 anyway.
+- A connection's site is part of the board's link (audit ZGW-L1): when the credential of the same connection reference
+  later names another site, every run of the board is refused before any request with `foreign_workspace` (it would mix
+  two sites' tasks and archive the first one's). A new site needs a new connection: unlink the board and link it again.
 
 ### Jira security notes
 
@@ -395,6 +401,9 @@ new ProviderCredential($apiToken, $connectionRef, [
 - Injection: ADF is JSON rendered from an allow-list; every text is escaped (Markdown punctuation and `<`), link targets
   are http, https or mailto only and percent-encoded, code stays inside a fence longer than any backtick run it holds;
   depth (32) and node (20 000) budgets; then `RemoteContentSanitizer` as for every provider.
+- To validate against the live API besides the fixtures' list (`tests/Fixtures/Jira/README.md`): the `X-RateLimit-*`
+  headers Jira sends (whether `X-RateLimit-Limit` is a per-minute request count the shared budget can size itself on,
+  and what `X-RateLimit-Remaining: 0` / `X-RateLimit-Reset` mean there — the client waits for the reset as for ClickUp).
 - Bounded paging everywhere (projects, issues, ids, comments, people, worklogs); a `nextPageToken` that comes back or does
   not look like one is `invalid_response`.
 - Tenant scoping is the host's, as for ClickUp: the credential source answers per board or tenant, and the people

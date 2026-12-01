@@ -55,3 +55,6 @@ The adapter is defensive on each point (see UPGRADING, "Jira Cloud provider").
    `emailAddress` is present only when the site's privacy settings show it.
 6. **Boards.** A board's issues are its filter's (`filter = <id>` in JQL); a site without Jira Software (or a token
    that may not read boards) has no boards (403 / 404 are not errors there).
+7. **Rate-limit headers.** Whether Jira's `X-RateLimit-Limit` is a per-minute request count the shared budget
+   (`sync.rate_limit`) can size itself on, and what `X-RateLimit-Remaining: 0` and `X-RateLimit-Reset` mean there; the
+   client treats them as for ClickUp (and waits `Retry-After` on a 429).

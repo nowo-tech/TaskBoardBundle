@@ -336,6 +336,11 @@ dates (the adapter widens `updated >=` by 12 hours and `worklogDate` by one day,
 start), embedded worklogs (`total` above the embedded ones: the worklog endpoint is read), `users/search` short pages, and
 boards on sites without Jira Software (403 / 404: no boards). See `tests/Fixtures/Jira/README.md`.
 
+**A site change needs a new connection** (audit ZGW-L1): when the credential of a linked board's connection reference
+later names another site (or, for any provider, another import scope), the board's runs are refused before any request
+with `foreign_workspace` (translated in the 7 catalogues). Unlink the board and link it again. Hosts may raise
+`sync.rate_limit.default_limit` for Jira connections (Jira Cloud's limits are higher than ClickUp's 100 a minute).
+
 **Code inside lists** (audit ZGV-I1): a Jira code block inside a list item, a quote or a panel is indented in the
 Markdown, and the sanitizer only trusts fences at the start of a line, so a `<` in that code shows as `\<`. Safe; a
 top-level code block keeps its text exactly.
