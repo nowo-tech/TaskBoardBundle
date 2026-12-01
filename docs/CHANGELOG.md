@@ -172,6 +172,9 @@ Target 3.10.0 (Beacon Desktop BD-4, Beacon spec 267 blocks B–F; Beacon request
   host's limiter: `write`, `create`, `comment`, `search`, `file` (bundle routes, client API and Task API), `preview` and
   `heartbeat` (host routes, `TaskClientApiListener::ROUTE_BUDGET`; a heartbeat spends only its own budget). `429
   {ok: false, error: "rate_limited", request_id}` + `Retry-After`.
+- Audit ZGD (folded in before the tag): `POST questions/{id}/answer` requires `version` (L1); the collector also announces
+  status changes, a provider sync's archive / restore, the tasks a column deletion moves, and the board a task left
+  (L2); a failed Messenger message's changes are dropped, not announced (L3); CI gates (Igor notes, Rector).
 - **`request_id` on every client API error** (the host's correlation id, Beacon spec 235).
 - **Humans only: agents may raise a gate** (Beacon request 2026-12-01). `api.machine_may_tighten_humans_only` (default
   true): an `api` / `mcp` caller may set `humans_only: true` on a new column or from false to true; lowering a gate stays

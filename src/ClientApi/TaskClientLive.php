@@ -105,7 +105,7 @@ final readonly class TaskClientLive
         if (!$subscription instanceof TaskClientRealtimeSubscription) {
             throw TaskClientApiException::notFound();
         }
-        if (!self::isHubUrl($subscription->hubUrl) || $subscription->expiresIn < 1 || $subscription->expiresIn > self::MAX_TOKEN_LIFETIME) {
+        if (!$this->isHubUrl($subscription->hubUrl) || $subscription->expiresIn < 1 || $subscription->expiresIn > self::MAX_TOKEN_LIFETIME) {
             throw $this->hostError('TaskClientRealtimeInterface: the hub URL must be https:// and expiresIn 1 to 900 seconds.');
         }
         if (!$this->isSubscribeOnly($subscription->token, $topic)) {
@@ -133,7 +133,7 @@ final readonly class TaskClientLive
         }
         $now  = $this->clock->now()->getTimestamp();
         $left = $file->expiresAt->getTimestamp() - $now;
-        if (!self::isHttps($file->url) || $left <= 0 || $left > self::MAX_FILE_URL_LIFETIME || $file->size < 0) {
+        if (!$this->isHttps($file->url) || $left <= 0 || $left > self::MAX_FILE_URL_LIFETIME || $file->size < 0) {
             throw $this->hostError('TaskClientFileUrlResolverInterface: the URL must be https://, expire within 300 seconds, and the size must not be negative.');
         }
         $name = mb_substr(trim((string) preg_replace('/[\p{Cc}\p{Cf}]+/u', '', $file->name)), 0, 255);
@@ -148,9 +148,9 @@ final readonly class TaskClientLive
     }
 
     /** `https://` with a host; `http://` only for a local hub (development). */
-    private static function isHubUrl(string $url): bool
+    private function isHubUrl(string $url): bool
     {
-        if (self::isHttps($url)) {
+        if ($this->isHttps($url)) {
             return true;
         }
         $parts = parse_url($url);
@@ -158,7 +158,7 @@ final readonly class TaskClientLive
         return is_array($parts) && ($parts['scheme'] ?? null) === 'http' && in_array($parts['host'] ?? null, ['localhost', '127.0.0.1', '[::1]'], true);
     }
 
-    private static function isHttps(string $url): bool
+    private function isHttps(string $url): bool
     {
         $parts = preg_match('/[\s\x00-\x1F\x7F]/', $url) === 1 ? false : parse_url($url);
 
@@ -175,8 +175,8 @@ final readonly class TaskClientLive
         if (count($parts) !== 3) {
             return false;
         }
-        $header = self::segment($parts[0]);
-        $claims = self::segment($parts[1]);
+        $header = $this->segment($parts[0]);
+        $claims = $this->segment($parts[1]);
         if ($header === null || $claims === null || !is_string($header['alg'] ?? null) || strtolower($header['alg']) === 'none' || $parts[2] === '') {
             return false;
         }
@@ -193,7 +193,7 @@ final readonly class TaskClientLive
     /**
      * @return array<mixed>|null
      */
-    private static function segment(string $part): ?array
+    private function segment(string $part): ?array
     {
         if ($part === '' || strlen($part) > 8192 || preg_match('/^[A-Za-z0-9_-]+$/D', $part) !== 1) {
             return null;

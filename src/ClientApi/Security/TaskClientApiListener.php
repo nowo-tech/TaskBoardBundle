@@ -272,7 +272,7 @@ final readonly class TaskClientApiListener implements EventSubscriberInterface
         $level     = $client->hasScope(TaskClientPrincipal::SCOPE_WRITE) ? TaskApiLevel::Tasks : TaskApiLevel::Read;
         $principal = new TaskApiPrincipal($client->user, $level, TaskApiWhere::limitedTo([], []), $keyPrefix . $client->tokenId, $client->tokenName !== '' ? $client->tokenName : 'app', ColumnTransitionVia::APP);
         $limiter   = $this->rateLimiter;
-        $kinds     = $keyPrefix === '' && $limiter instanceof TaskApiKindRateLimiterInterface ? self::kinds($request) : [];
+        $kinds     = $keyPrefix === '' && $limiter instanceof TaskApiKindRateLimiterInterface ? $this->kinds($request) : [];
         // 3.10.0: a heartbeat spends only its own budget, so a client's keep-alive never starves its reads.
         if (!in_array(TaskApiKindRateLimiterInterface::KIND_HEARTBEAT, $kinds, true)) {
             $this->check($request, $client, $ipPrefix, $this->rateLimiter->consume($principal), true);
@@ -304,7 +304,7 @@ final readonly class TaskClientApiListener implements EventSubscriberInterface
      *
      * @return list<string>
      */
-    private static function kinds(Request $request): array
+    private function kinds(Request $request): array
     {
         $kinds  = [];
         $listed = $request->attributes->get(self::ROUTE_BUDGET);

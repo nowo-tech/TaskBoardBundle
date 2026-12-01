@@ -46,34 +46,34 @@ final class ClientApiBd4Test extends ClientApiTestCase
     public function testRealtimeAnswersOnlyASubscribeOnlyTokenForTheCallersTopic(): void
     {
         $topic                           = self::TOPIC . $this->owner->getId();
-        $token                           = self::jwt(['mercure' => ['subscribe' => [$topic]], 'exp' => time() + 900]);
+        $token                           = $this->jwt(['mercure' => ['subscribe' => [$topic]], 'exp' => time() + 900]);
         ClientApiTestHost::$subscription = new TaskClientRealtimeSubscription('https://hub.example.com/.well-known/mercure', $token, 900);
         $this->call('GET', '/realtime');
         self::assertResponseIsSuccessful((string) $this->client->getResponse()->getContent());
         self::assertSame(['hubUrl' => 'https://hub.example.com/.well-known/mercure', 'topic' => $topic, 'token' => $token, 'expiresIn' => 900], $this->json());
         self::assertSame([$topic], ClientApiTestHost::$topics);
         // A local development hub may be plain http; an empty publish list is no publish right.
-        ClientApiTestHost::$subscription = new TaskClientRealtimeSubscription('http://localhost:3000/.well-known/mercure', self::jwt(['mercure' => ['subscribe' => [$topic], 'publish' => []], 'exp' => time() + 60]), 60);
+        ClientApiTestHost::$subscription = new TaskClientRealtimeSubscription('http://localhost:3000/.well-known/mercure', $this->jwt(['mercure' => ['subscribe' => [$topic], 'publish' => []], 'exp' => time() + 60]), 60);
         $this->call('GET', '/realtime');
         self::assertResponseIsSuccessful();
 
         $wider = [
-            'wildcard'       => [self::jwt(['mercure' => ['subscribe' => ['*']], 'exp' => time() + 900]), 900, 'https://hub.example.com/'],
-            'two topics'     => [self::jwt(['mercure' => ['subscribe' => [$topic, '/other']], 'exp' => time() + 900]), 900, 'https://hub.example.com/'],
-            'publish'        => [self::jwt(['mercure' => ['subscribe' => [$topic], 'publish' => [$topic]], 'exp' => time() + 900]), 900, 'https://hub.example.com/'],
-            'too long'       => [self::jwt(['mercure' => ['subscribe' => [$topic]], 'exp' => time() + 3600]), 900, 'https://hub.example.com/'],
-            'expired'        => [self::jwt(['mercure' => ['subscribe' => [$topic]], 'exp' => time() - 1]), 900, 'https://hub.example.com/'],
-            'no exp'         => [self::jwt(['mercure' => ['subscribe' => [$topic]]]), 900, 'https://hub.example.com/'],
-            'no mercure'     => [self::jwt(['exp' => time() + 900]), 900, 'https://hub.example.com/'],
-            'alg none'       => [self::jwt(['mercure' => ['subscribe' => [$topic]], 'exp' => time() + 900], 'none'), 900, 'https://hub.example.com/'],
-            'unsigned'       => [self::jwt(['mercure' => ['subscribe' => [$topic]], 'exp' => time() + 900], 'HS256', ''), 900, 'https://hub.example.com/'],
+            'wildcard'       => [$this->jwt(['mercure' => ['subscribe' => ['*']], 'exp' => time() + 900]), 900, 'https://hub.example.com/'],
+            'two topics'     => [$this->jwt(['mercure' => ['subscribe' => [$topic, '/other']], 'exp' => time() + 900]), 900, 'https://hub.example.com/'],
+            'publish'        => [$this->jwt(['mercure' => ['subscribe' => [$topic], 'publish' => [$topic]], 'exp' => time() + 900]), 900, 'https://hub.example.com/'],
+            'too long'       => [$this->jwt(['mercure' => ['subscribe' => [$topic]], 'exp' => time() + 3600]), 900, 'https://hub.example.com/'],
+            'expired'        => [$this->jwt(['mercure' => ['subscribe' => [$topic]], 'exp' => time() - 1]), 900, 'https://hub.example.com/'],
+            'no exp'         => [$this->jwt(['mercure' => ['subscribe' => [$topic]]]), 900, 'https://hub.example.com/'],
+            'no mercure'     => [$this->jwt(['exp' => time() + 900]), 900, 'https://hub.example.com/'],
+            'alg none'       => [$this->jwt(['mercure' => ['subscribe' => [$topic]], 'exp' => time() + 900], 'none'), 900, 'https://hub.example.com/'],
+            'unsigned'       => [$this->jwt(['mercure' => ['subscribe' => [$topic]], 'exp' => time() + 900], 'HS256', ''), 900, 'https://hub.example.com/'],
             'not a jwt'      => ['opaque-token', 900, 'https://hub.example.com/'],
             'bad segment'    => ['e30.!!!.sig', 900, 'https://hub.example.com/'],
-            'not json'       => [self::b64('x') . '.' . self::b64('y') . '.sig', 900, 'https://hub.example.com/'],
-            'expiresIn'      => [self::jwt(['mercure' => ['subscribe' => [$topic]], 'exp' => time() + 900]), 1800, 'https://hub.example.com/'],
-            'expiresIn zero' => [self::jwt(['mercure' => ['subscribe' => [$topic]], 'exp' => time() + 900]), 0, 'https://hub.example.com/'],
-            'http hub'       => [self::jwt(['mercure' => ['subscribe' => [$topic]], 'exp' => time() + 900]), 900, 'http://hub.example.com/'],
-            'not a url'      => [self::jwt(['mercure' => ['subscribe' => [$topic]], 'exp' => time() + 900]), 900, 'hub'],
+            'not json'       => [$this->b64('x') . '.' . $this->b64('y') . '.sig', 900, 'https://hub.example.com/'],
+            'expiresIn'      => [$this->jwt(['mercure' => ['subscribe' => [$topic]], 'exp' => time() + 900]), 1800, 'https://hub.example.com/'],
+            'expiresIn zero' => [$this->jwt(['mercure' => ['subscribe' => [$topic]], 'exp' => time() + 900]), 0, 'https://hub.example.com/'],
+            'http hub'       => [$this->jwt(['mercure' => ['subscribe' => [$topic]], 'exp' => time() + 900]), 900, 'http://hub.example.com/'],
+            'not a url'      => [$this->jwt(['mercure' => ['subscribe' => [$topic]], 'exp' => time() + 900]), 900, 'hub'],
         ];
         foreach ($wider as $case => [$jwt, $expiresIn, $hub]) {
             ClientApiTestHost::$subscription = new TaskClientRealtimeSubscription($hub, $jwt, $expiresIn);
@@ -255,12 +255,12 @@ final class ClientApiBd4Test extends ClientApiTestCase
     /**
      * @param array<string, mixed> $claims
      */
-    private static function jwt(array $claims, string $alg = 'HS256', string $signature = 'c2ln'): string
+    private function jwt(array $claims, string $alg = 'HS256', string $signature = 'c2ln'): string
     {
-        return self::b64((string) json_encode(['alg' => $alg, 'typ' => 'JWT'])) . '.' . self::b64((string) json_encode($claims)) . '.' . $signature;
+        return $this->b64((string) json_encode(['alg' => $alg, 'typ' => 'JWT'])) . '.' . $this->b64((string) json_encode($claims)) . '.' . $signature;
     }
 
-    private static function b64(string $data): string
+    private function b64(string $data): string
     {
         return rtrim(strtr(base64_encode($data), '+/', '-_'), '=');
     }

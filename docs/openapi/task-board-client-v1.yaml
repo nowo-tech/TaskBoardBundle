@@ -729,6 +729,7 @@ components:
         dueOn: {type: [string, 'null'], format: date}
     QuestionAnswer:
       type: object
+      required: [options, version]
       additionalProperties: false
       properties:
         options: {type: array, items: {type: string}}

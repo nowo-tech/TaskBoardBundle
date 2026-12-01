@@ -98,6 +98,12 @@ final class ClientApiQuestionsTest extends ClientApiTestCase
         self::assertSame('nope', $this->json()['field']);
 
         $answer = '/questions/' . $question['id'] . '/answer';
+        // Audit ZGD-L1: the version is required (an integer), so a newer answer is never replaced unseen.
+        foreach ([['options' => [$hetzner]], ['options' => [$hetzner], 'version' => '1'], ['options' => [$hetzner], 'version' => null]] as $body) {
+            $this->call('POST', $answer, $body, token: 'desk_bob');
+            $this->assertError(400, 'invalid_field');
+            self::assertSame('version', $this->json()['field']);
+        }
         // The asker is no recipient.
         $this->call('POST', $answer, ['options' => [$hetzner], 'version' => 1]);
         $this->assertError(403, 'forbidden');

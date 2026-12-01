@@ -182,7 +182,7 @@ final readonly class TaskApiRequestListener implements EventSubscriberInterface
         }
         // Since 3.10.0 (Beacon spec 267 FR-007): the per-kind budgets the person shares with the client API.
         if ($this->rateLimiter instanceof TaskApiKindRateLimiterInterface) {
-            foreach (self::kinds($request) as $kind) {
+            foreach ($this->kinds($request) as $kind) {
                 $state = $this->rateLimiter->consumeKind($principal, $kind);
                 if (!$state->accepted) {
                     // The refusing budget's headers; an accepted kind keeps the person's budget in the headers.
@@ -202,7 +202,7 @@ final readonly class TaskApiRequestListener implements EventSubscriberInterface
      *
      * @return list<string>
      */
-    private static function kinds(Request $request): array
+    private function kinds(Request $request): array
     {
         if ($request->isMethodSafe()) {
             return [];

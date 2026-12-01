@@ -5,7 +5,8 @@ declare(strict_types=1);
 namespace Nowo\TaskBoardBundle\Realtime;
 
 use DateTimeImmutable;
-use DateTimeZone;
+
+use function gmdate;
 
 /**
  * Since 3.10.0 (Beacon spec 267 FR-010, contract C-3): one committed change, ids only — `{type, taskId, boardId, at}`.
@@ -41,6 +42,6 @@ final readonly class TaskBoardChange
      */
     public function toArray(): array
     {
-        return ['type' => $this->type, 'taskId' => $this->taskId, 'boardId' => $this->boardId, 'at' => $this->at->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d\TH:i:s\Z')];
+        return ['type' => $this->type, 'taskId' => $this->taskId, 'boardId' => $this->boardId, 'at' => gmdate('Y-m-d\TH:i:s\Z', $this->at->getTimestamp())];
     }
 }

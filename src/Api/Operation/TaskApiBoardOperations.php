@@ -187,7 +187,7 @@ final readonly class TaskApiBoardOperations
         // Audit PC-M1: the flag is the people's setting; sending its current value changes nothing and is accepted.
         // Since 3.10.0: raising it (false to true) is allowed unless the host keeps the strict rule; clearing it never is.
         $raised = $data->humansOnly && !$column->isHumansOnly();
-        if ($this->machine($principal) && $data->humansOnly !== $column->isHumansOnly() && !($raised && $this->machineMayTightenHumansOnly)) {
+        if ($this->machine($principal) && $data->humansOnly !== $column->isHumansOnly() && (!$raised || !$this->machineMayTightenHumansOnly)) {
             throw TaskApiRefusal::humansOnly();
         }
         // Since 2.19.0 (FR-033): a retype into or out of the done columns moves the completion, as a reorder does.

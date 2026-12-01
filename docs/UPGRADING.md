@@ -303,7 +303,9 @@ nowo_task_board:
 ### Humans only: agents may raise a gate
 
 `api` / `mcp` callers may now set `humans_only: true` on a new column and change it from false to true on an existing one
-(`API_WRITE` names `humans_only` in `changedFields`); clearing it, deleting a flagged column or reordering / retyping it
+(`API_WRITE` names `humans_only` in `changedFields`). On a board without column types the completion is the last column:
+a **new flagged column** is added last and so takes the completion over from the previous last column, even when that
+one was a flagged done column (the completion stays behind a gate, now the new column's; audit ZGD-I4). Clearing it, deleting a flagged column or reordering / retyping it
 away from the completion stays `403 STATUS_HUMANS_ONLY`. To keep the 3.9 rule (no change at all):
 
 ```yaml

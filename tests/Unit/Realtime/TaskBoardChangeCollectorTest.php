@@ -5,20 +5,27 @@ declare(strict_types=1);
 namespace Nowo\TaskBoardBundle\Tests\Unit\Realtime;
 
 use DateTimeImmutable;
+use Nowo\TaskBoardBundle\Entity\BoardColumn;
 use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
+use Nowo\TaskBoardBundle\Event\ColumnDeletedEvent;
 use Nowo\TaskBoardBundle\Event\TaskArchivedEvent;
 use Nowo\TaskBoardBundle\Event\TaskBoardChangedEvent;
 use Nowo\TaskBoardBundle\Event\TaskBoardEvents;
 use Nowo\TaskBoardBundle\Event\TaskCommentDeletedEvent;
 use Nowo\TaskBoardBundle\Event\TaskErasedEvent;
 use Nowo\TaskBoardBundle\Event\TaskLinkAddedEvent;
+use Nowo\TaskBoardBundle\Event\TaskStatusChangedEvent;
 use Nowo\TaskBoardBundle\Event\TaskTimeLoggedEvent;
 use Nowo\TaskBoardBundle\Event\TaskUpdatedEvent;
+use Nowo\TaskBoardBundle\Port\Snapshots;
 use Nowo\TaskBoardBundle\Realtime\TaskBoardChange;
 use Nowo\TaskBoardBundle\Realtime\TaskBoardChangeCollector;
 use Nowo\TaskBoardBundle\Realtime\TaskBoardChangePublisherInterface;
+use Nowo\TaskBoardBundle\Sync\Event\TaskRemoteArchivedEvent;
+use Nowo\TaskBoardBundle\Sync\Event\TaskRemoteRestoredEvent;
 use Nowo\TaskBoardBundle\Tests\Stub\RecordingLogger;
+use Nowo\TaskBoardBundle\ValueObject\ColumnTransitionVia;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use stdClass;
@@ -27,6 +34,8 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Event\TerminateEvent;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
+use Symfony\Component\Messenger\Event\WorkerMessageFailedEvent;
+use Symfony\Component\Messenger\Event\WorkerMessageHandledEvent;
 
 use function array_map;
 use function array_slice;
@@ -79,11 +88,41 @@ final class TaskBoardChangeCollectorTest extends TestCase
         self::assertCount(1, $this->batches);
         $rows = array_map(static fn (TaskBoardChange $change): array => $change->toArray(), $this->batches[0]);
         self::assertSame(['type' => 'task.changed', 'taskId' => $task->getId(), 'boardId' => $board->getId(), 'at' => '2026-12-01T10:00:00Z'], $rows[0]);
-        self::assertSame([['task.changed', 't-2', 'b-1'], ['task.changed', 't-4', 'b-1'], ['task.changed', 't-5', 'b-2'], ['task.changed', 't-6', 'b-2'], ['task.deleted', 't-3', 'b-1']], array_map(static fn (array $row): array => [$row['type'], $row['taskId'], $row['boardId']], array_slice($rows, 1)));
+        self::assertSame([['task.changed', 't-2', 'b-1'], ['task.changed', 't-4', 'b-1'], ['task.changed', 't-5', 'b-2'], ['task.changed', 't-5', 'b-1'], ['task.changed', 't-6', 'b-2'], ['task.changed', 't-6', 'b-1'], ['task.deleted', 't-3', 'b-1']], array_map(static fn (array $row): array => [$row['type'], $row['taskId'], $row['boardId']], array_slice($rows, 1)));
 
         // Emptied: a second flush publishes nothing.
         $this->collector->flush();
         self::assertCount(1, $this->batches);
+    }
+
+    /** Audit ZGD-L2: status changes, provider archive / restore and a column deletion's moves are changes too. */
+    public function testStatusRemoteAndColumnDeletionChanges(): void
+    {
+        $board  = new TaskBoard('Demo', 'demo', new stdClass());
+        $task   = new Task(board: $board, title: 'Synced', creator: null);
+        $column = new BoardColumn($board, 'Done');
+        $this->collector->onTaskChanged(new TaskStatusChangedEvent(Snapshots::task($task), null, Snapshots::column($column, true), null, new ColumnTransitionVia(ColumnTransitionVia::WEB)));
+        $this->collector->onTaskChanged(new TaskRemoteArchivedEvent($task, 'clickup', 'x-1', 'run-1'));
+        $this->collector->onTaskChanged(new TaskRemoteRestoredEvent($task, 'clickup', 'x-1', 'run-1'));
+        $this->collector->onTaskChanged(new ColumnDeletedEvent('b-9', null, 'c-1', 'Doing', 'c-2', ['t-7', 't-8'], null));
+        $this->collector->flush();
+        self::assertSame([[$task->getId(), $board->getId()], ['t-7', 'b-9'], ['t-8', 'b-9']], array_map(static fn (TaskBoardChange $change): array => [$change->taskId, $change->boardId], $this->batches[0]));
+        $events = TaskBoardChangeCollector::getSubscribedEvents();
+        foreach ([TaskBoardEvents::TASK_STATUS_CHANGED, TaskBoardEvents::TASK_REMOTE_ARCHIVED, TaskBoardEvents::TASK_REMOTE_RESTORED, TaskBoardEvents::COLUMN_DELETED] as $name) {
+            self::assertSame(['onTaskChanged', -1024], $events[$name]);
+        }
+    }
+
+    /** Audit ZGD-L3: a failed Messenger message drops its changes (its writes may be rolled back); a handled one publishes. */
+    public function testAFailedMessageDropsItsChanges(): void
+    {
+        $events = TaskBoardChangeCollector::getSubscribedEvents();
+        self::assertSame(['reset', -1024], $events[WorkerMessageFailedEvent::class]);
+        self::assertSame(['flush', -1024], $events[WorkerMessageHandledEvent::class]);
+        $this->collector->onTaskChanged(new TaskArchivedEvent('t-1', 'b', null, null, null));
+        $this->collector->reset();
+        $this->collector->flush();
+        self::assertSame([], $this->batches);
     }
 
     public function testBatchesOf500AndACapPerUnitOfWork(): void

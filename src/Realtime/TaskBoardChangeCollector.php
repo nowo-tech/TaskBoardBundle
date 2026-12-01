@@ -11,13 +11,17 @@ use Nowo\TaskBoardBundle\Event\AbstractTaskLinkEvent;
 use Nowo\TaskBoardBundle\Event\AbstractTaskQuestionEvent;
 use Nowo\TaskBoardBundle\Event\AbstractTaskTimeEntryEvent;
 use Nowo\TaskBoardBundle\Event\AbstractTaskTimeVoidEvent;
+use Nowo\TaskBoardBundle\Event\ColumnDeletedEvent;
 use Nowo\TaskBoardBundle\Event\TaskBoardChangedEvent;
 use Nowo\TaskBoardBundle\Event\TaskBoardEvents;
 use Nowo\TaskBoardBundle\Event\TaskCommentDeletedEvent;
 use Nowo\TaskBoardBundle\Event\TaskCommentEvent;
 use Nowo\TaskBoardBundle\Event\TaskErasedEvent;
 use Nowo\TaskBoardBundle\Event\TaskMemberRemovedEvent;
+use Nowo\TaskBoardBundle\Event\TaskStatusChangedEvent;
 use Nowo\TaskBoardBundle\Event\TaskTimeBillableChangedEvent;
+use Nowo\TaskBoardBundle\Sync\Event\TaskRemoteArchivedEvent;
+use Nowo\TaskBoardBundle\Sync\Event\TaskRemoteRestoredEvent;
 use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
@@ -25,6 +29,8 @@ use Symfony\Component\Clock\NativeClock;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 use Symfony\Component\HttpKernel\Event\TerminateEvent;
 use Symfony\Component\HttpKernel\KernelEvents;
+use Symfony\Component\Messenger\Event\WorkerMessageFailedEvent;
+use Symfony\Component\Messenger\Event\WorkerMessageHandledEvent;
 use Symfony\Contracts\Service\ResetInterface;
 use Throwable;
 
@@ -36,7 +42,8 @@ use function count;
  * Since 3.10.0 (Beacon spec 267 FR-010 – FR-012): gathers the bundle's task events of one request, console command or
  * Messenger message as {@see TaskBoardChange} rows (ids only, one per type and task) and hands them to the host's
  * {@see TaskBoardChangePublisherInterface} once the unit of work is over: at `kernel.terminate` (after the response was
- * sent), `console.terminate`, and after each Messenger message (handled or failed). Registered only with
+ * sent), `console.terminate`, and after each Messenger message that was handled (a failed one's changes are dropped,
+ * audit ZGD-L3). A task moved to another board gives a row for each board (audit ZGD-L2). Registered only with
  * `change_publisher`.
  *
  * The events it reads are dispatched after the write is flushed (and after the commit when the write holds its events:
@@ -66,6 +73,9 @@ final class TaskBoardChangeCollector implements EventSubscriberInterface, ResetI
         TaskBoardEvents::TASK_LINK_UPDATED, TaskBoardEvents::TASK_LINK_REMOVED, TaskBoardEvents::TASK_TIME_LOGGED,
         TaskBoardEvents::TASK_TIME_REMOVED, TaskBoardEvents::TASK_TIME_BILLABLE_CHANGED, TaskBoardEvents::TASK_TIME_VOIDED,
         TaskBoardEvents::TASK_TIME_UNVOIDED, TaskBoardEvents::TASK_COMMENT_DELETED,
+        // Audit ZGD-L2: a status change of any channel, a provider sync's archive / restore, a column deletion's moves.
+        TaskBoardEvents::TASK_STATUS_CHANGED, TaskBoardEvents::TASK_REMOTE_ARCHIVED, TaskBoardEvents::TASK_REMOTE_RESTORED,
+        TaskBoardEvents::COLUMN_DELETED,
     ];
 
     /** @var array<string, TaskBoardChange> by type and task id */
@@ -95,9 +105,10 @@ final class TaskBoardChangeCollector implements EventSubscriberInterface, ResetI
             TaskBoardEvents::TASK_ERASED             => ['onTaskDeleted', -1024],
             KernelEvents::TERMINATE                  => ['onTerminate', -1024],
             // Plain names: no dependency on symfony/console or symfony/messenger.
-            'console.terminate'                                           => ['flush', -1024],
-            'Symfony\Component\Messenger\Event\WorkerMessageHandledEvent' => ['flush', -1024],
-            'Symfony\Component\Messenger\Event\WorkerMessageFailedEvent'  => ['flush', -1024],
+            'console.terminate'              => ['flush', -1024],
+            WorkerMessageHandledEvent::class => ['flush', -1024],
+            // Audit ZGD-L3: a failed message may have rolled its writes back: its changes are dropped, not announced.
+            WorkerMessageFailedEvent::class => ['reset', -1024],
         ];
     }
 
@@ -106,11 +117,20 @@ final class TaskBoardChangeCollector implements EventSubscriberInterface, ResetI
         if ($event instanceof TaskBoardChangedEvent) {
             foreach ($event->taskIds as $taskId) {
                 $this->add(TaskBoardChange::TYPE_TASK_CHANGED, $taskId, $event->targetBoardId);
+                // Audit ZGD-L2: a row with the board the task left too, so the host can tell that board's readers.
+                $this->add(TaskBoardChange::TYPE_TASK_CHANGED, $taskId, $event->sourceBoardId, '|' . $event->sourceBoardId);
             }
 
             return;
         }
-        $ids = self::ids($event);
+        if ($event instanceof ColumnDeletedEvent) {
+            foreach ($event->movedTaskIds as $taskId) {
+                $this->add(TaskBoardChange::TYPE_TASK_CHANGED, $taskId, $event->boardId);
+            }
+
+            return;
+        }
+        $ids = $this->ids($event);
         if ($ids !== null) {
             $this->add(TaskBoardChange::TYPE_TASK_CHANGED, $ids[0], $ids[1]);
         }
@@ -165,9 +185,9 @@ final class TaskBoardChangeCollector implements EventSubscriberInterface, ResetI
         $this->overflow = false;
     }
 
-    private function add(string $type, string $taskId, string $boardId): void
+    private function add(string $type, string $taskId, string $boardId, string $keySuffix = ''): void
     {
-        $key = $type . '|' . $taskId;
+        $key = $type . '|' . $taskId . $keySuffix;
         if (isset($this->pending[$key])) {
             return;
         }
@@ -185,10 +205,13 @@ final class TaskBoardChangeCollector implements EventSubscriberInterface, ResetI
      *
      * @return array{0: string, 1: string}|null
      */
-    private static function ids(object $event): ?array
+    private function ids(object $event): ?array
     {
         return match (true) {
-            $event instanceof AbstractTaskEvent => [$event->getTaskId(), $event->getBoardId()],
+            $event instanceof AbstractTaskEvent,
+            $event instanceof TaskRemoteArchivedEvent,
+            $event instanceof TaskRemoteRestoredEvent => [$event->getTaskId(), $event->getBoardId()],
+            $event instanceof TaskStatusChangedEvent  => [$event->task->id, $event->task->boardId],
             $event instanceof AbstractTaskLifecycleEvent,
             $event instanceof AbstractTaskLinkEvent,
             $event instanceof AbstractTaskDependencyEvent,

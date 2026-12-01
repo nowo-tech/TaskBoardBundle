@@ -232,7 +232,8 @@ Accepted. None of them leaks data or bypasses a permission.
 - **Realtime changes (3.10.0).** `TaskBoardChangeCollector` reads the bundle's events, which are dispatched after the
   flush, and after the commit for every write that holds its events (Task API, client API, copies, occurrences); it
   hands the batch to the host only when the unit of work ended (`kernel.terminate`, `console.terminate`, after each
-  Messenger message), so a change is never announced before its commit. A flush inside a host transaction that later
+  handled Messenger message; a failed message's changes are dropped, audit ZGD-L3), so a change is never announced
+  before its commit. A flush inside a host transaction that later
   rolls back may still be announced: the payload is ids only and the client reloads (it finds nothing new). The
   collector's pending rows belong to the running unit of work and are emptied by `reset()` (worker mode). A failing
   publisher never fails the request; a lost announcement is covered by `GET changes`.

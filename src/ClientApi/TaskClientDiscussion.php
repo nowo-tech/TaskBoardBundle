@@ -16,6 +16,7 @@ use Symfony\Component\HttpFoundation\Response;
 use function array_key_exists;
 use function array_keys;
 use function array_search;
+use function is_int;
 use function is_string;
 use function preg_match;
 use function trim;
@@ -63,6 +64,7 @@ final readonly class TaskClientDiscussion
         }
         $task = $this->reader->taskOf($call, $taskId);
         try {
+            // @igor-ignore - Call on a stateless readonly service (persists through Doctrine); no state kept in the worker.
             $comment = $this->tasks->addComment($call->principal, $task->getId(), new TaskApiInput(['comment_text' => $text]));
         } catch (TaskApiRefusal $refusal) {
             throw $refusal->status === Response::HTTP_BAD_REQUEST ? TaskClientApiException::invalidField('text') : $refusal;
@@ -89,7 +91,7 @@ final readonly class TaskClientDiscussion
     }
 
     /**
-     * `POST questions/{id}/answer` `{options, otherText?, version}`: `200 {question}`.
+     * `POST questions/{id}/answer` `{options, otherText?, version}` (`version` required, audit ZGD-L1): `200 {question}`.
      *
      * @param array<string, mixed> $body
      *
@@ -99,6 +101,10 @@ final readonly class TaskClientDiscussion
     {
         $questions = $this->questions ?? throw TaskClientApiException::notFound();
         TaskClientInput::only($body, array_keys(self::ANSWER_FIELDS));
+        // Audit ZGD-L1: the version the client read is required, so an answer never silently replaces a newer one.
+        if (!is_int($body['version'] ?? null)) {
+            throw TaskClientApiException::invalidField('version');
+        }
         // REQ-SEC-006: exactly this id (a folding collation may answer a look-alike); its task in the context, else 404.
         $found = $this->questionManager?->find($questionId);
         if (!$found instanceof TaskQuestion || $found->getId() !== $questionId) {
