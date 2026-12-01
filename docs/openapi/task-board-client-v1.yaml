@@ -2,8 +2,8 @@
 openapi: 3.1.0
 info:
   title: TaskBoardBundle client API
-  version: 3.7.0
-  description: 'A stateless client API for a first-party app (Beacon Desktop), off unless client_api.principal_resolver is set. Paths are relative to <client_api.prefix>/v1 (default /api/task-board/v1). Every request names its context (X-Beacon-Context, client_api.context_header). Errors are {ok: false, error, ...}. See docs/CLIENT-API.md.'
+  version: 3.10.0
+  description: 'A stateless client API for a first-party app (Beacon Desktop), off unless client_api.principal_resolver is set. Paths are relative to <client_api.prefix>/v1 (default /api/task-board/v1). Every request names its context (X-Beacon-Context, client_api.context_header). Errors are {ok: false, error, request_id, ...} (3.10.0: request_id). Budgets per kind (3.10.0): see docs/CLIENT-API.md#budgets. See docs/CLIENT-API.md.'
 servers:
   - url: /api/task-board/v1
 security:
@@ -249,6 +249,43 @@ paths:
         '422': {$ref: '#/components/responses/Error'}
         '428': {$ref: '#/components/responses/Error'}
         '503': {$ref: '#/components/responses/Error'}
+  '/realtime':
+    get:
+      operationId: realtime
+      summary: 'A subscribe-only Mercure token for the caller''s topic (3.10.0)'
+      description: >-
+        Scope: task-board:read. The topic is /nowo-task-board/users/<public id>; the token subscribes to exactly that topic,
+        has no publish right and lives at most 900 seconds (call again to renew). Events on the topic are ids only:
+        {type: task.changed|task.deleted|comment.added|question.changed, taskId, boardId, at}. 404 without
+        client_api.realtime (me.features.realtime false).
+      parameters:
+        - {$ref: '#/components/parameters/Context'}
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/Realtime'}}}}
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
+        '500': {$ref: '#/components/responses/Error'}
+  '/tasks/{taskId}/files/{fileId}':
+    parameters:
+      - {name: taskId, in: path, required: true, schema: {type: string}}
+      - {name: fileId, in: path, required: true, schema: {type: string, maxLength: 128}}
+    get:
+      operationId: task_file
+      summary: 'A signed GET URL of a task''s file, valid at most 300 seconds (3.10.0)'
+      description: 'Scope: task-board:read. Budget kind file. Unknown, removed, another task''s or out of reach: 404 (one answer).'
+      parameters:
+        - {$ref: '#/components/parameters/Context'}
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/FileUrl'}}}}
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
+        '500': {$ref: '#/components/responses/Error'}
   '/tasks/{taskId}/comments':
     parameters:
       - {name: taskId, in: path, required: true, schema: {type: string}}
@@ -267,6 +304,23 @@ paths:
         '403': {$ref: '#/components/responses/Error'}
         '404': {$ref: '#/components/responses/Error'}
         '429': {$ref: '#/components/responses/Error'}
+    post:
+      operationId: task_comment_create
+      summary: 'Comment on the task (3.10.0; Idempotency-Key required)'
+      description: 'Scope: task-board:write. Budget kinds write, comment.'
+      parameters:
+        - {$ref: '#/components/parameters/Context'}
+        - {$ref: '#/components/parameters/IdempotencyKeyRequired'}
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CommentCreate'}}}}
+      responses:
+        '201': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/CommentWritten'}}}}
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
   '/tasks/{taskId}/members/{userId}':
     parameters:
       - {name: taskId, in: path, required: true, schema: {type: string}}
@@ -350,6 +404,43 @@ paths:
         '403': {$ref: '#/components/responses/Error'}
         '404': {$ref: '#/components/responses/Error'}
         '429': {$ref: '#/components/responses/Error'}
+    post:
+      operationId: task_question_create
+      summary: 'Ask a question on the task (3.10.0; task_questions.enabled; Idempotency-Key required)'
+      description: 'Scope: task-board:write. Budget kinds write, comment.'
+      parameters:
+        - {$ref: '#/components/parameters/Context'}
+        - {$ref: '#/components/parameters/IdempotencyKeyRequired'}
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/QuestionCreate'}}}}
+      responses:
+        '201': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/QuestionWritten'}}}}
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  '/questions/{questionId}/answer':
+    parameters:
+      - {name: questionId, in: path, required: true, schema: {type: string}}
+    post:
+      operationId: question_answer
+      summary: 'Answer a question addressed to the caller (3.10.0)'
+      description: 'Scope: task-board:write. Budget kind write. 409 conflict (currentVersion), question_withdrawn, task_closed.'
+      parameters:
+        - {$ref: '#/components/parameters/Context'}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/QuestionAnswer'}}}}
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/QuestionWritten'}}}}
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
   '/tasks/{taskId}/subtasks':
     parameters:
       - {name: taskId, in: path, required: true, schema: {type: string}}
@@ -403,7 +494,7 @@ components:
     IfMatch: {name: If-Match, in: header, required: true, description: 'The revision ("<n>"); * only for a reorder inside one column', schema: {type: string}}
   responses:
     Error:
-      description: 'A refusal: invalid_context, context_required, invalid_cursor, invalid_limit, invalid_json, invalid_field (field), invalid_date, search_too_broad; invalid_token; insufficient_scope, module_forbidden (3.5; message, module=tasks; the host signalled a lost Tasks permission; no WWW-Authenticate), context_forbidden, forbidden, plan_limit (reason), transition_refused (policyCode, message); not_found; conflict (currentRevision), parent_refused (reason), idempotency_mismatch, idempotency_in_flight, unavailable (code, Retry-After), partial (code); source_not_visible; precondition_required; rate_limited (Retry-After); audit_unavailable, idempotency_unavailable; server_error'
+      description: 'A refusal: invalid_context, context_required, invalid_cursor, invalid_limit, invalid_json, invalid_field (field), invalid_date, search_too_broad; invalid_token; insufficient_scope, module_forbidden (3.5; message, module=tasks; the host signalled a lost Tasks permission; no WWW-Authenticate), context_forbidden, forbidden, plan_limit (reason), transition_refused (policyCode, message); not_found; conflict (currentRevision; currentVersion on an answer), parent_refused (reason), idempotency_mismatch, idempotency_in_flight, unavailable (code, Retry-After), partial (code), question_withdrawn, task_closed (3.10.0); source_forbidden (3.10.0, 403; before: 422 source_not_visible); precondition_required; rate_limited (Retry-After); audit_unavailable, idempotency_unavailable; server_error'
       content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
   schemas:
     Error:
@@ -412,6 +503,8 @@ components:
       properties:
         ok: {const: false}
         error: {type: string}
+        request_id: {type: [string, 'null'], description: '3.10.0: the host''s correlation id of the request (null without one).'}
+        currentVersion: {type: [integer, 'null']}
         field: {type: [string, 'null']}
         currentRevision: {type: integer}
         policyCode: {type: string}
@@ -438,7 +531,7 @@ components:
         scopes: {type: array, items: {type: string}}
         context: {$ref: '#/components/schemas/Context'}
         contexts: {type: array, items: {$ref: '#/components/schemas/Context'}}
-        features: {type: object, additionalProperties: true, description: '3.7.0: serverLogout (boolean) — true when POST /logout revokes the token on the server; false when the host configured no token revoker (logout then only tells the client to forget its token).'}
+        features: {type: object, additionalProperties: true, description: '3.10.0: realtime and files (booleans) — whether GET /realtime and GET /tasks/{id}/files/{fileId} answer. 3.7.0: serverLogout (boolean) — true when POST /logout revokes the token on the server; false when the host configured no token revoker (logout then only tells the client to forget its token).'}
         limits: {type: object, additionalProperties: true}
         enums: {type: object, additionalProperties: true}
     Column:
@@ -563,7 +656,7 @@ components:
         assignees: {type: array, items: {type: string}, description: 'me or public ids'}
         parentId: {type: string}
         templateId: {type: string, description: 'Not in 3.4.0 (400 invalid_field)'}
-        source: {type: object, required: [type], additionalProperties: {type: string, maxLength: 128}}
+        source: {type: object, required: [type], additionalProperties: {type: string, maxLength: 128}, description: 'Beacon: {type: chat_message, id: <message uuid>}. Refused or unknown: 403 source_forbidden (3.10.0), nothing created.'}
     PatchTask:
       type: object
       additionalProperties: false
@@ -597,3 +690,50 @@ components:
       type: object
       additionalProperties: false
       properties: {title: {type: string}, done: {type: boolean}}
+    Realtime:
+      type: object
+      required: [hubUrl, topic, token, expiresIn]
+      properties:
+        hubUrl: {type: string, format: uri}
+        topic: {type: string, description: '/nowo-task-board/users/<public id>'}
+        token: {type: string, description: 'A subscribe-only JWT for exactly this topic'}
+        expiresIn: {type: integer, minimum: 1, maximum: 900}
+    FileUrl:
+      type: object
+      required: [url, expiresAt, name, size, mime]
+      properties:
+        url: {type: string, format: uri, description: 'https:// only'}
+        expiresAt: {type: string, format: date-time, description: 'At most 300 seconds ahead'}
+        name: {type: string, maxLength: 255}
+        size: {type: integer, minimum: 0}
+        mime: {type: string}
+    CommentCreate:
+      type: object
+      required: [text]
+      additionalProperties: false
+      properties: {text: {type: string, maxLength: 5000, description: '"@Label" mentions as in the web box'}}
+    CommentWritten:
+      type: object
+      properties: {comment: {type: object, properties: {id: {type: string}, author: {oneOf: [{$ref: '#/components/schemas/Person'}, {type: 'null'}]}, body: {$ref: '#/components/schemas/Tokens'}, createdAt: {type: string}, editedAt: {type: [string, 'null']}, canEdit: {type: boolean}}}}
+    QuestionCreate:
+      type: object
+      required: [text, recipients]
+      additionalProperties: false
+      properties:
+        text: {type: string}
+        recipients: {type: array, items: {type: string}, description: 'Subject ids (user:<id>, ...)'}
+        options: {type: array, items: {type: object, required: [label], properties: {label: {type: string}, description: {type: [string, 'null']}, recommended: {type: boolean}}}}
+        choice: {type: string, enum: [single, multiple]}
+        allowOther: {type: boolean}
+        context: {type: [string, 'null']}
+        dueOn: {type: [string, 'null'], format: date}
+    QuestionAnswer:
+      type: object
+      additionalProperties: false
+      properties:
+        options: {type: array, items: {type: string}}
+        otherText: {type: [string, 'null']}
+        version: {type: integer}
+    QuestionWritten:
+      type: object
+      properties: {question: {type: object}}

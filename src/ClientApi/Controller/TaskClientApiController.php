@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\TaskBoardBundle\ClientApi\Controller;
 
+use Nowo\TaskBoardBundle\Api\Hook\TaskApiKindRateLimiterInterface;
 use Nowo\TaskBoardBundle\ClientApi\Contract\TaskClientTokenRevokerInterface;
 use Nowo\TaskBoardBundle\ClientApi\Model\TaskClientPrincipal;
 use Nowo\TaskBoardBundle\ClientApi\Model\TaskClientRequest;
@@ -11,8 +12,10 @@ use Nowo\TaskBoardBundle\ClientApi\Security\TaskClientApiListener;
 use Nowo\TaskBoardBundle\ClientApi\Security\TaskClientAuthenticator;
 use Nowo\TaskBoardBundle\ClientApi\TaskClientApiException;
 use Nowo\TaskBoardBundle\ClientApi\TaskClientCall;
+use Nowo\TaskBoardBundle\ClientApi\TaskClientDiscussion;
 use Nowo\TaskBoardBundle\ClientApi\TaskClientIdempotency;
 use Nowo\TaskBoardBundle\ClientApi\TaskClientInput;
+use Nowo\TaskBoardBundle\ClientApi\TaskClientLive;
 use Nowo\TaskBoardBundle\ClientApi\TaskClientReader;
 use Nowo\TaskBoardBundle\ClientApi\TaskClientWriter;
 use Nowo\TaskBoardBundle\Entity\Task;
@@ -63,6 +66,30 @@ final readonly class TaskClientApiController
         'checklist_item_update' => ['PATCH', '/tasks/{taskId}/checklist-items/{itemId}', 'checklistItemUpdate', TaskClientPrincipal::SCOPE_WRITE],
         // Since 3.7.0 (Beacon Desktop BDA13-L2): no scope (a token may always be given up).
         'logout' => ['POST', '/logout', 'logout', TaskClientApiListener::NO_SCOPE],
+        // Since 3.10.0 (Beacon Desktop BD-4, Beacon spec 267 blocks C, D, comments and questions).
+        'realtime'             => ['GET', '/realtime', 'realtime', TaskClientPrincipal::SCOPE_READ],
+        'task_file'            => ['GET', '/tasks/{taskId}/files/{fileId}', 'file', TaskClientPrincipal::SCOPE_READ],
+        'task_comment_create'  => ['POST', '/tasks/{taskId}/comments', 'commentCreate', TaskClientPrincipal::SCOPE_WRITE],
+        'task_question_create' => ['POST', '/tasks/{taskId}/questions', 'questionCreate', TaskClientPrincipal::SCOPE_WRITE],
+        'question_answer'      => ['POST', '/questions/{questionId}/answer', 'questionAnswer', TaskClientPrincipal::SCOPE_WRITE],
+    ];
+
+    /**
+     * Since 3.10.0 (Beacon spec 267 FR-007, C-7): the budget kinds each route spends besides the person's budget
+     * (`TaskApiKindRateLimiterInterface`); `GET boards/{id}/tasks` spends `search` too when `q` is set.
+     */
+    public const BUDGETS = [
+        'task_create'           => [TaskApiKindRateLimiterInterface::KIND_WRITE, TaskApiKindRateLimiterInterface::KIND_CREATE],
+        'task_update'           => [TaskApiKindRateLimiterInterface::KIND_WRITE],
+        'task_move'             => [TaskApiKindRateLimiterInterface::KIND_WRITE],
+        'task_member_put'       => [TaskApiKindRateLimiterInterface::KIND_WRITE],
+        'task_member_delete'    => [TaskApiKindRateLimiterInterface::KIND_WRITE],
+        'checklist_item_create' => [TaskApiKindRateLimiterInterface::KIND_WRITE, TaskApiKindRateLimiterInterface::KIND_CREATE],
+        'checklist_item_update' => [TaskApiKindRateLimiterInterface::KIND_WRITE],
+        'task_file'             => [TaskApiKindRateLimiterInterface::KIND_FILE],
+        'task_comment_create'   => [TaskApiKindRateLimiterInterface::KIND_WRITE, TaskApiKindRateLimiterInterface::KIND_COMMENT],
+        'task_question_create'  => [TaskApiKindRateLimiterInterface::KIND_WRITE, TaskApiKindRateLimiterInterface::KIND_COMMENT],
+        'question_answer'       => [TaskApiKindRateLimiterInterface::KIND_WRITE],
     ];
 
     public function __construct(
@@ -73,12 +100,77 @@ final readonly class TaskClientApiController
         // Since 3.7.0: the host's revoker of `POST logout` (null: the client only forgets its token).
         private ?TaskClientTokenRevokerInterface $revoker = null,
         private ?EventDispatcherInterface $events = null,
+        // Since 3.10.0 (Beacon Desktop BD-4): realtime, files, comments and questions.
+        private ?TaskClientLive $live = null,
+        private ?TaskClientDiscussion $discussion = null,
     ) {
+    }
+
+    /** Since 3.10.0: `GET realtime` — `{hubUrl, topic, token, expiresIn}` (subscribe-only, one topic, at most 900 s). */
+    public function realtime(Request $request): JsonResponse
+    {
+        return $this->json(($this->live ?? throw TaskClientApiException::notFound())->realtime(TaskClientCall::of($request)));
+    }
+
+    /** Since 3.10.0: `GET tasks/{id}/files/{fileId}` — `{url, expiresAt, name, size, mime}` (a signed URL, at most 300 s). */
+    public function file(Request $request, string $taskId, string $fileId): JsonResponse
+    {
+        return $this->json(($this->live ?? throw TaskClientApiException::notFound())->file(TaskClientCall::of($request), $this->taskId($taskId), $fileId));
+    }
+
+    /** Since 3.10.0: `POST tasks/{id}/comments` `{text}` — `Idempotency-Key` required; `201 {comment}`. */
+    public function commentCreate(Request $request, string $taskId): Response
+    {
+        $call       = TaskClientCall::of($request);
+        $body       = TaskClientInput::json($request, $this->maxBodyBytes);
+        $discussion = $this->discussion ?? throw TaskClientApiException::notFound();
+
+        // @igor-ignore - The closure runs once, now, inside run(); the stateless helper keeps no reference to it.
+        return $this->idempotency->run($request, $call, true, function () use ($call, $body, $taskId, $discussion): array {
+            [$answer, $task] = $discussion->comment($call, $this->taskId($taskId), $body);
+
+            return [$this->json($answer, 201), $task->getBoard()];
+        });
+    }
+
+    /** Since 3.10.0: `POST tasks/{id}/questions` — `Idempotency-Key` required; `201 {question}`. */
+    public function questionCreate(Request $request, string $taskId): Response
+    {
+        $call       = TaskClientCall::of($request);
+        $body       = TaskClientInput::json($request, $this->maxBodyBytes);
+        $discussion = $this->discussion ?? throw TaskClientApiException::notFound();
+
+        // @igor-ignore - The closure runs once, now, inside run(); the stateless helper keeps no reference to it.
+        return $this->idempotency->run($request, $call, true, function () use ($call, $body, $taskId, $discussion): array {
+            [$answer, $task] = $discussion->ask($call, $this->taskId($taskId), $body);
+
+            return [$this->json($answer, 201), $task->getBoard()];
+        });
+    }
+
+    /** Since 3.10.0: `POST questions/{id}/answer` `{options, otherText?, version}` — `200 {question}`. */
+    public function questionAnswer(Request $request, string $questionId): Response
+    {
+        $call       = TaskClientCall::of($request);
+        $body       = TaskClientInput::json($request, $this->maxBodyBytes);
+        $discussion = $this->discussion ?? throw TaskClientApiException::notFound();
+
+        // @igor-ignore - The closure runs once, now, inside run(); the stateless helper keeps no reference to it.
+        return $this->idempotency->run($request, $call, false, function () use ($call, $body, $questionId, $discussion): array {
+            [$answer, $task] = $discussion->answer($call, $questionId, $body);
+
+            return [$this->json($answer), $task->getBoard()];
+        });
     }
 
     public function me(Request $request): JsonResponse
     {
-        return $this->json($this->reader->me(TaskClientCall::of($request)));
+        $me = $this->reader->me(TaskClientCall::of($request));
+        // Since 3.10.0: whether the host wired realtime and signed file URLs.
+        $me['features']['realtime'] = $this->live?->hasRealtime() ?? false;
+        $me['features']['files']    = $this->live?->hasFiles() ?? false;
+
+        return $this->json($me);
     }
 
     public function myTasks(Request $request): JsonResponse

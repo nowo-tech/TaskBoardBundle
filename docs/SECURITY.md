@@ -509,6 +509,12 @@ New authenticated surface (immediate audit per the Beacon Desktop plan): `/task-
 | A host context of everything | Refused: `500 server_error`, logged (audit ZCS-L1). |
 | Probing | Every refusal (including each `404` of an authenticated call) dispatches `TaskClientApiDeniedEvent` (ids, codes and the `/24` or `/64` network only). |
 | A host that forgot the firewall | The API fails closed (`500 server_error`, logged) instead of answering as nobody. |
+| 3.10.0: a realtime token wider than one person's topic | The bundle builds the topic from the person's public id and reads the host's JWT claims before answering: `mercure.subscribe` must be exactly `[topic]`, no `mercure.publish` (or empty), `exp` within 900 s, a signing algorithm other than `none`, a hub on `https://`; anything else is `500 server_error`, logged, and the client gets no token (no wildcard, no other person's topic, no publish right). |
+| 3.10.0: realtime payloads leaking content | `TaskBoardChange` carries a type, ids and a UTC time only (never a title, text or name); the host picks the readers **now** and publishes on their topics. A failing publisher is logged and never fails the request. |
+| 3.10.0: a file URL that outlives access or leaks credentials | The task is checked in the context on every request (`404` otherwise), then the host checks the file belongs to it; the bundle refuses a URL that is not `https://` or lives over 300 s, strips control characters from the name and sends an unknown media type as `application/octet-stream`. Unknown, foreign, removed: one `404`. |
+| 3.10.0: a task linked to a chat message the person cannot read | The host's source link decides **now**, before anything is written; refused or unknown is `403 source_forbidden` and nothing is created. |
+| 3.10.0: flooding writes, comments, searches, files, previews | Per-person, per-kind budgets (`TaskApiKindRateLimiterInterface`) on top of the person's budget, spent before every other check; `429 rate_limited` + `Retry-After`; `request_id` on every error for support without personal data. |
+| 3.10.0: an agent lowering a *humans only* gate | `api` / `mcp` may only raise a gate (`api.machine_may_tighten_humans_only`, default true; false = no change at all); clearing, deleting a flagged column, reordering or retyping it away from the completion stays `403 STATUS_HUMANS_ONLY`, and `API_WRITE.changedFields` names `humans_only` when an agent sets it. |
 
 ## Personal-data export and "Forget this person" (since 3.4.0)
 

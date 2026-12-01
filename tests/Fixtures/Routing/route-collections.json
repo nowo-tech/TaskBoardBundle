@@ -5864,6 +5864,33 @@
                 "defaults": {
                     "_controller": "Nowo\\TaskBoardBundle\\Tests\\Functional\\Api\\App\\HostClientRouteController",
                     "_nowo_task_board_client_scope": "task-board:read",
+                    "_nowo_task_board_client_budget": [
+                        "preview",
+                        "unknown-kind"
+                    ],
+                    "_format": "json"
+                },
+                "requirements": [],
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "app_host_client_heartbeat",
+                "path": "/api/task-board/v1/host/heartbeat",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Tests\\Functional\\Api\\App\\HostClientRouteController",
+                    "_nowo_task_board_client_scope": "task-board:read",
+                    "_nowo_task_board_client_budget": [
+                        "heartbeat"
+                    ],
                     "_format": "json"
                 },
                 "requirements": [],
@@ -8593,6 +8620,33 @@
                 "defaults": {
                     "_controller": "Nowo\\TaskBoardBundle\\Tests\\Functional\\Api\\App\\HostClientRouteController",
                     "_nowo_task_board_client_scope": "task-board:read",
+                    "_nowo_task_board_client_budget": [
+                        "preview",
+                        "unknown-kind"
+                    ],
+                    "_format": "json"
+                },
+                "requirements": [],
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "app_host_client_heartbeat",
+                "path": "/api/task-board/v1/host/heartbeat",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Tests\\Functional\\Api\\App\\HostClientRouteController",
+                    "_nowo_task_board_client_scope": "task-board:read",
+                    "_nowo_task_board_client_budget": [
+                        "heartbeat"
+                    ],
                     "_format": "json"
                 },
                 "requirements": [],
@@ -18521,6 +18575,33 @@
                 "defaults": {
                     "_controller": "Nowo\\TaskBoardBundle\\Tests\\Functional\\Api\\App\\HostClientRouteController",
                     "_nowo_task_board_client_scope": "task-board:read",
+                    "_nowo_task_board_client_budget": [
+                        "preview",
+                        "unknown-kind"
+                    ],
+                    "_format": "json"
+                },
+                "requirements": [],
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "app_host_client_heartbeat",
+                "path": "/api/task-board/v1/host/heartbeat",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Tests\\Functional\\Api\\App\\HostClientRouteController",
+                    "_nowo_task_board_client_scope": "task-board:read",
+                    "_nowo_task_board_client_budget": [
+                        "heartbeat"
+                    ],
                     "_format": "json"
                 },
                 "requirements": [],

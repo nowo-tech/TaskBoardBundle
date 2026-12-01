@@ -19,12 +19,14 @@ the routes by `ClientApiOpenApiTest`.
 - [Conventions](#conventions)
 - [Routes](#routes)
 - [Host routes under the prefix](#host-routes-under-the-prefix)
+- [Realtime and changes](#realtime-and-changes)
+- [Budgets](#budgets)
 - [Text: tokens/1](#text-tokens1)
 - [Permission filtering per reader (R2)](#permission-filtering-per-reader-r2)
 - [Writes, revisions and idempotency](#writes-revisions-and-idempotency)
 - [Errors](#errors)
 - [Worker mode and concurrency](#worker-mode-and-concurrency)
-- [Not in 3.4.0](#not-in-340)
+- [Not in v1 yet](#not-in-v1-yet)
 
 ## Turning it on
 
@@ -45,6 +47,8 @@ nowo_task_board:
         source_link: App\Tasks\DesktopTaskSources            # optional, POST tasks with source
         file_scheme: beacon-file                             # the scheme of host files in Markdown images
         token_revoker: App\Tasks\DesktopTaskTokens          # optional (3.7.0), POST logout revokes the token
+        realtime: App\Tasks\DesktopTaskRealtime             # optional (3.10.0), GET realtime (subscribe-only Mercure JWT)
+    change_publisher: App\Tasks\TaskChangePublisher          # optional (3.10.0), committed changes, ids only
         prefix: /api/task-board                              # routes under /api/task-board/v1
         context_header: X-Beacon-Context
 ```
@@ -75,7 +79,11 @@ Without that firewall the API fails closed (`500 server_error`, logged).
 | `ClientApi\Contract\TaskClientReferenceResolverInterface::reference($reader, $type, $id)` | no | A `#[title](type:id)` reference as the reader may see it (`TaskClientReference`: type, id, the host's title, a same-origin or `https://` URL), or null. Without it every reference is `{visible: false}`. |
 | `Link\TaskObjectLinkVisibilityInterface::visibleTo($viewer, $type, $id)` | no | Whether a host-object link of a task is shown to this reader. Without it every host-object link is `{visible: false}` in the client API (the web UI is unchanged). |
 | `ClientApi\Contract\TaskClientFileResolverInterface::canView($reader, $fileId)` | no | Whether an image `![alt](<file_scheme>:<id>)` is shown (`{visible: true, fileId, alt}`); otherwise `{visible: false}` with no id and no alt. |
-| `ClientApi\Contract\TaskClientSourceLinkInterface::link($principal, $source)` | no | The host object a new task links to for its `source` (Beacon: a chat message the person may read now), or null (`422 source_not_visible`). Without it `source` is `400 invalid_field`. |
+| `ClientApi\Contract\TaskClientFileUrlResolverInterface::fileUrl($principal, $taskId, $fileId)` | no (3.10.0) | On the `file_resolver` service (it extends `TaskClientFileResolverInterface`): a signed GET URL of a file of **that** task the person may read now (`TaskClientFileUrl`: `https://` URL, expiry at most 300 s, name, size, media type), or null (`404`). Called only after the bundle checked the task. Without it `GET tasks/{id}/files/{fileId}` is `404` and `me.features.files` false. |
+| `ClientApi\Contract\TaskClientSourceLinkInterface::link($principal, $source)` | no | The host object a new task links to for its `source` (Beacon: `{type: "chat_message", id: "<uuid>"}`, a chat message the person may read **now**), or null: since 3.10.0 `403 source_forbidden` and nothing is created (3.4–3.9: `422 source_not_visible`). Without it `source` is `400 invalid_field`. |
+| `ClientApi\Contract\TaskClientRealtimeInterface::subscription($principal, $topic)` | no (3.10.0) | `client_api.realtime`: a `TaskClientRealtimeSubscription(hubUrl, token, expiresIn)` for exactly `$topic` (`/nowo-task-board/users/<public id>`), or null (`404`). See [Realtime](#realtime-and-changes). |
+| `Realtime\TaskBoardChangePublisherInterface::publish($changes)` | no (3.10.0) | Root key `change_publisher`: the committed changes, ids only. See [Realtime](#realtime-and-changes). |
+| `Api\Hook\TaskApiKindRateLimiterInterface::consumeKind($principal, $kind)` | no (3.10.0) | On the `api.hooks.rate_limiter` service: per-kind budgets. See [Budgets](#budgets). |
 | `ClientApi\Contract\TaskClientTokenRevokerInterface::revoke($bearer, $principal, $request)` | no (3.7.0) | Revokes the one token `POST logout` presents (`$bearer` is `#[SensitiveParameter]`, as in `resolve()`) (Beacon: TimeTrack's `ClientFamilyTokenAuthenticator::revoke('tasks', …)`): only that token, never another family's, idempotent (an already revoked, expired or unknown token is a no-op), committed before it returns, a transient failure propagated (never swallowed). Without it logout answers 204 but the token stays valid until it expires (`me.features.serverLogout` false). |
 
 The principal becomes a `TaskApiPrincipal` per request: level **Read** with `task-board:read`, **Tasks** with
@@ -115,7 +123,7 @@ scope.
 
 | Method and path | Notes |
 |---|---|
-| `GET me` | `{apiVersion: 1, user, scopes, context, contexts, features, limits, enums}`; `features.realtime`, `templates`, `files`, `activity` are false in 3.4.0; `features.serverLogout` (3.7.0) says whether `POST logout` revokes the token on the server |
+| `GET me` | `{apiVersion: 1, user, scopes, context, contexts, features, limits, enums}`; `features.templates` and `activity` are false; `features.serverLogout` (3.7.0) says whether `POST logout` revokes the token on the server; since 3.10.0 `features.realtime` (a realtime port) and `features.files` (a file URL resolver) say whether those routes answer |
 | `GET my-tasks?bucket=&today=&cursor=&limit=` | The caller's open tasks (open or custom column, not completed, not archived) as **assignee** in the context's boards; `bucket` = `overdue`, `today`, `upcoming` (the next 14 days), `no_date`, `review` (as **reviewer**), `all` (default). `today` = the client's local date, within a day of the server's UTC date (else `400 invalid_date`). Sorted by due date, priority, id. The first page also returns `counts {overdue, today, upcoming, review}`. At most 2000 open assignments are read per request. |
 | `GET boards?cursor=&limit=&q=` | The context's boards the person may view, by name; `group` = the board's folder, else the host's space of its tenant (`{type: folder\|space, id, label}`). No counts in the list (audit ZCS-L2). |
 | `GET boards/{id}` | The board with `counts {open, capped}` (open tasks the reader may open; at most 2000 are read, `capped` says when there were more), the people the caller may assign there (100 at most) and the tags in use (50 at most). |
@@ -133,6 +141,11 @@ scope.
 | `PUT tasks/{id}/members/{userId}` / `DELETE …` | `{role: assignee\|reviewer\|stakeholder\|watcher}` (`userId` may be `me`); the board's assignee rule applies; `If-Match` required. `DELETE` removes every role of that person. |
 | `POST tasks/{id}/checklist-items` | `{checklist, title}` (a subtask tagged `checklist:<name>`); `Idempotency-Key` required; `201 {task (the parent), itemId}`. |
 | `PATCH tasks/{id}/checklist-items/{itemId}` | `{title?, done?}` with the **item's** `If-Match`; `done` moves it to the done column or back to the first. `200 {task, itemId, itemRevision}`. |
+| `GET realtime` | Since 3.10.0 (contract C-3): `{hubUrl, topic, token, expiresIn}` — a subscribe-only Mercure JWT for the caller's topic `/nowo-task-board/users/<public id>`, at most 900 s; call again to renew. `404` without `client_api.realtime`. See [Realtime](#realtime-and-changes). |
+| `GET tasks/{id}/files/{fileId}` | Since 3.10.0 (contract C-5): `{url, expiresAt, name, size, mime}`, a signed `https://` GET URL valid at most 300 s. The task is checked first (in the context, now), then the host checks the file belongs to it. Unknown, removed, another task's or out of reach: one `404 not_found`. Budget `file`. |
+| `POST tasks/{id}/comments` | Since 3.10.0: `{text}` (`Idempotency-Key` required; "@Label" mentions as in the web box). `201 {comment}` (the shape of `GET tasks/{id}/comments`). Budgets `write` and `comment`. |
+| `POST tasks/{id}/questions` | Since 3.10.0, with `task_questions.enabled` (else `404`): `{text, recipients: [subjectId], options?: [{label, description?, recommended?}], choice?: single\|multiple, allowOther?, context?, dueOn?: "YYYY-MM-DD"}` (`Idempotency-Key` required). `201 {question}` (the shape of `GET tasks/{id}/questions`). Budgets `write` and `comment`. |
+| `POST questions/{id}/answer` | Since 3.10.0: `{options: [optionId], otherText?, version}` (`Idempotency-Key` optional). `200 {question}`; a newer version is `409 conflict {currentVersion}`, a withdrawn question `409 question_withdrawn`, a closed task `409 task_closed`, someone who may not answer `403 forbidden`. Budget `write`. |
 | `POST logout` | Since 3.7.0 (Beacon Desktop BDA13-L2, as ChatKit 2.4.1 and the TimeTrack client API): signs the client out. The host's revoker revokes the presented token, and only it, then `TaskBoardEvents::CLIENT_API_LOGGED_OUT` (`TaskClientLoggedOutEvent`: token id, user id, `revoked`, network; ids only) is dispatched. **Always `204` with no body** when a Bearer token is sent — also for a token already revoked, expired or unknown (no oracle, no event, nothing revoked), so the client may retry freely; no Bearer token is `401 invalid_token`. No scope, account, context or budget check (a token may always be given up, also after the person lost Tasks); the context header is ignored. Afterwards every call with that token is `401 invalid_token`. A failing revoker is `500 server_error` (`409 unavailable` on a lock conflict): retry, the token is still valid. **Budgets** (audit ZDX-TB-L2, as ChatKit's): an IP whose failed-token budget (`api.hooks.rate_limiter` `failedTokenState()`) is spent gets `429 rate_limited` + `Retry-After` before the resolver is asked; a refused token still answers `204` but is counted (`registerFailedToken()`) and reported (`TaskClientApiDeniedEvent` reason `logout_unknown_token`, no token id), so probing is visible; a valid token spends a logout budget of its own (`consume()` with token id `logout:<tokenId>`, apart from its reads, so they never starve its sign-out): `429` + `Retry-After`, the token is not revoked yet. **Account checks:** the bundle runs none, but a firewall `user_checker` that refuses a disabled account (`AccountStatusException`) makes logout answer `401` without revoking: revoke a person's client tokens when you disable the account (audit ZDX-TB-I2). Route `nowo_task_board_client_v1_logout`. |
 
 Every answer that shows one task carries its revision as `ETag`.
@@ -154,10 +167,65 @@ $routes->add('app_desktop_notification_preview', '/api/task-board/v1/notificatio
     ->methods(['GET']);
 ```
 
-Your controller then reads the checked call from the request (`TaskClientCall::ATTRIBUTE`). A host route under the
+Your controller then reads the checked call from the request (`TaskClientCall::of($request)`: the host's principal, the
+`TaskApiPrincipal` with its `where`, and the context), and a `TaskClientApiException` it throws is answered in the client
+API's shape (with `request_id`). Since 3.10.0 a host route also names its budgets with the default
+`TaskClientApiListener::ROUTE_BUDGET` (`_nowo_task_board_client_budget`), a list of
+`TaskApiKindRateLimiterInterface::KIND_*` — Beacon's notifications preview (spec 267 FR-017, contract C-4) uses
+`['preview']`:
+
+```php
+->defaults([
+    TaskClientApiListener::ROUTE_SCOPE  => TaskClientPrincipal::SCOPE_READ,
+    TaskClientApiListener::ROUTE_BUDGET => [TaskApiKindRateLimiterInterface::KIND_PREVIEW],
+    '_format' => 'json',
+])
+```
+ A host route under the
 prefix **without** that default is not the client API's: the listener leaves it alone and only your firewall protects
 it. The bundle never routes a path under `notifications/` (it takes none of `notifications/preview/{id}`), and its own
 paths are the ones in the table above.
+
+## Realtime and changes
+
+Since 3.10.0 (Beacon Desktop BD-4, Beacon spec 267 block C, contract C-3).
+
+**Token.** `GET realtime` builds the caller's topic, `/nowo-task-board/users/` + `TaskApiUsersInterface::apiId()` (the
+public id; never the integer id or an e-mail), and asks `client_api.realtime` for a subscription. The bundle reads the
+JWT's claims before it answers and refuses (`500 server_error`, logged; the client gets nothing) a token that is not a
+signed JWT, whose `mercure.subscribe` is not exactly `[topic]`, that carries a non-empty `mercure.publish`, or whose
+`exp` is not within the next 900 seconds, and a hub URL that is not `https://` (`http://` only on `localhost`). No
+wildcard, no other person's topic, no publish right ever reaches the client. Renewal = calling again (a read budget).
+
+**Events.** With the root key `change_publisher` the bundle collects its own task events of each request, console
+command or Messenger message — created, updated, moved, completed, reopened, members, archive, links, dependencies, time,
+comment deleted (`task.changed`), comment added (`comment.added`), question asked / answered / withdrawn
+(`question.changed`), task erased (`task.deleted`) — as `Realtime\TaskBoardChange {type, taskId, boardId, at}` (ids and
+a UTC time only), one per type and task, and calls `publish()` once the unit of work is over (`kernel.terminate`, after
+the response was sent; `console.terminate`; after each Messenger message), in batches of at most 500. A publisher that
+throws is logged by class and dropped: the request never fails for it, and clients fall back to `GET changes`. At most
+10 000 distinct changes are kept per unit of work. The **host** decides who receives each change (who may read the task
+**now**) and publishes it on those people's topics; the payload it sends must stay ids only.
+
+## Budgets
+
+Since 3.10.0 (Beacon spec 267 block B, contract C-7). Every request spends the person's budget
+(`TaskApiRateLimiterInterface::consume()`, as before). When the same service also implements
+`TaskApiKindRateLimiterInterface`, a request then spends one request of each budget kind of its route:
+
+| Kind | Client API routes | Task API (`/v2`) |
+|---|---|---|
+| `write` | every write | every non-GET request |
+| `create` | `POST tasks`, `POST tasks/{id}/checklist-items` | task, checklist, checklist item create, bulk |
+| `comment` | `POST tasks/{id}/comments`, `POST tasks/{id}/questions` | comment create, question ask |
+| `search` | `GET boards/{id}/tasks` with a non-empty `q` | — |
+| `file` | `GET tasks/{id}/files/{fileId}` | — |
+| `preview`, `heartbeat` | host routes (`ROUTE_BUDGET`) | — |
+
+`heartbeat` spends **only** its own budget (a keep-alive never starves the reads); every other kind is spent on top of
+the person's budget. Key the budgets by the person and the kind so the Desktop token and the person's personal tokens
+share them. Over any budget: `429 {ok: false, error: "rate_limited", request_id}`, `Retry-After` (whole seconds, at least
+1) and that budget's `X-RateLimit-*`; the Task API answers `429 RATE_001`. Without the interface nothing changes.
 
 ## Text: tokens/1
 
@@ -206,17 +274,18 @@ conversion is linear: one pass over each line, only a span's inside read again.
 
 ## Errors
 
-`{ok: false, error: <code>}` plus the fields noted.
+`{ok: false, error: <code>, request_id}` plus the fields noted. Since 3.10.0 every error answer carries `request_id`: the
+host's correlation id of the request (`Nowo\CorrelationContract\CorrelationIdProviderInterface`, Beacon spec 235), or
+null without one.
 
 | Status | Codes |
 |---|---|
 | 400 | `invalid_context`, `context_required`, `invalid_cursor`, `invalid_limit`, `invalid_json`, `invalid_field` (`field`), `invalid_date`, `search_too_broad`, `parent_refused` (`reason`) |
 | 401 | `invalid_token` (missing, unknown, expired or revoked token, or a disabled or anonymised account) (+ `WWW-Authenticate: Bearer error="invalid_token"`) |
-| 403 | `insufficient_scope` (+ `WWW-Authenticate`), 3.5 `module_forbidden` (`message`, `module: tasks`; valid token, the host signalled with `TaskBoardModuleForbiddenException` that the person lost the Tasks permission; no `WWW-Authenticate`: hide the module, do not sign out), `context_forbidden`, `forbidden`, `plan_limit` (`reason`: `tasks_module`, `limit`), `transition_refused` (`policyCode`, `message`) |
+| 403 | `insufficient_scope` (+ `WWW-Authenticate`), 3.5 `module_forbidden` (`message`, `module: tasks`; valid token, the host signalled with `TaskBoardModuleForbiddenException` that the person lost the Tasks permission; no `WWW-Authenticate`: hide the module, do not sign out), `context_forbidden`, `forbidden`, `plan_limit` (`reason`: `tasks_module`, `limit`), `transition_refused` (`policyCode`, `message`), 3.10 `source_forbidden` (the host refused or does not know the `source`; nothing created) |
 | 404 | `not_found` |
-| 409 | `conflict` (`currentRevision`), `parent_refused` (`reason`), `idempotency_mismatch`, `idempotency_in_flight`, `unavailable` (`code: CONFLICT_001`, `Retry-After`), `partial` (`code: CONFLICT_002`: read again) |
+| 409 | `conflict` (`currentRevision`; on an answer `currentVersion`), 3.10 `question_withdrawn`, `task_closed`, `parent_refused` (`reason`), `idempotency_mismatch`, `idempotency_in_flight`, `unavailable` (`code: CONFLICT_001`, `Retry-After`), `partial` (`code: CONFLICT_002`: read again) |
 | 413 | `invalid_json` (a body over `api.max_body_bytes`) |
-| 422 | `source_not_visible` |
 | 428 | `precondition_required` |
 | 429 | `rate_limited` (+ `Retry-After`) |
 | 500 | `server_error` |
@@ -237,9 +306,10 @@ reason, the token id and user id when known, the `/24` or `/64` network; ids and
   ZCS-L3), then `If-Match` is compared on the locked row and the change is built from the row as locked (audit
   ZCS-I1); the host's source link is asked before the transaction (no I/O under the locks). See [CONCURRENCY](CONCURRENCY.md).
 
-## Not in 3.4.0
+## Not in v1 yet
 
-Realtime (`GET realtime`, the change publisher) is 3.5.0, as are comments, questions and subtasks writes, parent
-changes, `files/{id}`, templates and the activity panel. Never in v1: deleting tasks (archive instead), board and column
+Parent changes of an existing task, templates and the activity panel. (Since 3.10.0: realtime, the change publisher,
+comments, questions, files and per-kind budgets; subtasks are created with `POST tasks` and `parentId` since 3.4.0.)
+Never in v1: deleting tasks (archive instead), board and column
 management, dependencies and links editing, custom field values, uploads, time entries (the TimeTrack client API owns
 time), bulk updates.

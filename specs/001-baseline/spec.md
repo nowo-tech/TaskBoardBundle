@@ -298,6 +298,20 @@ the board.
 
 ### Additions 3.4.0
 
+- **FR-CLIENT-003** (3.10.0, Beacon spec 267 block C, contract C-3): `GET realtime` over `TaskClientRealtimeInterface`
+  (`client_api.realtime`), topic `/nowo-task-board/users/<public id>`, the host's JWT checked claim by claim (exactly one
+  topic, no publish, at most 900 s, signed, `https://` hub; else `500`); root key `change_publisher`:
+  `TaskBoardChangeCollector` publishes `TaskBoardChange {type, taskId, boardId, at}` (ids only) after the unit of work in
+  batches of 500, never failing the request.
+- **FR-CLIENT-004** (3.10.0, block D, contract C-5): `GET tasks/{id}/files/{fileId}` over
+  `TaskClientFileUrlResolverInterface` after the task check; `https://`, at most 300 s; one `404` otherwise.
+- **FR-CLIENT-005** (3.10.0, block B, contract C-7): per-kind budgets (`TaskApiKindRateLimiterInterface`: write, create,
+  comment, search, file, preview, heartbeat; `TaskClientApiListener::ROUTE_BUDGET` for host routes), `429 rate_limited`
+  with `request_id` and `Retry-After`; the Task API spends write, create, comment; `request_id` on every client API error.
+- **FR-CLIENT-006** (3.10.0, block E, contract C-6): comments, ask and answer from the client; a refused `source` is
+  `403 source_forbidden` (was `422 source_not_visible`), nothing created.
+- **FR-API-HUMANS-002** (3.10.0, Beacon request 2026-12-01): `api.machine_may_tighten_humans_only` (default true): `api`
+  / `mcp` may raise a *humans only* gate, never lower it; `API_WRITE.changedFields` names `humans_only`.
 - **FR-CLIENT-002** (3.9.0): host routes under `<client_api.prefix>/v1` that set `TaskClientApiListener::ROUTE_SCOPE`
   get the client API's checks; the bundle routes no `notifications/…` path (docs/CLIENT-API.md).
 - **FR-CLIENT-001** (3.4.0, Beacon Desktop BD-3b, `BEACON_DESKTOP_TASKS.md`): the client API v1 at `<client_api.prefix>/v1`, a stateless facade over the Task API's guard, operations, audit and idempotency store — ports `TaskClientPrincipalResolverInterface`, `TaskClientContextPolicyInterface` (required), `TaskClientReferenceResolverInterface`, `TaskClientFileResolverInterface`, `TaskClientSourceLinkInterface`, `TaskObjectLinkVisibilityInterface` (optional, deny by default); the stateless authenticator `nowo_task_board.client_api.authenticator`; scopes `task-board:read` (level Read) and `task-board:write` (level Tasks), channel `app` (`ColumnTransitionVia::APP`, a person for *humans only*); read routes me, my-tasks, boards, board, board tasks, task, subtasks, comments, questions, waiting questions, people, changes; core writes create, patch, move, members, checklist items, with `If-Match` required (428 / 409) and `Idempotency-Key` required on creates; tokens/1 text with per-reader references and images (R2); `TaskClientApiDeniedEvent`; OpenAPI 3.1 `docs/openapi/task-board-client-v1.yaml`; worker test (REQ-RUNTIME-002) and two-connection race tests (REQ-RUNTIME-003).

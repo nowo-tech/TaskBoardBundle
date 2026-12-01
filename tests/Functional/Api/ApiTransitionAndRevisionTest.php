@@ -59,14 +59,16 @@ final class ApiTransitionAndRevisionTest extends ApiTestCase
         $this->get('/api/tasks/v2/list/' . $this->roadmap->getId());
         self::assertSame([false, false, true, true], array_map(static fn (array $status): bool => $status['humans_only'], $this->json()['statuses']));
 
-        // Audit PC-M1: an `api` / `mcp` caller may not change the flag; a host's own channel may.
+        // Audit PC-M1: an `api` / `mcp` caller may not lower the gate (since 3.10.0 it may raise it); a host's own channel may do both.
         $this->send('PUT', '/api/tasks/v2/list/' . $this->roadmap->getId() . '/status/' . $this->column('Doing')->getId(), ['humans_only' => true]);
+        self::assertResponseIsSuccessful();
+        $this->send('PUT', '/api/tasks/v2/list/' . $this->roadmap->getId() . '/status/' . $this->column('Doing')->getId(), ['humans_only' => false]);
         $this->assertRefused(403, 'STATUS_HUMANS_ONLY');
         ApiTestHost::$tokens['bt_cli'] = ['channel' => 'cli'] + ApiTestHost::$tokens[self::TOKEN];
-        $this->send('PUT', '/api/tasks/v2/list/' . $this->roadmap->getId() . '/status/' . $this->column('Doing')->getId(), ['humans_only' => true], [], 'bt_cli');
+        $this->send('PUT', '/api/tasks/v2/list/' . $this->roadmap->getId() . '/status/' . $this->column('Doing')->getId(), ['humans_only' => false], [], 'bt_cli');
         self::assertResponseIsSuccessful();
         $this->em->clear();
-        self::assertTrue($this->em->find(BoardColumn::class, $this->column('Doing')->getId())?->isHumansOnly());
+        self::assertFalse($this->em->find(BoardColumn::class, $this->column('Doing')->getId())?->isHumansOnly());
 
         $this->send('PUT', '/api/tasks/v2/list/' . $this->roadmap->getId() . '/status/' . $this->column('Doing')->getId(), ['humans_only' => 'yes']);
         $this->assertRefused(400, 'INPUT_002');

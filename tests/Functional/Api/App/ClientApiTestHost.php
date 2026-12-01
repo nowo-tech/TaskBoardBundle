@@ -11,19 +11,24 @@ use Nowo\TaskBoardBundle\Api\TaskApiWhere;
 use Nowo\TaskBoardBundle\Api\Value\TaskApiIdempotencyClaim;
 use Nowo\TaskBoardBundle\Api\Value\TaskApiIdempotencyOutcome;
 use Nowo\TaskBoardBundle\ClientApi\Contract\TaskClientContextPolicyInterface;
-use Nowo\TaskBoardBundle\ClientApi\Contract\TaskClientFileResolverInterface;
+use Nowo\TaskBoardBundle\ClientApi\Contract\TaskClientFileUrlResolverInterface;
 use Nowo\TaskBoardBundle\ClientApi\Contract\TaskClientPrincipalResolverInterface;
+use Nowo\TaskBoardBundle\ClientApi\Contract\TaskClientRealtimeInterface;
 use Nowo\TaskBoardBundle\ClientApi\Contract\TaskClientReferenceResolverInterface;
 use Nowo\TaskBoardBundle\ClientApi\Contract\TaskClientSourceLinkInterface;
 use Nowo\TaskBoardBundle\ClientApi\Contract\TaskClientTokenRevokerInterface;
 use Nowo\TaskBoardBundle\ClientApi\Exception\TaskBoardModuleForbiddenException;
 use Nowo\TaskBoardBundle\ClientApi\Model\TaskClientContext;
+use Nowo\TaskBoardBundle\ClientApi\Model\TaskClientFileUrl;
 use Nowo\TaskBoardBundle\ClientApi\Model\TaskClientPrincipal;
+use Nowo\TaskBoardBundle\ClientApi\Model\TaskClientRealtimeSubscription;
 use Nowo\TaskBoardBundle\ClientApi\Model\TaskClientReference;
 use Nowo\TaskBoardBundle\ClientApi\Model\TaskClientRequest;
 use Nowo\TaskBoardBundle\ClientApi\Model\TaskClientSource;
 use Nowo\TaskBoardBundle\ClientApi\Model\TaskClientSourceLink;
 use Nowo\TaskBoardBundle\Link\TaskObjectLinkVisibilityInterface;
+use Nowo\TaskBoardBundle\Realtime\TaskBoardChange;
+use Nowo\TaskBoardBundle\Realtime\TaskBoardChangePublisherInterface;
 use Nowo\TaskBoardBundle\Tests\Functional\App\Entity\AppUser;
 use RuntimeException;
 use SensitiveParameter;
@@ -35,7 +40,7 @@ use function in_array;
  * Since 3.4.0: the host side of the client API in the tests — one scriptable object behind every client port, with
  * static state a test sets before the kernel handles the request (as {@see ApiTestHost}).
  */
-final class ClientApiTestHost implements TaskApiIdempotencyStoreInterface, TaskClientPrincipalResolverInterface, TaskClientContextPolicyInterface, TaskClientReferenceResolverInterface, TaskObjectLinkVisibilityInterface, TaskClientFileResolverInterface, TaskClientSourceLinkInterface, TaskClientTokenRevokerInterface
+final class ClientApiTestHost implements TaskApiIdempotencyStoreInterface, TaskClientPrincipalResolverInterface, TaskClientContextPolicyInterface, TaskClientReferenceResolverInterface, TaskObjectLinkVisibilityInterface, TaskClientFileUrlResolverInterface, TaskClientSourceLinkInterface, TaskClientTokenRevokerInterface, TaskClientRealtimeInterface, TaskBoardChangePublisherInterface
 {
     /** @var array<string, array{email: string, scopes: list<string>, id: string, context?: string|null, forbidden?: bool}> by bearer */
     public static array $tokens = [];
@@ -72,6 +77,21 @@ final class ClientApiTestHost implements TaskApiIdempotencyStoreInterface, TaskC
     /** Since 3.7.0: the next revoke throws (a transient failure). */
     public static bool $revokeFails = false;
 
+    /** Since 3.10.0: the next realtime subscription (null: none for this person); the topic asked is kept. */
+    public static ?TaskClientRealtimeSubscription $subscription = null;
+
+    /** @var list<string> since 3.10.0: the topics asked */
+    public static array $topics = [];
+
+    /** @var array<string, TaskClientFileUrl> since 3.10.0: by `taskId|fileId` */
+    public static array $fileUrls = [];
+
+    /** @var list<list<TaskBoardChange>> since 3.10.0: each publish() batch */
+    public static array $published = [];
+
+    /** Since 3.10.0: publish() throws. */
+    public static bool $publishFails = false;
+
     /** @var list<array{0: int, 1: string}> status and body of each completed answer */
     public static array $completed = [];
 
@@ -94,6 +114,31 @@ final class ClientApiTestHost implements TaskApiIdempotencyStoreInterface, TaskC
         self::$resolved      = [];
         self::$revoked       = [];
         self::$revokeFails   = false;
+        self::$subscription  = null;
+        self::$topics        = [];
+        self::$fileUrls      = [];
+        self::$published     = [];
+        self::$publishFails  = false;
+    }
+
+    public function subscription(TaskClientPrincipal $principal, string $topic): ?TaskClientRealtimeSubscription
+    {
+        self::$topics[] = $topic;
+
+        return self::$subscription;
+    }
+
+    public function fileUrl(TaskClientPrincipal $principal, string $taskId, string $fileId): ?TaskClientFileUrl
+    {
+        return self::$fileUrls[$taskId . '|' . $fileId] ?? null;
+    }
+
+    public function publish(array $changes): void
+    {
+        if (self::$publishFails) {
+            throw new RuntimeException('hub down');
+        }
+        self::$published[] = $changes;
     }
 
     public function resolve(#[SensitiveParameter] string $bearer, TaskClientRequest $request): ?TaskClientPrincipal
@@ -165,7 +210,7 @@ final class ClientApiTestHost implements TaskApiIdempotencyStoreInterface, TaskC
 
     public function link(TaskClientPrincipal $principal, TaskClientSource $source): ?TaskClientSourceLink
     {
-        return self::$sources[$source->type . ':' . ($source->fields['messageUuid'] ?? '')] ?? null;
+        return self::$sources[$source->type . ':' . ($source->fields['messageUuid'] ?? $source->fields['id'] ?? '')] ?? null;
     }
 
     private function email(TaskClientPrincipal $principal): string

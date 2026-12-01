@@ -147,6 +147,48 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Target 3.10.0 (Beacon Desktop BD-4, Beacon spec 267 blocks B–F; Beacon request 2026-12-01).
+
+### Added
+
+- **Realtime (contract C-3).** `GET <prefix>/v1/realtime` answers `{hubUrl, topic, token, expiresIn}` from the host's
+  `ClientApi\Contract\TaskClientRealtimeInterface` (`client_api.realtime`): the topic is
+  `/nowo-task-board/users/<public id>`; the bundle reads the JWT's claims and refuses (`500`, logged) any token that
+  subscribes to anything but exactly that topic, carries a publish right, lives over 900 s or is unsigned, and a hub URL
+  that is not `https://`. `me.features.realtime`.
+- **Change publisher (FR-010 – FR-012).** Root key `change_publisher` (`Realtime\TaskBoardChangePublisherInterface`):
+  `Realtime\TaskBoardChangeCollector` turns the bundle's task events into `TaskBoardChange {type, taskId, boardId, at}`
+  (`task.changed`, `task.deleted`, `comment.added`, `question.changed`; ids only), one per type and task, and publishes
+  them after the unit of work (`kernel.terminate`, `console.terminate`, after each Messenger message) in batches of 500;
+  a failing publisher is logged and dropped, never failing the request.
+- **Files (contract C-5).** `GET <prefix>/v1/tasks/{id}/files/{fileId}`: after the task check, the host's
+  `TaskClientFileUrlResolverInterface` (extends `TaskClientFileResolverInterface`, on `client_api.file_resolver`) answers
+  a signed URL; the bundle refuses one that is not `https://` or lives over 300 s. `{url, expiresAt, name, size, mime}`;
+  anything else one `404`. `me.features.files`.
+- **Comments and questions from the client.** `POST tasks/{id}/comments` `{text}`, `POST tasks/{id}/questions` (ask) and
+  `POST questions/{id}/answer` `{options, otherText?, version}`, through the Task API's operations (`409 conflict
+  {currentVersion}`, `question_withdrawn`, `task_closed`).
+- **Per-kind budgets (FR-007, FR-008, contract C-7).** `Api\Hook\TaskApiKindRateLimiterInterface::consumeKind()` on the
+  host's limiter: `write`, `create`, `comment`, `search`, `file` (bundle routes, client API and Task API), `preview` and
+  `heartbeat` (host routes, `TaskClientApiListener::ROUTE_BUDGET`; a heartbeat spends only its own budget). `429
+  {ok: false, error: "rate_limited", request_id}` + `Retry-After`.
+- **`request_id` on every client API error** (the host's correlation id, Beacon spec 235).
+- **Humans only: agents may raise a gate** (Beacon request 2026-12-01). `api.machine_may_tighten_humans_only` (default
+  true): an `api` / `mcp` caller may set `humans_only: true` on a new column or from false to true; lowering a gate stays
+  `403 STATUS_HUMANS_ONLY`; `API_WRITE.changedFields` names `humans_only`. `false` keeps the 3.9 rule.
+
+### Changed
+
+- A refused or unknown `source` on `POST tasks` is `403 source_forbidden` (contract C-6; was `422 source_not_visible`).
+  Nothing is created, as before. See UPGRADING.
+
+### Documentation
+
+- CONCURRENCY: the recompute-second mirror case of the epoch (audit ZFT-v4-L1); realtime, comments, questions, budgets.
+- UPGRADING: CLI, workers and web must share `date.timezone` and an NTP-synchronised clock (audit ZFT-v4-I2).
+- CLIENT-API (Realtime and changes, Budgets, host routes' `ROUTE_BUDGET`), OpenAPI 3.10.0, USAGE, SECURITY,
+  CONFIGURATION, API.
+
 ## [3.9.2] - 2026-12-01
 
 ### Fixed

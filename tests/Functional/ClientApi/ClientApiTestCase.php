@@ -31,6 +31,7 @@ abstract class ClientApiTestCase extends ApiTestCase
         'file_resolver'      => 'app.client_host',
         'source_link'        => 'app.client_host',
         'file_scheme'        => 'beacon-file',
+        'realtime'           => 'app.client_host',
     ];
 
     protected function setUp(): void

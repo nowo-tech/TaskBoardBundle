@@ -22,5 +22,19 @@ final class ClientApiWithoutOptionalPortsTest extends ClientApiTestCase
         $this->call('POST', '/tasks', ['boardId' => $board->getId(), 'title' => 'Plain', 'description' => '#[t](issue:1) ![i](beacon-file:f1)'], ['HTTP_IDEMPOTENCY_KEY' => 'plain']);
         self::assertResponseStatusCodeSame(201);
         self::assertSame([['type' => 'reference', 'visible' => false, 'text' => 'Content not visible'], ['type' => 'text', 'text' => ' '], ['type' => 'image', 'visible' => false]], $this->json()['task']['description']['blocks'][0]['tokens']);
+        $taskId = $this->json()['task']['id'];
+
+        // 3.10.0: no realtime port, no file URL resolver: 404, and the features say so.
+        $this->call('GET', '/realtime');
+        $this->assertError(404, 'not_found');
+        $this->call('GET', '/tasks/' . $taskId . '/files/f1');
+        $this->assertError(404, 'not_found');
+        $this->call('GET', '/me');
+        self::assertSame([false, false], [$this->json()['features']['realtime'], $this->json()['features']['files']]);
+        // Questions are off: asking and answering are 404.
+        $this->call('POST', '/tasks/' . $taskId . '/questions', ['text' => 'Q?'], ['HTTP_IDEMPOTENCY_KEY' => 'q']);
+        $this->assertError(404, 'not_found');
+        $this->call('POST', '/questions/q-1/answer', ['options' => [], 'version' => 1]);
+        $this->assertError(404, 'not_found');
     }
 }

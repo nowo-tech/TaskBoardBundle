@@ -38,6 +38,9 @@ final class ApiHumansOnlyGateTest extends ApiTestCase
 
     protected function setUp(): void
     {
+        // Since 3.10.0 the strict rule of 2.16 (no humans_only change at all by api / mcp) is a host switch; these probes
+        // keep it. ApiHumansOnlyTightenTest covers the default (raise allowed, lower refused).
+        self::$api        = ['machine_may_tighten_humans_only' => false];
         self::$hostConfig = ['column_transition_policy' => 'app.transition_policy'];
         parent::setUp();
         ApiTestHost::$tenants = ['tenant-a'];

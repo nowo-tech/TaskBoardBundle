@@ -98,7 +98,7 @@ final class ClientApiWriteTest extends ClientApiTestCase
         self::assertSame([['chat_message', 'm-1']], array_map(static fn (TaskLink $link): array => [$link->getObjectType(), $link->getObjectId()], $links));
 
         $this->call('POST', '/tasks', ['boardId' => $this->roadmap->getId(), 'title' => 'Hidden', 'source' => ['type' => 'chat_message', 'messageUuid' => 'm-2']], ['HTTP_IDEMPOTENCY_KEY' => 'src-2']);
-        $this->assertError(422, 'source_not_visible');
+        $this->assertError(403, 'source_forbidden');
     }
 
     public function testAnUpdateNeedsTheRevisionAndRefusesAStaleOne(): void

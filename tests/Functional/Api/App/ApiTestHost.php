@@ -6,6 +6,7 @@ namespace Nowo\TaskBoardBundle\Tests\Functional\Api\App;
 
 use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
+use Nowo\TaskBoardBundle\Api\Hook\TaskApiKindRateLimiterInterface;
 use Nowo\TaskBoardBundle\Api\Hook\TaskApiMembersInterface;
 use Nowo\TaskBoardBundle\Api\Hook\TaskApiPlanGateInterface;
 use Nowo\TaskBoardBundle\Api\Hook\TaskApiRateLimiterInterface;
@@ -44,7 +45,7 @@ use function in_array;
  * The host side of the API in the tests: one scriptable object behind every hook. Its state is static, as a test sets it
  * before the kernel handles the request.
  */
-final class ApiTestHost implements TaskApiMembersInterface, TaskApiAuthenticatorInterface, TaskApiRateLimiterInterface, TaskApiPlanGateInterface, TaskApiWorkspaceInterface, TaskApiUsersInterface, TaskApiTimeEntriesInterface, TaskApiAttachmentsInterface
+final class ApiTestHost implements TaskApiKindRateLimiterInterface, TaskApiMembersInterface, TaskApiAuthenticatorInterface, TaskApiRateLimiterInterface, TaskApiPlanGateInterface, TaskApiWorkspaceInterface, TaskApiUsersInterface, TaskApiTimeEntriesInterface, TaskApiAttachmentsInterface
 {
     /** @var array<string, array{email: string, level: TaskApiLevel, where: TaskApiWhere, id: string, channel?: string}> */
     public static array $tokens = [];
@@ -59,6 +60,12 @@ final class ApiTestHost implements TaskApiMembersInterface, TaskApiAuthenticator
     public static array $failedIps = [];
 
     public static int $consumed = 0;
+
+    /** @var list<string> since 3.10.0: the kind of each consumeKind() */
+    public static array $kinds = [];
+
+    /** Since 3.10.0: the kind whose budget is spent. */
+    public static ?string $refuseKind = null;
 
     /** @var list<string> since 3.7.0: the token id of each consume() */
     public static array $consumedTokenIds = [];
@@ -105,6 +112,8 @@ final class ApiTestHost implements TaskApiMembersInterface, TaskApiAuthenticator
 
     public static function reset(): void
     {
+        self::$kinds              = [];
+        self::$refuseKind         = null;
         self::$tokens             = [];
         self::$apiDisabled        = false;
         self::$tokenLimitAccepts  = true;
@@ -159,6 +168,14 @@ final class ApiTestHost implements TaskApiMembersInterface, TaskApiAuthenticator
         self::$consumedTokenIds[] = $principal->tokenId;
 
         return new TaskApiRateLimitState(self::$tokenLimitAccepts, 100, self::$tokenLimitAccepts ? 99 : 0, 1_790_000_000);
+    }
+
+    public function consumeKind(TaskApiPrincipal $principal, string $kind): TaskApiRateLimitState
+    {
+        self::$kinds[] = $kind;
+        $accepted      = $kind !== self::$refuseKind;
+
+        return new TaskApiRateLimitState($accepted, 30, $accepted ? 29 : 0, 1_790_000_030);
     }
 
     public function failedTokenState(string $clientIp): TaskApiRateLimitState

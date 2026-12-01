@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\TaskBoardBundle\Api\Security;
 
 use LogicException;
+use Nowo\TaskBoardBundle\Api\Hook\TaskApiKindRateLimiterInterface;
 use Nowo\TaskBoardBundle\Api\Hook\TaskApiRateLimiterInterface;
 use Nowo\TaskBoardBundle\Api\TaskApiAuthFailure;
 use Nowo\TaskBoardBundle\Api\TaskApiCredential;
@@ -61,6 +62,12 @@ final readonly class TaskApiRequestListener implements EventSubscriberInterface
     public const PARTIAL_COMMIT = '_nowo_task_board_api_partial_commit';
 
     private const RATE_LIMIT = '_nowo_task_board_api_rate_limit';
+
+    /** Since 3.10.0: the routes that also spend the `create` budget. */
+    private const CREATE_ROUTES = ['nowo_task_board_api_task_create', 'nowo_task_board_api_checklist_create', 'nowo_task_board_api_item_create', 'nowo_task_board_api_task_bulk'];
+
+    /** Since 3.10.0: the routes that also spend the `comment` budget. */
+    private const COMMENT_ROUTES = ['nowo_task_board_api_comment_create', 'nowo_task_board_api_question_ask'];
 
     public function __construct(
         private TaskApiAuthenticatorInterface $authenticator,
@@ -173,8 +180,43 @@ final readonly class TaskApiRequestListener implements EventSubscriberInterface
         if (!$state->accepted) {
             throw new TaskApiRefusal(Response::HTTP_TOO_MANY_REQUESTS, 'RATE_001', 'Rate limit reached');
         }
+        // Since 3.10.0 (Beacon spec 267 FR-007): the per-kind budgets the person shares with the client API.
+        if ($this->rateLimiter instanceof TaskApiKindRateLimiterInterface) {
+            foreach (self::kinds($request) as $kind) {
+                $state = $this->rateLimiter->consumeKind($principal, $kind);
+                if (!$state->accepted) {
+                    // The refusing budget's headers; an accepted kind keeps the person's budget in the headers.
+                    $request->attributes->set(self::RATE_LIMIT, $state);
+
+                    throw new TaskApiRefusal(Response::HTTP_TOO_MANY_REQUESTS, 'RATE_001', 'Rate limit reached');
+                }
+            }
+        }
 
         return $principal;
+    }
+
+    /**
+     * Since 3.10.0: the budget kinds of a Task API request — every write `write`, a task, checklist or item create `create`
+     * too, a comment or a question `comment` too.
+     *
+     * @return list<string>
+     */
+    private static function kinds(Request $request): array
+    {
+        if ($request->isMethodSafe()) {
+            return [];
+        }
+        $kinds = [TaskApiKindRateLimiterInterface::KIND_WRITE];
+        $route = $request->attributes->get('_route');
+        if (in_array($route, self::CREATE_ROUTES, true)) {
+            $kinds[] = TaskApiKindRateLimiterInterface::KIND_CREATE;
+        }
+        if (in_array($route, self::COMMENT_ROUTES, true)) {
+            $kinds[] = TaskApiKindRateLimiterInterface::KIND_COMMENT;
+        }
+
+        return $kinds;
     }
 
     /**

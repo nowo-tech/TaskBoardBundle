@@ -215,7 +215,11 @@ Accepted. None of them leaks data or bypasses a permission.
   holds for an entry the port hides: the import's entity gives its creation time (audit ZFT-v3-L2).
 - **No ledger row for a counted entry written after the epoch (3.9.2).** Such an entry is taken as not yet counted, so
   its next import counts it again. Three paths lead there, and each is closed or documented:
-  - the recompute's own second: closed, since the epoch is one second after now (audit ZFT-v3-L1);
+  - the recompute's own second: closed, since the epoch is one second after now (audit ZFT-v3-L1). Limit (audit
+    ZFT-v4-L1, documented, inherent to second precision): the mirror case — an entry written in the recompute's
+    second **after** the sums were read, whose events then arrive out of order — falls in the one-second-wider window
+    before the epoch, so it is taken as counted and stays undercounted until its next event or the next recompute.
+    Run the recompute while no time is being tracked, as UPGRADING says;
   - a TaskBoard <= 3.8 worker still running after the upgrade: UPGRADING requires draining those workers first;
   - a host SQL filter on TimeTrack's entity (a Doctrine filter on the store's manager) that makes `findById()` miss an
     existing entry: `gone()` then wrongly reports it gone, and a removal prunes its row. No such filter is known; a host
@@ -224,6 +228,20 @@ Accepted. None of them leaks data or bypasses a permission.
   told from one counted by TaskBoard <= 3.8 by TimeTrack's `created_at` against the ledger's epoch, written on first
   use. A void handled before the creation event of an entry written just before that first use is taken as counted
   (the 3.9.0 behaviour) — once per host.
+
+- **Realtime changes (3.10.0).** `TaskBoardChangeCollector` reads the bundle's events, which are dispatched after the
+  flush, and after the commit for every write that holds its events (Task API, client API, copies, occurrences); it
+  hands the batch to the host only when the unit of work ended (`kernel.terminate`, `console.terminate`, after each
+  Messenger message), so a change is never announced before its commit. A flush inside a host transaction that later
+  rolls back may still be announced: the payload is ids only and the client reloads (it finds nothing new). The
+  collector's pending rows belong to the running unit of work and are emptied by `reset()` (worker mode). A failing
+  publisher never fails the request; a lost announcement is covered by `GET changes`.
+- **Client API comments and questions (3.10.0).** A comment is one flush (`TaskCommentManager`); a question's ask,
+  answer and withdraw run in `TaskQuestionManager`'s transaction with the version check: a racing answer is `409
+  conflict {currentVersion}` and nothing is written. Both go through the idempotency store (`Idempotency-Key` required
+  on the creates), so a retried request never writes twice.
+- **Per-kind budgets (3.10.0).** Counted in the host's limiter storage (Redis in Beacon), never on the service; the
+  budgets are spent before any check of the request (audit ZDF-L1), so a client looping on a refusal is bounded.
 
 ## Tests
 

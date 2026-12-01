@@ -436,8 +436,11 @@ final class TaskBoardRouteLoader extends Loader
         foreach (TaskClientApiController::ROUTES as $name => [$method, $path, $action, $scope]) {
             $collection->add('nowo_task_board_client_v1_' . $name, new Route(
                 $this->clientApiPrefix . $path,
-                ['_controller' => TaskClientApiController::class . '::' . $action, TaskClientApiListener::ROUTE_SCOPE => $scope, '_format' => 'json'],
-                ['boardId' => '[A-Za-z0-9_-]{1,64}', 'taskId' => '[A-Za-z0-9_#-]{1,64}', 'itemId' => '[A-Za-z0-9_-]{1,64}', 'userId' => '[^/]{1,128}'],
+                // Since 3.10.0: the budget kinds of the route (TaskApiKindRateLimiterInterface), and the search parameter.
+                ['_controller' => TaskClientApiController::class . '::' . $action, TaskClientApiListener::ROUTE_SCOPE => $scope, '_format' => 'json']
+                    + (isset(TaskClientApiController::BUDGETS[$name]) ? [TaskClientApiListener::ROUTE_BUDGET => TaskClientApiController::BUDGETS[$name]] : [])
+                    + ($name === 'board_tasks' ? [TaskClientApiListener::ROUTE_SEARCH_PARAMETER => 'q'] : []),
+                ['boardId' => '[A-Za-z0-9_-]{1,64}', 'taskId' => '[A-Za-z0-9_#-]{1,64}', 'itemId' => '[A-Za-z0-9_-]{1,64}', 'userId' => '[^/]{1,128}', 'questionId' => '[A-Za-z0-9_-]{1,64}', 'fileId' => '[A-Za-z0-9_-]{1,128}'],
                 [],
                 '',
                 [],
