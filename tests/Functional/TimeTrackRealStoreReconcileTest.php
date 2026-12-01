@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\TaskBoardBundle\Tests\Functional;
 
+use App\Entity\User;
 use DateTimeImmutable;
 use Doctrine\Common\EventManager;
 use Doctrine\ORM\EntityManager;
@@ -65,7 +66,7 @@ final class TimeTrackRealStoreReconcileTest extends FunctionalTestCase
         $config->setMetadataDriverImpl(new AttributeDriver([dirname((string) (new ReflectionClass(TimeEntry::class))->getFileName()), __DIR__ . '/App/Entity']));
         $config->setMetadataCache(new ArrayAdapter());
         $resolve = new ResolveTargetEntityListener();
-        $resolve->addResolveTargetEntity('App\Entity\User', AppUser::class, []);
+        $resolve->addResolveTargetEntity(User::class, AppUser::class, []);
         $events = new EventManager();
         $events->addEventSubscriber($resolve);
         $this->timeTrack = new EntityManager($this->em->getConnection(), $config, $events);
