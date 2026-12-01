@@ -1,6 +1,6 @@
 # TaskBoard Bundle - Development
 SHELL := /bin/bash
-.PHONY: assets help up down down-dev build shell install test test-coverage test-coverage-100 test-with-db test-coverage-with-db coverage-php-percent test-ts cs-check cs-fix qa clean ensure-up rector rector-dry phpstan igor release-check release-check-demos demo-smoke composer-sync update validate validate-translations setup-hooks check-no-cursor-coauthor check-open-prs strip-cursor-coauthor-from-history check-twig-extra check-no-raw-html-form record-clickup-fixtures
+.PHONY: assets help up down down-dev build shell install test test-coverage test-coverage-100 test-with-db test-coverage-with-db coverage-php-percent test-ts cs-check cs-fix qa clean ensure-up rector rector-dry phpstan igor release-check release-check-demos demo-smoke composer-sync update validate validate-translations setup-hooks check-no-cursor-coauthor check-open-prs strip-cursor-coauthor-from-history check-twig-extra check-no-raw-html-form record-clickup-fixtures record-jira-fixtures
 
 COMPOSE_FILE ?= docker-compose.yml
 # Prefer Compose V2; absolute docker path avoids shadowing by local docker/ when PATH has "." (REQ-MAKE-010).
@@ -187,4 +187,9 @@ twig-lint: ensure-up
 record-clickup-fixtures: ensure-up
 	@test -n "$$CLICKUP_RECORD_TOKEN" || { echo "Set CLICKUP_RECORD_TOKEN"; exit 2; }
 	@$(COMPOSE) exec -T -e CLICKUP_RECORD_TOKEN -e CLICKUP_RECORD_LIST -e CLICKUP_RECORD_TASK $(SERVICE_PHP) php scripts/record-clickup-fixtures.php
+
+# Since 3.12.0: records tests/Fixtures/Jira from a throwaway Jira Cloud site (site, e-mail and token from the environment only).
+record-jira-fixtures: ensure-up
+	@test -n "$$JIRA_RECORD_TOKEN" || { echo "Set JIRA_RECORD_SITE, JIRA_RECORD_EMAIL, JIRA_RECORD_TOKEN and JIRA_RECORD_PROJECT"; exit 2; }
+	@$(COMPOSE) exec -T -e JIRA_RECORD_SITE -e JIRA_RECORD_EMAIL -e JIRA_RECORD_TOKEN -e JIRA_RECORD_PROJECT $(SERVICE_PHP) php scripts/record-jira-fixtures.php
 

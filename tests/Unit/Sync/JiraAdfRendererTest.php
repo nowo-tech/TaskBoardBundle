@@ -176,6 +176,8 @@ final class JiraAdfRendererTest extends TestCase
         self::assertLessThan(JiraAdfRenderer::MAX_NODES * 3, strlen($many), 'the node budget');
         $list = $renderer->markdown($this->doc(['type' => 'bulletList', 'content' => array_fill(0, JiraAdfRenderer::MAX_NODES + 10, $this->item($this->paragraph('i')))]));
         self::assertLessThan((JiraAdfRenderer::MAX_NODES + 10) * 4, strlen($list));
+        $inline = $renderer->markdown($this->doc(['type' => 'paragraph', 'content' => array_fill(0, JiraAdfRenderer::MAX_NODES + 10, $this->text('i'))]));
+        self::assertLessThan(JiraAdfRenderer::MAX_NODES, strlen($inline), 'inline nodes count too');
         $code = $renderer->markdown($this->doc(['type' => 'codeBlock', 'content' => array_fill(0, JiraAdfRenderer::MAX_NODES + 10, $this->text('c'))]));
         self::assertLessThan(JiraAdfRenderer::MAX_NODES + 10, strlen($code));
     }

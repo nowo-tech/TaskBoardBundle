@@ -395,7 +395,7 @@ final readonly class JiraAdfRenderer
         if ($type === 'hardBreak') {
             return "\n";
         }
-        if ($type === 'mention' || $type === 'emoji' || $type === 'status') {
+        if (in_array($type, ['mention', 'emoji', 'status'], true)) {
             return $this->line($attrs['text'] ?? null);
         }
         $out = '';

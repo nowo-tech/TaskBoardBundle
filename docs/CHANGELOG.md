@@ -150,6 +150,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Jira Cloud sync provider** (Beacon spec 195 T012, request 2026-12-01): `Sync\Provider\Jira\JiraTaskProvider` (id `jira`,
+  opt-in with `sync.providers.jira.enabled`) on the same contract as ClickUp — tree site → project → project issues or a
+  board (its filter); `findContainer()` from a project id, a key or a browse address; issues through
+  `GET rest/api/3/search/jql` (`nextPageToken` paging, `updated >=` for a refresh), sub-tasks as subtasks, status → column by
+  `statusCategory`, priority, due date, labels as tags, description and comments from ADF to safe Markdown
+  (`JiraAdfRenderer`), issue links as dependencies, original estimate, time spent, people (`accountId`), watchers (detail
+  call), comments, attachments, worklogs (`TimeEntryProviderInterface`), statuses, URL lookup, project search, issue types,
+  completeness report. Rate limits (429 + `Retry-After`) go through `ProviderHttpClient` as for ClickUp.
+- `CredentialScheme::Basic` (`basic`) with the non-secret options `site` (`https://<name>.atlassian.net`) and `email`;
+  sent as `Authorization: Basic base64(email:token)` by the Jira adapter only.
+- Optional `Sync\Provider\AttachmentUrlResolverInterface`: a provider whose attachment addresses need the credential
+  hands out the short-lived download address just before the download (Jira: the redirect to its media host);
+  `ProviderHttpClient::redirectLocation()` reads a redirect without following it.
+- `InMemoryTaskProvider::jira()` (and the `$basicCredential` constructor flag): a Jira stand-in for e2e suites that checks
+  the credential like the adapter.
+- `task_board.sync.provider.jira` in the 7 catalogues; provisional Jira fixtures (`tests/Fixtures/Jira`) and
+  `scripts/record-jira-fixtures.php` (`make record-jira-fixtures`) to record them from a throwaway site.
+
+### Security
+
+- The Jira adapter calls only the credential's site, and only when it matches
+  `^https://[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.atlassian\.net$` (anything else: `unsafe_url`, before any request), with
+  GET only and no redirect followed; the credential never reaches the attachment download, which stays on the
+  allow-listed hosts (`*.atlassian.net`, `api.media.atlassian.com`, host-extendable). Search, id, comment, people and
+  worklog paging are bounded and a token that comes back is refused.
+- ADF is rendered from an allow-list of nodes and marks, every text escaped, link targets limited to http, https and
+  mailto, code fences longer than any backtick run inside, depth and node budgets; the result is sanitized again.
+- `ProviderCredential::__debugInfo()` redacts the `email` option like the secret. ClickUp keeps refusing a `basic`
+  credential with `unsupported_credential`.
+
 ## [3.11.1] - 2026-12-01
 
 Target 3.11.1 (patch: audit ZGN follow-ups; Beacon Desktop client-API question recipients, CLIENTS 2026-12-01).

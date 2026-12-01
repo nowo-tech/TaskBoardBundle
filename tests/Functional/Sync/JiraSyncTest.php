@@ -17,9 +17,9 @@ use Nowo\TaskBoardBundle\Tests\Functional\App\TestCredentialResolver;
 use Symfony\Component\HttpClient\Response\MockResponse;
 
 use function base64_encode;
+use function file_get_contents;
 use function is_array;
 use function is_string;
-use function file_get_contents;
 use function json_decode;
 use function json_encode;
 use function parse_str;
@@ -67,7 +67,7 @@ final class JiraSyncTest extends SyncFunctionalTestCase
         self::assertResponseIsSuccessful();
         self::assertSelectorTextContains('nav[aria-label="Providers"] a[aria-current="page"]', 'Jira');
         self::assertSelectorExists('[data-testid="nowo-task-sync-no-connection"] a[href="/settings/connections/jira"]');
-        $registry = static::getContainer()->get(TaskProviderRegistry::class);
+        $registry = self::getContainer()->get(TaskProviderRegistry::class);
         self::assertInstanceOf(TaskProviderRegistry::class, $registry);
         self::assertInstanceOf(JiraTaskProvider::class, $registry->get('jira'));
     }
@@ -75,7 +75,7 @@ final class JiraSyncTest extends SyncFunctionalTestCase
     public function testARunWithTheJiraAdapter(): void
     {
         $board    = $this->board('Jira', ['To Do', 'In Progress', 'Done']);
-        $provider = static::getContainer()->get(TaskProviderRegistry::class)->get('jira');
+        $provider = self::getContainer()->get(TaskProviderRegistry::class)->get('jira');
         self::assertInstanceOf(JiraTaskProvider::class, $provider);
         FixtureHttpClient::$responder = $this->jira(...);
         $credential                   = new ProviderCredential('jira_test_token', 'conn-1', [CredentialScheme::OPTION => 'basic', CredentialScheme::OPTION_SITE => self::SITE, CredentialScheme::OPTION_EMAIL => 'user1@example.test']);
@@ -141,15 +141,15 @@ final class JiraSyncTest extends SyncFunctionalTestCase
         }
 
         return match (true) {
-            $path === '/rest/api/3/project/10000'                  => $this->fixture('project_10000.json'),
-            $path === '/rest/api/3/search/jql'                     => $this->fixture(isset($query['nextPageToken']) ? 'search_jql_page1.json' : 'search_jql_page0.json'),
-            $path === '/rest/api/3/issue/10001/comment'            => $this->fixture('issue_10001_comment.json'),
+            $path === '/rest/api/3/project/10000'                        => $this->fixture('project_10000.json'),
+            $path === '/rest/api/3/search/jql'                           => $this->fixture(isset($query['nextPageToken']) ? 'search_jql_page1.json' : 'search_jql_page0.json'),
+            $path === '/rest/api/3/issue/10001/comment'                  => $this->fixture('issue_10001_comment.json'),
             preg_match('#^/rest/api/3/issue/\d+/comment$#', $path) === 1 => new MockResponse('{"total": 0, "comments": []}'),
-            $path === '/rest/api/3/issue/10001/watchers'           => $this->fixture('issue_10001_watchers.json'),
-            preg_match('#^/rest/api/3/issue/(\d+)$#', $path, $id) === 1 => $this->issue($id[1]),
-            $path === '/rest/api/3/attachment/content/20001'       => new MockResponse('', ['http_code' => 303, 'response_headers' => ['location' => self::MEDIA]]),
-            $path === '/rest/api/3/users/search'                   => (int) ($query['startAt'] ?? 0) === 0 ? $this->fixture('users_search.json') : new MockResponse('[]'),
-            default                                                => new MockResponse('{"errorMessages": ["not found"]}', ['http_code' => 404]),
+            $path === '/rest/api/3/issue/10001/watchers'                 => $this->fixture('issue_10001_watchers.json'),
+            preg_match('#^/rest/api/3/issue/(\d+)$#', $path, $id) === 1  => $this->issue($id[1]),
+            $path === '/rest/api/3/attachment/content/20001'             => new MockResponse('', ['http_code' => 303, 'response_headers' => ['location' => self::MEDIA]]),
+            $path === '/rest/api/3/users/search'                         => (int) ($query['startAt'] ?? 0) === 0 ? $this->fixture('users_search.json') : new MockResponse('[]'),
+            default                                                      => new MockResponse('{"errorMessages": ["not found"]}', ['http_code' => 404]),
         };
     }
 

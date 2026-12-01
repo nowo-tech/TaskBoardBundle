@@ -14,6 +14,7 @@ use function filter_var;
 use function is_string;
 use function preg_match;
 use function str_contains;
+use function str_ends_with;
 use function strlen;
 use function strtolower;
 use function substr;
@@ -46,7 +47,7 @@ final class JiraAuthorization
         }
         $site = $credential->options[CredentialScheme::OPTION_SITE] ?? null;
         $site = is_string($site) ? strtolower(trim($site)) : '';
-        if (strlen($site) > 1 && substr($site, -1) === '/') {
+        if (strlen($site) > 1 && str_ends_with($site, '/')) {
             $site = substr($site, 0, -1);
         }
         if (preg_match(self::SITE_PATTERN, $site) !== 1) {

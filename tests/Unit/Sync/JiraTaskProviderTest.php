@@ -12,17 +12,23 @@ use Nowo\TaskBoardBundle\Sync\Exception\ProviderErrorCode;
 use Nowo\TaskBoardBundle\Sync\Exception\ProviderException;
 use Nowo\TaskBoardBundle\Sync\Exception\RateLimitedException;
 use Nowo\TaskBoardBundle\Sync\Http\ProviderHttpClient;
+use Nowo\TaskBoardBundle\Sync\Provider\ContainerPage;
 use Nowo\TaskBoardBundle\Sync\Provider\ContainerType;
 use Nowo\TaskBoardBundle\Sync\Provider\CredentialScheme;
 use Nowo\TaskBoardBundle\Sync\Provider\Jira\JiraTaskProvider;
 use Nowo\TaskBoardBundle\Sync\Provider\ProviderCredential;
 use Nowo\TaskBoardBundle\Sync\Provider\RemoteAttachment;
+use Nowo\TaskBoardBundle\Sync\Provider\RemoteContainer;
 use Nowo\TaskBoardBundle\Sync\Provider\RemoteLocation;
 use Nowo\TaskBoardBundle\Sync\Provider\RemoteLocationKind;
+use Nowo\TaskBoardBundle\Sync\Provider\RemotePerson;
+use Nowo\TaskBoardBundle\Sync\Provider\RemotePersonRef;
 use Nowo\TaskBoardBundle\Sync\Provider\RemoteSource;
 use Nowo\TaskBoardBundle\Sync\Provider\RemoteStatus;
 use Nowo\TaskBoardBundle\Sync\Provider\RemoteStatusType;
+use Nowo\TaskBoardBundle\Sync\Provider\RemoteTaskPage;
 use Nowo\TaskBoardBundle\Sync\Provider\RemoteTimeEntry;
+use Nowo\TaskBoardBundle\Sync\Provider\TimeAccess;
 use Nowo\TaskBoardBundle\Sync\Provider\TimeAccessMode;
 use Nowo\TaskBoardBundle\Sync\Provider\TimeEntryQuery;
 use Nowo\TaskBoardBundle\Tests\Functional\App\RecordingLogger;
@@ -85,18 +91,18 @@ final class JiraTaskProviderTest extends TestCase
             'http://example.atlassian.net', 'https://example.atlassian.net.evil.test', 'https://evil.test/https://example.atlassian.net', 'https://-x.atlassian.net',
             'https://example.atlassian.net:8443', 'https://user@example.atlassian.net', 'https://a.b.atlassian.net', 'https://example.atlassian.net/path', '', 'https://' . str_repeat('a', 64) . '.atlassian.net',
         ] as $site) {
-            $this->assertRefused(ProviderErrorCode::UnsafeUrl, fn () => $provider->listContainers($this->credential(site: $site)), $site);
+            $this->assertRefused(ProviderErrorCode::UnsafeUrl, fn (): ContainerPage => $provider->listContainers($this->credential(site: $site)), $site);
         }
-        $this->assertRefused(ProviderErrorCode::UnsafeUrl, static fn () => $provider->listContainers(new ProviderCredential('t', 'c', [CredentialScheme::OPTION => 'basic', 'email' => 'user1@example.test'])), 'no site');
-        $this->assertRefused(ProviderErrorCode::UnsafeUrl, static fn () => $provider->listContainers(new ProviderCredential('t', 'c', [CredentialScheme::OPTION => 'basic', 'site' => 7])), 'not a string');
-        $this->assertRefused(ProviderErrorCode::UnsupportedCredential, static fn () => $provider->listContainers(new ProviderCredential('t', 'c')), 'a personal token');
-        $this->assertRefused(ProviderErrorCode::UnsupportedCredential, static fn () => $provider->listContainers(new ProviderCredential('t', 'c', [CredentialScheme::OPTION => 'oauth', 'site' => self::SITE])), 'oauth');
-        $this->assertRefused(ProviderErrorCode::UnsupportedCredential, static fn () => $provider->listContainers(new ProviderCredential('t', 'c', [CredentialScheme::OPTION => 'nope'])), 'unknown');
+        $this->assertRefused(ProviderErrorCode::UnsafeUrl, static fn (): ContainerPage => $provider->listContainers(new ProviderCredential('t', 'c', [CredentialScheme::OPTION => 'basic', 'email' => 'user1@example.test'])), 'no site');
+        $this->assertRefused(ProviderErrorCode::UnsafeUrl, static fn (): ContainerPage => $provider->listContainers(new ProviderCredential('t', 'c', [CredentialScheme::OPTION => 'basic', 'site' => 7])), 'not a string');
+        $this->assertRefused(ProviderErrorCode::UnsupportedCredential, static fn (): ContainerPage => $provider->listContainers(new ProviderCredential('t', 'c')), 'a personal token');
+        $this->assertRefused(ProviderErrorCode::UnsupportedCredential, static fn (): ContainerPage => $provider->listContainers(new ProviderCredential('t', 'c', [CredentialScheme::OPTION => 'oauth', 'site' => self::SITE])), 'oauth');
+        $this->assertRefused(ProviderErrorCode::UnsupportedCredential, static fn (): ContainerPage => $provider->listContainers(new ProviderCredential('t', 'c', [CredentialScheme::OPTION => 'nope'])), 'unknown');
         foreach (['', 'not-an-email', 'a:b@example.test', str_repeat('a', 250) . '@example.test'] as $email) {
-            $this->assertRefused(ProviderErrorCode::UnsupportedCredential, fn () => $provider->timeAccess($this->credential(email: $email), 'example'), $email);
+            $this->assertRefused(ProviderErrorCode::UnsupportedCredential, fn (): TimeAccess => $provider->timeAccess($this->credential(email: $email), 'example'), $email);
         }
-        $this->assertRefused(ProviderErrorCode::UnsupportedCredential, fn () => $provider->timeAccess($this->credential(token: ''), 'example'), 'empty token');
-        $this->assertRefused(ProviderErrorCode::UnsupportedCredential, fn () => $provider->timeAccess($this->credential(token: "a\nb"), 'example'), 'header injection');
+        $this->assertRefused(ProviderErrorCode::UnsupportedCredential, fn (): TimeAccess => $provider->timeAccess($this->credential(token: ''), 'example'), 'empty token');
+        $this->assertRefused(ProviderErrorCode::UnsupportedCredential, fn (): TimeAccess => $provider->timeAccess($this->credential(token: "a\nb"), 'example'), 'header injection');
         self::assertCount(1, $this->requests, 'nothing refused was sent');
     }
 
@@ -114,22 +120,22 @@ final class JiraTaskProviderTest extends TestCase
         $credential = $this->credential();
 
         $top = $provider->listContainers($credential);
-        self::assertSame([['w:example', 'example.atlassian.net', ContainerType::Workspace, false]], array_map(static fn ($c): array => [$c->id, $c->name, $c->type, $c->selectable], $top->items));
+        self::assertSame([['w:example', 'example.atlassian.net', ContainerType::Workspace, false]], array_map(static fn (RemoteContainer $c): array => [$c->id, $c->name, $c->type, $c->selectable], $top->items));
         self::assertSame([], $this->requests, 'the top level costs nothing');
 
         $projects = $provider->listContainers($credential, 'w:example');
-        self::assertSame([['p:10000', 'Development (DEV)', ContainerType::Folder, false, true], ['p:10001', 'Operations (OPS)', ContainerType::Folder, false, true]], array_map(static fn ($c): array => [$c->id, $c->name, $c->type, $c->selectable, $c->hasChildren], $projects->items));
+        self::assertSame([['p:10000', 'Development (DEV)', ContainerType::Folder, false, true], ['p:10001', 'Operations (OPS)', ContainerType::Folder, false, true]], array_map(static fn (RemoteContainer $c): array => [$c->id, $c->name, $c->type, $c->selectable, $c->hasChildren], $projects->items));
         self::assertNull($projects->nextCursor);
         self::assertSame(['0', '100', 'name'], [(string) $this->requests[0]['query']['startAt'], (string) $this->requests[0]['query']['maxResults'], $this->requests[0]['query']['orderBy']]);
 
         $level = $provider->listContainers($credential, 'p:10000');
-        self::assertSame([['10000', 'Development (DEV)', true], ['board-42', 'DEV board', true]], array_map(static fn ($c): array => [$c->id, $c->name, $c->selectable], $level->items));
+        self::assertSame([['10000', 'Development (DEV)', true], ['board-42', 'DEV board', true]], array_map(static fn (RemoteContainer $c): array => [$c->id, $c->name, $c->selectable], $level->items));
         self::assertSame('10000', $this->requests[count($this->requests) - 1]['query']['projectKeyOrId']);
         self::assertCount(1, $provider->listContainers($credential, 'p:10001')->items, 'no Jira Software: no boards');
-        $this->assertRefused(ProviderErrorCode::ServerError, static fn () => $provider->listContainers($credential, 'p:10002'), 'other errors fail');
-        $this->assertRefused(ProviderErrorCode::NotFound, static fn () => $provider->listContainers($credential, 'p:404'), 'a missing project');
-        $this->assertRefused(ProviderErrorCode::NotFound, static fn () => $provider->listContainers($credential, 'w:other'), 'another site');
-        $this->assertRefused(ProviderErrorCode::NotFound, static fn () => $provider->listContainers($credential, 'x:1'), 'unknown level');
+        $this->assertRefused(ProviderErrorCode::ServerError, static fn (): ContainerPage => $provider->listContainers($credential, 'p:10002'), 'other errors fail');
+        $this->assertRefused(ProviderErrorCode::NotFound, static fn (): ContainerPage => $provider->listContainers($credential, 'p:404'), 'a missing project');
+        $this->assertRefused(ProviderErrorCode::NotFound, static fn (): ContainerPage => $provider->listContainers($credential, 'w:other'), 'another site');
+        $this->assertRefused(ProviderErrorCode::NotFound, static fn (): ContainerPage => $provider->listContainers($credential, 'x:1'), 'unknown level');
         foreach ($this->requests as $request) {
             self::assertStringStartsWith(self::SITE . '/rest/', $request['url']);
         }
@@ -181,7 +187,7 @@ final class JiraTaskProviderTest extends TestCase
         self::assertNull($provider->findContainer($credential, 'bad id!'));
         self::assertNull($provider->findContainer($credential, 'https://other.atlassian.net/browse/DEV'), "another site's address");
         self::assertNull($provider->findContainer($credential, 'https://example.atlassian.net/wiki'));
-        $this->assertRefused(ProviderErrorCode::Forbidden, static fn () => $provider->findContainer($credential, 'FAIL'), 'other errors are thrown');
+        $this->assertRefused(ProviderErrorCode::Forbidden, static fn (): ?\Nowo\TaskBoardBundle\Sync\Provider\RemoteContainer => $provider->findContainer($credential, 'FAIL'), 'other errors are thrown');
     }
 
     public function testAddressesResolveWithoutACall(): void
@@ -268,8 +274,8 @@ final class JiraTaskProviderTest extends TestCase
         self::assertSame(['10002', RemoteStatusType::Done, TaskPriority::Normal, false, [], null], [$subtask->task->parentExternalId, $subtask->status?->type, $subtask->task->priority, $subtask->task->hasPriority, $subtask->task->tags, $subtask->task->dueAt]);
         self::assertSame('2026-11-03', $subtask->details?->doneAt?->format('Y-m-d'));
 
-        $this->assertRefused(ProviderErrorCode::InvalidResponse, static fn () => $provider->fetchTasks($credential, '10000', null, 'bad token!'), 'a cursor that is not a token');
-        $this->assertRefused(ProviderErrorCode::NotFound, static fn () => $provider->fetchTasks($credential, 'DEV', null, null), 'a list id is a project id');
+        $this->assertRefused(ProviderErrorCode::InvalidResponse, static fn (): RemoteTaskPage => $provider->fetchTasks($credential, '10000', null, 'bad token!'), 'a cursor that is not a token');
+        $this->assertRefused(ProviderErrorCode::NotFound, static fn (): RemoteTaskPage => $provider->fetchTasks($credential, 'DEV', null, null), 'a list id is a project id');
     }
 
     public function testABoardReadsItsFilter(): void
@@ -282,20 +288,23 @@ final class JiraTaskProviderTest extends TestCase
         $page = $provider->fetchTasks($this->credential(), 'board-42', null, null);
         self::assertSame('filter = 10100 ORDER BY updated ASC, id ASC', $this->requests[1]['query']['jql']);
         self::assertSame([[], null, true], [$page->tasks, $page->nextCursor, $page->lastPage]);
-        $this->assertRefused(ProviderErrorCode::InvalidResponse, fn () => $provider->fetchTasks($this->credential(), 'board-43', null, null), 'no filter');
+        $this->assertRefused(ProviderErrorCode::InvalidResponse, fn (): RemoteTaskPage => $provider->fetchTasks($this->credential(), 'board-43', null, null), 'no filter');
         self::assertSame('filter', $logger->records[0]['context']['field'] ?? null);
-        $this->assertRefused(ProviderErrorCode::NotFound, fn () => $provider->fetchTasks($this->credential(), 'board-x', null, null), 'a bad board id');
+        $this->assertRefused(ProviderErrorCode::NotFound, fn (): RemoteTaskPage => $provider->fetchTasks($this->credential(), 'board-x', null, null), 'a bad board id');
     }
 
     public function testPagingNeverLoops(): void
     {
         $provider = $this->provider(['rest/api/3/search/jql' => new MockResponse('{"issues": [], "nextPageToken": "same"}')]);
-        $this->assertRefused(ProviderErrorCode::InvalidResponse, fn () => $provider->fetchTasks($this->credential(), '10000', null, 'same'), 'the same token again');
+        $this->assertRefused(ProviderErrorCode::InvalidResponse, fn (): RemoteTaskPage => $provider->fetchTasks($this->credential(), '10000', null, 'same'), 'the same token again');
         $provider = $this->provider(['rest/api/3/search/jql' => new MockResponse('{"issues": [], "nextPageToken": 12}')]);
-        $this->assertRefused(ProviderErrorCode::InvalidResponse, fn () => $provider->fetchTasks($this->credential(), '10000', null, null), 'a token that is not one');
+        $this->assertRefused(ProviderErrorCode::InvalidResponse, fn (): RemoteTaskPage => $provider->fetchTasks($this->credential(), '10000', null, null), 'a token that is not one');
         $provider = $this->provider(['rest/api/3/search/jql' => new MockResponse('{"issues": "x", "nextPageToken": ""}')], $logger = new RecordingLogger());
         self::assertTrue($provider->fetchTasks($this->credential(), '10000', null, null)->lastPage, 'an empty token ends');
         self::assertSame('issues', $logger->records[0]['context']['field'] ?? null);
+        $provider = $this->provider(['rest/api/3/search/jql' => new MockResponse('{"issues": [7], "isLast": true}')], $items = new RecordingLogger());
+        self::assertSame([], $provider->fetchTasks($this->credential(), '10000', null, null)->tasks, 'an item that is not an object');
+        self::assertSame('issues[]', $items->records[0]['context']['field'] ?? null);
         self::assertSame(['provider' => 'jira'], ['provider' => $logger->records[0]['context']['provider'] ?? null]);
     }
 
@@ -312,7 +321,7 @@ final class JiraTaskProviderTest extends TestCase
 
         $cycle    = ['A' => 'B', 'B' => 'A'];
         $provider = $this->provider(['rest/api/3/search/jql' => static fn (array $query): MockResponse => new MockResponse((string) json_encode(['issues' => [], 'nextPageToken' => $cycle[$query['nextPageToken'] ?? 'B']]))]);
-        $this->assertRefused(ProviderErrorCode::InvalidResponse, fn () => iterator_to_array($provider->existingTaskIds($this->credential(), '10000')), 'a token that comes back');
+        $this->assertRefused(ProviderErrorCode::InvalidResponse, fn (): array => iterator_to_array($provider->existingTaskIds($this->credential(), '10000')), 'a token that comes back');
 
         $count    = 0;
         $provider = $this->provider(['rest/api/3/search/jql' => static function () use (&$count): MockResponse {
@@ -320,7 +329,7 @@ final class JiraTaskProviderTest extends TestCase
 
             return new MockResponse((string) json_encode(['issues' => [], 'nextPageToken' => 'P' . $count]));
         }]);
-        $this->assertRefused(ProviderErrorCode::ResponseTooLarge, fn () => iterator_to_array($provider->existingTaskIds($this->credential(), '10000')), 'a paging that never ends');
+        $this->assertRefused(ProviderErrorCode::ResponseTooLarge, fn (): array => iterator_to_array($provider->existingTaskIds($this->credential(), '10000')), 'a paging that never ends');
         self::assertSame(JiraTaskProvider::MAX_ID_PAGES, $count);
     }
 
@@ -346,7 +355,7 @@ final class JiraTaskProviderTest extends TestCase
         $provider = $this->provider(['rest/api/3/issue/8/comment' => new MockResponse('{"comments": [{"id": "1", "body": "plain"}]}')]);
         $comments = [...$provider->fetchComments($this->credential(), '8')];
         self::assertSame(['plain', '1970-01-01'], [$comments[0]->body, $comments[0]->createdAt->format('Y-m-d')], 'no total: one page; no date: the epoch');
-        $this->assertRefused(ProviderErrorCode::NotFound, fn () => $provider->fetchComments($this->credential(), 'DEV-1'), 'an issue is its numeric id');
+        $this->assertRefused(ProviderErrorCode::NotFound, fn (): iterable => $provider->fetchComments($this->credential(), 'DEV-1'), 'an issue is its numeric id');
     }
 
     public function testTheDetailAddsTheWatchers(): void
@@ -360,7 +369,7 @@ final class JiraTaskProviderTest extends TestCase
         ]);
         $detail = $provider->fetchTaskDetail($this->credential(), '10001');
         self::assertSame([true, true], [$detail?->watchersKnown, $detail?->checklistsKnown]);
-        self::assertSame(['User 1', 'User 2'], array_map(static fn ($p): string => $p->name, $detail->watchers ?? []));
+        self::assertSame(['User 1', 'User 2'], array_map(static fn (RemotePersonRef $p): string => $p->name, $detail->watchers ?? []));
         self::assertContains('watches', $detail?->presentKeys ?? []);
         self::assertSame('summary,status,priority,duedate,labels,description,issuelinks,timeoriginalestimate,timespent,assignee,reporter,creator,created,updated,parent,issuetype,attachment,resolutiondate,project', $this->requests[0]['query']['fields']);
         $gone = $provider->fetchTaskDetail($this->credential(), '10002');
@@ -373,7 +382,7 @@ final class JiraTaskProviderTest extends TestCase
     {
         $provider = $this->provider(['rest/api/3/users/search' => static fn (array $query): MockResponse => new MockResponse((int) $query['startAt'] === 0 ? (string) file_get_contents(self::FIXTURES . 'users_search.json') : '[]')]);
         $page     = $provider->fetchPeople($this->credential(), 'example');
-        self::assertSame([['557058:00000000-0000-4000-8000-000000000001', 'User 1', 'user1@example.test'], ['557058:00000000-0000-4000-8000-000000000002', 'User 2', null]], array_map(static fn ($p): array => [$p->providerUserId, $p->name, $p->email], $page->people), 'apps and invalid ids are left out');
+        self::assertSame([['557058:00000000-0000-4000-8000-000000000001', 'User 1', 'user1@example.test'], ['557058:00000000-0000-4000-8000-000000000002', 'User 2', null]], array_map(static fn (RemotePerson $p): array => [$p->providerUserId, $p->name, $p->email], $page->people), 'apps and invalid ids are left out');
         self::assertNull($page->people[0]->avatarUrl);
         self::assertSame('4', $page->nextCursor);
         $last = $provider->fetchPeople($this->credential(), 'example', '4');
@@ -424,7 +433,7 @@ final class JiraTaskProviderTest extends TestCase
 
         self::assertSame([], $provider->fetchSourceTasks($credential, $source, null, null)->tasks, 'no summary');
         self::assertSame(['5'], iterator_to_array($provider->existingSourceTaskIds($credential, $source), false));
-        $this->assertRefused(ProviderErrorCode::NotFound, static fn () => $provider->fetchSourceTasks($credential, new RemoteSource(new RemoteLocation(RemoteLocationKind::Space, '1'), 'S'), null, null), 'no spaces in Jira');
+        $this->assertRefused(ProviderErrorCode::NotFound, static fn (): RemoteTaskPage => $provider->fetchSourceTasks($credential, new RemoteSource(new RemoteLocation(RemoteLocationKind::Space, '1'), 'S'), null, null), 'no spaces in Jira');
     }
 
     public function testSearchTypesCoverageAndGaps(): void
@@ -434,7 +443,7 @@ final class JiraTaskProviderTest extends TestCase
             'rest/api/3/issuetype'      => 'issuetype.json',
         ]);
         $credential = $this->credential();
-        self::assertSame(['10000'], array_map(static fn ($c): string => $c->id, $provider->searchLists($credential, ' Devélopment ', 5)));
+        self::assertSame(['10000'], array_map(static fn (RemoteContainer $c): string => $c->id, $provider->searchLists($credential, ' Devélopment ', 5)));
         self::assertSame(['Devélopment', '5'], [$this->requests[0]['query']['query'], (string) $this->requests[0]['query']['maxResults']]);
         self::assertCount(1, $provider->searchLists($credential, '', 1), 'the limit');
         self::assertSame(['10001' => 'Task', '10003' => 'Sub-task'], $provider->fetchTaskTypes($credential, 'example'));
@@ -466,7 +475,7 @@ final class JiraTaskProviderTest extends TestCase
         self::assertNull($everyone[1]->description);
 
         $this->requests = [];
-        $mine           = [...$provider->fetchTimeEntries($credential, new TimeEntryQuery('example', RemoteLocation::list('10000'), $from, new DateTimeImmutable('2026-11-03 00:00:00 UTC'), null))];
+        $mine           = [...$provider->fetchTimeEntries($credential, new TimeEntryQuery('example', RemoteLocation::list('10000'), $from, new DateTimeImmutable('2026-11-03 00:00:00 UTC')))];
         self::assertStringContainsString('worklogAuthor = currentUser()', $this->requests[1]['query']['jql']);
         self::assertSame(['50001'], array_map(static fn (RemoteTimeEntry $e): string => $e->id, $mine), 'the token user only, inside the window (exact)');
         self::assertSame([], [...$provider->fetchTimeEntries($credential, new TimeEntryQuery('example', new RemoteLocation(RemoteLocationKind::Space, '1'), $from, $to))]);
@@ -484,13 +493,13 @@ final class JiraTaskProviderTest extends TestCase
             },
         ], $logger = new RecordingLogger());
         $query = new TimeEntryQuery('example', RemoteLocation::list('10000'), new DateTimeImmutable('@1790000000'), new DateTimeImmutable('@1790086400'));
-        $this->assertRefused(ProviderErrorCode::ResponseTooLarge, fn () => [...$provider->fetchTimeEntries($this->credential(), $query)], 'too many issues');
+        $this->assertRefused(ProviderErrorCode::ResponseTooLarge, fn (): array => [...$provider->fetchTimeEntries($this->credential(), $query)], 'too many issues');
         self::assertSame(JiraTaskProvider::MAX_WORKLOG_ISSUE_PAGES, $count);
         self::assertSame('accountId', $logger->records[0]['context']['field'] ?? null);
         self::assertNull($provider->timeAccess($this->credential(), 'example')->tokenUserId);
 
         $provider = $this->provider(['rest/api/3/issue/10001' => new MockResponse('{"id": "10001"}'), 'rest/api/3/issue/10001/worklog' => new MockResponse((string) json_encode(['total' => 999_999, 'worklogs' => [['id' => '1']]]))]);
-        $this->assertRefused(ProviderErrorCode::ResponseTooLarge, fn () => $provider->fetchTaskTimeIntervals($this->credential(), '10001'), 'too many worklogs');
+        $this->assertRefused(ProviderErrorCode::ResponseTooLarge, fn (): ?iterable => $provider->fetchTaskTimeIntervals($this->credential(), '10001'), 'too many worklogs');
         self::assertCount(1 + JiraTaskProvider::MAX_WORKLOG_PAGES, $this->requests);
     }
 
@@ -529,7 +538,7 @@ final class JiraTaskProviderTest extends TestCase
         self::assertNull($provider->resolveAttachmentUrl($credential, $file('20001', 'https://other.atlassian.net/rest/api/3/attachment/content/')), "another site's file: no call");
         self::assertNull($provider->resolveAttachmentUrl($credential, $file('x')), 'a bad id: no call');
         self::assertCount(4, $this->requests);
-        $this->assertRefused(ProviderErrorCode::NotFound, static fn () => $provider->resolveAttachmentUrl($credential, $file('20009')), 'a missing file');
+        $this->assertRefused(ProviderErrorCode::NotFound, static fn (): ?string => $provider->resolveAttachmentUrl($credential, $file('20009')), 'a missing file');
     }
 
     public function testRateLimitsPauseTheRun(): void

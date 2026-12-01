@@ -4,6 +4,8 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 
 ## Table of contents
 
+- [To 3.12.0](#to-3120)
+  - [Jira Cloud provider (Beacon spec 195 T012)](#jira-cloud-provider-beacon-spec-195-t012)
 - [To 3.11.1](#to-3111)
   - [Client API question recipients](#client-api-question-recipients)
 - [To 3.11.0](#to-3110)
@@ -260,6 +262,73 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
   - [Install](#install)
 - [Future 1.x releases](#future-1x-releases)
   - [FormKitBundle (admin forms)](#formkitbundle-admin-forms)
+
+## To 3.12.0
+
+No schema change and no BC break: the Jira provider is off by default, and nothing changes for ClickUp.
+
+### Jira Cloud provider (Beacon spec 195 T012)
+
+1. **Turn it on** (the connect dialog then lists *Jira* next to ClickUp; its token step is your
+   `credentialFormUrl($board, 'jira')`, like ClickUp's personal token):
+
+   ```yaml
+   nowo_task_board:
+       sync:
+           providers:
+               jira:
+                   enabled: true
+                   # attachment_hosts: ['*.atlassian.net', 'api.media.atlassian.com']   # the default; add hosts if needed
+   ```
+
+2. **Build Jira credentials** in your credential source (`credentialFor()` / `tenantCredentialFor()`) for the
+   connections of provider `jira`:
+
+   ```php
+   new ProviderCredential($apiToken, $connectionRef, [
+       CredentialScheme::OPTION       => CredentialScheme::Basic->value, // 'scheme' => 'basic'
+       CredentialScheme::OPTION_SITE  => 'https://<name>.atlassian.net',  // 'site': the origin, nothing else
+       CredentialScheme::OPTION_EMAIL => $atlassianAccountEmail,          // 'email'
+   ]);
+   ```
+
+   A site that is not `https://<name>.atlassian.net` is refused (`unsafe_url`) before any request; a missing or invalid
+   e-mail, or another scheme, is `unsupported_credential`. A trailing slash and upper case in the site are tolerated.
+   `connectionsFor(…, 'jira')` lists the user's Jira connections (`ConnectionChoice` with `kind` `CredentialScheme::Basic`
+   or the default; the picker shows the label and the last four characters only).
+3. **Container ids** stored on a linked board: a project is its numeric id (`10000`), a board is `board-<id>`; the tree's
+   folders are `w:<site name>` and `p:<project id>`. Tasks are issues by numeric id (`TaskLink.import_source` `jira`); the
+   key (`DEV-12`) is the task's custom id. The people directory's workspace is the site name (`example` for
+   `https://example.atlassian.net`).
+4. **e2e suites** replace the adapter with the stand-in (no network):
+
+   ```yaml
+   when@test:
+       nowo_task_board:
+           sync:
+               providers: { jira: { enabled: false } }
+       services:
+           app.fake_jira:
+               class: Nowo\TaskBoardBundle\Sync\Testing\InMemoryTaskProvider
+               factory: ['Nowo\TaskBoardBundle\Sync\Testing\InMemoryTaskProvider', 'jira']
+               arguments: ['jira_test_token']
+               tags: [nowo_task_board.task_provider]
+   ```
+
+   It answers id `jira` and checks the credential like the adapter (`basic`, an Atlassian Cloud `site`, an `email`).
+5. **Custom providers** whose attachment addresses need the credential may implement the new optional
+   `Sync\Provider\AttachmentUrlResolverInterface`; nothing to do otherwise.
+
+**Unconfirmed against the live API** (written from the documentation; validated with the owner's test site): the
+attachment redirect to `api.media.atlassian.com`, `search/jql` paging (`nextPageToken` / `isLast`), the time zone of JQL
+dates (the adapter widens `updated >=` by 12 hours and `worklogDate` by one day, then filters worklogs by their exact
+start), embedded worklogs (`total` above the embedded ones: the worklog endpoint is read), `users/search` short pages, and
+boards on sites without Jira Software (403 / 404: no boards). See `tests/Fixtures/Jira/README.md`.
+
+**Time entries**: worklogs are read for the linked project or board, window by window (JQL `worklogDate`, then each
+issue's worklogs); the token reads everyone's worklogs it may see (admin mode). A window with more than 2 000 issues with
+worklogs, or an issue with more than 20 000 worklogs, fails the time phase (`response_too_large`) rather than look
+complete.
 
 ## To 3.11.1
 

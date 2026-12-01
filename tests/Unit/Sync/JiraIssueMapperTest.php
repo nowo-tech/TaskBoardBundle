@@ -53,10 +53,10 @@ final class JiraIssueMapperTest extends TestCase
                 ['type' => 'x', 'inwardIssue' => ['id' => 'x']],
                 ['outwardIssue' => ['id' => '4']],
             ],
-            'attachment'           => [['id' => '5', 'content' => self::SITE . '/a', 'size' => -1, 'filename' => '', 'mimeType' => ''], 'junk', ['id' => '6']],
-            'project'              => 'junk',
-            'custom:field'         => 'ignored key',
-            'empty'                => [],
+            'attachment'   => [['id' => '5', 'content' => self::SITE . '/a', 'size' => -1, 'filename' => '', 'mimeType' => ''], 'junk', ['id' => '6']],
+            'project'      => 'junk',
+            'custom:field' => 'ignored key',
+            'empty'        => [],
         ]], self::SITE, 'example');
         self::assertNotNull($task);
         self::assertSame('Title next', $task->task->title);

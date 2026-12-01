@@ -16,7 +16,7 @@ use Nowo\TaskBoardBundle\Sync\Testing\InMemoryTaskProvider;
  */
 final class ResolvingTaskProvider extends InMemoryTaskProvider implements AttachmentUrlResolverInterface
 {
-    /** @var array<string, string|ProviderException|null> file id => download address, null or the error */
+    /** @var array<string, ProviderException|string|null> file id => download address, null or the error */
     public array $resolved = [];
 
     public function resolveAttachmentUrl(ProviderCredential $credential, RemoteAttachment $attachment): ?string

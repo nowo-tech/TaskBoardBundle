@@ -11,8 +11,9 @@ JIRA_RECORD_SITE=https://<name>.atlassian.net JIRA_RECORD_EMAIL=… JIRA_RECORD_
 
 The script reads the site, e-mail and token from the environment only, replaces the site with
 `https://example.atlassian.net`, every account id with a fake one, every name with `User <n>`, every e-mail with
-`user<n>@example.test`, drops avatars and signed addresses, and overwrites the files below. Then replace "PROVISIONAL"
-with "RECORDED <date>" here.
+`user<n>@example.test`, drops avatars and signed addresses, and writes `*_recorded*.json` next to the files below (its
+own names, so nothing is overwritten unseen). Review them, fold them into the tests, then replace "PROVISIONAL" with
+"RECORDED <date>" here.
 
 `tests/Unit/Sync/ScrubbedJiraFixturesTest.php` fails if a file holds a token-like value, an e-mail outside
 `example.test`, an avatar, a signed query string, a person name other than `User <n>` (or the fixed test labels), or a

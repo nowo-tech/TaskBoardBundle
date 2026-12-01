@@ -208,7 +208,7 @@ final readonly class JiraIssueMapper
             taskId: $this->id($row['issueId'] ?? null) ?? $issueId,
             person: $person,
             start: $start,
-            end: $start->add(new DateInterval('PT' . $spent . 'S')),
+            end: $start->add(new DateInterval('PT' . $spent . 'S')), // @igor-ignore - DateTimeImmutable
             durationSeconds: $spent,
             description: $this->description($this->renderer->plainText($row['comment'] ?? null)),
             remoteUpdatedAt: $this->date($row['updated'] ?? null),
