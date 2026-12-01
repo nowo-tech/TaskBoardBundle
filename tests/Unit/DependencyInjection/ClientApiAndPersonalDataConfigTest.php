@@ -10,7 +10,9 @@ use Nowo\TaskBoardBundle\Api\Operation\TaskApiBoardOperations;
 use Nowo\TaskBoardBundle\Bridge\UserKit\TaskBoardUserKitExportProvider;
 use Nowo\TaskBoardBundle\ClientApi\Controller\TaskClientApiController;
 use Nowo\TaskBoardBundle\ClientApi\Security\TaskClientApiListener;
+use Nowo\TaskBoardBundle\ClientApi\TaskClientDiscussion;
 use Nowo\TaskBoardBundle\ClientApi\TaskClientLive;
+use Nowo\TaskBoardBundle\ClientApi\TaskClientQuestionPeople;
 use Nowo\TaskBoardBundle\ClientApi\TaskClientReader;
 use Nowo\TaskBoardBundle\DependencyInjection\Compiler\PrivateEntityManagerPass;
 use Nowo\TaskBoardBundle\DependencyInjection\Configuration;
@@ -27,6 +29,7 @@ use Symfony\Bundle\SecurityBundle\SecurityBundle;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
 use Symfony\Component\Config\Definition\Processor;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\Reference;
 
 /**
  * Since 3.4.0: `client_api` (off by default, needs the Task API and a context policy) and `personal_data` (the
@@ -85,6 +88,18 @@ final class ClientApiAndPersonalDataConfigTest extends TestCase
         self::assertTrue($container->getDefinition(TaskClientApiListener::class)->hasTag('kernel.event_subscriber'));
         self::assertTrue($container->getDefinition(TaskClientApiController::class)->isPublic());
         self::assertSame('/api/tb/v1', $container->getDefinition(TaskBoardRouteLoader::class)->getArgument('$clientApiPrefix'));
+    }
+
+    /** Since 3.11.1: the question recipients of the client API exist with `task_questions.enabled` only. */
+    public function testTheQuestionPeopleFollowTheQuestions(): void
+    {
+        $client = ['client_api' => ['principal_resolver' => 'app.resolver', 'context_policy' => 'app.contexts']];
+        $on     = $this->load($client + $this->api() + ['task_questions' => ['enabled' => true]]);
+        self::assertTrue($on->hasDefinition(TaskClientQuestionPeople::class));
+        self::assertInstanceOf(Reference::class, $on->getDefinition(TaskClientDiscussion::class)->getArgument('$people'));
+        $off = $this->load($client + $this->api());
+        self::assertFalse($off->hasDefinition(TaskClientQuestionPeople::class));
+        self::assertNull($off->getDefinition(TaskClientReader::class)->getArgument('$questionPeople'));
     }
 
     public function testTheTokenRevokerNeedsThePrincipalResolverAndTurnsServerLogoutOn(): void

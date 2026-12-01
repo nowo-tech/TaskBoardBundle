@@ -25,6 +25,7 @@ use function array_values;
 use function count;
 use function is_string;
 use function mb_strlen;
+use function preg_replace;
 use function preg_split;
 
 /**
@@ -90,7 +91,9 @@ final class TaskConstraints
     {
         return [new NotBlank(), new Callback(static function (mixed $value, ExecutionContextInterface $context): void {
             $text = is_string($value) ? $value : '';
-            if (mb_strlen($text) > self::QUICK_ADD_MAX_LENGTH) {
+            // Since 3.11.1 (audit ZGS-I3): a line break counts once, as the textarea's `maxlength` counts it (a browser
+            // submits CRLF).
+            if (mb_strlen(preg_replace('/\R/u', "\n", $text) ?? $text) > self::QUICK_ADD_MAX_LENGTH) {
                 self::violation($context, message: 'task_board.quick_add.too_large', max: self::QUICK_ADD_MAX_LENGTH);
 
                 return;

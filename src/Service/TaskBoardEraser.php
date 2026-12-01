@@ -103,6 +103,7 @@ final readonly class TaskBoardEraser implements TaskBoardEraserInterface
      *
      * @throws AccessDeniedException when the actor may not manage the board
      * @throws InvalidEraseCursorException when `$cursor` is not the signed cursor of this board, actor and operation
+     * @throws TaskLinkedToProviderException since 3.11.1, when a resumed run's board was linked to a provider meanwhile
      */
     public function emptyBoard(TaskBoard $board, object $actor, int $batchSize = 200, ?EraseCursor $cursor = null): EraseProgress
     {
@@ -114,6 +115,7 @@ final readonly class TaskBoardEraser implements TaskBoardEraserInterface
      *
      * @throws AccessDeniedException when the actor may not manage the board
      * @throws InvalidEraseCursorException when `$cursor` is not the signed cursor of this board, actor and operation
+     * @throws TaskLinkedToProviderException since 3.11.1, when a resumed run's board was linked to a provider meanwhile
      */
     public function deleteBoard(TaskBoard $board, object $actor, int $batchSize = 200, ?EraseCursor $cursor = null): EraseProgress
     {
@@ -312,6 +314,11 @@ final readonly class TaskBoardEraser implements TaskBoardEraserInterface
         $boardId   = $board->getId();
         $actorId   = $this->idOf($actor);
         $now       = $this->clock->now()->getTimestamp();
+        // Since 3.11.1 (audit ZGS-L2): a resumed run never unlinks a board linked to a provider after the run started (the
+        // first call unlinks it on purpose, with the caller's confirmation): refused before anything is touched.
+        if ($cursor instanceof EraseCursor && $this->syncService?->isLinked($board) === true) {
+            throw TaskLinkedToProviderException::forBoard($board->getId());
+        }
         $cursor    = $cursor instanceof EraseCursor ? $this->resume($board, $actorId, $cursor, $deleteBoard, $now) : new EraseCursor(runId: bin2hex(random_bytes(16)));
         $runId     = $cursor->runId;
         $refs      = $cursor->attachmentRefs;

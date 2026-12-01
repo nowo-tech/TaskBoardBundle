@@ -202,31 +202,46 @@ final readonly class TaskClientQuestionPeople
     }
 
     /**
+     * The candidate `$entry` names, read two ways: as `user:<public id>` (the person, then the candidate that person answers
+     * for) and, for 3.10 clients, as the resolver's own id of a candidate. Since 3.11.1 (audit ZGS-L3): when both readings
+     * name a candidate and they differ, the entry is ambiguous (`422 invalid_recipient`, `reason: ambiguous`); otherwise
+     * the reading that names a candidate wins. A host whose public ids can equal the resolver's subject ids (numeric ids on
+     * both sides) should not rely on the legacy reading: clients send the `subjectId` of the recipients route.
+     *
      * @param list<TaskQuestionRecipientCandidate> $candidates
+     *
+     * @throws TaskClientApiException `422 invalid_recipient` (`reason: ambiguous`)
      */
     private function subjectFor(string $entry, array $candidates, ?string $tenant): ?string
     {
-        $apiId = str_starts_with($entry, self::PREFIX) ? substr($entry, strlen(self::PREFIX)) : '';
-        $user  = $apiId === '' ? null : $this->users->find($apiId);
+        $byPublicId = null;
+        $apiId      = str_starts_with($entry, self::PREFIX) ? substr($entry, strlen(self::PREFIX)) : '';
+        $user       = $apiId === '' ? null : $this->users->find($apiId);
         // REQ-SEC-006: exactly this person (a folding collation may answer a look-alike).
         if ($user !== null && $this->apiId($user) === $apiId) {
             $answersFor = $this->questions->subjectIdsOf($user, $tenant);
             foreach ($candidates as $candidate) {
                 if (!$candidate->external && in_array($candidate->id, $answersFor, true)) {
-                    return $candidate->id;
+                    $byPublicId = $candidate->id;
+
+                    break;
                 }
             }
-
-            return null;
         }
         // 3.10 clients (no BC break): the resolver's own id of a candidate, exactly as it is.
+        $byResolverId = null;
         foreach ($candidates as $candidate) {
             if ($candidate->id === $entry) {
-                return $candidate->id;
+                $byResolverId = $candidate->id;
+
+                break;
             }
         }
+        if ($byPublicId !== null && $byResolverId !== null && $byPublicId !== $byResolverId) {
+            throw new TaskClientApiException(self::INVALID_RECIPIENT, Response::HTTP_UNPROCESSABLE_ENTITY, ['field' => 'recipients', 'reason' => 'ambiguous']);
+        }
 
-        return null;
+        return $byPublicId ?? $byResolverId;
     }
 
     /**

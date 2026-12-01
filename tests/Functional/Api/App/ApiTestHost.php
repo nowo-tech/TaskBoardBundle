@@ -38,6 +38,7 @@ use Symfony\Component\HttpFoundation\Request;
 
 use function array_map;
 use function count;
+use function ctype_digit;
 use function file_get_contents;
 use function in_array;
 
@@ -82,6 +83,9 @@ final class ApiTestHost implements TaskApiKindRateLimiterInterface, TaskApiMembe
 
     /** @var list<string> people the host does not know */
     public static array $unknownEmails = [];
+
+    /** Since 3.11.1 (audit ZGS-L3): public ids that are plain numbers (internal id + offset), so they overlap internal ids. */
+    public static ?int $numericApiIdOffset = null;
 
     /** @var list<TaskApiTimeQuery> */
     public static array $timeQueries = [];
@@ -128,6 +132,7 @@ final class ApiTestHost implements TaskApiKindRateLimiterInterface, TaskApiMembe
         self::$profilesEmpty      = false;
         self::$timeQueries        = [];
         self::$unknownEmails      = [];
+        self::$numericApiIdOffset = null;
         self::$logged             = [];
         self::$stored             = [];
         self::$refuseUploads      = false;
@@ -259,11 +264,19 @@ final class ApiTestHost implements TaskApiKindRateLimiterInterface, TaskApiMembe
             throw TaskApiRefusal::notFound();
         }
 
+        if ($user instanceof AppUser && self::$numericApiIdOffset !== null) {
+            return (string) ((int) $user->getId() + self::$numericApiIdOffset);
+        }
+
         return $user instanceof AppUser ? 'uuid-' . $user->getId() : 'unknown';
     }
 
     public function find(string $apiId): ?object
     {
+        if (self::$numericApiIdOffset !== null) {
+            return ctype_digit($apiId) ? $this->entityManager->find(AppUser::class, (int) $apiId - self::$numericApiIdOffset) : null;
+        }
+
         return str_starts_with($apiId, 'uuid-') ? $this->entityManager->find(AppUser::class, (int) substr($apiId, 5)) : null;
     }
 

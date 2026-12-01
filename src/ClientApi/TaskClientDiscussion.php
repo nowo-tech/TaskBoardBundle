@@ -106,7 +106,12 @@ final readonly class TaskClientDiscussion
         TaskClientInput::only($body, array_keys(self::ASK_FIELDS));
         $task = $this->reader->taskOf($call, $taskId);
         // Since 3.11.1: `user:<public id>` recipients in the resolver's ids (`422 invalid_recipient` before anything is stored).
-        $body     = $this->people?->canonical($call, $task, $body) ?? $body;
+        // Audit ZGS-L1: the right to ask first (`403 forbidden`), so a caller who may not ask learns nothing about who is a
+        // candidate. An archived task skips both: the question rules answer `409 task_closed`, as before.
+        if (!$task->isArchived() && $this->people instanceof TaskClientQuestionPeople) {
+            $this->people->requireAsk($call, $task);
+            $body = $this->people->canonical($call, $task, $body);
+        }
         $question = $this->questionCall(fn (): TaskQuestion => $questions->ask($call->principal, $task->getId(), $this->input($body, self::ASK_FIELDS)), self::ASK_FIELDS);
 
         return [['question' => $this->reader->questionRow($call, $question)], $task];

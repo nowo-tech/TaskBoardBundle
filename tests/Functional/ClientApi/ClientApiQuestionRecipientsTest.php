@@ -5,10 +5,13 @@ declare(strict_types=1);
 namespace Nowo\TaskBoardBundle\Tests\Functional\ClientApi;
 
 use Nowo\TaskBoardBundle\Entity\Task;
+use Nowo\TaskBoardBundle\Event\TaskAccessCheckEvent;
+use Nowo\TaskBoardBundle\Event\TaskBoardEvents;
 use Nowo\TaskBoardBundle\Question\Entity\TaskQuestion;
 use Nowo\TaskBoardBundle\Question\TaskQuestionManager;
 use Nowo\TaskBoardBundle\Tests\Functional\Api\App\ApiTestHost;
 use Nowo\TaskBoardBundle\Tests\Functional\App\Entity\AppUser;
+use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 
 use function array_column;
 use function array_key_exists;
@@ -127,6 +130,45 @@ final class ClientApiQuestionRecipientsTest extends ClientApiTestCase
         $this->call('POST', $this->path(), ['text' => 'Which?', 'recipients' => ['user:' . $this->bob->getId()]], ['HTTP_IDEMPOTENCY_KEY' => 'legacy']);
         self::assertResponseStatusCodeSame(201, (string) $this->client->getResponse()->getContent());
         self::assertSame(['user:uuid-' . $this->bob->getId()], array_column($this->json()['question']['recipients'], 'id'));
+    }
+
+    /** Audit ZGS-L1: a caller who may not ask gets 403 before any recipient is read, candidate or not; nothing stored. */
+    public function testACallerWhoMayNotAskIsRefusedBeforeTheRecipients(): void
+    {
+        $dispatcher = self::getContainer()->get('event_dispatcher');
+        self::assertInstanceOf(EventDispatcherInterface::class, $dispatcher);
+        $dispatcher->addListener(TaskBoardEvents::TASK_ACCESS_CHECK, static function (TaskAccessCheckEvent $event): void {
+            if ($event->getAction() === TaskAccessCheckEvent::ACTION_ASK_QUESTION) {
+                $event->deny();
+            }
+        });
+        $before = count($this->em->getRepository(TaskQuestion::class)->findAll());
+        foreach (['user:uuid-' . $this->bob->getId(), 'user:uuid-999999'] as $index => $recipient) {
+            $this->call('POST', $this->path(), ['text' => 'Which?', 'recipients' => [$recipient]], ['HTTP_IDEMPOTENCY_KEY' => 'denied-' . $index]);
+            $this->assertError(403, 'forbidden');
+        }
+        $this->call('GET', $this->path('/recipients'));
+        $this->assertError(403, 'forbidden');
+        self::assertCount($before, $this->em->getRepository(TaskQuestion::class)->findAll());
+    }
+
+    /**
+     * Audit ZGS-L3: a host whose public ids are numbers that overlap internal ids. An entry whose two readings (public id,
+     * resolver id) name different candidates is ambiguous (422); one that only one reading makes a candidate is that one.
+     */
+    public function testAnAmbiguousRecipientIsRefused(): void
+    {
+        ApiTestHost::$numericApiIdOffset = (int) $this->carol->getId() - (int) $this->bob->getId();
+        // `user:<carol's internal id>` is also bob's public id.
+        $this->call('POST', $this->path(), ['text' => 'Which?', 'recipients' => ['user:' . $this->carol->getId()]], ['HTTP_IDEMPOTENCY_KEY' => 'ambiguous']);
+        $this->assertError(422, 'invalid_recipient');
+        self::assertSame(['recipients', 'ambiguous'], [$this->json()['field'], $this->json()['reason']]);
+
+        // Carol's public id names no candidate by the resolver's ids: carol.
+        $carol = (string) ((int) $this->carol->getId() + ApiTestHost::$numericApiIdOffset);
+        $this->call('POST', $this->path(), ['text' => 'Which?', 'recipients' => ['user:' . $carol]], ['HTTP_IDEMPOTENCY_KEY' => 'public']);
+        self::assertResponseStatusCodeSame(201, (string) $this->client->getResponse()->getContent());
+        self::assertSame(['user:' . $carol], array_column($this->json()['question']['recipients'], 'id'));
     }
 
     private function path(string $suffix = ''): string

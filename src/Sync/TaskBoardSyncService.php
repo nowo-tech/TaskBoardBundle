@@ -211,6 +211,12 @@ final readonly class TaskBoardSyncService
     }
 
     /** Removes the link and its sync state; the tasks, their import links and the stored files stay. */
+    /** Since 3.11.1 (audit ZGS-L2): whether the board follows a provider now. */
+    public function isLinked(TaskBoard $board): bool
+    {
+        return $this->store->findConnection($board) instanceof TaskBoardConnection;
+    }
+
     public function unlink(TaskBoard $board, object $actor): void
     {
         $board      = $this->own($board);
@@ -659,11 +665,11 @@ final readonly class TaskBoardSyncService
             if (!$task instanceof Task) {
                 continue;
             }
-            $events = $this->taskEvents ?? $this->eventDispatcher;
+            $taskEvents = $this->taskEvents ?? $this->eventDispatcher;
             if ($kind === 'archived') {
-                $events?->dispatch(new TaskRemoteArchivedEvent($task, $ctx->provider->id(), $externalId, $ctx->runId), TaskBoardEvents::TASK_REMOTE_ARCHIVED);
+                $taskEvents?->dispatch(new TaskRemoteArchivedEvent($task, $ctx->provider->id(), $externalId, $ctx->runId), TaskBoardEvents::TASK_REMOTE_ARCHIVED);
             } else {
-                $events?->dispatch(new TaskRemoteRestoredEvent($task, $ctx->provider->id(), $externalId, $ctx->runId), TaskBoardEvents::TASK_REMOTE_RESTORED);
+                $taskEvents?->dispatch(new TaskRemoteRestoredEvent($task, $ctx->provider->id(), $externalId, $ctx->runId), TaskBoardEvents::TASK_REMOTE_RESTORED);
             }
         }
     }

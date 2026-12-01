@@ -16,6 +16,7 @@ use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use function array_map;
 use function implode;
 use function str_repeat;
+use function strlen;
 use function usort;
 
 /**
@@ -201,6 +202,19 @@ final class QuickAddAndParentTest extends FunctionalTestCase
         self::assertCount(0, $this->tasksOf($board));
         $this->client->followRedirect();
         self::assertStringContainsString('The quick add holds at most 12800 characters.', (string) $this->client->getResponse()->getContent());
+    }
+
+    /** Since 3.11.1 (audit ZGS-I3): a CRLF line break counts once, as the textarea's `maxlength` counts it. */
+    public function testAQuickAddCountsACrlfOnce(): void
+    {
+        $board = $this->board();
+        $this->login($this->owner);
+        $text = 'One' . str_repeat("\r\n", TaskConstraints::QUICK_ADD_MAX_LENGTH / 2) . 'Two';
+        self::assertGreaterThan(TaskConstraints::QUICK_ADD_MAX_LENGTH, strlen($text));
+
+        $this->client->request('POST', self::BASE . '/board/' . $board->getId() . '/create?inline=1', ['task_form' => ['title' => $text, 'columnId' => $this->column($board, 0)->getId(), '_token' => PredictableCsrfTokenManager::value('task_form')]]);
+        self::assertResponseRedirects();
+        self::assertCount(2, $this->tasksOf($board));
     }
 
     private function listen(callable $listener): void

@@ -258,8 +258,16 @@ Accepted. None of them leaks data or bypasses a permission.
   continuation still runs) take turns — each batch of tasks, and the columns with the board, are read and deleted in one
   transaction holding the board row's write lock (rolled back to the entry level on failure, the original exception
   rethrown) — so no task is erased or announced twice, and the run that finds the board gone ends without a second
-  `BOARD_DELETED`. Since 3.11.1 (audit ZGN-L4) each slice after the response reads the provider link again and stops
-  (warning logged) when the board was linked meanwhile. The continuation keeps the worker (or PHP-FPM process) busy for
+  `BOARD_DELETED`. Lock order (audit ZGS-I2): a batch locks the board row first, then deletes its leaf tasks; a write
+  that locks a task row and then the board row in the other order can deadlock with it — the database picks a victim,
+  the eraser's transaction is rolled back to its entry level and the exception rethrown; call again with the last
+  cursor (the batch either committed whole or not at all). With interleaved runs (audit ZGS-I4) each run's
+  `BoardErasedEvent::$tasksDeleted` counts only the tasks **that run** deleted, so the one `BOARD_DELETED` may report
+  fewer tasks than the board had; the TASK_ERASED events, one per task, are the exact list. Since 3.11.1 (audit ZGN-L4)
+  each slice after the response reads the provider link again and stops (warning logged) when the board was linked
+  meanwhile, and (audit ZGS-L2) any resumed eraser call — the host's `board.delete_continuation`, a Messenger handler —
+  whose board was linked since the run started throws `TaskLinkedToProviderException::forBoard()` before touching
+  anything: only the first call, the one the user confirmed, unlinks. The continuation keeps the worker (or PHP-FPM process) busy for
   up to 15 eraser time budgets after the response, a mod_php client may wait for it and a fatal error there is not in
   the request's log; it runs with no current request, so a host access listener that reads the request sees none
   (audits ZGN-I2, ZGN-I3; Beacon's checks do not read it). Big boards are better finished by a Messenger handler through

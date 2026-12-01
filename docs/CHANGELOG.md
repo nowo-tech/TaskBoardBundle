@@ -193,6 +193,18 @@ Target 3.11.1 (patch: audit ZGN follow-ups; Beacon Desktop client-API question r
   tasks, and the columns with the board, are read and deleted in one transaction holding the board row's write lock
   (rolled back to the entry level on failure, original exception rethrown). No task is erased or announced twice, and a
   run that finds the board gone ends without a second `BOARD_DELETED`.
+- Audit ZGS (folded in before the tag):
+  - **L1** `POST tasks/{id}/questions`: a caller who may not ask is `403 forbidden` before any recipient is read (the
+    `422` no longer tells a non-asker who is a candidate); an archived task still answers `409 task_closed`.
+  - **L2** a resumed `TaskBoardEraser::emptyBoard()` / `deleteBoard()` call (with a cursor: the host's
+    `board.delete_continuation`, a Messenger handler) whose board was linked to a provider since the run started throws
+    `TaskLinkedToProviderException::forBoard()` before touching anything, instead of unlinking it
+    (`TaskBoardSyncService::isLinked()`).
+  - **L3** a recipient whose public-id and resolver-id readings name different candidates is `422 invalid_recipient`
+    (`reason: ambiguous`); otherwise the reading that names a candidate wins.
+  - **I3** the quick add's length counts a CRLF line break once (as the textarea's `maxlength`).
+  - **I7** `TaskBoardSyncService`: the dispatcher of the remote archive / restore events no longer reuses `$events`.
+  - **I2, I4, I5** documented (CONCURRENCY lock order and per-run counts; CLIENT-API people without profile).
 
 ### Documentation
 

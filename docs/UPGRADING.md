@@ -278,7 +278,10 @@ No configuration change and no new host port.
 - **Hosts**: the translation uses `Api\Hook\TaskApiUsersInterface::find()` / `apiId()` (already wired for the client
   API) and the question recipient resolver's `subjectIdsOf()`; nothing to add.
 - **Delete board**: each eraser batch now holds the board row's write lock in its own transaction (audit ZGN-I8); a host
-  that wraps `TaskBoardEraser` calls in its own transaction keeps it (the batches become savepoints).
+  that wraps `TaskBoardEraser` calls in its own transaction keeps it (the batches become savepoints). A **resumed** call
+  (with a cursor, e.g. a Messenger handler behind `board.delete_continuation`) on a board linked to a provider since the
+  run started now throws `TaskLinkedToProviderException` (audit ZGS-L2): log it and stop; the user unlinks the board and
+  deletes it again.
 
 ## To 3.11.0
 
