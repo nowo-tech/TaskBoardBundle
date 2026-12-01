@@ -146,6 +146,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Audit ZFT-v2-L1 (Low): an imported entry whose "Updated" import was handled before its "Created" import (one
+  entry's import events out of order) no longer ends undercounted. `TaskTimeTrackTotals::follow()` applies an
+  authoritative "before" (`beforeIsKnown`, the import's previous task and duration) only to an entry TimeTrack wrote
+  before the ledger's epoch; an entry written after it starts from nothing, so the totals end at what TimeTrack holds
+  (900, not 900 - 600 = 300). Since the read port's `gone()` (3.9.1) an ownerless entry's row is never pruned, so a
+  person mapped later and re-imported is still counted once. 3.9.0 and 3.9.1 behaved the same way. Regression test:
+  probe V6.
+- Audit ZFT-v3-L2 (Low): the same rule now applies to an entry TimeTrack's read port hides (ownerless, anonymised).
+  The import listener passes the event entity's creation time (`follow(..., createdAt: ...)`, a new optional argument),
+  and an unknown hidden entry written at or after the epoch starts from nothing. V6 on an ownerless entry now ends at
+  900 too.
+- Audit ZFT-v3-L1 (Low): `recompute()` (`nowo:task-board:time-track:recompute-totals`) writes the epoch one second after
+  now. TimeTrack stores `created_at` in whole seconds and the rule is strict (`created_at < epoch`), so an entry written
+  in the recompute's own second, already counted by the sums, is no longer taken as not yet counted. Its next import
+  used to count it twice (1200 instead of 600, probe P3b).
+- Audit ZFT-v-I4: the reconcile path is now also tested through TimeTrack's real Doctrine store
+  (`TimeEntryQueryInterface::find()` and the store's `findById()` on TimeTrack's own entity manager over the same
+  connection) — creation, correction, void and unvoid, a removal next to an ownerless entry, an entry written before
+  the epoch (`created_at` read back from TimeTrack's column) and the out-of-order cases — on every database.
+
 ## [3.9.1] - 2026-12-01
 
 ### Fixed

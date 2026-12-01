@@ -208,8 +208,18 @@ Accepted. None of them leaks data or bypasses a permission.
 - **TimeTrack removals carry sums, not entries (3.9).** `TIME_ENTRIES_REMOVED` subtracts per-task sums without the
   ledger: right only because imported entries are read-only in TimeTrack (never voided or corrected). Since 3.9.1 the
   ledger rows of those tasks whose entry TimeTrack's store confirms is gone are pruned after it. An entry the read port
-  only hides (ownerless, anonymised) keeps its row (audit ZFT-v-L1), and an import's "before" is authoritative for an
-  entry without a row, so a person mapped later and re-imported is never counted twice.
+  only hides (ownerless, anonymised) keeps its row (audit ZFT-v-L1), so a person mapped later and re-imported is
+  never counted twice. An import's "before" is authoritative for an entry without a row only when TimeTrack wrote the
+  entry before the ledger's epoch; since 3.9.2 an entry written after it starts from nothing, so its "Updated" import
+  handled before its "Created" import still ends at what TimeTrack holds (audit ZFT-v2-L1). Since 3.9.2 this also
+  holds for an entry the port hides: the import's entity gives its creation time (audit ZFT-v3-L2).
+- **No ledger row for a counted entry written after the epoch (3.9.2).** Such an entry is taken as not yet counted, so
+  its next import counts it again. Three paths lead there, and each is closed or documented:
+  - the recompute's own second: closed, since the epoch is one second after now (audit ZFT-v3-L1);
+  - a TaskBoard <= 3.8 worker still running after the upgrade: UPGRADING requires draining those workers first;
+  - a host SQL filter on TimeTrack's entity (a Doctrine filter on the store's manager) that makes `findById()` miss an
+    existing entry: `gone()` then wrongly reports it gone, and a removal prunes its row. No such filter is known; a host
+    that adds one must exclude TimeTrack's entry class.
 - **Unknown entries around the epoch (3.9.1).** An entry with no ledger row whose creation event is still to come is
   told from one counted by TaskBoard <= 3.8 by TimeTrack's `created_at` against the ledger's epoch, written on first
   use. A void handled before the creation event of an entry written just before that first use is taken as counted
@@ -370,4 +380,9 @@ and rethrows. The erasure path (`forget()`, inside `detachUser()`) keeps its cal
   `TimeTrackTotalsFollowTest` (replays, late events, entries counted before 3.9, clamp) on every database. Since 3.9.1:
   `TimeRaceTest::testAVoidAndAnUnvoidHandledAtOnceLeaveTheEntryCounted`, `testAVoidAndItsTimerStopHandledAtOnceCountNothing`,
   `testACorrectionAndAVoidHandledAtOnceEndAtTimeTracksState` (two processes) and `TimeTrackTotalsReconcileTest` (the
-  audit's out-of-order probes, replays, epoch, prune, recompute) on every database.
+  audit's out-of-order probes, replays, epoch, prune, recompute) on every database. Since 3.9.2:
+  `TimeTrackTotalsReconcileTest::testAnUpdatedImportHandledBeforeItsCreatedImportCountsTimeTracksState` (probe V6),
+  `testAnUpdatedImportOfAHiddenEntryFollowsTheEpochRule` (V6 ownerless), `testAnEntryWrittenInTheRecomputesSecondIsNotCountedTwice`
+  (probe P3b) and
+  `TimeTrackRealStoreReconcileTest` (create, correct, void / unvoid, gone next to ownerless, epoch and out-of-order cases
+  read through TimeTrack's real Doctrine read port and store, audit ZFT-v-I4) on every database.

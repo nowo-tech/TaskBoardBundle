@@ -429,7 +429,10 @@ Since 3.9.1 (audits ZFT-L1 / ZFT-L2) the event only names the entry: under the l
 through TimeTrack's public read port (`TimeEntryQueryInterface::find()`) and the totals move from what the ledger says it
 counts to what it counts in TimeTrack now. Events handled out of order — a void and an unvoid of the same second, a void
 before the entry's `TIMER_STOP`, a correction racing a void, a replay — end at TimeTrack's state. An entry the port does
-not return (ownerless, anonymised) keeps the rule above, and an import's own "before" is authoritative.
+not return (ownerless, anonymised) keeps the rule above, and an import's own "before" is authoritative for an entry
+TimeTrack wrote before the ledger's epoch (since 3.9.2 never for a later one, so an "Updated" import handled before its
+"Created" import still ends at TimeTrack's state; for an entry the port hides, the import's entity gives the creation
+time).
 `TIME_ENTRIES_REMOVED` also prunes the ledger rows of entries TimeTrack's store confirms are gone.
 
 **TaskBoard owns these totals from 3.9.0 on.** A host must not move them itself for TimeTrack's changes, or they move
