@@ -6,6 +6,7 @@ namespace Nowo\TaskBoardBundle\DependencyInjection;
 
 use LogicException;
 use Nowo\AuditKitBundle\Timeline\TimelineSourceInterface;
+use Nowo\CorrelationContract\CorrelationIdProviderInterface;
 use Nowo\OutboundUrlGuardBundle\Guard\OutboundUrlGuard;
 use Nowo\SearchKitBundle\Provider\Entity\EntitySearchDefinition;
 use Nowo\TaskBoardBundle\Api\Controller\TaskApiQuestionController;
@@ -28,6 +29,7 @@ use Nowo\TaskBoardBundle\Api\Hook\TaskApiRateLimiterInterface;
 use Nowo\TaskBoardBundle\Api\Hook\TaskApiUsersInterface;
 use Nowo\TaskBoardBundle\Api\Hook\TaskApiWorkspaceInterface;
 use Nowo\TaskBoardBundle\Api\Idempotency\DoctrineTaskApiIdempotencyStore;
+use Nowo\TaskBoardBundle\Api\Operation\TaskApiBoardOperations;
 use Nowo\TaskBoardBundle\Api\Operation\TaskApiQuestionOperations;
 use Nowo\TaskBoardBundle\Api\Operation\TaskApiTemplateOperations;
 use Nowo\TaskBoardBundle\Api\Operation\TaskApiTransaction;
@@ -59,7 +61,9 @@ use Nowo\TaskBoardBundle\ClientApi\Controller\TaskClientApiController;
 use Nowo\TaskBoardBundle\ClientApi\Security\TaskClientApiListener;
 use Nowo\TaskBoardBundle\ClientApi\Security\TaskClientAuthenticator;
 use Nowo\TaskBoardBundle\ClientApi\TaskClientCursor;
+use Nowo\TaskBoardBundle\ClientApi\TaskClientDiscussion;
 use Nowo\TaskBoardBundle\ClientApi\TaskClientIdempotency;
+use Nowo\TaskBoardBundle\ClientApi\TaskClientLive;
 use Nowo\TaskBoardBundle\ClientApi\TaskClientQueries;
 use Nowo\TaskBoardBundle\ClientApi\TaskClientReader;
 use Nowo\TaskBoardBundle\ClientApi\TaskClientSerializer;
@@ -129,6 +133,8 @@ use Nowo\TaskBoardBundle\Question\TaskQuestionManager;
 use Nowo\TaskBoardBundle\Question\TaskQuestionQuery;
 use Nowo\TaskBoardBundle\Question\TaskQuestionRecipientResolverInterface;
 use Nowo\TaskBoardBundle\Question\TaskQuestionView;
+use Nowo\TaskBoardBundle\Realtime\TaskBoardChangeCollector;
+use Nowo\TaskBoardBundle\Realtime\TaskBoardChangePublisherInterface;
 use Nowo\TaskBoardBundle\Recurrence\TaskRecurrenceBoardListener;
 use Nowo\TaskBoardBundle\Recurrence\TaskRecurrenceManager;
 use Nowo\TaskBoardBundle\Recurrence\TaskRecurrenceView;
@@ -487,6 +493,7 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
         $this->registerHostHooks($container, $config);
         $this->registerApi($container, $loader, $config, $emName);
         $this->registerClientApi($container, $config, $emName);
+        $this->registerChangePublisher($container, $config);
         $this->registerPersonalData($container, $config, $emName);
         $this->registerPrivateEntityManager($container, $config['database']['private_entity_manager'], $emName);
         $this->registerHostCommitEvents($container, (bool) $config['events']['after_host_commit']);
@@ -611,6 +618,8 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
                 ->setArgument('$entityManager', new Reference(sprintf('doctrine.orm.%s_entity_manager', $emName))));
             $container->setAlias(TaskApiIdempotencyStoreInterface::class, DoctrineTaskApiIdempotencyStore::class);
         }
+        // Since 3.10.0 (Beacon 2026-12-01): api / mcp may raise a humans only gate, never lower it.
+        $container->getDefinition(TaskApiBoardOperations::class)->setArgument('$machineMayTightenHumansOnly', (bool) $api['machine_may_tighten_humans_only']);
         $container->getDefinition(TaskBoardRouteLoader::class)->setArgument('$apiPrefix', $api['prefix']);
         $container->getDefinition(TaskApiQueryRepository::class)->setArgument('$entityManager', new Reference(sprintf('doctrine.orm.%s_entity_manager', $emName)));
         $container->getDefinition(ManualTaskApiTimeEntries::class)->setArgument('$entityManager', new Reference(sprintf('doctrine.orm.%s_entity_manager', $emName)));
@@ -623,6 +632,25 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
                 ->setArgument('$commits', new Reference(TaskApiCommitWatermark::class))
                 ->addTag(ConflictResponseFormatterInterface::TAG));
         }
+    }
+
+    /**
+     * Since 3.10.0 (Beacon spec 267 FR-010): `change_publisher` — the collector of committed task changes, only when the
+     * host names a publisher.
+     *
+     * @param array<string, mixed> $config
+     */
+    private function registerChangePublisher(ContainerBuilder $container, array $config): void
+    {
+        if (!is_string($config['change_publisher']) || $config['change_publisher'] === '') {
+            return;
+        }
+        $container->setAlias(TaskBoardChangePublisherInterface::class, $config['change_publisher']);
+        $container->setDefinition(TaskBoardChangeCollector::class, (new Definition(TaskBoardChangeCollector::class))
+            ->setArgument('$publisher', new Reference(TaskBoardChangePublisherInterface::class))
+            ->setArgument('$logger', new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE))
+            ->addTag('kernel.event_subscriber')
+            ->addTag('kernel.reset', ['method' => 'reset']));
     }
 
     /**
@@ -639,6 +667,9 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
         if (!is_string($client['principal_resolver']) || $client['principal_resolver'] === '') {
             if ($revoker !== null) {
                 throw new LogicException('nowo_task_board.client_api.token_revoker needs client_api.principal_resolver (the client API is off without it).');
+            }
+            if (is_string($client['realtime']) && $client['realtime'] !== '') {
+                throw new LogicException('nowo_task_board.client_api.realtime needs client_api.principal_resolver (the client API is off without it).');
             }
 
             return;
@@ -672,6 +703,8 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
             ->setArgument('$events', new Reference('event_dispatcher', ContainerInterface::NULL_ON_INVALID_REFERENCE))
             ->setArgument('$logger', new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE))
             ->setArgument('$conflictPolicy', new Reference('nowo_transaction_doctrine.conflict_response_policy', ContainerInterface::NULL_ON_INVALID_REFERENCE))
+            // Since 3.10.0: the request_id of every error answer (the host's correlation id).
+            ->setArgument('$correlation', new Reference(CorrelationIdProviderInterface::class, ContainerInterface::NULL_ON_INVALID_REFERENCE))
             ->addTag('kernel.event_subscriber'));
         $container->setDefinition(TaskClientQueries::class, (new Definition(TaskClientQueries::class))
             ->setArgument('$entityManager', $manager)
@@ -707,6 +740,16 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
         $container->setDefinition(TaskClientIdempotency::class, (new Definition(TaskClientIdempotency::class))
             ->setAutowired(true)
             ->setArgument('$logger', new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE)));
+        // Since 3.10.0 (Beacon Desktop BD-4): realtime, signed file URLs, comments and questions.
+        $container->setDefinition(TaskClientLive::class, (new Definition(TaskClientLive::class))
+            ->setAutowired(true)
+            ->setArgument('$realtime', $optional($client['realtime']))
+            ->setArgument('$files', $optional($client['file_resolver']))
+            ->setArgument('$logger', new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE)));
+        $container->setDefinition(TaskClientDiscussion::class, (new Definition(TaskClientDiscussion::class))
+            ->setAutowired(true)
+            ->setArgument('$questions', $config['task_questions']['enabled'] ? new Reference(TaskApiQuestionOperations::class) : null)
+            ->setArgument('$questionManager', $config['task_questions']['enabled'] ? new Reference(TaskQuestionManager::class) : null));
         $container->setDefinition(TaskClientApiController::class, (new Definition(TaskClientApiController::class))
             ->setAutowired(true)
             ->setPublic(true)
@@ -714,6 +757,8 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
             // Since 3.7.0 (Beacon Desktop BDA13-L2): POST logout.
             ->setArgument('$revoker', $revoker === null ? null : new Reference($revoker))
             ->setArgument('$events', new Reference('event_dispatcher', ContainerInterface::NULL_ON_INVALID_REFERENCE))
+            ->setArgument('$live', new Reference(TaskClientLive::class))
+            ->setArgument('$discussion', new Reference(TaskClientDiscussion::class))
             ->addTag('controller.service_arguments'));
         $container->getDefinition(TaskBoardRouteLoader::class)->setArgument('$clientApiPrefix', $v1);
     }

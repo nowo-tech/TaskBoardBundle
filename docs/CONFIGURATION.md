@@ -199,13 +199,28 @@ nowo_task_board:
         reference_resolver: null       # tokens/1 references (null: every reference visible: false)
         link_visibility: null          # Link\TaskObjectLinkVisibilityInterface (null: host-object links visible: false)
         file_resolver: null            # tokens/1 images (null: every image visible: false)
-        source_link: null              # POST tasks with source (null: 400 invalid_field)
+        source_link: null              # POST tasks with source (null: 400 invalid_field; refused: 403 source_forbidden)
+        realtime: null                 # 3.10.0: ClientApi\Contract\TaskClientRealtimeInterface, GET realtime (null: 404)
+        token_revoker: null            # 3.7.0: POST logout revokes the token
         file_scheme: null              # the scheme of host files in Markdown images, e.g. beacon-file
         prefix: /api/task-board        # the routes live under <prefix>/v1
         context_header: X-Beacon-Context
 ```
 
 The parameter `nowo_task_board.client_api.v1_path_prefix` holds `<prefix>/v1` for the firewall pattern.
+
+Since 3.10.0, two more keys (Beacon Desktop BD-4; settings of wiring, not runtime values: they name services, so they
+stay in the bundle configuration and are not REQ-RUNTIME-004 runtime settings):
+
+```yaml
+nowo_task_board:
+    change_publisher: null             # Realtime\TaskBoardChangePublisherInterface: committed changes, ids only (null: off)
+    api:
+        machine_may_tighten_humans_only: true   # api / mcp may raise a humans only gate, never lower it (false: 3.9 rule)
+```
+
+`api.machine_may_tighten_humans_only` is a security control: it stays in the configuration (env-only class of
+REQ-RUNTIME-004), never a database setting.
 
 ## Personal-data export (since 3.4)
 

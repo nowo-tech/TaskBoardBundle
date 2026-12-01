@@ -16,6 +16,11 @@ final class HostClientRouteController
 {
     public function __invoke(Request $request): JsonResponse
     {
+        // Since 3.10.0: a host error answer that names its own request id keeps it.
+        if ($request->query->has('fail')) {
+            return new JsonResponse(['ok' => false, 'error' => 'host_refused', 'request_id' => 'host-id'], 409);
+        }
+
         return new JsonResponse(['ok' => true, 'route' => $request->attributes->get('_route'), 'checked' => $request->attributes->get(TaskClientCall::ATTRIBUTE) instanceof TaskClientCall]);
     }
 }

@@ -56,7 +56,7 @@ final class ClientApiReadTest extends ClientApiTestCase
         self::assertSame(['task-board:read', 'task-board:write'], $me['scopes']);
         self::assertSame([['key' => 'personal', 'label' => 'Personal'], ['key' => 'org:acme', 'label' => 'Org org:acme']], $me['contexts']);
         self::assertSame(['key' => 'personal', 'label' => 'Personal'], $me['context']);
-        self::assertFalse($me['features']['realtime']);
+        self::assertSame([true, true], [$me['features']['realtime'], $me['features']['files']]);
         self::assertSame(['low', 'normal', 'high', 'urgent'], $me['enums']['priorities']);
     }
 

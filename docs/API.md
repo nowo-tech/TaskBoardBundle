@@ -46,7 +46,7 @@ The bundle stores no tokens. `api.hooks.authenticator` is required with `enabled
 | `api.hooks.*` | Interface in `Nowo\TaskBoardBundle\Api\Hook` | Without it |
 |---|---|---|
 | `authenticator` | `TaskApiRequestAuthenticatorInterface` | The container does not build |
-| `rate_limiter` | `TaskApiRateLimiterInterface` | Every request 429 |
+| `rate_limiter` | `TaskApiRateLimiterInterface` (since 3.10.0 optionally also `TaskApiKindRateLimiterInterface`: per-kind budgets `write`, `create`, `comment`, see [CLIENT-API](CLIENT-API.md#budgets)) | Every request 429 |
 | `plan_gate` | `TaskApiPlanGateInterface` | 403 `PLAN_001` |
 | `workspace` | `TaskApiWorkspaceInterface` | No teams or spaces, every board 404 |
 | `users` | `TaskApiUsersInterface` | Nobody is known |
@@ -198,6 +198,11 @@ value on `PUT …/status/{status_id}`, `humans_only: true` on `POST …/status`,
 humans-only (it would become the completion column), `DELETE` of a humans-only status, or `PUT …/status/order` that
 moves a humans-only last status away from the end answer 403 `{"err": "Only people can move tasks into this status",
 "ECODE": "STATUS_HUMANS_ONLY"}` and change nothing. Sending a status's current `humans_only` value is accepted.
+Since 3.10.0 (Beacon request 2026-12-01) such a principal may **raise** a gate unless `api.machine_may_tighten_humans_only`
+is false: `humans_only: true` on `POST …/status` (also as the new last status, which then takes the completion behind
+its own gate), and false to true on `PUT …/status/{status_id}`; the `API_WRITE` event then names `humans_only` in
+`changedFields`. Lowering a gate (true to false, `DELETE`, a reorder or retype that moves the completion away from a
+flagged status, a new plain status after a flagged last one) is refused as above.
 
 ## Management endpoints (Full)
 

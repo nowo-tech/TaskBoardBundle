@@ -6,14 +6,18 @@ namespace Nowo\TaskBoardBundle\Tests\Unit\DependencyInjection;
 
 use App\Entity\User;
 use LogicException;
+use Nowo\TaskBoardBundle\Api\Operation\TaskApiBoardOperations;
 use Nowo\TaskBoardBundle\Bridge\UserKit\TaskBoardUserKitExportProvider;
 use Nowo\TaskBoardBundle\ClientApi\Controller\TaskClientApiController;
 use Nowo\TaskBoardBundle\ClientApi\Security\TaskClientApiListener;
+use Nowo\TaskBoardBundle\ClientApi\TaskClientLive;
 use Nowo\TaskBoardBundle\ClientApi\TaskClientReader;
 use Nowo\TaskBoardBundle\DependencyInjection\Configuration;
 use Nowo\TaskBoardBundle\DependencyInjection\TaskBoardExtension;
 use Nowo\TaskBoardBundle\PersonalData\TaskBoardPersonalDataExporter;
 use Nowo\TaskBoardBundle\PersonalData\TaskBoardPersonalDataExporterInterface;
+use Nowo\TaskBoardBundle\Realtime\TaskBoardChangeCollector;
+use Nowo\TaskBoardBundle\Realtime\TaskBoardChangePublisherInterface;
 use Nowo\TaskBoardBundle\Routing\TaskBoardRouteLoader;
 use PHPUnit\Framework\TestCase;
 use Symfony\Bundle\SecurityBundle\SecurityBundle;
@@ -30,8 +34,10 @@ final class ClientApiAndPersonalDataConfigTest extends TestCase
     public function testTheDefaults(): void
     {
         $config = (new Processor())->processConfiguration(new Configuration(), [['user_class' => User::class]]);
-        self::assertSame(['principal_resolver' => null, 'context_policy' => null, 'reference_resolver' => null, 'link_visibility' => null, 'file_resolver' => null, 'source_link' => null, 'token_revoker' => null, 'file_scheme' => null, 'prefix' => '/api/task-board', 'context_header' => 'X-Beacon-Context'], $config['client_api']);
+        self::assertSame(['principal_resolver' => null, 'context_policy' => null, 'reference_resolver' => null, 'link_visibility' => null, 'file_resolver' => null, 'source_link' => null, 'realtime' => null, 'token_revoker' => null, 'file_scheme' => null, 'prefix' => '/api/task-board', 'context_header' => 'X-Beacon-Context'], $config['client_api']);
         self::assertSame(['user_kit' => true], $config['personal_data']);
+        self::assertNull($config['change_publisher']);
+        self::assertTrue($config['api']['machine_may_tighten_humans_only']);
         self::assertFalse($config['sync']['people_forget']);
     }
 
@@ -91,6 +97,23 @@ final class ClientApiAndPersonalDataConfigTest extends TestCase
         $this->expectException(LogicException::class);
         $this->expectExceptionMessage('token_revoker needs client_api.principal_resolver');
         $this->load(['client_api' => ['token_revoker' => 'app.revoker']]);
+    }
+
+    /** Since 3.10.0: realtime needs the client API; the change publisher registers its collector, only when named. */
+    public function testRealtimeAndTheChangePublisher(): void
+    {
+        $container = $this->load([]);
+        self::assertFalse($container->hasDefinition(TaskBoardChangeCollector::class));
+
+        $container = $this->load(['change_publisher' => 'app.changes', 'client_api' => ['principal_resolver' => 'app.resolver', 'context_policy' => 'app.contexts', 'realtime' => 'app.realtime']] + $this->api());
+        self::assertSame('app.changes', (string) $container->getAlias(TaskBoardChangePublisherInterface::class));
+        self::assertTrue($container->getDefinition(TaskBoardChangeCollector::class)->hasTag('kernel.reset'));
+        self::assertSame('app.realtime', (string) $container->getDefinition(TaskClientLive::class)->getArgument('$realtime'));
+        self::assertTrue($container->getDefinition(TaskApiBoardOperations::class)->getArgument('$machineMayTightenHumansOnly'));
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('realtime needs client_api.principal_resolver');
+        $this->load(['client_api' => ['realtime' => 'app.realtime']]);
     }
 
     public function testThePersonalDataExporterAndUserKitsSection(): void

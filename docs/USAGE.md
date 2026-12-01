@@ -2502,6 +2502,30 @@ log line and `SYNC_PERSON_ANONYMISED` carry ids only.
 A versioned client API for a first-party app (Beacon Desktop's Tasks module) at `<client_api.prefix>/v1`: see
 [CLIENT-API](CLIENT-API.md).
 
+Since 3.10.0 (Beacon Desktop BD-4):
+
+- **Live updates.** Set `change_publisher` to a service implementing `Realtime\TaskBoardChangePublisherInterface`;
+  it receives, after each request, command or message, the committed changes as `TaskBoardChange` (ids only). Publish
+  them asynchronously on `/nowo-task-board/users/<public id>` of each person who may read the task now, and wire
+  `client_api.realtime` (`TaskClientRealtimeInterface`) to hand the app a subscribe-only token for its own topic.
+
+  ```php
+  final class TaskChangePublisher implements TaskBoardChangePublisherInterface
+  {
+      public function __construct(private MessageBusInterface $bus) {}
+
+      public function publish(array $changes): void
+      {
+          $this->bus->dispatch(new PublishTaskChanges(array_map(static fn (TaskBoardChange $c): array => $c->toArray(), $changes)));
+      }
+  }
+  ```
+- **Files.** Implement `TaskClientFileUrlResolverInterface::fileUrl()` on the `file_resolver` service: check the file
+  belongs to the task and answer a signed `https://` URL valid at most 300 seconds.
+- **Comments and questions** need nothing new (`task_questions.enabled` for questions).
+- **Budgets per kind.** Implement `TaskApiKindRateLimiterInterface` on the rate limiter; a host route under the prefix
+  names its kinds with the `TaskClientApiListener::ROUTE_BUDGET` default.
+
 ## Header search (since 2.25)
 
 The bundle ships the parts a site-wide search box (a SearchKit palette, for instance) needs to find tasks and boards. They are

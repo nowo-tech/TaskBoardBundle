@@ -47,6 +47,8 @@ services:
             # Since 3.4.0: registered by TaskBoardExtension (registerClientApi() with client_api.principal_resolver,
             # registerPersonalData(); the UserKit section only with UserKit installed).
             - '../../ClientApi/'
+            # Since 3.10.0: registered by TaskBoardExtension (registerChangePublisher() with change_publisher).
+            - '../../Realtime/'
             - '../../PersonalData/'
             - '../../Bridge/UserKit/'
             # Since 3.7.0: registered by TaskBoardExtension only when AuditKit's TimelineSourceInterface exists.

@@ -1299,6 +1299,21 @@ removed (their rows are gone).
 | `Service/TimeTrackEntryStateReaderInterface.php` | Port: current state of a TimeTrack entry, confirmed removal (3.9.1) | FR-TIME-004 |
 | `Service/TimeTrackLedgerTasksChanged.php` | Internal: rerun a totals unit with a task it did not lock (3.9.1) | FR-TIME-004 |
 
+## Additions 3.10.0 (Beacon Desktop BD-4 client API, humans only tighten)
+
+| Source file | Spec section | Requirement IDs |
+| --- | --- | --- |
+| `Api/Hook/TaskApiKindRateLimiterInterface.php` | Port: per-kind budgets on the host's limiter (3.10.0) | FR-CLIENT-005 |
+| `ClientApi/Contract/TaskClientFileUrlResolverInterface.php` | Port: signed URL of a task's file, at most 300 s (3.10.0) | FR-CLIENT-004 |
+| `ClientApi/Contract/TaskClientRealtimeInterface.php` | Port: subscribe-only realtime token for one topic (3.10.0) | FR-CLIENT-003 |
+| `ClientApi/Model/TaskClientFileUrl.php` | Value: signed file URL, expiry, name, size, media type (3.10.0) | FR-CLIENT-004 |
+| `ClientApi/Model/TaskClientRealtimeSubscription.php` | Value: hub URL, token, lifetime (3.10.0) | FR-CLIENT-003 |
+| `ClientApi/TaskClientDiscussion.php` | Client API comments, ask and answer over the Task API's operations (3.10.0) | FR-CLIENT-006 |
+| `ClientApi/TaskClientLive.php` | `GET realtime` (claims checked) and `GET tasks/{id}/files/{fileId}` (3.10.0) | FR-CLIENT-003, FR-CLIENT-004 |
+| `Realtime/TaskBoardChange.php` | Value: one committed change, ids only (3.10.0) | FR-CLIENT-003 |
+| `Realtime/TaskBoardChangeCollector.php` | Collects task events, publishes after the unit of work in batches (3.10.0) | FR-CLIENT-003 |
+| `Realtime/TaskBoardChangePublisherInterface.php` | Port: the host publishes committed changes (3.10.0) | FR-CLIENT-003 |
+
 ## Coverage summary
 
 | Section | Rows |
@@ -1317,10 +1332,11 @@ removed (their rows are gone).
 | Additions 3.8.0 (task page host sections and tabs) | 12 |
 | Additions 3.9.0 (voided time entries, task totals follow TimeTrack) | 15 |
 | Additions 3.9.1 (TimeTrack totals reconcile with the entry's current state; 3.9.2 adds no file) | 4 |
-| **Rows in this file** | **1210** |
+| Additions 3.10.0 (Beacon Desktop BD-4 client API, humans only tighten) | 10 |
+| **Rows in this file** | **1220** |
 
-Production files under `src/` (everything tracked except co-located Vitest files): **1210**, all named in this inventory, one row per file (rows = production files; the co-located Vitest files below have no row).
+Production files under `src/` (everything tracked except co-located Vitest files): **1220**, all named in this inventory, one row per file (rows = production files; the co-located Vitest files below have no row).
 
 Excluded (25 co-located Vitest files, test artifacts): `Resources/assets/src/anchor-utils.test.ts`, `Resources/assets/src/ask-confirm.test.ts`, `Resources/assets/src/board-create-steps-controller.test.ts`, `Resources/assets/src/board-openers.test.ts`, `Resources/assets/src/calendar-utils.test.ts`, `Resources/assets/src/column-collapse.test.ts`, `Resources/assets/src/css-vars.test.ts`, `Resources/assets/src/edit-column-current-icon.test.ts`, `Resources/assets/src/edit-column-delete-warning.test.ts`, `Resources/assets/src/edit-column-humans-only.test.ts`, `Resources/assets/src/filter-fold.test.ts`, `Resources/assets/src/gantt-scale.test.ts`, `Resources/assets/src/list-filter-utils.test.ts`, `Resources/assets/src/list-sort-utils.test.ts`, `Resources/assets/src/logger.test.ts`, `Resources/assets/src/mention-utils.test.ts`, `Resources/assets/src/option-filter-utils.test.ts`, `Resources/assets/src/storage.test.ts`, `Resources/assets/src/sync-utils.test.ts`, `Resources/assets/src/task-board-css.test.ts`, `Resources/assets/src/task-board.test.ts`, `Resources/assets/src/task-menu-shared.test.ts`, `Resources/assets/src/task-nav-utils.test.ts`, `Resources/assets/src/task-questions.test.ts`, `Resources/assets/src/time-utils.test.ts`.
 
-Audit command: `git ls-files src | wc -l` → **1235** (2026-12-01, 3.9.2); `git ls-files src | grep -vc '\.test\.ts$'` → **1210** production files.
+Audit command: `git ls-files src | wc -l` → **1245** (2026-12-01, 3.10.0); `git ls-files src | grep -vc '\.test\.ts$'` → **1220** production files.

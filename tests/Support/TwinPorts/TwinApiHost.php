@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\TaskBoardBundle\Tests\Support\TwinPorts;
 
 use Nowo\TaskBoardBundle\Api\Hook\TaskApiAttachmentStoreInterface;
+use Nowo\TaskBoardBundle\Api\Hook\TaskApiKindRateLimiterInterface;
 use Nowo\TaskBoardBundle\Api\Hook\TaskApiMembersInterface;
 use Nowo\TaskBoardBundle\Api\Hook\TaskApiPlanGateInterface;
 use Nowo\TaskBoardBundle\Api\Hook\TaskApiRateLimiterInterface;
@@ -33,7 +34,7 @@ use Symfony\Component\HttpFoundation\Request;
  * (a request rebuilt from the {@see TaskApiRequestContext}, the task found again by id, the upload as an `UploadedFile`);
  * the other hooks (no twin) delegate as they are.
  */
-final readonly class TwinApiHost implements TaskApiRequestAuthenticatorInterface, TaskApiTimeStoreInterface, TaskApiAttachmentStoreInterface, TaskApiRateLimiterInterface, TaskApiPlanGateInterface, TaskApiWorkspaceInterface, TaskApiUsersInterface, TaskApiMembersInterface
+final readonly class TwinApiHost implements TaskApiRequestAuthenticatorInterface, TaskApiTimeStoreInterface, TaskApiAttachmentStoreInterface, TaskApiRateLimiterInterface, TaskApiKindRateLimiterInterface, TaskApiPlanGateInterface, TaskApiWorkspaceInterface, TaskApiUsersInterface, TaskApiMembersInterface
 {
     public function __construct(private ApiTestHost $legacy, private TwinLookup $lookup)
     {
@@ -67,6 +68,12 @@ final readonly class TwinApiHost implements TaskApiRequestAuthenticatorInterface
     public function consume(TaskApiPrincipal $principal): TaskApiRateLimitState
     {
         return $this->legacy->consume($principal);
+    }
+
+    /** Since 3.10.0: per-kind budgets pass through as well. */
+    public function consumeKind(TaskApiPrincipal $principal, string $kind): TaskApiRateLimitState
+    {
+        return $this->legacy->consumeKind($principal, $kind);
     }
 
     public function failedTokenState(string $clientIp): TaskApiRateLimitState

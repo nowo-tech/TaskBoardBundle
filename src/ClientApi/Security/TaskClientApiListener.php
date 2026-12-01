@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Nowo\TaskBoardBundle\ClientApi\Security;
 
+use Nowo\CorrelationContract\CorrelationIdProviderInterface;
+use Nowo\TaskBoardBundle\Api\Hook\TaskApiKindRateLimiterInterface;
 use Nowo\TaskBoardBundle\Api\Hook\TaskApiRateLimiterInterface;
 use Nowo\TaskBoardBundle\Api\TaskApiLevel;
 use Nowo\TaskBoardBundle\Api\TaskApiPrincipal;
@@ -42,13 +44,18 @@ use Symfony\Component\Security\Core\User\UserInterface;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 use Throwable;
 
+use function array_key_exists;
+use function array_values;
 use function in_array;
+use function is_array;
 use function is_string;
+use function json_decode;
 use function max;
 use function preg_match;
 use function sprintf;
 use function str_starts_with;
 use function strlen;
+use function trim;
 
 /**
  * Since 3.4.0 (client API v1): what every `/task-board/v1` request goes through before its controller, after the
@@ -68,6 +75,11 @@ use function strlen;
  *    right after step 1, before steps 2 to 4 — `429 rate_limited`.
  *
  * `POST logout` (3.7.0, {@see self::NO_SCOPE}) runs step 1 and a budget of its own ({@see self::LOGOUT_KEY_PREFIX}).
+ *
+ * Since 3.10.0 (Beacon spec 267 FR-007, FR-008, contract C-7): after the person's budget, the route's budget kinds
+ * ({@see self::ROUTE_BUDGET}: `write`, `create`, `comment`, `search`, `file`, `preview`, `heartbeat`) are spent through
+ * {@see TaskApiKindRateLimiterInterface} when the host's limiter implements it; `heartbeat` replaces the person's budget
+ * (it spends only its own). Every error answer carries `request_id` (the host's correlation id, else null).
  *
  * Then the call holds a `TaskApiPrincipal` (level `Read` for `task-board:read`, `Tasks` with `task-board:write`, never
  * `Full` or `My tasks`; `where` from the context; channel `app`), so the existing guard and operations decide everything
@@ -91,6 +103,19 @@ final readonly class TaskClientApiListener implements EventSubscriberInterface
      */
     public const LOGOUT_KEY_PREFIX = 'logout:';
 
+    /**
+     * Since 3.10.0 (Beacon spec 267 FR-007, C-7): route default listing the budget kinds a route spends besides the person's
+     * budget (`TaskApiKindRateLimiterInterface::KIND_*`), for the bundle's routes and a host route under the prefix (a
+     * notifications preview: `['preview']`). `heartbeat` spends only its own budget.
+     */
+    public const ROUTE_BUDGET = '_nowo_task_board_client_budget';
+
+    /**
+     * Since 3.10.0: route default naming the query parameter that, when not empty, makes the request spend the `search`
+     * budget too (`GET boards/{id}/tasks?q=`).
+     */
+    public const ROUTE_SEARCH_PARAMETER = '_nowo_task_board_client_search_parameter';
+
     private const RATE_LIMIT = '_nowo_task_board_client_rate_limit';
 
     /** Request attribute: true when a lock conflict was answered after a partial commit. */
@@ -110,6 +135,8 @@ final readonly class TaskClientApiListener implements EventSubscriberInterface
         private LoggerInterface $logger = new NullLogger(),
         private ?ConflictResponsePolicy $conflictPolicy = null,
         private ClockInterface $clock = new NativeClock(),
+        // Since 3.10.0 (Beacon spec 235 / 267 C-7): the `request_id` of every error answer.
+        private ?CorrelationIdProviderInterface $correlation = null,
     ) {
     }
 
@@ -162,6 +189,7 @@ final readonly class TaskClientApiListener implements EventSubscriberInterface
             $response->headers->set('X-RateLimit-Remaining', (string) $state->remaining);
             $response->headers->set('X-RateLimit-Reset', (string) $state->resetAt);
         }
+        $this->addRequestId($response);
     }
 
     public function onException(ExceptionEvent $event): void
@@ -241,12 +269,76 @@ final readonly class TaskClientApiListener implements EventSubscriberInterface
      */
     private function spend(Request $request, TaskClientPrincipal $client, ?string $ipPrefix, string $keyPrefix = ''): void
     {
-        $level = $client->hasScope(TaskClientPrincipal::SCOPE_WRITE) ? TaskApiLevel::Tasks : TaskApiLevel::Read;
-        $state = $this->rateLimiter->consume(new TaskApiPrincipal($client->user, $level, TaskApiWhere::limitedTo([], []), $keyPrefix . $client->tokenId, $client->tokenName !== '' ? $client->tokenName : 'app', ColumnTransitionVia::APP));
-        $request->attributes->set(self::RATE_LIMIT, $state);
+        $level     = $client->hasScope(TaskClientPrincipal::SCOPE_WRITE) ? TaskApiLevel::Tasks : TaskApiLevel::Read;
+        $principal = new TaskApiPrincipal($client->user, $level, TaskApiWhere::limitedTo([], []), $keyPrefix . $client->tokenId, $client->tokenName !== '' ? $client->tokenName : 'app', ColumnTransitionVia::APP);
+        $limiter   = $this->rateLimiter;
+        $kinds     = $keyPrefix === '' && $limiter instanceof TaskApiKindRateLimiterInterface ? $this->kinds($request) : [];
+        // 3.10.0: a heartbeat spends only its own budget, so a client's keep-alive never starves its reads.
+        if (!in_array(TaskApiKindRateLimiterInterface::KIND_HEARTBEAT, $kinds, true)) {
+            $this->check($request, $client, $ipPrefix, $this->rateLimiter->consume($principal), true);
+        }
+        foreach ($kinds as $kind) {
+            if ($limiter instanceof TaskApiKindRateLimiterInterface) {
+                $this->check($request, $client, $ipPrefix, $limiter->consumeKind($principal, $kind), $kind === TaskApiKindRateLimiterInterface::KIND_HEARTBEAT);
+            }
+        }
+    }
+
+    /**
+     * @throws TaskClientApiException 429 when spent
+     */
+    private function check(Request $request, TaskClientPrincipal $client, ?string $ipPrefix, TaskApiRateLimitState $state, bool $headline = false): void
+    {
+        // The `X-RateLimit-*` headers show the person's budget (a heartbeat's own), or the budget that refused.
+        if ($headline || !$state->accepted) {
+            $request->attributes->set(self::RATE_LIMIT, $state);
+        }
         if (!$state->accepted) {
             $this->deny('rate_limited', Response::HTTP_TOO_MANY_REQUESTS, $client, $ipPrefix, ['Retry-After' => (string) max(1, $state->resetAt - $this->clock->now()->getTimestamp())]);
         }
+    }
+
+    /**
+     * Since 3.10.0: the budget kinds of the route ({@see self::ROUTE_BUDGET}), plus `search` when its search parameter is
+     * set; unknown kinds are skipped (a host typo never opens a route, it only spends less).
+     *
+     * @return list<string>
+     */
+    private function kinds(Request $request): array
+    {
+        $kinds  = [];
+        $listed = $request->attributes->get(self::ROUTE_BUDGET);
+        foreach (is_array($listed) ? $listed : [] as $kind) {
+            if (is_string($kind) && in_array($kind, TaskApiKindRateLimiterInterface::KINDS, true)) {
+                $kinds[$kind] = $kind;
+            }
+        }
+        $parameter = $request->attributes->get(self::ROUTE_SEARCH_PARAMETER);
+        if (is_string($parameter)) {
+            $value = $request->query->all()[$parameter] ?? null;
+            if (is_string($value) && trim($value) !== '') {
+                $kinds[TaskApiKindRateLimiterInterface::KIND_SEARCH] = TaskApiKindRateLimiterInterface::KIND_SEARCH;
+            }
+        }
+
+        return array_values($kinds);
+    }
+
+    /**
+     * Since 3.10.0 (Beacon spec 235, 267 C-6 / C-7): every error answer of the client API carries `request_id`, the
+     * host's correlation id of this request (null without one), also the authenticator's `401` and unknown paths.
+     */
+    private function addRequestId(Response $response): void
+    {
+        if ($response->getStatusCode() < 400 || !$response instanceof JsonResponse) {
+            return;
+        }
+        $body = json_decode((string) $response->getContent(), true);
+        if (!is_array($body) || ($body['ok'] ?? null) !== false || array_key_exists('request_id', $body)) {
+            return;
+        }
+        $body['request_id'] = $this->correlation?->current()?->value;
+        $response->setData($body);
     }
 
     /**

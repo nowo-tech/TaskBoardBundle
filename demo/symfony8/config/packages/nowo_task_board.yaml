@@ -10,6 +10,8 @@ nowo_task_board:
     task_templates:
         enabled: true
     # Since 2.23.0 (Beacon spec 242): questions on tasks for the business to answer.
+    # Since 3.10.0: the committed task changes of each request (ids only), here only logged (App\TaskBoard\DemoChangePublisher).
+    change_publisher: App\TaskBoard\DemoChangePublisher
     task_questions:
         enabled: true
         recipient_resolver: App\TaskBoard\DemoQuestionRecipients

@@ -4,6 +4,11 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 
 ## Table of contents
 
+- [To 3.10.0](#to-3100)
+  - [Clock and time zone (every host)](#clock-and-time-zone-every-host)
+  - [Client API: what changes for a client](#client-api-what-changes-for-a-client)
+  - [Beacon Desktop BD-4 (optional ports)](#beacon-desktop-bd-4-optional-ports)
+  - [Humans only: agents may raise a gate](#humans-only-agents-may-raise-a-gate)
 - [To 3.9.2](#to-392)
 - [To 3.9.1](#to-391)
 - [To 3.9.0](#to-390)
@@ -250,6 +255,64 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
   - [Install](#install)
 - [Future 1.x releases](#future-1x-releases)
   - [FormKitBundle (admin forms)](#formkitbundle-admin-forms)
+
+## To 3.10.0
+
+```bash
+composer update nowo-tech/task-board-bundle
+```
+
+No schema change. Every new port is optional; a host that sets none sees one behaviour change only: a client API
+`POST tasks` whose `source` the host refuses (see below), and `humans_only` (below).
+
+### Clock and time zone (every host)
+
+The TimeTrack ledger's epoch and TimeTrack's `created_at` are both PHP wall-clock times in the default time zone (audit
+ZFT-v4-I2). **The web servers, the console (cron, `recompute-totals`) and every Messenger worker must share the same
+`date.timezone`** (set it in `php.ini`, not per entry point) and **an NTP-synchronised clock**. A process whose clock or
+zone differs reads an entry's creation against the epoch on the wrong side of it: a total can then be counted twice or
+missed until the entry's next event or a recompute.
+
+### Client API: what changes for a client
+
+- Every error answer now carries `request_id` (the host's `Nowo\CorrelationContract\CorrelationIdProviderInterface`,
+  else null). Additive.
+- A `source` the host's `TaskClientSourceLinkInterface` refuses is now `403 source_forbidden` (Beacon spec 267 contract
+  C-6), not `422 source_not_visible`. No task is created, as before. A client that matched `422` must match `403`.
+  Beacon Desktop builds against the new code; no other client is known.
+- `me.features.realtime` and `me.features.files` are true when the host wired those ports.
+
+### Beacon Desktop BD-4 (optional ports)
+
+```yaml
+nowo_task_board:
+    change_publisher: App\Tasks\TaskChangePublisher       # Realtime\TaskBoardChangePublisherInterface
+    client_api:
+        realtime: App\Tasks\DesktopTaskRealtime           # ClientApi\Contract\TaskClientRealtimeInterface
+        file_resolver: App\Tasks\DesktopTaskFiles         # now also TaskClientFileUrlResolverInterface
+```
+
+- **Budgets per kind:** implement `Api\Hook\TaskApiKindRateLimiterInterface` on your `api.hooks.rate_limiter` service
+  (key by person and kind; see [CLIENT-API Budgets](CLIENT-API.md#budgets)). Without it nothing changes.
+- **Notifications preview:** keep your host route; add `TaskClientApiListener::ROUTE_BUDGET => ['preview']` to its
+  defaults to spend the preview budget.
+- **Realtime:** issue a subscribe-only JWT for exactly the topic you are given; the bundle refuses anything wider (`500`).
+- **Change publisher:** publish asynchronously (Messenger) to the topics of the people who may read each task **now**;
+  keep the payload ids only.
+
+### Humans only: agents may raise a gate
+
+`api` / `mcp` callers may now set `humans_only: true` on a new column and change it from false to true on an existing one
+(`API_WRITE` names `humans_only` in `changedFields`). On a board without column types the completion is the last column:
+a **new flagged column** is added last and so takes the completion over from the previous last column, even when that
+one was a flagged done column (the completion stays behind a gate, now the new column's; audit ZGD-I4). Clearing it, deleting a flagged column or reordering / retyping it
+away from the completion stays `403 STATUS_HUMANS_ONLY`. To keep the 3.9 rule (no change at all):
+
+```yaml
+nowo_task_board:
+    api:
+        machine_may_tighten_humans_only: false
+```
 
 ## To 3.9.2
 

@@ -215,7 +215,12 @@ final class ApiKernel extends Kernel
             ->methods(['GET']);
         $routes->add('app_host_notification_preview', '/api/task-board/v1/notifications/preview/{id}')
             ->controller(HostClientRouteController::class)
-            ->defaults([TaskClientApiListener::ROUTE_SCOPE => TaskClientPrincipal::SCOPE_READ, '_format' => 'json'])
+            ->defaults([TaskClientApiListener::ROUTE_SCOPE => TaskClientPrincipal::SCOPE_READ, TaskClientApiListener::ROUTE_BUDGET => ['preview', 'unknown-kind'], '_format' => 'json'])
             ->methods(['GET']);
+        // Since 3.10.0: a keep-alive spends only its own budget.
+        $routes->add('app_host_client_heartbeat', '/api/task-board/v1/host/heartbeat')
+            ->controller(HostClientRouteController::class)
+            ->defaults([TaskClientApiListener::ROUTE_SCOPE => TaskClientPrincipal::SCOPE_READ, TaskClientApiListener::ROUTE_BUDGET => ['heartbeat'], '_format' => 'json'])
+            ->methods(['POST']);
     }
 }

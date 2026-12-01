@@ -53,6 +53,11 @@ use function usort;
  * typed board: adding a done or closed column, or retyping a column into or out of the done columns, while a done column
  * is flagged) is refused with the policy's own answer (403 `STATUS_HUMANS_ONLY`), before anything changes. A deletion also asks the column transition
  * policy for every task it moves (operation `column_delete`), all or none.
+ *
+ * Since 3.10.0 (Beacon 2026-12-01): such a caller may **raise** a gate — `humans_only: true` on a new column, or false to
+ * true on an existing one; a flagged new column may take the completion — unless `api.machine_may_tighten_humans_only`
+ * is false (the 3.9 rule). Lowering a gate stays refused. The `API_WRITE` event names `humans_only` in `changedFields`
+ * when a write sets it.
  */
 final readonly class TaskApiBoardOperations
 {
@@ -73,6 +78,8 @@ final readonly class TaskApiBoardOperations
         private int $eraseBatchSize = 200,
         /** @var list<string> Since 2.9.0: the icon ids a column `icon` may name besides an emoji (`board.column_icons`, `board.default_columns`). */
         private array $columnIconIds = [],
+        // Since 3.10.0 (Beacon 2026-12-01, `api.machine_may_tighten_humans_only`): api / mcp may raise a gate, never lower it.
+        private bool $machineMayTightenHumansOnly = true,
     ) {
     }
 
@@ -153,12 +160,15 @@ final readonly class TaskApiBoardOperations
         // Audit PC-M1: a new column goes last; on an untyped board it would take the completion away from a flagged last
         // column. Since 2.19.0 (FR-033): on a typed board only a new done or closed column changes the done columns.
         $changesDone = $data->type instanceof ColumnType ? $data->type->isDone() : !ColumnTypes::typed(ColumnTypes::ordered($board));
-        if ($this->machine($principal) && ($data->humansOnly || ($changesDone && $this->flaggedDone($board)))) {
+        // Since 3.10.0: a flagged new column is a tighter gate (allowed unless the host keeps the strict rule), and a flagged
+        // new column that takes the completion keeps it behind a gate.
+        $tightens = $data->humansOnly && $this->machineMayTightenHumansOnly;
+        if ($this->machine($principal) && (($data->humansOnly && !$tightens) || ($changesDone && !$tightens && $this->flaggedDone($board)))) {
             throw TaskApiRefusal::humansOnly();
         }
         // @igor-ignore - Call on a stateless readonly service (persists through Doctrine); no state kept in the worker.
         $column = $this->columnWrite(fn (): BoardColumn => $this->columns->add($board, $data, $principal->user));
-        $this->audit->written($principal, 'column.create', $board, null, ['column' => $column->getId()]);
+        $this->audit->written($principal, 'column.create', $board, null, ['column' => $column->getId()], $data->humansOnly ? ['humans_only'] : []);
 
         return $board;
     }
@@ -175,7 +185,9 @@ final readonly class TaskApiBoardOperations
         $column = $this->column($board, $columnId);
         $data   = $this->columnData($input, new BoardColumnFormData($column->getName(), $column->getColor(), $column->getIcon(), humansOnly: $column->isHumansOnly()));
         // Audit PC-M1: the flag is the people's setting; sending its current value changes nothing and is accepted.
-        if ($this->machine($principal) && $data->humansOnly !== $column->isHumansOnly()) {
+        // Since 3.10.0: raising it (false to true) is allowed unless the host keeps the strict rule; clearing it never is.
+        $raised = $data->humansOnly && !$column->isHumansOnly();
+        if ($this->machine($principal) && $data->humansOnly !== $column->isHumansOnly() && (!$raised || !$this->machineMayTightenHumansOnly)) {
             throw TaskApiRefusal::humansOnly();
         }
         // Since 2.19.0 (FR-033): a retype into or out of the done columns moves the completion, as a reorder does.
@@ -188,7 +200,7 @@ final readonly class TaskApiBoardOperations
 
             return $column;
         });
-        $this->audit->written($principal, 'column.update', $board, null, ['column' => $columnId]);
+        $this->audit->written($principal, 'column.update', $board, null, ['column' => $columnId], $raised ? ['humans_only'] : []);
 
         return $board;
     }

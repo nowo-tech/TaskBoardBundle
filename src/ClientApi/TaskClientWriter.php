@@ -551,7 +551,8 @@ final readonly class TaskClientWriter
         }
         $link = $this->sources->link($call->client, $parsed);
         if (!$link instanceof TaskClientSourceLink || trim($link->objectType) === '' || trim($link->objectId) === '') {
-            throw new TaskClientApiException('source_not_visible', 422);
+            // Since 3.10.0 (Beacon spec 267 FR-014, contract C-6): `403 source_forbidden` (3.4–3.9: `422 source_not_visible`).
+            throw new TaskClientApiException('source_forbidden', 403);
         }
 
         return $link;

@@ -143,6 +143,7 @@ final readonly class TaskClientReader
             'context'    => $current,
             'contexts'   => $contexts,
             'features'   => [
+                // 3.10.0: `realtime` and `files` are set by the controller from TaskClientLive.
                 'realtime'     => false,
                 'questions'    => $this->questions instanceof TaskApiQuestionOperations,
                 'timeTracking' => $this->timeTracking,
@@ -576,6 +577,28 @@ final readonly class TaskClientReader
         [$open, $waiting] = $this->questionCounts($call, [$task]);
 
         return $this->serializer->detail($page->tasks[0] ?? $task, $page, $call, $open, $waiting, $this->queries->commentCounts([$task->getId()]), $this->apiQueries->dependenciesOf([$task->getId()]));
+    }
+
+    /**
+     * Since 3.10.0: a comment the caller just wrote, in the shape of `GET tasks/{id}/comments`.
+     *
+     * @return array<string, mixed>
+     */
+    public function commentRow(TaskClientCall $call, TaskComment $comment): array
+    {
+        $author = $comment->getAuthor();
+
+        return $this->serializer->comment($comment, $author === null ? null : $this->profile($call->principal, $author), $call->principal->user);
+    }
+
+    /**
+     * Since 3.10.0: a question the caller just asked or answered, in the shape of `GET tasks/{id}/questions`.
+     *
+     * @return array<string, mixed>
+     */
+    public function questionRow(TaskClientCall $call, TaskQuestion $question): array
+    {
+        return $this->questionRows($call, [$question])[0];
     }
 
     /**
