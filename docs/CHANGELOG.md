@@ -149,6 +149,74 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Target 3.11.1 (patch: audit ZGN follow-ups; Beacon Desktop client-API question recipients, CLIENTS 2026-12-01).
+
+### Added
+
+- **Client API question recipients.** `GET <prefix>/v1/tasks/{id}/questions/recipients` answers
+  `200 {recipients: [{subjectId: "user:<public id>", label, user?}]}`: the people the caller may ask on the task, in the
+  host resolver's order (`user` is the person shape of `assignees`, absent when the host gives no profile; external
+  recipients are not listed). `subjectId` is opaque and goes back unchanged in `POST tasks/{id}/questions`
+  `recipients[]`. Questions off, a hidden task or an older server: one `404 not_found`; a caller who may not ask (token
+  level below `Comment`, or the person's right): `403 forbidden`. Translated through the existing
+  `Api\Hook\TaskApiUsersInterface` (`find()` / `apiId()`, the port that maps assignees); no new host port.
+
+### Changed
+
+- **Client API questions speak of people by public id.** `POST tasks/{id}/questions` takes `recipients` as
+  `user:<public id>` and translates each to the resolver's subject the person answers for; an unknown person or one the
+  caller may not ask is `422 invalid_recipient` (`field: recipients`) and nothing is stored. For 3.10 clients, the
+  resolver's own id of a candidate is still accepted as it is (no BC break). The question rows of the client API
+  (`GET tasks/{id}/questions`, `GET questions/waiting`, the ask / answer answers) now show `recipients[].id` and
+  `answer(s)[].subject_id` as `user:<public id>` (`null` for an external recipient or a subject that is no person) and
+  `asked_by.id`, `answered_by.id`, `withdrawn.by.id` as public ids (or `null`), never the host's internal id. The Task
+  API, MCP and the services are unchanged.
+
+### Fixed
+
+- **ZGN-L1.** The add-task dialog offers as parent only the tasks the user may edit (`taskEditDecider()`, the subtask
+  route's rule), and the write checks `canEditTask()` on the parent again: a host's per-task deny or read-only is no
+  longer bypassed (flash *you may not edit the chosen parent task*, nothing created).
+- **ZGN-L2.** With `events.after_host_commit`, `TASK_ERASED` (eraser), `TASK_BOARD_CHANGED` (task mover),
+  `TASK_REMOTE_ARCHIVED` / `TASK_REMOTE_RESTORED` (sync) and the `TASK_QUESTION_*` events go through `TaskEventDeferral`
+  and wait for the application's commit (`HostCommitEventRelay::DEFERRED`): a rolled-back write is no longer announced
+  by the realtime collector.
+- **ZGN-L3.** The delete confirmation and `BoardDeleteCheckEvent::$taskCount` count every task the eraser erases,
+  archived ones included (`TaskBoardEraser::taskCount()`).
+- **ZGN-L4.** `TerminateTaskBoardDeleteContinuation` reads the board's provider link again before each slice after the
+  response; a board linked since the delete was confirmed stops the deletion (warning logged, tasks and link kept).
+- **ZGN-I4.** The board settings and delete forms force CSRF protection whatever the framework's forms default.
+- **ZGN-I5.** The quick add's raw text is bounded (`TaskConstraints::QUICK_ADD_MAX_LENGTH`, 50 × 256 characters,
+  blank lines included) before it is split, and the textarea carries `maxlength`.
+- **ZGN-I6.** `manage/_edit_column_modal.html.twig` passes twig-cs-fixer (single-quoted separator).
+- **ZGN-I8.** Two eraser runs on one board (a double delete, a delete during a continuation) take turns: each batch of
+  tasks, and the columns with the board, are read and deleted in one transaction holding the board row's write lock
+  (rolled back to the entry level on failure, original exception rethrown). No task is erased or announced twice, and a
+  run that finds the board gone ends without a second `BOARD_DELETED`.
+- Audit ZGS (folded in before the tag):
+  - **L1** `POST tasks/{id}/questions`: a caller who may not ask is `403 forbidden` before any recipient is read (the
+    `422` no longer tells a non-asker who is a candidate); an archived task still answers `409 task_closed`.
+  - **L2** a resumed `TaskBoardEraser::emptyBoard()` / `deleteBoard()` call (with a cursor: the host's
+    `board.delete_continuation`, a Messenger handler) whose board was linked to a provider since the run started throws
+    `TaskLinkedToProviderException::forBoard()` before touching anything, instead of unlinking it
+    (`TaskBoardSyncService::isLinked()`).
+  - **L3** a recipient whose public-id and resolver-id readings name different candidates is `422 invalid_recipient`
+    (`reason: ambiguous`); otherwise the reading that names a candidate wins.
+  - **I3** the quick add's length counts a CRLF line break once (as the textarea's `maxlength`).
+  - **I7** `TaskBoardSyncService`: the dispatcher of the remote archive / restore events no longer reuses `$events`.
+  - **I2, I4, I5** documented (CONCURRENCY lock order and per-run counts; CLIENT-API people without profile).
+
+### Documentation
+
+- **ZGN-I1.** CONCURRENCY: a NULL-tenant board's slug has no unique-index guarantee on edit either.
+- **ZGN-I2 / I3.** CONCURRENCY and `TerminateTaskBoardDeleteContinuation`: the continuation holds the worker after the
+  response and runs with no current request; Messenger through `board.delete_continuation` is recommended for big
+  boards.
+- **ZGN-I7.** Tests: another tenant's board is `404` on the settings and delete routes (GET, dialog and page, POST).
+- **`answerAsSubject()` and `version`.** USAGE: pass the question's `version` the page showed (the client API requires
+  it since 3.10.0); without it only an open question is answered and an answered one is a conflict.
+- CLIENT-API and OpenAPI document the recipients route, the `user:<public id>` shapes and `422 invalid_recipient`.
+
 ## [3.11.0] - 2026-12-01
 
 Target 3.11.0 (Beacon request 2026-12-01: "manage boards and add tasks from the dashboard"; audit ZGI follow-ups).

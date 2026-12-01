@@ -22,6 +22,7 @@ use Nowo\TaskBoardBundle\Service\TaskBoardEraser;
 use Nowo\TaskBoardBundle\Service\TaskTimeEntrySnapshotPurger;
 use Nowo\TaskBoardBundle\Service\TaskTimeLogger;
 use Psr\Clock\ClockInterface;
+use RuntimeException;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\Security\Core\Exception\AccessDeniedException;
 
@@ -200,6 +201,49 @@ final class BoardEraserTest extends FunctionalTestCase
         self::assertSame(2, $event->columnsDeleted);
         $this->em->clear();
         self::assertNull($this->em->find(TaskBoard::class, $board2->getId()));
+    }
+
+    /**
+     * Since 3.11.1 (audit ZGN-I8): a run whose board another run (a double delete, a delete during a continuation) already
+     * deleted ends at its next locked step, done, with no second TASK_ERASED / BOARD_* event.
+     */
+    public function testARunWhoseBoardAnotherRunDeletedEndsWithoutEvents(): void
+    {
+        $emptied = $this->board('Emptied', []);
+        $deleted = $this->board('Deleted', []);
+        $this->em->getConnection()->executeStatement('DELETE FROM task_board_boards WHERE id IN (?, ?)', [$emptied->getId(), $deleted->getId()]);
+        $eraser = $this->eraser();
+
+        self::assertEquals(new EraseProgress(0, 0, true, null), $eraser->emptyBoard($emptied, $this->owner));
+        self::assertEquals(new EraseProgress(0, 0, true, null), $eraser->deleteBoard($deleted, $this->owner, 10, $this->signed(new EraseCursor(EraseCursor::PHASE_BOARD, 3, 2), $deleted, true)));
+        self::assertSame([], $this->events);
+    }
+
+    /** Since 3.11.1 (audit ZGN-I8): a failing locked step rolls back to the entry level and rethrows its own failure. */
+    public function testAFailingLockedStepRollsBackToTheEntryLevel(): void
+    {
+        $board = $this->board();
+        $this->task($board, 'Blocked');
+        $dispatcher = self::getContainer()->get('event_dispatcher');
+        self::assertInstanceOf(EventDispatcherInterface::class, $dispatcher);
+        $level = $this->em->getConnection()->getTransactionNestingLevel();
+        $this->em->getEventManager()->addEventListener('preRemove', $listener = new class {
+            public function preRemove(): never
+            {
+                throw new RuntimeException('refused by the test');
+            }
+        });
+
+        try {
+            $this->eraser()->emptyBoard($board, $this->owner);
+            self::fail('The failure is rethrown.');
+        } catch (RuntimeException $failure) {
+            self::assertSame('refused by the test', $failure->getMessage());
+        } finally {
+            $this->em->getEventManager()->removeEventListener('preRemove', $listener);
+        }
+        self::assertSame($level, $this->em->getConnection()->getTransactionNestingLevel());
+        self::assertSame([], $this->eventsOf(TaskBoardEvents::TASK_ERASED));
     }
 
     public function testOnlyABoardManagerMayEraseIt(): void

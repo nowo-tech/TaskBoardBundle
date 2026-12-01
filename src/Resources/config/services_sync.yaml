@@ -76,6 +76,8 @@ services:
         public: true
         arguments:
             $eventDispatcher: '@?event_dispatcher'
+            # Since 3.11.1 (audit ZGN-L2): TASK_REMOTE_ARCHIVED / RESTORED through the deferral (and the host-commit relay).
+            $taskEvents: '@Nowo\TaskBoardBundle\Service\TaskEventDeferral'
             $maxTasksPerRun: '%nowo_task_board.sync.max_tasks_per_run%'
             $maxPagesPerRun: '%nowo_task_board.sync.max_pages_per_run%'
             $maxArchiveRatio: '%nowo_task_board.sync.max_archive_ratio%'

@@ -65,6 +65,7 @@ use Nowo\TaskBoardBundle\ClientApi\TaskClientDiscussion;
 use Nowo\TaskBoardBundle\ClientApi\TaskClientIdempotency;
 use Nowo\TaskBoardBundle\ClientApi\TaskClientLive;
 use Nowo\TaskBoardBundle\ClientApi\TaskClientQueries;
+use Nowo\TaskBoardBundle\ClientApi\TaskClientQuestionPeople;
 use Nowo\TaskBoardBundle\ClientApi\TaskClientReader;
 use Nowo\TaskBoardBundle\ClientApi\TaskClientSerializer;
 use Nowo\TaskBoardBundle\ClientApi\TaskClientWriter;
@@ -736,7 +737,12 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
             ->setArgument('$timeTracking', $container->hasDefinition(TaskBoardTaskDirectory::class))
             ->setArgument('$taskNumbers', (bool) $config['task_numbers']['enabled'])
             ->setArgument('$subtaskDepth', $config['max_subtask_depth'] ?? null)
-            ->setArgument('$serverLogout', $revoker !== null));
+            ->setArgument('$serverLogout', $revoker !== null)
+            ->setArgument('$questionPeople', $config['task_questions']['enabled'] ? new Reference(TaskClientQuestionPeople::class) : null));
+        if ($config['task_questions']['enabled']) {
+            // Since 3.11.1 (Beacon Desktop): `user:<public id>` question recipients of the client API.
+            $container->setDefinition(TaskClientQuestionPeople::class, (new Definition(TaskClientQuestionPeople::class))->setAutowired(true));
+        }
         $container->setDefinition(TaskClientWriter::class, (new Definition(TaskClientWriter::class))
             ->setAutowired(true)
             ->setArgument('$rowLock', new Reference(OrderedRowLockInterface::class, ContainerInterface::NULL_ON_INVALID_REFERENCE))
@@ -754,7 +760,9 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
         $container->setDefinition(TaskClientDiscussion::class, (new Definition(TaskClientDiscussion::class))
             ->setAutowired(true)
             ->setArgument('$questions', $config['task_questions']['enabled'] ? new Reference(TaskApiQuestionOperations::class) : null)
-            ->setArgument('$questionManager', $config['task_questions']['enabled'] ? new Reference(TaskQuestionManager::class) : null));
+            ->setArgument('$questionManager', $config['task_questions']['enabled'] ? new Reference(TaskQuestionManager::class) : null)
+            ->setArgument('$people', $config['task_questions']['enabled'] ? new Reference(TaskClientQuestionPeople::class) : null)
+            ->setArgument('$serializer', new Reference(TaskClientSerializer::class)));
         $container->setDefinition(TaskClientApiController::class, (new Definition(TaskClientApiController::class))
             ->setAutowired(true)
             ->setPublic(true)
@@ -953,7 +961,9 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
             ->setArgument('$syncEnabled', $sync);
         $container->getDefinition(TaskMover::class)
             ->setArgument('$entityManager', $manager)
-            ->setArgument('$syncEnabled', $sync);
+            ->setArgument('$syncEnabled', $sync)
+            // Since 3.11.1 (audit ZGN-L2): TASK_BOARD_CHANGED through the deferral (and the host-commit relay when on).
+            ->setArgument('$eventDispatcher', new Reference(TaskEventDeferral::class));
         $container->setAlias(TaskBoardTargetsInterface::class, $this->serviceOr($move['targets'], DefaultTaskBoardTargets::class));
         // Since 2.19.0 (Beacon spec 234): the restructure policy port.
         $container->setAlias(TaskBoardRestructurePolicyInterface::class, $this->serviceOr($config['restructure']['policy'] ?? null, ManageRightRestructurePolicy::class));

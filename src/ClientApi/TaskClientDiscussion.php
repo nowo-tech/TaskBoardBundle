@@ -45,7 +45,27 @@ final readonly class TaskClientDiscussion
         private TaskApiTaskOperations $tasks,
         private ?TaskApiQuestionOperations $questions = null,
         private ?TaskQuestionManager $questionManager = null,
+        // Since 3.11.1: `user:<public id>` recipients (null: questions are off).
+        private ?TaskClientQuestionPeople $people = null,
+        private ?TaskClientSerializer $serializer = null,
     ) {
+    }
+
+    /**
+     * Since 3.11.1: `GET tasks/{id}/questions/recipients` — `200 {recipients: [{subjectId, label, user?}]}`, the people the
+     * caller may ask on the task (`subjectId` is `user:<public id>`, sent back as it is in `POST tasks/{id}/questions`).
+     * `404` when questions are off or the task is out of reach; `403 forbidden` when the caller may not ask.
+     *
+     * @return array{recipients: list<array<string, mixed>>}
+     */
+    public function recipients(TaskClientCall $call, string $taskId): array
+    {
+        $people     = $this->people ?? throw TaskClientApiException::notFound();
+        $serializer = $this->serializer ?? throw TaskClientApiException::notFound();
+        $task       = $this->reader->taskOf($call, $taskId);
+        $people->requireAsk($call, $task);
+
+        return ['recipients' => $people->recipients($call, $task, $serializer)];
     }
 
     /**
@@ -84,7 +104,14 @@ final readonly class TaskClientDiscussion
     {
         $questions = $this->questions ?? throw TaskClientApiException::notFound();
         TaskClientInput::only($body, array_keys(self::ASK_FIELDS));
-        $task     = $this->reader->taskOf($call, $taskId);
+        $task = $this->reader->taskOf($call, $taskId);
+        // Since 3.11.1: `user:<public id>` recipients in the resolver's ids (`422 invalid_recipient` before anything is stored).
+        // Audit ZGS-L1: the right to ask first (`403 forbidden`), so a caller who may not ask learns nothing about who is a
+        // candidate. An archived task skips both: the question rules answer `409 task_closed`, as before.
+        if (!$task->isArchived() && $this->people instanceof TaskClientQuestionPeople) {
+            $this->people->requireAsk($call, $task);
+            $body = $this->people->canonical($call, $task, $body);
+        }
         $question = $this->questionCall(fn (): TaskQuestion => $questions->ask($call->principal, $task->getId(), $this->input($body, self::ASK_FIELDS)), self::ASK_FIELDS);
 
         return [['question' => $this->reader->questionRow($call, $question)], $task];

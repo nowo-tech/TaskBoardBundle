@@ -637,7 +637,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        gate: ['rector-dry', 'validate-phpdoc', 'validate-translations', 'check-twig-extra']
+        # Since 3.11.1 (audit ZGN-I6): twig-lint (twig-cs-fixer) runs in CI too.
+        gate: ['rector-dry', 'validate-phpdoc', 'validate-translations', 'check-twig-extra', 'twig-lint']
 
     env:
       HEAVY: ${{ needs.changes.outputs.mode != 'light' }}

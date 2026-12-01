@@ -102,6 +102,15 @@ final class FunctionalKernel extends Kernel
                 }
             }
         });
+        if (($this->taskBoard['__form_csrf_off'] ?? false) === true) {
+            // Since 3.11.1 (audit ZGN-I4): the CSRF form extension stays, with its default turned off (the bundle's forms force it).
+            $container->addCompilerPass(new class implements CompilerPassInterface {
+                public function process(ContainerBuilder $container): void
+                {
+                    $container->getDefinition('form.type_extension.csrf')->replaceArgument(1, false);
+                }
+            });
+        }
     }
 
     public function getProjectDir(): string
@@ -234,7 +243,7 @@ final class FunctionalKernel extends Kernel
         foreach (is_array($this->taskBoard['__register'] ?? null) ? $this->taskBoard['__register'] : [] as $class) {
             $container->services()->set((string) $class, (string) $class);
         }
-        $taskBoard = PrivateEntityManagerReplay::configure(array_diff_key($this->taskBoard, ['__ui_kit' => true, '__worker' => true, '__timer' => true, '__host_sections' => true, '__search_kit_counter' => true, '__autodiscover' => true, '__register' => true, '__plain_provider' => true]));
+        $taskBoard = PrivateEntityManagerReplay::configure(array_diff_key($this->taskBoard, ['__ui_kit' => true, '__worker' => true, '__timer' => true, '__host_sections' => true, '__search_kit_counter' => true, '__autodiscover' => true, '__register' => true, '__plain_provider' => true, '__form_csrf_off' => true]));
         PrivateEntityManagerReplay::alias($container);
         // Since 2.15.0: TASK_BOARD_TEST_PORTS=twin runs the suite through the framework-free twins of the host ports.
         $container->extension('nowo_task_board', ['user_class' => AppUser::class] + (TwinPortAdapters::enabled() ? TwinPortAdapters::rewrite($taskBoard) : $taskBoard));

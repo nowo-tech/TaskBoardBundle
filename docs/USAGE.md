@@ -2483,6 +2483,11 @@ external recipient (`TaskQuestionRecipientCandidate::$external`) answers; the ca
 and the board's managers and never stores or logs it. The host's page behind the link checks the signature, then calls
 `TaskQuestionManager::answerAsSubject($questionId, $subjectId, $answererName, new TaskQuestionAnswerInput(...),
 $version)`: the bundle checks only that the subject is one of the recipients and that the question is not withdrawn.
+**Pass `$version`** — the question's `version` the page showed — as the client API requires it since 3.10.0 (audit
+ZGD-L1): with it, an answer written after a newer one is `TaskQuestionConflictException` (read again), never a silent
+replacement. Without it (`null`, kept for backward compatibility) only a still open question is answered: a question
+already answered is refused with the conflict, so a page that lets the recipient change an answer must send the
+version.
 
 **Publish decision.** `targetLabel()` gives the button's label (null hides it), `publish()` writes the decision where the
 host decides (a wiki page) and returns a `TaskQuestionPublication(url, label)`; the bundle calls it outside its own

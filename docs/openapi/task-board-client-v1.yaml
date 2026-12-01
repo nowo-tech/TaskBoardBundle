@@ -420,7 +420,23 @@ paths:
         '404': {$ref: '#/components/responses/Error'}
         '429': {$ref: '#/components/responses/Error'}
         '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
         '503': {$ref: '#/components/responses/Error'}
+  '/tasks/{taskId}/questions/recipients':
+    parameters:
+      - {name: taskId, in: path, required: true, schema: {type: string}}
+    get:
+      operationId: task_question_recipients
+      summary: 'The people the caller may ask on the task (3.11.1; task_questions.enabled)'
+      description: 'Scope: task-board:read. subjectId is user:<public id>, opaque to the client and sent back unchanged in POST tasks/{id}/questions recipients[]. 404 not_found when questions are off or the task is out of reach (one answer); 403 forbidden when the caller may not ask.'
+      parameters:
+        - {$ref: '#/components/parameters/Context'}
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/QuestionRecipients'}}}}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
   '/questions/{questionId}/answer':
     parameters:
       - {name: questionId, in: path, required: true, schema: {type: string}}
@@ -494,7 +510,7 @@ components:
     IfMatch: {name: If-Match, in: header, required: true, description: 'The revision ("<n>"); * only for a reorder inside one column', schema: {type: string}}
   responses:
     Error:
-      description: 'A refusal: invalid_context, context_required, invalid_cursor, invalid_limit, invalid_json, invalid_field (field), invalid_date, search_too_broad; invalid_token; insufficient_scope, module_forbidden (3.5; message, module=tasks; the host signalled a lost Tasks permission; no WWW-Authenticate), context_forbidden, forbidden, plan_limit (reason), transition_refused (policyCode, message); not_found; conflict (currentRevision; currentVersion on an answer), parent_refused (reason), idempotency_mismatch, idempotency_in_flight, unavailable (code, Retry-After), partial (code), question_withdrawn, task_closed (3.10.0); source_forbidden (3.10.0, 403; before: 422 source_not_visible); precondition_required; rate_limited (Retry-After); audit_unavailable, idempotency_unavailable; server_error'
+      description: 'A refusal: invalid_context, context_required, invalid_cursor, invalid_limit, invalid_json, invalid_field (field), invalid_date, search_too_broad; invalid_token; insufficient_scope, module_forbidden (3.5; message, module=tasks; the host signalled a lost Tasks permission; no WWW-Authenticate), context_forbidden, forbidden, plan_limit (reason), transition_refused (policyCode, message); not_found; conflict (currentRevision; currentVersion on an answer), parent_refused (reason), idempotency_mismatch, idempotency_in_flight, unavailable (code, Retry-After), partial (code), question_withdrawn, task_closed (3.10.0); invalid_recipient (3.11.1, 422, field recipients, reason ambiguous); source_forbidden (3.10.0, 403; before: 422 source_not_visible); precondition_required; rate_limited (Retry-After); audit_unavailable, idempotency_unavailable; server_error'
       content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
   schemas:
     Error:
@@ -721,7 +737,7 @@ components:
       additionalProperties: false
       properties:
         text: {type: string}
-        recipients: {type: array, items: {type: string}, description: 'Subject ids (user:<id>, ...)'}
+        recipients: {type: array, items: {type: string}, description: '3.11.1: the subjectId values of GET tasks/{id}/questions/recipients (user:<public id>). An unknown or non-askable recipient is 422 invalid_recipient (field recipients) and nothing is stored.'}
         options: {type: array, items: {type: object, required: [label], properties: {label: {type: string}, description: {type: [string, 'null']}, recommended: {type: boolean}}}}
         choice: {type: string, enum: [single, multiple]}
         allowOther: {type: boolean}
@@ -735,6 +751,19 @@ components:
         options: {type: array, items: {type: string}}
         otherText: {type: [string, 'null']}
         version: {type: integer}
+    QuestionRecipients:
+      type: object
+      required: [recipients]
+      properties:
+        recipients:
+          type: array
+          items:
+            type: object
+            required: [subjectId, label]
+            properties:
+              subjectId: {type: string, description: 'user:<public id>'}
+              label: {type: string}
+              user: {$ref: '#/components/schemas/Person'}
     QuestionWritten:
       type: object
       properties: {question: {type: object}}

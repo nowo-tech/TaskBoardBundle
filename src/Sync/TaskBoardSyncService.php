@@ -124,6 +124,9 @@ final readonly class TaskBoardSyncService
         // Since 3.0.0 (audit ZAS-V1): TaskBoard rows the application's manager holds are read again by id at each write
         // entry (none: a service built by hand works on the rows it is given, as in 2.x).
         private ?TaskBoardEntityManager $rows = null,
+        // Since 3.11.1 (audit ZGN-L2): the dispatcher of the task change events (TASK_REMOTE_ARCHIVED / RESTORED), so
+        // they reach the host-commit relay with `events.after_host_commit` (null: `$eventDispatcher`, as before).
+        private ?EventDispatcherInterface $taskEvents = null,
     ) {
     }
 
@@ -208,6 +211,12 @@ final readonly class TaskBoardSyncService
     }
 
     /** Removes the link and its sync state; the tasks, their import links and the stored files stay. */
+    /** Since 3.11.1 (audit ZGS-L2): whether the board follows a provider now. */
+    public function isLinked(TaskBoard $board): bool
+    {
+        return $this->store->findConnection($board) instanceof TaskBoardConnection;
+    }
+
     public function unlink(TaskBoard $board, object $actor): void
     {
         $board      = $this->own($board);
@@ -656,10 +665,11 @@ final readonly class TaskBoardSyncService
             if (!$task instanceof Task) {
                 continue;
             }
+            $taskEvents = $this->taskEvents ?? $this->eventDispatcher;
             if ($kind === 'archived') {
-                $this->eventDispatcher?->dispatch(new TaskRemoteArchivedEvent($task, $ctx->provider->id(), $externalId, $ctx->runId), TaskBoardEvents::TASK_REMOTE_ARCHIVED);
+                $taskEvents?->dispatch(new TaskRemoteArchivedEvent($task, $ctx->provider->id(), $externalId, $ctx->runId), TaskBoardEvents::TASK_REMOTE_ARCHIVED);
             } else {
-                $this->eventDispatcher?->dispatch(new TaskRemoteRestoredEvent($task, $ctx->provider->id(), $externalId, $ctx->runId), TaskBoardEvents::TASK_REMOTE_RESTORED);
+                $taskEvents?->dispatch(new TaskRemoteRestoredEvent($task, $ctx->provider->id(), $externalId, $ctx->runId), TaskBoardEvents::TASK_REMOTE_RESTORED);
             }
         }
     }

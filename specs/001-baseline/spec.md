@@ -308,6 +308,11 @@ the board.
 - **FR-BOARD-MANAGE-002** (3.11.0): the quick add of a column takes one task per line (at most 50, one quota check,
   IME-safe Enter, focus back on the same column), and the add task dialog chooses a parent among the board's active
   tasks.
+- **FR-CLIENT-008** (3.11.1, Beacon Desktop, CLIENTS 2026-12-01): `GET tasks/{id}/questions/recipients` lists the
+  people the caller may ask as `{subjectId: "user:<public id>", label, user?}` (404 off / hidden, 403 may not ask);
+  `POST tasks/{id}/questions` translates `user:<public id>` through `TaskApiUsersInterface` and the resolver's
+  `subjectIdsOf()` (unknown or non-candidate: `422 invalid_recipient`, nothing stored; the resolver's own id still
+  accepted); question rows name people by public id only (`TaskClientQuestionPeople`).
 - **FR-CLIENT-007** (3.11.0, audits ZGI-L1, ZGI-I1 – I3): realtime rows per type, task and board; a deleted task keeps
   only its `task.deleted` row; a failed Messenger message publishes its changes with `events.after_host_commit`.
 - **FR-CLIENT-003** (3.10.0, Beacon spec 267 block C, contract C-3): `GET realtime` over `TaskClientRealtimeInterface`

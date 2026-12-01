@@ -101,6 +101,73 @@ final class BoardManagementUiTest extends FunctionalTestCase
         }
     }
 
+    /** Since 3.11.1 (audit ZGN-I7): another tenant's board is a 404 on both routes, GET and POST, and nothing changes. */
+    public function testABoardOfAnotherTenantIsNotFound(): void
+    {
+        self::$taskBoardConfig = ['tenancy' => ['enabled' => true, 'tenant_paths' => [['path' => '/t/{tenantSlug}', 'name_prefix' => 't_']]]];
+        self::ensureKernelShutdown();
+        $this->setUp();
+        $board = $this->board(tenantKey: 'acme');
+        $this->login($this->owner);
+
+        // Its own tenant opens it.
+        $this->client->request('GET', '/t/acme/board/' . $board->getId() . '/settings', server: self::DIALOG);
+        self::assertResponseIsSuccessful();
+        foreach (['/t/other', self::BASE] as $prefix) {
+            foreach (['/settings', '/delete'] as $path) {
+                $url = $prefix . '/board/' . $board->getId() . $path;
+                $this->client->request('GET', $url, server: self::DIALOG);
+                self::assertResponseStatusCodeSame(404, 'GET ' . $url);
+                $this->client->request('GET', $url);
+                self::assertResponseStatusCodeSame(404, 'GET page ' . $url);
+            }
+            $this->client->request('POST', $prefix . '/board/' . $board->getId() . '/settings', ['task_board_settings' => ['name' => 'Taken over']], server: self::DIALOG);
+            self::assertResponseStatusCodeSame(404, 'POST settings ' . $prefix);
+            $this->client->request('POST', $prefix . '/board/' . $board->getId() . '/delete', ['task_board_delete' => ['confirmName' => 'Roadmap', '_token' => PredictableCsrfTokenManager::value(TaskBoardDeleteFormType::CSRF_TOKEN_ID)]], server: self::DIALOG);
+            self::assertResponseStatusCodeSame(404, 'POST delete ' . $prefix);
+        }
+        self::assertSame('Roadmap', $this->reload($board)->getName());
+    }
+
+    /** Since 3.11.1 (audit ZGN-I4): both forms keep their CSRF token when the framework's forms default it off. */
+    public function testTheFormsForceCsrfWhateverTheFrameworkDefault(): void
+    {
+        self::$taskBoardConfig = ['__form_csrf_off' => true];
+        self::ensureKernelShutdown();
+        $this->setUp();
+        $board = $this->board();
+        $this->login($this->owner);
+
+        foreach (['/settings' => 'task_board_settings', '/delete' => 'task_board_delete'] as $path => $form) {
+            $crawler = $this->client->request('GET', self::BASE . '/board/' . $board->getId() . $path, server: self::DIALOG);
+            self::assertResponseIsSuccessful();
+            self::assertCount(1, $crawler->filter('input[name="' . $form . '[_token]"]'), $path);
+        }
+        $this->client->request('POST', self::BASE . '/board/' . $board->getId() . '/settings', ['task_board_settings' => ['name' => 'Mine']], server: self::DIALOG);
+        self::assertResponseStatusCodeSame(422);
+        self::assertSame('Roadmap', $this->reload($board)->getName());
+    }
+
+    /** Since 3.11.1 (audit ZGN-L3): the confirmation and the host's check count every task the eraser erases, archived ones too. */
+    public function testTheDeleteCountIncludesArchivedTasks(): void
+    {
+        $board = $this->board();
+        $this->task($board, 'Active');
+        $archived = $this->task($board, 'Archived');
+        $archived->archive('user');
+        $this->em->flush();
+        $this->login($this->owner);
+        $counted = [];
+        $this->dispatcher()->addListener(TaskBoardEvents::BOARD_DELETE_CHECK, static function (BoardDeleteCheckEvent $event) use (&$counted): void {
+            $counted[] = $event->taskCount;
+        });
+
+        $crawler = $this->client->request('GET', self::BASE . '/board/' . $board->getId() . '/delete', server: self::DIALOG);
+        self::assertResponseIsSuccessful();
+        self::assertStringContainsString('2 tasks', $crawler->filter('[data-testid="nowo-task-board-delete-summary"]')->text());
+        self::assertSame([2], $counted);
+    }
+
     public function testTheSettingsDialogShowsTheBoardAndSavesIt(): void
     {
         $board = $this->board();
