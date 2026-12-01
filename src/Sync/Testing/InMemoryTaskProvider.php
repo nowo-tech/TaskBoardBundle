@@ -352,6 +352,11 @@ class InMemoryTaskProvider implements TaskProviderInterface, PeopleProviderInter
 
     public function importScope(ProviderCredential $credential): string
     {
+        // Since 3.12.0: the Jira stand-in names the site like the adapter (audit ZGV-M1).
+        if ($this->basicCredential) {
+            return JiraAuthorization::importScope($credential);
+        }
+
         return $this->providerId;
     }
 

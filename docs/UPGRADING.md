@@ -297,9 +297,14 @@ No schema change and no BC break: the Jira provider is off by default, and nothi
    `connectionsFor(…, 'jira')` lists the user's Jira connections (`ConnectionChoice` with `kind` `CredentialScheme::Basic`
    or the default; the picker shows the label and the last four characters only).
 3. **Container ids** stored on a linked board: a project is its numeric id (`10000`), a board is `board-<id>`; the tree's
-   folders are `w:<site name>` and `p:<project id>`. Tasks are issues by numeric id (`TaskLink.import_source` `jira`); the
-   key (`DEV-12`) is the task's custom id. The people directory's workspace is the site name (`example` for
-   `https://example.atlassian.net`).
+   folders are `w:<site name>` and `p:<project id>`. Tasks are issues by numeric id; the key (`DEV-12`) is the task's
+   custom id. The people directory's workspace is the site name (`example` for `https://example.atlassian.net`).
+   **The import scope names the site** (`TaskLink.import_source` = `jira:<first 16 hex of the SHA-256 of the site
+   origin>`, audit ZGV-M1): issue ids repeat across sites (every site starts at 10000), so two sites of one tenant never
+   match each other's tasks, a board relinked to another site gets that site's issues as new tasks (the first site's
+   tasks stay as they are, never updated from the other site), and relinking back to the first site adopts its tasks
+   again. Tasks imported from a **Jira CSV** (scope `jira`, issue keys) are **not adopted** by a sync: a board filled
+   from a CSV and then linked gets the issues as new tasks (start from an empty board, or archive the CSV tasks).
 4. **e2e suites** replace the adapter with the stand-in (no network):
 
    ```yaml
@@ -316,7 +321,13 @@ No schema change and no BC break: the Jira provider is off by default, and nothi
    ```
 
    It answers id `jira` and checks the credential like the adapter (`basic`, an Atlassian Cloud `site`, an `email`).
-5. **Custom providers** whose attachment addresses need the credential may implement the new optional
+5. **`CredentialScheme` has a new case, `Basic`** (audit ZGV-I4). Host code with an exhaustive `match` over
+   `CredentialScheme` (no `default` arm) throws `UnhandledMatchError` on a `basic` credential: add the case (ClickUp's
+   own `ClickUpAuthorization` refuses it with `unsupported_credential`). `ConnectionChoice::$kind` may be `Basic` for a
+   Jira connection.
+6. **`ProviderCredential::$options` is public** (audit ZGV-I3): any code that holds the credential reads `site` and
+   `email`; only `__debugInfo()` redacts the e-mail. Never put a secret in the options.
+7. **Custom providers** whose attachment addresses need the credential may implement the new optional
    `Sync\Provider\AttachmentUrlResolverInterface`; nothing to do otherwise.
 
 **Unconfirmed against the live API** (written from the documentation; validated with the owner's test site): the
@@ -324,6 +335,10 @@ attachment redirect to `api.media.atlassian.com`, `search/jql` paging (`nextPage
 dates (the adapter widens `updated >=` by 12 hours and `worklogDate` by one day, then filters worklogs by their exact
 start), embedded worklogs (`total` above the embedded ones: the worklog endpoint is read), `users/search` short pages, and
 boards on sites without Jira Software (403 / 404: no boards). See `tests/Fixtures/Jira/README.md`.
+
+**Code inside lists** (audit ZGV-I1): a Jira code block inside a list item, a quote or a panel is indented in the
+Markdown, and the sanitizer only trusts fences at the start of a line, so a `<` in that code shows as `\<`. Safe; a
+top-level code block keeps its text exactly.
 
 **Time entries**: worklogs are read for the linked project or board, window by window (JQL `worklogDate`, then each
 issue's worklogs); the token reads everyone's worklogs it may see (admin mode). A window with more than 2 000 issues with

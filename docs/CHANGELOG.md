@@ -179,6 +179,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   worklog paging are bounded and a token that comes back is refused.
 - ADF is rendered from an allow-list of nodes and marks, every text escaped, link targets limited to http, https and
   mailto, code fences longer than any backtick run inside, depth and node budgets; the result is sanitized again.
+- The import scope is per site (`jira:<16 hex of the site's SHA-256>`, audit ZGV-M1): issue ids repeat across sites, so
+  two sites never share tasks, a relink to another site never updates the first site's tasks, and Jira CSV imports
+  (scope `jira`) never collide. Only a file of the site is resolved with the credential; other addresses (external
+  inline images) are downloaded as they are (ZGV-L1). A search answer without `issues` fails the deletions scan and the
+  time window instead of looking complete (ZGV-L2). Table rows and cells count against the ADF node budget (ZGV-I2).
 - `ProviderCredential::__debugInfo()` redacts the `email` option like the secret. ClickUp keeps refusing a `basic`
   credential with `unsupported_credential`.
 

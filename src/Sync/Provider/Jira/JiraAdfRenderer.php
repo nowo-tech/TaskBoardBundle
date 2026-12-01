@@ -42,8 +42,12 @@ use function trim;
  * escaped (Markdown punctuation and `<`), so a remote text can never open a link, an image, raw HTML or a block of its
  * own; link targets go through {@see RemoteContentSanitizer::isSafeUrl()} (http, https, mailto) and are percent-encoded
  * where they could end the target; code keeps its text inside a fence longer than any backtick run it holds. Unknown
- * nodes give their text only. The walk is bounded ({@see self::MAX_DEPTH}, {@see self::MAX_NODES}), and the result still
- * passes through {@see RemoteContentSanitizer::markdown()} in the adapter. Stateless.
+ * nodes give their text only. The walk is bounded ({@see self::MAX_DEPTH}, {@see self::MAX_NODES}; table rows and cells
+ * count too), and the result still passes through {@see RemoteContentSanitizer::markdown()} in the adapter. Stateless.
+ *
+ * Known limit (audit ZGV-I1): a code block inside a list item, a quote or a panel is indented, and
+ * {@see RemoteContentSanitizer} only trusts fences at the start of a line, so a `<` in such code shows with a backslash
+ * (`\<`). Safe, only less faithful; a code block at the top level keeps its text exactly.
  */
 final readonly class JiraAdfRenderer
 {
@@ -249,7 +253,14 @@ final readonly class JiraAdfRenderer
         $columns = 0;
         foreach (array_slice($rows, 0, 1000) as $row) {
             $cells = [];
+            // Audit ZGV-I2: rows and cells count against the node budget too.
+            if (--$budget < 0) {
+                break;
+            }
             foreach (array_slice($this->children($row), 0, 100) as $cell) {
+                if (--$budget < 0) {
+                    break;
+                }
                 $text    = $this->blocks($this->children($cell), $depth + 2, $budget, ' ');
                 $cells[] = trim((string) preg_replace('/\s*\\\\?\n\s*/', ' ', $text));
             }

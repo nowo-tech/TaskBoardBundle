@@ -213,9 +213,15 @@ final readonly class JiraTaskProvider implements TaskProviderInterface, PeoplePr
         );
     }
 
+    /**
+     * Since 3.12.0 (audit ZGV-M1): `jira:<16 hex of the site's SHA-256>`. Issue ids are numeric and only unique within a
+     * site (every site starts at 10000), so the scope of `TaskLink.import_source` names the site: two sites never match
+     * each other's tasks, a board relinked to another site never updates the first site's tasks, and the Jira CSV
+     * import (scope `jira`, issue keys) never collides with a sync.
+     */
     public function importScope(ProviderCredential $credential): string
     {
-        return self::ID;
+        return JiraAuthorization::importScope($credential);
     }
 
     public function listContainers(ProviderCredential $credential, ?string $parentId = null, ?string $cursor = null): ContainerPage
@@ -330,7 +336,7 @@ final readonly class JiraTaskProvider implements TaskProviderInterface, PeoplePr
                 throw new ProviderException(ProviderErrorCode::ResponseTooLarge);
             }
             $data = $this->get($credential, 'rest/api/3/search/jql', $query);
-            foreach ($this->items($data, 'issues') as $issue) {
+            foreach ($this->requiredItems($data, 'issues') as $issue) {
                 $id = $this->stringOf($issue['id'] ?? null);
                 if (preg_match(self::ID_PATTERN, $id) === 1) {
                     yield $id;
@@ -441,7 +447,7 @@ final readonly class JiraTaskProvider implements TaskProviderInterface, PeoplePr
                 throw new ProviderException(ProviderErrorCode::ResponseTooLarge);
             }
             $data = $this->get($credential, 'rest/api/3/search/jql', $params);
-            foreach ($this->items($data, 'issues') as $issue) {
+            foreach ($this->requiredItems($data, 'issues') as $issue) {
                 $issueId = $this->stringOf($issue['id'] ?? null);
                 if (preg_match(self::ID_PATTERN, $issueId) !== 1) {
                     continue;
@@ -640,14 +646,17 @@ final readonly class JiraTaskProvider implements TaskProviderInterface, PeoplePr
     /**
      * The download address of an attachment: `GET attachment/content/{id}` on the site, with the credential and without
      * following the redirect — its `Location` (the media host's short-lived address) is returned when the host is on the
-     * attachment allowlist. A file of another site, or an answer without a redirect, gives null.
+     * attachment allowlist; an answer without a redirect, or to another host, gives null. Any other address (another
+     * site's, an external image) is returned unchanged and downloaded without the credential.
      * Unconfirmed against the live API (the 303 to api.media.atlassian.com); validated by Beacon (spec 195 T012).
      */
     public function resolveAttachmentUrl(ProviderCredential $credential, RemoteAttachment $attachment): ?string
     {
         $site = JiraAuthorization::site($credential);
-        if (preg_match(self::ID_PATTERN, $attachment->id) !== 1 || !str_starts_with($attachment->url, $site . '/')) {
-            return null;
+        // Audit ZGV-L1: only a file of the site needs the credential; any other address (an external inline image of a
+        // description) is downloaded as it is, through the allowlist, without it.
+        if (preg_match(self::ID_PATTERN, $attachment->id) !== 1 || !str_starts_with($attachment->url, $site . '/rest/api/3/attachment/content/')) {
+            return $attachment->url;
         }
         $location = $this->http->redirectLocation($site . '/rest/api/3/attachment/content/' . $attachment->id, ['redirect' => 'true'], ['Authorization' => JiraAuthorization::header($credential)], $this->budgetKey($credential));
         $host     = $location === null ? null : parse_url($location, PHP_URL_HOST);
@@ -961,6 +970,24 @@ final readonly class JiraTaskProvider implements TaskProviderInterface, PeoplePr
         }
 
         return $items;
+    }
+
+    /**
+     * Audit ZGV-L2: the items of an answer that must have them (a scan that must not look complete on a bad answer).
+     *
+     * @param array<mixed> $data
+     *
+     * @return list<array<mixed>>
+     */
+    private function requiredItems(array $data, string $key): array
+    {
+        if (!is_array($data[$key] ?? null)) {
+            $this->unexpected($key, $data);
+
+            throw new ProviderException(ProviderErrorCode::InvalidResponse);
+        }
+
+        return $this->items($data, $key);
     }
 
     /**

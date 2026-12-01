@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Nowo\TaskBoardBundle\Tests\Functional\Sync;
 
+use Nowo\TaskBoardBundle\Entity\Task;
+use Nowo\TaskBoardBundle\Entity\TaskBoard;
 use Nowo\TaskBoardBundle\Entity\TaskComment;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncOptions;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncStatus;
@@ -16,6 +18,7 @@ use Nowo\TaskBoardBundle\Tests\Functional\App\RecordingAttachmentStorage;
 use Nowo\TaskBoardBundle\Tests\Functional\App\TestCredentialResolver;
 use Symfony\Component\HttpClient\Response\MockResponse;
 
+use function array_map;
 use function base64_encode;
 use function file_get_contents;
 use function is_array;
@@ -25,6 +28,8 @@ use function json_encode;
 use function parse_str;
 use function parse_url;
 use function preg_match;
+use function preg_replace;
+use function sort;
 use function str_starts_with;
 use function strlen;
 use function substr;
@@ -44,14 +49,21 @@ final class JiraSyncTest extends SyncFunctionalTestCase
 
     private const MEDIA = 'https://api.media.atlassian.com/file/00000000-0000-4000-8000-0000000000aa/binary';
 
+    private const OTHER_SITE = 'https://other.atlassian.net';
+
     /** @var list<array{url: string, authorization: string|null}> */
     private array $calls = [];
+
+    /** Since audit ZGV-M1: the request is for the second site, whose issues have the same ids and other summaries. */
+    private bool $otherSite = false;
 
     protected static function syncConfig(): array
     {
         $config                                  = self::SYNC_CONFIG;
         $config['sync']['providers']['jira']     = ['enabled' => true];
         $config['sync']['max_comments_per_task'] = 50;
+        // The shared per-token budget (cache.app, kept between runs) is ClickUp's concern here: these runs make many calls.
+        $config['sync']['rate_limit'] = ['enabled' => false];
 
         return $config;
     }
@@ -124,6 +136,65 @@ final class JiraSyncTest extends SyncFunctionalTestCase
     }
 
     /**
+     * Audit ZGV-M1: two sites of one tenant with the same issue ids are two sets of tasks — each board gets its own, none
+     * is skipped as "imported elsewhere", none is updated from the other site.
+     */
+    public function testTwoSitesWithTheSameIssueIdsStayApart(): void
+    {
+        $provider = $this->jiraProvider();
+        $first    = $this->board('Site A', ['To Do', 'In Progress', 'Done']);
+        $second   = $this->board('Site B', ['To Do', 'In Progress', 'Done']);
+
+        $a = $this->service()->run($this->freshBoard($first), $provider, $this->credentialFor(self::SITE), '10000', new SyncOptions(actor: $this->owner));
+        $this->refreshOwner();
+        $b = $this->service()->run($this->freshBoard($second), $provider, $this->credentialFor(self::OTHER_SITE, 'conn-2'), '10000', new SyncOptions(actor: $this->owner));
+        $this->refreshOwner();
+        self::assertSame([SyncStatus::Succeeded, 3, SyncStatus::Succeeded, 3, 0], [$a->status, $a->created, $b->status, $b->created, $b->skips->elsewhere]);
+        self::assertNotSame($this->connectionOf($first)?->getImportScope(), $this->connectionOf($second)?->getImportScope());
+
+        $this->em->clear();
+        self::assertSame(['Build the API', 'Design the board', 'Write the tests'], $this->titles($first));
+        self::assertSame(['B Build the API', 'B Design the board', 'B Write the tests'], $this->titles($second));
+    }
+
+    /**
+     * Audit ZGV-M1: a board unlinked from one site and linked to another never updates the first site's tasks with the
+     * second site's issues of the same ids: the second site's issues are new tasks.
+     */
+    public function testARelinkToAnotherSiteNeverUpdatesTheFirstSitesTasks(): void
+    {
+        $provider = $this->jiraProvider();
+        $board    = $this->board('Relinked', ['To Do', 'In Progress', 'Done']);
+        self::assertSame(3, $this->service()->run($this->freshBoard($board), $provider, $this->credentialFor(self::SITE), '10000', new SyncOptions(actor: $this->owner))->created);
+        $this->refreshOwner();
+        $this->service()->unlink($this->freshBoard($board), $this->owner);
+        $this->refreshOwner();
+
+        $again = $this->service()->run($this->freshBoard($board), $provider, $this->credentialFor(self::OTHER_SITE, 'conn-2'), '10000', new SyncOptions(actor: $this->owner));
+        self::assertSame([SyncStatus::Succeeded, 3, 0], [$again->status, $again->created, $again->updated]);
+        $this->em->clear();
+        self::assertSame(['B Build the API', 'B Design the board', 'B Write the tests', 'Build the API', 'Design the board', 'Write the tests'], $this->titles($board));
+
+        // Back to the first site: its tasks are adopted again (same scope), nothing duplicated.
+        $this->refreshOwner();
+        $this->service()->unlink($this->freshBoard($board), $this->owner);
+        $this->refreshOwner();
+        $back = $this->service()->run($this->freshBoard($board), $provider, $this->credentialFor(self::SITE), '10000', new SyncOptions(actor: $this->owner));
+        self::assertSame([SyncStatus::Succeeded, 0], [$back->status, $back->created]);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function titles(TaskBoard $board): array
+    {
+        $titles = array_map(static fn (Task $task): string => $task->getTitle(), $this->tasksOf($board));
+        sort($titles);
+
+        return $titles;
+    }
+
+    /**
      * @param array<string, mixed> $options
      */
     private function jira(string $method, string $url, array $options): MockResponse
@@ -132,9 +203,10 @@ final class JiraSyncTest extends SyncFunctionalTestCase
         foreach ($options['normalized_headers']['authorization'] ?? [] as $header) {
             $authorization = substr((string) $header, strlen('Authorization: '));
         }
-        $this->calls[] = ['url' => $url, 'authorization' => $authorization];
-        $parts         = parse_url($url);
-        $path          = (string) ($parts['path'] ?? '');
+        $this->calls[]   = ['url' => $url, 'authorization' => $authorization];
+        $parts           = parse_url($url);
+        $path            = (string) ($parts['path'] ?? '');
+        $this->otherSite = ($parts['host'] ?? '') === 'other.atlassian.net';
         parse_str((string) ($parts['query'] ?? ''), $query);
         if (($parts['host'] ?? '') === 'api.media.atlassian.com') {
             return new MockResponse(FixtureHttpClient::PNG, ['response_headers' => ['content-type' => 'image/png']]);
@@ -160,7 +232,7 @@ final class JiraSyncTest extends SyncFunctionalTestCase
             $page = json_decode((string) file_get_contents(self::FIXTURES . $file), true);
             foreach (is_array($page) && is_array($page['issues'] ?? null) ? $page['issues'] : [] as $issue) {
                 if (is_array($issue) && ($issue['id'] ?? null) === $id) {
-                    return new MockResponse((string) json_encode($issue));
+                    return new MockResponse($this->onSite((string) json_encode($issue)));
                 }
             }
         }
@@ -170,6 +242,26 @@ final class JiraSyncTest extends SyncFunctionalTestCase
 
     private function fixture(string $file): MockResponse
     {
-        return new MockResponse((string) file_get_contents(self::FIXTURES . $file));
+        return new MockResponse($this->onSite((string) file_get_contents(self::FIXTURES . $file)));
+    }
+
+    /** The second site's answers: the same ids, summaries starting with "B ". */
+    private function onSite(string $json): string
+    {
+        return $this->otherSite ? (string) preg_replace('/"summary":\s*"(?=[^"])/', '"summary": "B ', $json) : $json;
+    }
+
+    private function credentialFor(string $site, string $ref = 'conn-1'): ProviderCredential
+    {
+        return new ProviderCredential('jira_test_token', $ref, [CredentialScheme::OPTION => 'basic', CredentialScheme::OPTION_SITE => $site, CredentialScheme::OPTION_EMAIL => 'user1@example.test']);
+    }
+
+    private function jiraProvider(): JiraTaskProvider
+    {
+        $provider = self::getContainer()->get(TaskProviderRegistry::class)->get('jira');
+        self::assertInstanceOf(JiraTaskProvider::class, $provider);
+        FixtureHttpClient::$responder = $this->jira(...);
+
+        return $provider;
     }
 }

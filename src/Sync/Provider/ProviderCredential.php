@@ -22,6 +22,8 @@ final readonly class ProviderCredential
 {
     /**
      * @param string $connectionRef the host's opaque id of the stored connection (at most 191 characters)
+     *                              Since 3.12.0 (audit ZGV-I3): `$options` is a public property — any code that holds the credential reads it, and
+     *                              only `__debugInfo()` redacts `email`. Put nothing secret there (the secret is the first argument only).
      * @param array<string, scalar> $options non-secret options; since 3.1.0 `scheme` is {@see CredentialScheme}
      *                                       (`personal` when missing, `oauth`; since 3.12.0 `basic` with `site` and
      *                                       `email`)

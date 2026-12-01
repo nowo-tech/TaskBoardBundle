@@ -351,14 +351,18 @@ new ProviderCredential($apiToken, $connectionRef, [
   the token user's time zone; the run's overlap re-reads the edge). The deletions scan reads ids only (1 000 per page, at
   most 1 000 pages) and throws on a token that comes back.
 - Mapping: the issue's numeric id is the external id (stable when it moves or its project key changes), its key the custom
-  id, `{site}/browse/{key}` the source link. Summary → title; status → column, with `statusCategory` `new` / `indeterminate`
+  id, `{site}/browse/{key}` the source link. Ids repeat across sites, so the import scope names the site
+  (`jira:<16 hex of the SHA-256 of the site>`): two sites never share tasks, a board relinked to another site gets new
+  tasks, and Jira CSV imports (scope `jira`, keys) are not adopted by a sync. Summary → title; status → column, with `statusCategory` `new` / `indeterminate`
   / `done` → open / in progress / completed; priority (Highest, Blocker, Critical → urgent; High, Major → high; Low,
   Lowest, Minor, Trivial → low; others → normal); due date; labels → tags; `timeoriginalestimate` → estimate;
   `timespent`; assignee, creator (else reporter); sub-tasks under their parent; issue links → dependencies (Blocks →
   blocks / blocked by, Duplicate → duplicates, others → related); resolution date → done date; issue type id.
 - Description and comments are Atlassian Document Format, rendered by `JiraAdfRenderer` to Markdown: paragraphs, headings,
   lists, task lists, quotes, panels, code blocks, rules, expands, tables, mentions, emoji, dates, status lozenges, smart
-  links; Jira's own media are named (`[shot.png]`) and copied as attachments, never fetched from the text.
+  links; Jira's own media are named (`[shot.png]`) and copied as attachments, never fetched from the text. External
+  images of the text are downloaded as inline images (allow-listed hosts, no credential). A code block inside a list,
+  quote or panel shows `<` as `\<` (the sanitizer trusts only fences at the start of a line).
 - Statuses (`listStatuses()`): `GET project/{id}/statuses`, every issue type's statuses once, to do → in progress → done
   (a board: its project's).
 - The completeness report lists what is not kept: custom fields, start date, sprints, components, fix versions, status

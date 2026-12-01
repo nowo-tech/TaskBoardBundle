@@ -11,6 +11,7 @@ use Nowo\TaskBoardBundle\Sync\Provider\ProviderCredential;
 
 use function base64_encode;
 use function filter_var;
+use function hash;
 use function is_string;
 use function preg_match;
 use function str_contains;
@@ -63,6 +64,15 @@ final class JiraAuthorization
         $site = self::site($credential);
 
         return substr($site, strlen('https://'), -strlen('.atlassian.net'));
+    }
+
+    /**
+     * Since 3.12.0 (audit ZGV-M1): the import scope of the credential's site, `jira:<16 hex of the site's SHA-256>` (21
+     * characters): issue ids are only unique within a site.
+     */
+    public static function importScope(ProviderCredential $credential): string
+    {
+        return JiraTaskProvider::ID . ':' . substr(hash('sha256', self::site($credential)), 0, 16);
     }
 
     /**

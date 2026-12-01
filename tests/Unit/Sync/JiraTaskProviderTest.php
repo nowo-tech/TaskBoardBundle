@@ -42,11 +42,13 @@ use function array_search;
 use function base64_encode;
 use function count;
 use function file_get_contents;
+use function hash;
 use function iterator_to_array;
 use function json_encode;
 use function parse_str;
 use function parse_url;
 use function range;
+use function sha1;
 use function str_repeat;
 use function str_replace;
 use function strlen;
@@ -75,7 +77,12 @@ final class JiraTaskProviderTest extends TestCase
         $provider = $this->provider(['rest/api/3/myself' => 'myself.json']);
         self::assertSame('jira', $provider->id());
         self::assertSame('task_board.sync.provider.jira', $provider->labelKey());
-        self::assertSame('jira', $provider->importScope($this->credential()));
+        // Audit ZGV-M1: the scope names the site (issue ids repeat across sites), the same for the same site however written.
+        $scope = $provider->importScope($this->credential());
+        self::assertSame('jira:' . substr(hash('sha256', self::SITE), 0, 16), $scope);
+        self::assertSame($scope, $provider->importScope($this->credential(site: 'https://EXAMPLE.atlassian.net/')));
+        self::assertNotSame($scope, $provider->importScope($this->credential(site: 'https://other.atlassian.net')));
+        self::assertLessThanOrEqual(64, strlen($scope));
         $capabilities = $provider->capabilities();
         self::assertTrue($capabilities->comments && $capabilities->attachments && $capabilities->dependencies && $capabilities->subtasks && $capabilities->incremental && $capabilities->people && $capabilities->timeEntries && $capabilities->watchers);
         self::assertFalse($capabilities->customFields || $capabilities->checklists);
@@ -333,6 +340,16 @@ final class JiraTaskProviderTest extends TestCase
         self::assertSame(JiraTaskProvider::MAX_ID_PAGES, $count);
     }
 
+    /** Audit ZGV-L2: a 200 answer without `issues` never makes a scan look complete. */
+    public function testScansRefuseAnAnswerWithoutIssues(): void
+    {
+        $provider = $this->provider(['rest/api/3/search/jql' => new MockResponse('{"errorMessages": []}'), 'rest/api/3/myself' => 'myself.json'], $logger = new RecordingLogger());
+        $this->assertRefused(ProviderErrorCode::InvalidResponse, fn (): array => iterator_to_array($provider->existingTaskIds($this->credential(), '10000')), 'deletions scan');
+        self::assertSame('issues', $logger->records[0]['context']['field'] ?? null);
+        $query = new TimeEntryQuery('example', RemoteLocation::list('10000'), new DateTimeImmutable('@1790000000'), new DateTimeImmutable('@1790086400'));
+        $this->assertRefused(ProviderErrorCode::InvalidResponse, fn (): array => [...$provider->fetchTimeEntries($this->credential(), $query)], 'time window');
+    }
+
     public function testCommentsArePagedAndCapped(): void
     {
         $provider = $this->provider(['rest/api/3/issue/10001/comment' => 'issue_10001_comment.json']);
@@ -535,8 +552,12 @@ final class JiraTaskProviderTest extends TestCase
         self::assertNull($provider->resolveAttachmentUrl($credential, $file('20003')), 'no redirect');
         self::assertNull($provider->resolveAttachmentUrl($credential, $file('20004')), 'not https');
         self::assertCount(4, $this->requests);
-        self::assertNull($provider->resolveAttachmentUrl($credential, $file('20001', 'https://other.atlassian.net/rest/api/3/attachment/content/')), "another site's file: no call");
-        self::assertNull($provider->resolveAttachmentUrl($credential, $file('x')), 'a bad id: no call');
+        // Audit ZGV-L1: anything but a file of the site keeps its address (no call, no credential): another site's file,
+        // an inline image of a description (`img:<sha1>`), a file with a bad id.
+        self::assertSame('https://other.atlassian.net/rest/api/3/attachment/content/20001', $provider->resolveAttachmentUrl($credential, $file('20001', 'https://other.atlassian.net/rest/api/3/attachment/content/')));
+        $image = new RemoteAttachment('img:' . sha1('https://example.test/i.png'), 'image', null, null, 'https://example.test/i.png');
+        self::assertSame('https://example.test/i.png', $provider->resolveAttachmentUrl($credential, $image));
+        self::assertSame(self::SITE . '/rest/api/3/attachment/content/x', $provider->resolveAttachmentUrl($credential, $file('x')));
         self::assertCount(4, $this->requests);
         $this->assertRefused(ProviderErrorCode::NotFound, static fn (): ?string => $provider->resolveAttachmentUrl($credential, $file('20009')), 'a missing file');
     }

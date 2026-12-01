@@ -38,12 +38,14 @@ use Nowo\TaskBoardBundle\Sync\Testing\InMemoryTaskProvider;
 use Nowo\TaskBoardBundle\Tests\Stub\TestUser;
 use PHPUnit\Framework\TestCase;
 
+use function hash;
 use function iterator_to_array;
 use function ob_get_clean;
 use function ob_start;
 use function print_r;
 use function serialize;
 use function str_repeat;
+use function substr;
 use function var_dump;
 
 /**
@@ -55,7 +57,8 @@ final class SyncValueObjectsTest extends TestCase
     public function testTheJiraStub(): void
     {
         $stub = InMemoryTaskProvider::jira();
-        self::assertSame(['jira', 'task_board.sync.provider.jira', 'jira'], [$stub->id(), $stub->labelKey(), $stub->importScope(new ProviderCredential('x', 'c'))]);
+        self::assertSame(['jira', 'task_board.sync.provider.jira'], [$stub->id(), $stub->labelKey()]);
+        self::assertSame('jira:' . substr(hash('sha256', 'https://example.atlassian.net'), 0, 16), $stub->importScope(new ProviderCredential('x', 'c', ['scheme' => 'basic', 'site' => 'https://example.atlassian.net'])), 'the site, like the adapter');
         self::assertSame(['*.atlassian.net', 'api.media.atlassian.com'], $stub->capabilities()->attachmentHosts);
         $basic = static fn (string $secret, string $site = 'https://example.atlassian.net'): ProviderCredential => new ProviderCredential($secret, 'c', ['scheme' => 'basic', 'site' => $site, 'email' => 'user1@example.test']);
         self::assertSame([], $stub->listContainers($basic('jira_test_token'))->items);

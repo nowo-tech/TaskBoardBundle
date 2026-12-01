@@ -178,6 +178,9 @@ final class JiraAdfRendererTest extends TestCase
         self::assertLessThan((JiraAdfRenderer::MAX_NODES + 10) * 4, strlen($list));
         $inline = $renderer->markdown($this->doc(['type' => 'paragraph', 'content' => array_fill(0, JiraAdfRenderer::MAX_NODES + 10, $this->text('i'))]));
         self::assertLessThan(JiraAdfRenderer::MAX_NODES, strlen($inline), 'inline nodes count too');
+        // Audit ZGV-I2: empty rows and cells count against the budget too.
+        $rows = $renderer->markdown($this->doc(['type' => 'table', 'content' => array_fill(0, 1000, ['type' => 'tableRow', 'content' => array_fill(0, 100, ['type' => 'tableCell'])])]));
+        self::assertLessThan(JiraAdfRenderer::MAX_NODES * 4, strlen($rows), 'the node budget stops the table');
         $code = $renderer->markdown($this->doc(['type' => 'codeBlock', 'content' => array_fill(0, JiraAdfRenderer::MAX_NODES + 10, $this->text('c'))]));
         self::assertLessThan(JiraAdfRenderer::MAX_NODES + 10, strlen($code));
     }
