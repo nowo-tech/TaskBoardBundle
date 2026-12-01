@@ -752,6 +752,44 @@
                 "condition": ""
             },
             {
+                "name": "nowo_task_board_board_settings",
+                "path": "/tools/task-board/board/{boardId}/settings",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardSettingsController::settings"
+                },
+                "requirements": [],
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "nowo_task_board_board_delete",
+                "path": "/tools/task-board/board/{boardId}/delete",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardSettingsController::delete"
+                },
+                "requirements": [],
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
                 "name": "nowo_task_board_board_fields",
                 "path": "/tools/task-board/board/{boardId}/fields",
                 "host": "",
@@ -1992,6 +2030,44 @@
                 "condition": ""
             },
             {
+                "name": "nowo_task_board_board_settings",
+                "path": "/acme/tools/task-board/board/{boardId}/settings",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardSettingsController::settings"
+                },
+                "requirements": [],
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "nowo_task_board_board_delete",
+                "path": "/acme/tools/task-board/board/{boardId}/delete",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardSettingsController::delete"
+                },
+                "requirements": [],
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
                 "name": "nowo_task_board_board_fields",
                 "path": "/acme/tools/task-board/board/{boardId}/fields",
                 "host": "",
@@ -2911,6 +2987,48 @@
                 ],
                 "defaults": {
                     "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskMenuController::act"
+                },
+                "requirements": {
+                    "tenantSlug": "p\\-[A-Za-z0-9_-]+"
+                },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "app_project_nowo_task_board_board_settings",
+                "path": "/projects/{tenantSlug}/tasks/board/{boardId}/settings",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardSettingsController::settings"
+                },
+                "requirements": {
+                    "tenantSlug": "p\\-[A-Za-z0-9_-]+"
+                },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "app_project_nowo_task_board_board_delete",
+                "path": "/projects/{tenantSlug}/tasks/board/{boardId}/delete",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardSettingsController::delete"
                 },
                 "requirements": {
                     "tenantSlug": "p\\-[A-Za-z0-9_-]+"
@@ -3848,6 +3966,48 @@
                 ],
                 "defaults": {
                     "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskMenuController::act"
+                },
+                "requirements": {
+                    "tenantSlug": "[a-z]+"
+                },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "app_team_nowo_task_board_board_settings",
+                "path": "/teams/{tenantSlug}/board/{boardId}/settings",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardSettingsController::settings"
+                },
+                "requirements": {
+                    "tenantSlug": "[a-z]+"
+                },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "app_team_nowo_task_board_board_delete",
+                "path": "/teams/{tenantSlug}/board/{boardId}/delete",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardSettingsController::delete"
                 },
                 "requirements": {
                     "tenantSlug": "[a-z]+"
@@ -6656,6 +6816,44 @@
                 "condition": ""
             },
             {
+                "name": "nowo_task_board_board_settings",
+                "path": "/tools/task-board/board/{boardId}/settings",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardSettingsController::settings"
+                },
+                "requirements": [],
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "nowo_task_board_board_delete",
+                "path": "/tools/task-board/board/{boardId}/delete",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardSettingsController::delete"
+                },
+                "requirements": [],
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
                 "name": "nowo_task_board_board_fields",
                 "path": "/tools/task-board/board/{boardId}/fields",
                 "host": "",
@@ -9412,6 +9610,44 @@
                 "condition": ""
             },
             {
+                "name": "nowo_task_board_board_settings",
+                "path": "/acme/tools/task-board/board/{boardId}/settings",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardSettingsController::settings"
+                },
+                "requirements": [],
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "nowo_task_board_board_delete",
+                "path": "/acme/tools/task-board/board/{boardId}/delete",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardSettingsController::delete"
+                },
+                "requirements": [],
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
                 "name": "nowo_task_board_board_fields",
                 "path": "/acme/tools/task-board/board/{boardId}/fields",
                 "host": "",
@@ -10544,6 +10780,48 @@
                 "condition": ""
             },
             {
+                "name": "app_project_nowo_task_board_board_settings",
+                "path": "/projects/{tenantSlug}/tasks/tools/task-board/board/{boardId}/settings",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardSettingsController::settings"
+                },
+                "requirements": {
+                    "tenantSlug": "p\\-[A-Za-z0-9_-]+"
+                },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "app_project_nowo_task_board_board_delete",
+                "path": "/projects/{tenantSlug}/tasks/tools/task-board/board/{boardId}/delete",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardSettingsController::delete"
+                },
+                "requirements": {
+                    "tenantSlug": "p\\-[A-Za-z0-9_-]+"
+                },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
                 "name": "app_project_nowo_task_board_board_fields",
                 "path": "/projects/{tenantSlug}/tasks/tools/task-board/board/{boardId}/fields",
                 "host": "",
@@ -11586,6 +11864,48 @@
                 "condition": ""
             },
             {
+                "name": "app_team_nowo_task_board_board_settings",
+                "path": "/teams/{tenantSlug}/tools/task-board/board/{boardId}/settings",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardSettingsController::settings"
+                },
+                "requirements": {
+                    "tenantSlug": "[a-z]+"
+                },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "app_team_nowo_task_board_board_delete",
+                "path": "/teams/{tenantSlug}/tools/task-board/board/{boardId}/delete",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardSettingsController::delete"
+                },
+                "requirements": {
+                    "tenantSlug": "[a-z]+"
+                },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
                 "name": "app_team_nowo_task_board_board_fields",
                 "path": "/teams/{tenantSlug}/tools/task-board/board/{boardId}/fields",
                 "host": "",
@@ -12484,6 +12804,44 @@
                 "condition": ""
             },
             {
+                "name": "nowo_task_board_board_settings",
+                "path": "/tools/task-board/board/{boardId}/settings",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardSettingsController::settings"
+                },
+                "requirements": [],
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "nowo_task_board_board_delete",
+                "path": "/tools/task-board/board/{boardId}/delete",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardSettingsController::delete"
+                },
+                "requirements": [],
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
                 "name": "nowo_task_board_board_fields",
                 "path": "/tools/task-board/board/{boardId}/fields",
                 "host": "",
@@ -13328,6 +13686,44 @@
                 ],
                 "defaults": {
                     "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskMenuController::act"
+                },
+                "requirements": [],
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "nowo_task_board_board_settings",
+                "path": "/tools/task-board/board/{boardId}/settings",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardSettingsController::settings"
+                },
+                "requirements": [],
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "nowo_task_board_board_delete",
+                "path": "/tools/task-board/board/{boardId}/delete",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardSettingsController::delete"
                 },
                 "requirements": [],
                 "options": {
@@ -14219,6 +14615,44 @@
                 ],
                 "defaults": {
                     "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskMenuController::act"
+                },
+                "requirements": [],
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "nowo_task_board_board_settings",
+                "path": "/tools/task-board/board/{boardId}/settings",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardSettingsController::settings"
+                },
+                "requirements": [],
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "nowo_task_board_board_delete",
+                "path": "/tools/task-board/board/{boardId}/delete",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardSettingsController::delete"
                 },
                 "requirements": [],
                 "options": {
@@ -15354,6 +15788,48 @@
                 "condition": ""
             },
             {
+                "name": "app_project_nowo_task_board_board_settings",
+                "path": "/projects/{tenantSlug}/tasks/board/{boardId}/settings",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardSettingsController::settings"
+                },
+                "requirements": {
+                    "tenantSlug": "p\\-[A-Za-z0-9_-]+"
+                },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "app_project_nowo_task_board_board_delete",
+                "path": "/projects/{tenantSlug}/tasks/board/{boardId}/delete",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardSettingsController::delete"
+                },
+                "requirements": {
+                    "tenantSlug": "p\\-[A-Za-z0-9_-]+"
+                },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
                 "name": "app_project_nowo_task_board_board_fields",
                 "path": "/projects/{tenantSlug}/tasks/board/{boardId}/fields",
                 "host": "",
@@ -16383,6 +16859,48 @@
                 ],
                 "defaults": {
                     "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskMenuController::act"
+                },
+                "requirements": {
+                    "tenantSlug": "[a-z]+"
+                },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "app_team_nowo_task_board_board_settings",
+                "path": "/teams/{tenantSlug}/board/{boardId}/settings",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardSettingsController::settings"
+                },
+                "requirements": {
+                    "tenantSlug": "[a-z]+"
+                },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "app_team_nowo_task_board_board_delete",
+                "path": "/teams/{tenantSlug}/board/{boardId}/delete",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardSettingsController::delete"
                 },
                 "requirements": {
                     "tenantSlug": "[a-z]+"

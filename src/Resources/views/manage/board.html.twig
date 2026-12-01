@@ -1,5 +1,7 @@
 {% extends nowo_task_board_page_layout() ?? nowo_ui_layout.admin %}
 {% set nowo_ui_bundle = 'NowoTaskBoardBundle' %}
+{#- Since 3.11.0: Edit board and Delete board for whoever may manage the board (their dialogs load on open). -#}
+{% set _manageActions = nowo_task_board_manage_actions(board) %}
 
 {% block nowo_ui_styles %}
     {{ parent() }}
@@ -30,7 +32,7 @@
             {href: path(nowo_task_board_route('board_import'), {boardId: board.id}), icon: 'upload', label: 'task_board.import.action'|trans({}, 'NowoTaskBoardBundle')},
         ] : [])|merge(fieldsUrl|default(null) ? [
                 {href: fieldsUrl, icon: 'forms', label: 'task_board.custom_field.title'|trans({}, 'NowoTaskBoardBundle')},
-        ] : []),
+        ] : [])|merge(_manageActions),
         tabs: [
             {href: path(nowo_task_board_route('board'), {boardId: board.id, view: 'board'}), icon: 'layout-kanban', label: 'task_board.view.board'|trans({}, 'NowoTaskBoardBundle'), active: true},
             {href: path(nowo_task_board_route('list'), {boardId: board.id}), icon: 'list', label: 'task_board.view.list'|trans({}, 'NowoTaskBoardBundle')},
@@ -137,4 +139,5 @@
             {% if openAddTask|default(false) %}<button type="button" hidden data-nowo-task-board-add-task-modal-target="opener" {{ dialogOpeners.add_task(board.id, null, null, addTaskOpenQuery|default({})) }}></button>{% endif %}
         {% endif %}
     </div>
+    {% if _manageActions is not empty %}{{ include('@NowoTaskBoardBundle/manage/_board_manage_dialogs.html.twig') }}{% endif %}
 {% endblock %}

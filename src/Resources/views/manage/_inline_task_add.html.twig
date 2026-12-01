@@ -1,19 +1,27 @@
 {#
     Since 1.12: the inline "+ New task" of a board column or a list group: type a title, Enter adds it to
     that column and the page comes back. Variables: form (the column's compact task form, inlineTaskForms[column.id]).
+    Since 3.11.0 (Beacon 2026-12-01): one task per line — a pasted list adds them all, in order; Enter adds, Shift+Enter
+    starts another line, and the box is ready for the next task when the page comes back
+    (nowo-task-board-quick-add; IME-safe). Without JavaScript the button adds the lines too.
 #}
-{{ form_start(form, {attr: {class: 'nowo-task-inline-add nowo-task-inline-add--task'}}) }}
+{{ form_start(form, {attr: {class: 'nowo-task-inline-add nowo-task-inline-add--task', 'data-controller': 'nowo-task-board-quick-add', 'data-nowo-task-board-quick-add-column-value': form.columnId.vars.value|default(''), 'data-nowo-task-board-quick-add-count-label-value': 'task_board.quick_add.count'|trans({}, 'NowoTaskBoardBundle')}}) }}
     {{ include('@NowoTaskBoardBundle/manage/_icon.html.twig', {name: 'plus', class: 'nowo-task-inline-add__icon'}) }}
+    {% set _hint_id = 'nowo-task-quick-add-hint-' ~ (form.columnId.vars.value|default('') ?: form.vars.id) %}
     {{ form_widget(form.title, {
         label: false,
         attr: {
-            maxlength: 255,
+            rows: 1,
             class: 'form-control nowo-task-inline-add__input',
             placeholder: 'task_board.action.new_task'|trans({}, 'NowoTaskBoardBundle'),
             'aria-label': 'task_board.action.add_task'|trans({}, 'NowoTaskBoardBundle'),
+            'aria-describedby': _hint_id,
+            'data-nowo-task-board-quick-add-target': 'input',
+            'data-action': 'keydown->nowo-task-board-quick-add#keydown input->nowo-task-board-quick-add#count',
         },
     }) }}
-    <button type="submit" class="{{ nowo_ui_class('btn_sm', 'NowoTaskBoardBundle') }} {{ nowo_ui_class('btn_primary', 'NowoTaskBoardBundle') }} nowo-task-inline-add__submit">{{ 'task_board.action.add_task'|trans({}, 'NowoTaskBoardBundle') }}</button>
+    <button type="submit" class="{{ nowo_ui_class('btn_sm', 'NowoTaskBoardBundle') }} {{ nowo_ui_class('btn_primary', 'NowoTaskBoardBundle') }} nowo-task-inline-add__submit" data-action="click->nowo-task-board-quick-add#remember">{{ 'task_board.action.add_task'|trans({}, 'NowoTaskBoardBundle') }}</button>
+    <span class="nowo-task-inline-add__hint nowo-task-small {{ nowo_ui_class('muted', 'NowoTaskBoardBundle') }}" id="{{ _hint_id }}" data-nowo-task-board-quick-add-target="hint" aria-live="polite">{{ 'task_board.quick_add.hint'|trans({}, 'NowoTaskBoardBundle') }}</span>
     {% for child in form %}
         {% if not child.rendered %}
             {{ form_widget(child) }}

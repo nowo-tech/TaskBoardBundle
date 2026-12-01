@@ -273,7 +273,9 @@ in force or null), `answers` (all, newest first: `{"id", "options", "option_labe
 
 **A racing answer.** Two first answers to the same question: the later one is `409 CONFLICT_002` with
 `current_version` and no `Retry-After` — read the question again; send `version` to supersede the answer you read. A
-stale `version` on an answer or a withdraw is the same 409. The task's status never changes. The writes go through
+stale `version` on an answer or a withdraw is the same 409. A **missing** `version` is accepted on an answer and a
+withdraw (backward compatibility since 2.23.0: no version check, the open question is answered or withdrawn; audit
+ZGI-I4), here and through MCP (`TaskApiQuestionOperations`); the client API requires it. The task's status never changes. The writes go through
 `API_WRITE` (`question.create`, `question.answer`, `question.withdraw`, `targetIds['question']`) and `Idempotency-Key`;
 `via` of an answer is the principal's channel (`api` or `mcp`).
 

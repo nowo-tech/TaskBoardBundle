@@ -2,3 +2,5 @@ task_board.import.form.file_invalid: "Carregue uma exportação CSV ou JSON vál
 task_board.sync.browser.pick_list: "Escolha uma lista."
 task_board.import_plan.error.pick_one: "Escolha uma opção."
 task_board.custom_field.form.color_invalid: "Use uma cor como #e03131."
+task_board.quick_add.too_many: "No máximo %max% tarefas de cada vez: uma por linha."
+task_board.quick_add.too_long: "O título de uma tarefa tem no máximo %max% caracteres."

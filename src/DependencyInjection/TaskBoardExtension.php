@@ -189,6 +189,7 @@ use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
 use Nowo\TaskBoardBundle\Security\TaskBoardTeamMembershipResolverInterface;
 use Nowo\TaskBoardBundle\Service\OrderedRowLockInterface;
 use Nowo\TaskBoardBundle\Service\TaskBoardCreator;
+use Nowo\TaskBoardBundle\Service\TaskBoardDeleteContinuationInterface;
 use Nowo\TaskBoardBundle\Service\TaskEventDeferral;
 use Nowo\TaskBoardBundle\Service\TaskLinkAttacher;
 use Nowo\TaskBoardBundle\Service\TaskTimeBillableDefaultProviderInterface;
@@ -552,6 +553,10 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
             ->addTag('kernel.reset', ['method' => 'reset']);
         $container->getDefinition(PrivateEntityManagerMiddleware::class)->setArgument('$relay', new Reference(HostCommitEventRelay::class));
         $container->getDefinition(TaskEventDeferral::class)->setArgument('$dispatcher', new Reference(HostCommitEventRelay::class));
+        // Since 3.11.0 (audit ZGI-L1): every change the collector sees is committed, so a failed message publishes them.
+        if ($container->hasDefinition(TaskBoardChangeCollector::class)) {
+            $container->getDefinition(TaskBoardChangeCollector::class)->setArgument('$afterHostCommit', true);
+        }
     }
 
     /**
@@ -1076,6 +1081,10 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
         $container->getDefinition(TaskBoardTwigExtension::class)
             ->setArgument('$tenantLabels', $reference($board['tenant_label_provider']))
             ->setArgument('$tokenStorage', new Reference('security.token_storage', ContainerInterface::NULL_ON_INVALID_REFERENCE));
+        // Since 3.11.0: the host's end of a big board's deletion.
+        if (is_string($board['delete_continuation'] ?? null) && $board['delete_continuation'] !== '') {
+            $container->setAlias(TaskBoardDeleteContinuationInterface::class, $board['delete_continuation'])->setPublic(true);
+        }
         $container->getDefinition(TaskBoardCreator::class)
             ->setArgument('$transliterateSlug', '%nowo_task_board.board.advanced_slug%')
             ->setArgument('$descriptionFormat', '%nowo_task_board.board.description_format%');

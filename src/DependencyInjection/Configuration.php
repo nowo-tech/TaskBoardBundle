@@ -885,6 +885,21 @@ final class Configuration implements ConfigurationInterface
                     ->end()
                 ->end()
                 // Since 3.3.0: the board's Custom fields page (with web_ui.custom_fields_page).
+                // Since 3.11.0: the board settings and Delete board dialogs (full pages without JavaScript).
+                ->arrayNode('board_settings')
+                    ->addDefaultsIfNotSet()
+                    ->children()
+                        ->scalarNode('path')->defaultValue('/tools/task-board/board/{boardId}/settings')->end()
+                        ->scalarNode('name')->defaultValue('nowo_task_board_board_settings')->end()
+                    ->end()
+                ->end()
+                ->arrayNode('board_delete')
+                    ->addDefaultsIfNotSet()
+                    ->children()
+                        ->scalarNode('path')->defaultValue('/tools/task-board/board/{boardId}/delete')->end()
+                        ->scalarNode('name')->defaultValue('nowo_task_board_board_delete')->end()
+                    ->end()
+                ->end()
                 ->arrayNode('board_fields')
                     ->addDefaultsIfNotSet()
                     ->children()
@@ -1086,6 +1101,9 @@ final class Configuration implements ConfigurationInterface
                         ->scalarNode('connection_people')->defaultValue('@NowoTaskBoardBundle/manage/connection_people.html.twig')->end()
                         ->scalarNode('connection_people_summary')->defaultValue('@NowoTaskBoardBundle/manage/_connection_people_summary.html.twig')->end()
                         // Since 3.2.0 (CU-2): the guided import pages (sync.plans.enabled).
+                        // Since 3.11.0: the board settings and Delete board pages (the dialogs without JavaScript).
+                        ->scalarNode('board_settings')->defaultValue('@NowoTaskBoardBundle/manage/board_settings.html.twig')->end()
+                        ->scalarNode('board_delete')->defaultValue('@NowoTaskBoardBundle/manage/board_delete.html.twig')->end()
                         ->scalarNode('board_fields')->defaultValue('@NowoTaskBoardBundle/manage/board_fields.html.twig')->end()
                         ->scalarNode('board_field')->defaultValue('@NowoTaskBoardBundle/manage/board_field.html.twig')->end()
                         ->scalarNode('import_plans')->defaultValue('@NowoTaskBoardBundle/manage/import_plans.html.twig')->end()
@@ -1440,6 +1458,10 @@ final class Configuration implements ConfigurationInterface
                         ->thenInvalid('board.create_dialog_header is an HTTP header name (letters, digits and dashes), e.g. X-Requested-Dialog: %s')
                     ->end()
                     ->info('Since 1.24: request header of the host dialogs (e.g. X-Beacon-Dialog). An invalid New board submission carrying it answers 422 with only the create form (manage/_board_create_form.html.twig) for the dialog; without it, 422 with the index page and the New board dialog open. null = always the index page.')
+                ->end()
+                ->scalarNode('delete_continuation')
+                    ->defaultNull()
+                    ->info('Since 3.11.0: service id of a Nowo\\TaskBoardBundle\\Service\\TaskBoardDeleteContinuationInterface that finishes a "Delete board" of the web UI the first request could not finish (a big board), e.g. through Messenger. null = the bundle\'s, which goes on after the response is sent (kernel.terminate), with the same user.')
                 ->end()
             ->end();
     }

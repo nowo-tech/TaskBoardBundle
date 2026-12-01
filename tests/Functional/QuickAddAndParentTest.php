@@ -1,0 +1,156 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Nowo\TaskBoardBundle\Tests\Functional;
+
+use Nowo\TaskBoardBundle\Entity\BoardColumn;
+use Nowo\TaskBoardBundle\Entity\Task;
+use Nowo\TaskBoardBundle\Entity\TaskBoard;
+use Nowo\TaskBoardBundle\Tests\Functional\App\PredictableCsrfTokenManager;
+use Nowo\TaskBoardBundle\Validation\TaskConstraints;
+
+use function array_map;
+use function implode;
+use function str_repeat;
+use function usort;
+
+/**
+ * Since 3.11.0 (Beacon 2026-12-01): the quick add of a column takes one task per line (a pasted list adds them all, in
+ * order, after one quota check), and the add task dialog chooses the column and a parent among the board's tasks.
+ */
+final class QuickAddAndParentTest extends FunctionalTestCase
+{
+    private const BASE = '/tools/task-board';
+
+    private const DIALOG = ['HTTP_X_NOWO_DIALOG' => '1', 'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest', 'HTTP_ACCEPT' => 'text/html'];
+
+    public function testTheQuickAddIsATextareaWithItsColumn(): void
+    {
+        $board = $this->board();
+        $this->login($this->owner);
+
+        $crawler = $this->client->request('GET', self::BASE . '/board/' . $board->getId() . '?view=board');
+        self::assertResponseIsSuccessful();
+        $form = $crawler->filter('form.nowo-task-inline-add--task')->first();
+        self::assertSame('nowo-task-board-quick-add', $form->attr('data-controller'));
+        self::assertCount(1, $form->filter('textarea.nowo-task-inline-add__input'));
+        self::assertSame($this->column($board, 0)->getId(), $form->attr('data-nowo-task-board-quick-add-column-value'));
+        self::assertStringContainsString('%count%', (string) $form->attr('data-nowo-task-board-quick-add-count-label-value'));
+    }
+
+    public function testAQuickAddOfSeveralLinesAddsOneTaskPerLineInOrder(): void
+    {
+        $board  = $this->board();
+        $column = $this->column($board, 1);
+        $this->login($this->owner);
+        $target = self::BASE . '/board/' . $board->getId();
+
+        $this->client->request('POST', $target . '/create?inline=1&_target_path=' . rawurlencode($target), ['task_form' => [
+            'title'    => "  Buy milk \r\n\n Call Ana\nWrite report  ",
+            'columnId' => $column->getId(),
+            '_token'   => PredictableCsrfTokenManager::value('task_form'),
+        ]]);
+        self::assertResponseRedirects($target);
+        $tasks = $this->tasksOf($board);
+        self::assertSame(['Buy milk', 'Call Ana', 'Write report'], array_map(static fn (Task $task): string => $task->getTitle(), $tasks));
+        foreach ($tasks as $task) {
+            self::assertSame($column->getId(), $task->getColumn()?->getId());
+        }
+        $this->client->followRedirect();
+        self::assertStringContainsString('3 tasks added.', (string) $this->client->getResponse()->getContent());
+
+        // One line is one task, with no count message.
+        $this->client->request('POST', $target . '/create?inline=1', ['task_form' => ['title' => 'Single', 'columnId' => $column->getId(), '_token' => PredictableCsrfTokenManager::value('task_form')]]);
+        self::assertCount(4, $this->tasksOf($board));
+    }
+
+    public function testAQuickAddRefusesTooManyLinesOrATooLongLine(): void
+    {
+        $board = $this->board();
+        $this->login($this->owner);
+        $lines = [];
+        for ($index = 0; $index <= TaskConstraints::QUICK_ADD_MAX_LINES; ++$index) {
+            $lines[] = 'Task ' . $index;
+        }
+
+        foreach ([implode("\n", $lines), "Fine\n" . str_repeat('x', TaskConstraints::TITLE_MAX + 1), "\n \n"] as $title) {
+            $this->client->request('POST', self::BASE . '/board/' . $board->getId() . '/create?inline=1', ['task_form' => ['title' => $title, 'columnId' => $this->column($board, 0)->getId(), '_token' => PredictableCsrfTokenManager::value('task_form')]]);
+            self::assertResponseRedirects();
+            self::assertCount(0, $this->tasksOf($board));
+        }
+        $this->client->followRedirect();
+        self::assertResponseIsSuccessful();
+    }
+
+    public function testTheAddTaskDialogOffersTheBoardsTasksAsParents(): void
+    {
+        $board  = $this->board();
+        $parent = $this->task($board, 'Epic');
+        $this->task($board, 'Story', parent: $parent);
+        $other = $this->board('Other');
+        $this->task($other, 'Foreign');
+        $this->login($this->owner);
+
+        $crawler = $this->client->request('GET', self::BASE . '/board/' . $board->getId() . '/task/new', server: self::DIALOG);
+        self::assertResponseIsSuccessful();
+        $options = $crawler->filter('select[name="task_form[parentId]"] option')->each(static fn ($option): string => $option->text());
+        self::assertSame(['None (top-level task)', 'Epic', '— Story'], $options);
+        self::assertCount(1, $crawler->filter('select[name="task_form[columnId]"]'));
+    }
+
+    public function testTheDialogCreatesTheTaskUnderTheChosenParent(): void
+    {
+        $board  = $this->board();
+        $parent = $this->task($board, 'Epic');
+        $column = $this->column($board, 2);
+        $this->login($this->owner);
+
+        $this->client->request('POST', self::BASE . '/board/' . $board->getId() . '/create', ['task_form' => [
+            'title'    => 'Story',
+            'priority' => 'normal',
+            'columnId' => $column->getId(),
+            'parentId' => $parent->getId(),
+            '_token'   => PredictableCsrfTokenManager::value('task_form'),
+        ]], server: self::DIALOG);
+        self::assertResponseStatusCodeSame(204);
+        $this->em->clear();
+        $story = $this->em->getRepository(Task::class)->findOneBy(['title' => 'Story']);
+        self::assertInstanceOf(Task::class, $story);
+        self::assertSame($parent->getId(), $story->getParent()?->getId());
+        self::assertSame($column->getId(), $story->getColumn()?->getId());
+    }
+
+    public function testAParentOfAnotherBoardOrGoneIsRefused(): void
+    {
+        $board   = $this->board();
+        $other   = $this->board('Other');
+        $foreign = $this->task($other, 'Foreign');
+        $this->login($this->owner);
+
+        // Not one of the offered choices: the form refuses it, nothing is created.
+        $this->client->request('POST', self::BASE . '/board/' . $board->getId() . '/create', ['task_form' => ['title' => 'Story', 'priority' => 'normal', 'parentId' => $foreign->getId(), '_token' => PredictableCsrfTokenManager::value('task_form')]]);
+        self::assertResponseRedirects();
+        self::assertCount(0, $this->tasksOf($board));
+    }
+
+    /**
+     * @return list<Task> the board's tasks by position
+     */
+    private function tasksOf(TaskBoard $board): array
+    {
+        $this->em->clear();
+        $tasks = $this->em->getRepository(Task::class)->findBy(['board' => $board->getId()]);
+        usort($tasks, static fn (Task $a, Task $b): int => [$a->getPosition(), $a->getCreatedAt()] <=> [$b->getPosition(), $b->getCreatedAt()]);
+
+        return $tasks;
+    }
+
+    private function column(TaskBoard $board, int $index): BoardColumn
+    {
+        $column = $board->getColumns()->get($index);
+        self::assertInstanceOf(BoardColumn::class, $column);
+
+        return $column;
+    }
+}

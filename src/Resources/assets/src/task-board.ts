@@ -23,6 +23,8 @@ import SelectAnchorController from './select-anchor-controller';
 import BoardCreateStepsController from './board-create-steps-controller';
 import FilterFoldController from './filter-fold-controller';
 import CalendarController from './calendar-controller';
+import QuickAddController from './quick-add-controller';
+import DeleteConfirmController from './delete-confirm-controller';
 import { installFormConfirm } from './ask-confirm';
 import { installBoardOpeners } from './board-openers';
 import { installColumnCollapse } from './column-collapse';
@@ -67,6 +69,9 @@ application.register('nowo-task-board-container-browser', ContainerBrowserContro
 application.register('nowo-task-board-sync-progress', SyncProgressController);
 // Since 1.24: the import help link follows the selected source (help_link.anchor_from: source).
 application.register('nowo-task-board-select-anchor', SelectAnchorController);
+// Since 3.11.0 (Beacon 2026-12-01): the quick add of a column (one task per line) and Delete board's typed name.
+application.register('nowo-task-board-quick-add', QuickAddController);
+application.register('nowo-task-board-delete-confirm', DeleteConfirmController);
 
 // Since 2.0.0: forms with data-confirm ask through the kit's dialog.
 installFormConfirm(document);

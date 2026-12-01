@@ -1,0 +1,23 @@
+{#
+    Since 3.11.0 (Beacon 2026-12-01): Edit and Delete of one board of a board list (the index rows, _board_list.html.twig),
+    for whoever may manage it; nothing otherwise. Each is a link to the full page that opens the on-demand dialog of
+    _board_manage_dialogs.html.twig instead (the page that lists the boards renders those shells once). Each link names
+    the board for a screen reader. Variables: board; target_path (optional: where a save comes back to).
+#}
+{% set _actions = nowo_task_board_manage_actions(board, target_path|default(null)) %}
+{% if _actions is not empty %}
+    <div class="nowo-task-board-list__manage" role="group" aria-label="{{ 'task_board.board_manage.group'|trans({'%name%': board.name}, 'NowoTaskBoardBundle') }}">
+        {% for _action in _actions %}
+            {% set _edit = loop.first %}
+            <a href="{{ _action.href }}" class="{{ nowo_ui_class(_edit ? 'btn_secondary' : 'btn_danger', 'NowoTaskBoardBundle') }} {{ nowo_ui_class('btn_sm', 'NowoTaskBoardBundle') }}"
+                {{ nowo_ui_html_attrs(_action.attributes|merge({
+                    'aria-label': (_edit ? 'task_board.board_manage.edit_named' : 'task_board.board_manage.delete_named')|trans({'%name%': board.name}, 'NowoTaskBoardBundle'),
+                    'data-nowo-ui-dialog-title': (_edit ? 'task_board.board_settings.title' : 'task_board.board_delete.title')|trans({'%name%': board.name}, 'NowoTaskBoardBundle'),
+                    'data-testid': _edit ? 'nowo-task-board-row-settings' : 'nowo-task-board-row-delete',
+                })) }}>
+                {{- include('@NowoTaskBoardBundle/manage/_icon.html.twig', {name: _action.icon}) -}}
+                <span>{{ (_edit ? 'task_board.board_manage.edit' : 'task_board.board_manage.delete')|trans({}, 'NowoTaskBoardBundle') }}</span>
+            </a>
+        {% endfor %}
+    </div>
+{% endif %}

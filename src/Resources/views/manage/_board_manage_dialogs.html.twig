@@ -1,0 +1,20 @@
+{#
+    Since 3.11.0 (Beacon 2026-12-01): the empty remote dialogs of Edit board and Delete board, rendered once per page that
+    offers them (the board, list, Gantt and calendar pages, the board index; a host page with a board list includes it
+    too). Each is filled when an opener (nowo_task_board_manage_actions(), _board_manage_actions.html.twig) opens it,
+    from the GET of the board_settings / board_delete route.
+#}
+{{ include(nowo_ui_partial('remote_form_dialog', 'NowoTaskBoardBundle'), {
+    id: constant('Nowo\\TaskBoardBundle\\Controller\\TaskBoardSettingsController::SETTINGS_DIALOG'),
+    title: 'task_board.board_settings.title_short'|trans({}, 'NowoTaskBoardBundle'),
+    size: 'md',
+    bundle: 'NowoTaskBoardBundle',
+    attr: {'data-testid': 'nowo-task-board-settings-dialog'},
+}, false) }}
+{{ include(nowo_ui_partial('remote_form_dialog', 'NowoTaskBoardBundle'), {
+    id: constant('Nowo\\TaskBoardBundle\\Controller\\TaskBoardSettingsController::DELETE_DIALOG'),
+    title: 'task_board.board_delete.title_short'|trans({}, 'NowoTaskBoardBundle'),
+    size: 'md',
+    bundle: 'NowoTaskBoardBundle',
+    attr: {'data-testid': 'nowo-task-board-delete-dialog'},
+}, false) }}

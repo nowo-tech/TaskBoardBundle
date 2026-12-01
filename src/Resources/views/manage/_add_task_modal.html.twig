@@ -2,7 +2,7 @@
     Add task dialog of the board and the calendar. Since 3.6.0 (owner rule 2026-11-23, every dialog loads its content on
     demand) the content of the GET of `task_new`, answered as a fragment for UiKit's remote dialog (`X-Nowo-Dialog: 1`); the
     page holds one empty shell and the openers (links). Title, priority and column, description, estimate and due date,
-    tags and the task colour; Cancel and Add task sit in the footer, outside the scrolling form
+    tags and the task colour; since 3.11.0 the parent task; Cancel and Add task sit in the footer, outside the scrolling form
     (form="nowo-task-board-add-task-form"). Variables: board, taskForm, addTaskQuery (calendar, _target_path),
     taskTemplatePicker (optional).
 #}
@@ -28,6 +28,10 @@
                 <div class="nowo-task-field">{{ form_row(taskForm.columnId, {attr: {}}) }}</div>
             {% endif %}
         </div>
+        {# Since 3.11.0 (Beacon 2026-12-01): the parent among the board's tasks (none: a top-level task). #}
+        {% if taskForm.parentId is defined %}
+            <div class="nowo-task-field">{{ form_row(taskForm.parentId) }}</div>
+        {% endif %}
         <div class="nowo-task-field">{{ form_row(taskForm.description) }}</div>
         <div class="nowo-task-dialog__grid">
             <div class="nowo-task-field">{{ form_row(taskForm.estimatedMinutes) }}</div>

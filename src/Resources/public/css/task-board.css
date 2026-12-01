@@ -4624,3 +4624,54 @@ html[data-nowo-ui-sortable-active] .nowo-task-cal__chip {
 .nowo-task-tabs {
     margin-block-end: 1rem;
 }
+
+/*
+ * Since 3.11.0 (Beacon 2026-12-01): the quick add of a column takes one task per line. The box grows with its lines
+ * (field-sizing, a progressive enhancement: older browsers scroll inside it), up to six lines; the hint shows while it
+ * has the focus.
+ */
+.nowo-task-inline-add--task {
+    flex-wrap: wrap;
+}
+
+textarea.nowo-task-inline-add__input {
+    field-sizing: content;
+    height: auto;
+    min-block-size: 1lh;
+    max-block-size: 6lh;
+    resize: none;
+    line-height: 1.4;
+}
+
+.nowo-task-inline-add__hint {
+    flex-basis: 100%;
+    margin: 0;
+    padding-inline-start: 1.5rem;
+}
+
+.nowo-task-inline-add:not(:focus-within) .nowo-task-inline-add__hint {
+    display: none;
+}
+
+/* Since 3.11.0: Edit and Delete of a board in a board list, after its views. */
+.nowo-task-board-list__manage {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+    margin-top: 0.375rem;
+}
+
+.nowo-ui-cell--end > .nowo-task-board-list__manage {
+    justify-content: flex-end;
+}
+
+.nowo-task-board-delete__warnings {
+    margin: 0 0 1rem;
+    padding-inline-start: 1.5rem;
+}
+
+@container nowo-ui-table (max-width: 39.99rem) {
+    .nowo-ui-table--cards > tbody > tr > td > .nowo-task-board-list__manage {
+        justify-content: flex-start;
+    }
+}

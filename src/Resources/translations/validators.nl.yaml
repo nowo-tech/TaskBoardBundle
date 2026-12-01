@@ -2,3 +2,5 @@ task_board.import.form.file_invalid: "Upload een geldige CSV- of JSON-export (ma
 task_board.sync.browser.pick_list: "Kies een lijst."
 task_board.import_plan.error.pick_one: "Kies er een."
 task_board.custom_field.form.color_invalid: "Gebruik een kleur zoals #e03131."
+task_board.quick_add.too_many: "Maximaal %max% taken tegelijk: één per regel."
+task_board.quick_add.too_long: "Een taaktitel heeft maximaal %max% tekens."

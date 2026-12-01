@@ -1,0 +1,389 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Nowo\TaskBoardBundle\Controller;
+
+use LogicException;
+use Nowo\TaskBoardBundle\Dto\EraseCursor;
+use Nowo\TaskBoardBundle\Dto\TaskBoardFormData;
+use Nowo\TaskBoardBundle\Entity\TaskBoard;
+use Nowo\TaskBoardBundle\Event\BoardAccessCheckEvent;
+use Nowo\TaskBoardBundle\Event\BoardDeleteCheckEvent;
+use Nowo\TaskBoardBundle\Event\TaskBoardEvents;
+use Nowo\TaskBoardBundle\Exception\TaskBoardSettingsRefusedException;
+use Nowo\TaskBoardBundle\Form\TaskBoardDeleteFormType;
+use Nowo\TaskBoardBundle\Form\TaskBoardFormType;
+use Nowo\TaskBoardBundle\Provenance\Attribute\AsWriteChannel;
+use Nowo\TaskBoardBundle\Provenance\WriteChannel;
+use Nowo\TaskBoardBundle\Repository\BoundedTaskRepositoryInterface;
+use Nowo\TaskBoardBundle\Repository\TaskBoardRepositoryInterface;
+use Nowo\TaskBoardBundle\Repository\TaskRepositoryInterface;
+use Nowo\TaskBoardBundle\Security\TaskBoardAccessCheckerInterface;
+use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
+use Nowo\TaskBoardBundle\Service\TaskBoardDeleteContinuationInterface;
+use Nowo\TaskBoardBundle\Service\TaskBoardEraser;
+use Nowo\TaskBoardBundle\Service\TaskBoardSettingsEditor;
+use Nowo\TaskBoardBundle\Support\BoardSettingsDigest;
+use Nowo\TaskBoardBundle\Sync\Entity\TaskBoardConnection;
+use Nowo\TaskBoardBundle\Sync\Repository\SyncStore;
+use Nowo\TaskBoardBundle\Tenancy\TaskBoardTenantContext;
+use Nowo\TaskBoardBundle\Twig\TaskBoardTwigExtension;
+use Nowo\TaskBoardBundle\Ui\TaskBoardPages;
+use Nowo\UiKitBundle\Dialog\RemoteDialogResponder;
+use Nowo\UiKitBundle\Dialog\RemoteDialogTarget;
+use Nowo\UiKitBundle\View\Crumb;
+use Nowo\UiKitBundle\View\FormPage;
+use Nowo\UiKitBundle\View\PageHeader;
+use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
+use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
+use Symfony\Component\Form\FormError;
+use Symfony\Component\Form\FormFactoryInterface;
+use Symfony\Component\Form\FormInterface;
+use Symfony\Component\Form\FormView;
+use Symfony\Component\HttpFoundation\RedirectResponse;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\EventListener\AbstractSessionListener;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
+use Symfony\Component\Routing\Attribute\Route;
+use Symfony\Component\Security\Core\User\UserInterface;
+use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
+use Symfony\Contracts\Translation\TranslatorInterface;
+use Twig\Environment;
+
+use function count;
+use function implode;
+use function is_object;
+use function is_string;
+use function preg_match;
+use function str_contains;
+use function str_starts_with;
+
+/**
+ * Since 3.11.0 (Beacon 2026-12-01): the *Board settings* and *Delete board* dialogs, opened from the board's header and
+ * from each row of a board list. Each is the GET of its route — a fragment for UiKit's remote dialog
+ * (`X-Nowo-Dialog: 1`), a full page otherwise (no JavaScript, or a host link) — and its POST is the write.
+ *
+ * Who may: the board's manage decision ({@see TaskBoardResourceAccessChecker::canManageBoard()}, the
+ * `BoardAccessCheckEvent::ACTION_MANAGE` a host such as Beacon decides with its project roles), after the board-list
+ * check of the access checker. A board the person cannot see, or of another tenant, is a 404; one they see but may not
+ * manage, a 403 (GET and POST alike).
+ *
+ * - Settings: name, icon (`board.icon`), description and the slug under *Advanced*, the fields of the New board form.
+ *   The dialog posts the digest of the settings it showed: a board saved meanwhile is refused, nothing written
+ *   ({@see TaskBoardSettingsEditor}). CSRF: the form's token.
+ * - Delete: the board's name typed again and the CSRF token `task_board_board_delete`. A board that follows a provider is
+ *   refused (unlink it first), as the Task API's `LIST_002`; a host refuses or adds warnings through
+ *   {@see TaskBoardEvents::BOARD_DELETE_CHECK}. The tasks are erased and their tracked time is kept, detached
+ *   ({@see TaskBoardEraser}); a board the request cannot finish is finished by `board.delete_continuation`.
+ *
+ * The answers of the writes: 204 + `X-Nowo-Redirect` from the dialog, a redirect otherwise; 422 with the form for an
+ * invalid submission, 409 for a refusal.
+ */
+#[AsWriteChannel(WriteChannel::Web)]
+final class TaskBoardSettingsController extends AbstractController
+{
+    /** The dialog shells' ids (manage/_board_manage_dialogs.html.twig). */
+    public const SETTINGS_DIALOG = 'nowo-task-board-settings-modal';
+
+    public const DELETE_DIALOG = 'nowo-task-board-delete-modal';
+
+    /**
+     * @param array<string, array{path: string, name: string}> $routes
+     * @param array<string, string> $templates
+     * @param array<string, mixed> $boardFormOptions `board.icon`, `board.icon_form_type`, `board.description_form_type`… as the New board form
+     */
+    public function __construct(
+        private readonly TaskBoardAccessCheckerInterface $accessChecker,
+        private readonly TaskBoardResourceAccessChecker $resourceAccessChecker,
+        private readonly TaskBoardRepositoryInterface $boardRepository,
+        private readonly TaskRepositoryInterface $taskRepository,
+        private readonly TaskBoardSettingsEditor $settingsEditor,
+        private readonly TaskBoardEraser $eraser,
+        private readonly TaskBoardDeleteContinuationInterface $continuation,
+        private readonly TranslatorInterface $translator,
+        private readonly array $routes,
+        private readonly array $templates,
+        private readonly array $boardFormOptions = [],
+        private readonly ?TaskBoardTenantContext $tenantContext = null,
+        private readonly ?EventDispatcherInterface $eventDispatcher = null,
+        private readonly ?RemoteDialogResponder $remoteDialog = null,
+        private readonly ?SyncStore $syncStore = null,
+        private readonly TaskBoardPages $pages = new TaskBoardPages(),
+        private readonly LoggerInterface $logger = new NullLogger(),
+        /** The tasks the first slice of a deletion erases per batch (the eraser stops at its time budget either way). */
+        private readonly int $eraseBatchSize = 200,
+    ) {
+    }
+
+    #[Route('/tools/task-board/board/{boardId}/settings', name: 'nowo_task_board_board_settings', methods: ['GET', 'POST'])]
+    public function settings(string $boardId, Request $request): Response
+    {
+        $user  = $this->user();
+        $board = $this->managedBoard($boardId, $user);
+        $data  = new TaskBoardFormData(name: $board->getName(), slug: $board->getSlug(), description: $board->getDescription(), icon: $board->getIcon());
+        // The digest of the settings this form shows (REQ-RUNTIME-003 rule 4).
+        $data->baseDigest = BoardSettingsDigest::of($board);
+        $form             = $this->settingsForm($board, $data, $request);
+        $form->handleRequest($request);
+
+        $status = Response::HTTP_OK;
+        if ($form->isSubmitted() && $form->isValid()) {
+            try {
+                $changed = $this->settingsEditor->update($board, $data, $user);
+                $this->log('board_update', $board, ['changed' => implode(',', $changed)]);
+                $this->addFlash('success', $this->translator->trans('task_board.flash.board_saved', [], TaskBoardPages::DOMAIN));
+
+                return $this->answerWrite($request, $this->safeTarget($request) ?? $this->boardUrl($board));
+            } catch (TaskBoardSettingsRefusedException $refused) {
+                $this->log('board_update_refused', $board, ['reason' => $refused->reason]);
+                $form->addError(new FormError($this->translator->trans('task_board.board_settings.refused.' . $refused->reason, [], TaskBoardPages::DOMAIN)));
+                $status = $refused->reason === TaskBoardSettingsRefusedException::CHANGED ? Response::HTTP_CONFLICT : Response::HTTP_UNPROCESSABLE_ENTITY;
+            }
+        } elseif ($form->isSubmitted()) {
+            $status = Response::HTTP_UNPROCESSABLE_ENTITY;
+        }
+
+        $view = $form->createView();
+        $vars = ['board' => $board, 'settingsForm' => $view];
+        if ($this->remoteDialog()->isDialog($request)) {
+            return $this->unstorable($this->remoteDialog()->fragment($this->render('@NowoTaskBoardBundle/manage/dialog/fragment.html.twig', [
+                'dialog_template' => '@NowoTaskBoardBundle/manage/_board_settings_dialog.html.twig',
+                'dialog_vars'     => $vars,
+            ], new Response(status: $status))));
+        }
+
+        return $this->unstorable($this->render($this->templates['board_settings'], $vars + [
+            'page' => $this->formPage($board, 'task_board.board_settings.title', $view, 'task_board.action.save'),
+        ], new Response(status: $status)));
+    }
+
+    #[Route('/tools/task-board/board/{boardId}/delete', name: 'nowo_task_board_board_delete', methods: ['GET', 'POST'])]
+    public function delete(string $boardId, Request $request): Response
+    {
+        $user  = $this->user();
+        $board = $this->managedBoard($boardId, $user);
+        $tasks = $this->taskRepository instanceof BoundedTaskRepositoryInterface ? $this->taskRepository->countByBoard($board, true) : count($this->taskRepository->findByBoard($board, true));
+        $check = new BoardDeleteCheckEvent($board->getId(), $board->getTenantKey(), $tasks, $user);
+        $this->eventDispatcher?->dispatch($check, TaskBoardEvents::BOARD_DELETE_CHECK);
+        $refusal = $this->deleteRefusal($board, $check);
+        $form    = $this->createForm(TaskBoardDeleteFormType::class, null, [
+            'board_name'       => $board->getName(),
+            'mismatch_message' => $this->translator->trans('task_board.board_delete.mismatch', [], TaskBoardPages::DOMAIN),
+            'action'           => $this->generateUrl($this->routes['board_delete']['name'], ['boardId' => $board->getId()] + $this->targetQuery($request)),
+        ]);
+
+        $status = Response::HTTP_OK;
+        if ($request->isMethod(Request::METHOD_POST)) {
+            $form->handleRequest($request);
+            if ($refusal !== null) {
+                // Nothing is erased: the dialog shows why.
+                $this->log('board_delete_refused', $board, []);
+                $status = Response::HTTP_CONFLICT;
+            } elseif ($form->isSubmitted() && $form->isValid()) {
+                return $this->erase($request, $board, $user);
+            } else {
+                $status = Response::HTTP_UNPROCESSABLE_ENTITY;
+            }
+        }
+
+        $view = $form->createView();
+        $vars = [
+            'board'      => $board,
+            'deleteForm' => $view,
+            'taskCount'  => $tasks,
+            'warnings'   => $check->getWarnings(),
+            'refusal'    => $refusal,
+        ];
+        if ($this->remoteDialog()->isDialog($request)) {
+            return $this->unstorable($this->remoteDialog()->fragment($this->render('@NowoTaskBoardBundle/manage/dialog/fragment.html.twig', [
+                'dialog_template' => '@NowoTaskBoardBundle/manage/_board_delete_dialog.html.twig',
+                'dialog_vars'     => $vars,
+            ], new Response(status: $status))));
+        }
+
+        return $this->unstorable($this->render($this->templates['board_delete'], $vars + [
+            'page' => $this->formPage($board, 'task_board.board_delete.title', $refusal === null ? $view : null, 'task_board.board_delete.submit'),
+        ], new Response(status: $status)));
+    }
+
+    /**
+     * The first slice of the deletion; the rest goes to `board.delete_continuation` (after the response by default).
+     */
+    private function erase(Request $request, TaskBoard $board, UserInterface $user): Response
+    {
+        $name    = $board->getName();
+        $boardId = $board->getId();
+        // The eraser checks the manage decision again; its AccessDeniedException is the firewall's 403.
+        $progress = $this->eraser->deleteBoard($board, $user, $this->eraseBatchSize);
+        if ($progress->done) {
+            $this->logger->info('TaskBoard write: {action}', ['bundle' => 'nowo_task_board', 'action' => 'board_delete', 'board_id' => $boardId, 'tasks' => $progress->deleted]);
+            $this->addFlash('success', $this->translator->trans('task_board.flash.board_deleted', ['%name%' => $name], TaskBoardPages::DOMAIN));
+        } else {
+            $this->logger->info('TaskBoard write: {action}', ['bundle' => 'nowo_task_board', 'action' => 'board_delete_progress', 'board_id' => $boardId, 'tasks' => $progress->deleted, 'remaining' => $progress->remaining]);
+            if ($progress->cursor instanceof EraseCursor) {
+                $this->continuation->schedule($board, $user, $progress->cursor);
+            }
+            $this->addFlash('info', $this->translator->trans('task_board.flash.board_delete_background', ['%name%' => $name, '%count%' => $progress->remaining], TaskBoardPages::DOMAIN));
+        }
+
+        // The board is gone: back to the boards, never to a target on the board itself.
+        $target = $this->safeTarget($request);
+        $index  = $this->generateUrl($this->routes['index']['name'], ['boards' => 1]);
+
+        return $this->answerWrite($request, $target !== null && !str_contains($target, $boardId) ? $target : $index);
+    }
+
+    /**
+     * Why the board may not be deleted (shown instead of the confirmation), null when it may: it follows a provider
+     * (unlink it first), or a host listener refused it.
+     */
+    private function deleteRefusal(TaskBoard $board, BoardDeleteCheckEvent $check): ?string
+    {
+        if ($this->syncStore?->findConnection($board) instanceof TaskBoardConnection) {
+            return $this->translator->trans('task_board.board_delete.refused_provider', [], TaskBoardPages::DOMAIN);
+        }
+        if ($check->isRefused()) {
+            $reason = (string) $check->getRefusal();
+
+            return $reason !== '' ? $reason : $this->translator->trans('task_board.board_delete.refused', [], TaskBoardPages::DOMAIN);
+        }
+
+        return null;
+    }
+
+    /**
+     * @return FormInterface<TaskBoardFormData>
+     */
+    private function settingsForm(TaskBoard $board, TaskBoardFormData $data, Request $request): FormInterface
+    {
+        // The New board form's own options (icon, description widget), without the scope step or column sets.
+        $options = $this->boardFormOptions;
+        unset($options['advanced_slug']);
+
+        $factory = $this->container->get('form.factory');
+        if (!$factory instanceof FormFactoryInterface) {
+            throw new LogicException('The form factory is missing.'); // @codeCoverageIgnore
+        }
+
+        return $factory->createNamed('task_board_settings', TaskBoardFormType::class, $data, [
+            'settings'              => true,
+            'action'                => $this->generateUrl($this->routes['board_settings']['name'], ['boardId' => $board->getId()] + $this->targetQuery($request)),
+            'icon_too_long_message' => $this->translator->trans('task_board.form.board.icon_too_long', [], TaskBoardPages::DOMAIN),
+            'icon_invalid_message'  => $this->translator->trans('task_board.form.board.icon_invalid', [], TaskBoardPages::DOMAIN),
+        ] + $options);
+    }
+
+    /**
+     * The full page of a dialog (no JavaScript, or a host link): the board in the trail; a host's BreadcrumbKit trail
+     * wins when it has one (`breadcrumbsMode: auto`).
+     *
+     * The form's view is the one the template renders too (one view: its fields are rendered once).
+     */
+    private function formPage(TaskBoard $board, string $title, ?FormView $form, string $submit): FormPage
+    {
+        $twig  = $this->container->get('twig');
+        $label = TaskBoardTwigExtension::boardLabel($board);
+
+        return new FormPage(
+            new PageHeader(
+                TaskBoardPages::label($title, ['%name%' => $board->getName()]),
+                $label,
+                [],
+                [
+                    new Crumb(TaskBoardPages::label('task_board.index.title'), $this->generateUrl($this->routes['index']['name'], ['boards' => 1])),
+                    new Crumb($label, $this->boardUrl($board)),
+                ],
+            ),
+            $form,
+            TaskBoardPages::label($submit),
+            $this->boardUrl($board),
+            bundle: TaskBoardPages::BUNDLE,
+            layout: $twig instanceof Environment ? $this->pages->layout($twig) : null,
+        );
+    }
+
+    /**
+     * The board the person may manage: 404 for a board they cannot see (or another tenant's), 403 without the right.
+     */
+    private function managedBoard(string $boardId, UserInterface $user): TaskBoard
+    {
+        $board = $this->boardRepository->findById($boardId);
+        if (!$board instanceof TaskBoard || $this->tenantContext?->owns($board, $user) === false || !$this->resourceAccessChecker->canViewBoard($user, $board)) {
+            throw new NotFoundHttpException('Board not found.');
+        }
+        if (!$this->resourceAccessChecker->canManageBoard($user, $board)) {
+            throw $this->createAccessDeniedException('Board management denied (' . BoardAccessCheckEvent::ACTION_MANAGE . ').');
+        }
+
+        return $board;
+    }
+
+    private function user(): UserInterface
+    {
+        $user = $this->getUser();
+        if (!is_object($user) || !$this->accessChecker->canAccess($user)) {
+            throw $this->createAccessDeniedException();
+        }
+
+        return $user;
+    }
+
+    private function answerWrite(Request $request, string $target): Response
+    {
+        return $this->remoteDialog()->isDialog($request)
+            ? $this->remoteDialog()->redirect($target, request: $request)
+            : new RedirectResponse($target);
+    }
+
+    private function boardUrl(TaskBoard $board): string
+    {
+        return $this->generateUrl($this->routes['board']['name'], ['boardId' => $board->getId()]);
+    }
+
+    /** The local page the dialog was opened from (`_target_path`), null when absent or unsafe. */
+    private function safeTarget(Request $request): ?string
+    {
+        $target = $request->query->get('_target_path');
+        if (!is_string($target) || !str_starts_with($target, '/') || preg_match('#^//|\\\\|[\x00-\x1f]#', $target) === 1) {
+            return null;
+        }
+
+        return RemoteDialogTarget::tryPath($target, null);
+    }
+
+    /** @return array<string, string> the `_target_path` the form posts back, when safe */
+    private function targetQuery(Request $request): array
+    {
+        $target = $this->safeTarget($request);
+
+        return $target !== null ? ['_target_path' => $target] : [];
+    }
+
+    /** A 422 / 409 holds the person's values: never stored by a cache. */
+    private function unstorable(Response $response): Response
+    {
+        $response->setPrivate();
+        $response->headers->addCacheControlDirective('no-store');
+        $response->headers->set(AbstractSessionListener::NO_AUTO_CACHE_CONTROL_HEADER, 'true');
+
+        return $response;
+    }
+
+    private function remoteDialog(): RemoteDialogResponder
+    {
+        return $this->remoteDialog ?? new RemoteDialogResponder();
+    }
+
+    /**
+     * REQ-OBS-001: the action and ids, never names or typed text.
+     *
+     * @param array<string, string> $extra
+     */
+    private function log(string $action, TaskBoard $board, array $extra): void
+    {
+        $this->logger->info('TaskBoard write: {action}', ['bundle' => 'nowo_task_board', 'action' => $action, 'board_id' => $board->getId()] + $extra);
+    }
+}

@@ -42,6 +42,8 @@
 
 {% block nowo_ui_modals %}
     {{ parent() }}
+    {#- Since 3.11.0: the rows' Edit and Delete dialogs (loaded on open). -#}
+    {% if boards|default([]) is not empty %}{{ include('@NowoTaskBoardBundle/manage/_board_manage_dialogs.html.twig') }}{% endif %}
     {% if canCreateBoard|default(false) %}
         {% set _body %}
             {{ include('@NowoTaskBoardBundle/manage/_board_create_form.html.twig', {form: boardForm, in_dialog: true, with_actions: false}) }}

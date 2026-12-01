@@ -4,6 +4,9 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 
 ## Table of contents
 
+- [To 3.11.0](#to-3110)
+  - [Board management UI (Beacon request 2026-12-01)](#board-management-ui-beacon-request-2026-12-01)
+  - [Realtime changes (audit ZGI)](#realtime-changes-audit-zgi)
 - [To 3.10.0](#to-3100)
   - [Clock and time zone (every host)](#clock-and-time-zone-every-host)
   - [Client API: what changes for a client](#client-api-what-changes-for-a-client)
@@ -255,6 +258,45 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
   - [Install](#install)
 - [Future 1.x releases](#future-1x-releases)
   - [FormKitBundle (admin forms)](#formkitbundle-admin-forms)
+
+## To 3.11.0
+
+```bash
+composer update nowo-tech/task-board-bundle
+```
+
+No schema change, no BC break. Rebuild nothing: the bundle ships its built assets (`public/js/task-board.js`,
+`public/css/task-board.css`); clear the cache so the two new routes load.
+
+### Board management UI (Beacon request 2026-12-01)
+
+- **New routes** `board_settings` (`/tools/task-board/board/{boardId}/settings`) and `board_delete`
+  (`…/delete`), GET and POST, with their tenant-path copies. A host that lists its routes in `access_control` keeps
+  them under `/tools/task-board`. Override their paths and names under `routes.*` like the others.
+- **Who sees *Edit board* / *Delete board***: whoever `canManageBoard()` allows — by default the board's creator and
+  `security.manage_roles` holders. A host that decides with its own roles (Beacon: project roles) answers
+  `BoardAccessCheckEvent::ACTION_MANAGE` (already used by the eraser, the API's `board_update` / `board_delete`).
+- **Host page with a board list** (e.g. an "All boards…" switcher that includes `_board_list.html.twig`): include
+  `@NowoTaskBoardBundle/manage/_board_manage_dialogs.html.twig` once on that page, or the rows' Edit / Delete links open
+  the full pages instead of the dialogs. Pass `manage_target_path` to come back to that page after a save.
+- **Host breadcrumbs**: the full pages (no JavaScript, or a host link) use `breadcrumbsMode: auto`: BreadcrumbKit's
+  trail wins when the host has one; `templates.board_settings` / `templates.board_delete` replace the pages.
+- **Warnings or a refusal before a deletion**: listen to `TaskBoardEvents::BOARD_DELETE_CHECK`.
+- **Big boards**: by default a deletion the request cannot finish goes on after the response (`kernel.terminate`, up to
+  15 eraser slices). Under PHP-FPM that needs `fastcgi_finish_request()` (FrankenPHP and Symfony Runtime send the
+  response first anyway). A host with a worker sets `board.delete_continuation` to its own
+  `TaskBoardDeleteContinuationInterface` (e.g. a Messenger message that resolves the actor and calls
+  `TaskBoardEraserInterface::deleteBoard()` with the cursor until `done`).
+- **Templates**: `_inline_task_add.html.twig` now renders a `<textarea>` (one task per line) with the
+  `nowo-task-board-quick-add` controller, and `_add_task_modal.html.twig` renders the new `parentId` field. A host
+  override of either keeps working (the single-line input still posts one task); render `taskForm.parentId` to offer the
+  parent.
+
+### Realtime changes (audit ZGI)
+
+With `change_publisher`: a task gets one row per board it changed on (it was one per task), a deleted task keeps only its
+`task.deleted` row, and with `events.after_host_commit` a failed Messenger message publishes its changes. Clients that
+dedupe by task id see no difference.
 
 ## To 3.10.0
 
