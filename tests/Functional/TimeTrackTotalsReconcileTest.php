@@ -334,6 +334,50 @@ final class TimeTrackTotalsReconcileTest extends FunctionalTestCase
         self::assertSame(1200, $this->total($task));
     }
 
+    /**
+     * Audit ZFT-v3-L2: V6 on an entry the read port hides (ownerless): its import's entity says when TimeTrack wrote it,
+     * so one written after the epoch counts nothing yet whatever its "Updated" import says; one written before it is
+     * taken from that import's "before".
+     */
+    public function testAnUpdatedImportOfAHiddenEntryFollowsTheEpochRule(): void
+    {
+        $task = $this->task($this->board(), 'V6 ownerless');
+        $this->totals()->follow('warm-up', null, 0);
+        $late = new TimeEntry(null, $task->getId(), 'Task', null, new DateTimeImmutable('-2 hours'), new DateTimeImmutable('-1 hour'), 900, TimeEntrySource::Import, null, new DateTimeImmutable('+1 minute'));
+        $this->states->set($late->getId(), null);
+
+        $this->imports()->onImported(new TimeEntryImportedEvent($late, ImportedTimeEntryOutcome::Updated, 600, $task->getId()));
+        self::assertSame(900, $this->total($task), '3.9.1 left 300 here');
+        $this->imports()->onImported(new TimeEntryImportedEvent($late, ImportedTimeEntryOutcome::Created, 0));
+        $this->imports()->onImported(new TimeEntryImportedEvent($late, ImportedTimeEntryOutcome::Updated, 600, $task->getId()));
+        self::assertSame(900, $this->total($task));
+
+        // Written before the epoch (counted at 600 by TaskBoard <= 3.8), re-imported at 900: +300.
+        $legacy = new TimeEntry(null, $task->getId(), 'Task', null, new DateTimeImmutable('-2 hours'), new DateTimeImmutable('-1 hour'), 900, TimeEntrySource::Import, null, new DateTimeImmutable('-2 days'));
+        $this->states->set($legacy->getId(), null);
+        $this->setTotal($task, 1500);
+        $this->imports()->onImported(new TimeEntryImportedEvent($legacy, ImportedTimeEntryOutcome::Updated, 600, $task->getId()));
+        self::assertSame(1800, $this->total($task));
+    }
+
+    /**
+     * Audit ZFT-v3-L1 (probe P3b): an entry written in the recompute's own second is counted by the sums and is before
+     * the epoch the recompute writes (one second after now), so its next import moves nothing: 600, not 1200.
+     */
+    public function testAnEntryWrittenInTheRecomputesSecondIsNotCountedTwice(): void
+    {
+        $task  = $this->task($this->board(), 'P3b');
+        $entry = $this->entry($task->getId(), 600);
+        $this->totals()->follow('warm-up', null, 0);
+        $this->states->set($entry->getId(), $this->state($task->getId(), 600, false, '+0 seconds'));
+
+        self::assertSame([$task->getId()], $this->totals()->recompute([$task->getId()], [$task->getId() => 600]));
+        self::assertSame(600, $this->total($task));
+
+        $this->imports()->onImported(new TimeEntryImportedEvent($entry, ImportedTimeEntryOutcome::Updated, 600, $task->getId()));
+        self::assertSame(600, $this->total($task));
+    }
+
     /** Audit ZFT-v-I1: the epoch's reserved id is never an entry. */
     public function testTheEpochIdIsNeverFollowed(): void
     {

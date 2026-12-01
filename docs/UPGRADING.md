@@ -262,6 +262,13 @@ No schema change, nothing to change. With TimeTrack >= 2.5, an imported entry wr
 by 3.9.0 or 3.9.1 that way stays wrong until the entry's next event or a recompute
 (`nowo:task-board:time-track:recompute-totals`, see [To 3.9.1](#to-391)).
 
+- **Drain TaskBoard <= 3.8 workers first.** Stop or drain every worker and message queue still running TaskBoard <= 3.8
+  before the first 3.9.x process handles a TimeTrack event. A 3.8 worker moves totals without writing the ledger. An
+  entry it counts after the epoch is then taken as not yet counted, and its next import counts it twice. A rolling
+  upgrade that mixes both is not supported: if one happened, run the recompute afterwards.
+- The recompute now writes the epoch one second after now (audit ZFT-v3-L1), so an entry written in its own second is
+  not counted twice. Run it while no time is being tracked, as before.
+
 ## To 3.9.1
 
 ```bash
