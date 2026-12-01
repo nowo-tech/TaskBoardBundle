@@ -259,6 +259,13 @@ services:
     Nowo\TaskBoardBundle\Service\TaskBoardEditorInterface:
         alias: Nowo\TaskBoardBundle\Service\TaskBoardEditor
         public: true
+    # Since 3.11.0: the board settings dialog's write, and the end of a big board's deletion (board.delete_continuation).
+    Nowo\TaskBoardBundle\Service\TaskBoardSettingsEditorInterface:
+        alias: Nowo\TaskBoardBundle\Service\TaskBoardSettingsEditor
+        public: true
+    Nowo\TaskBoardBundle\Service\TaskBoardDeleteContinuationInterface:
+        alias: Nowo\TaskBoardBundle\Service\TerminateTaskBoardDeleteContinuation
+        public: true
     Nowo\TaskBoardBundle\Service\TaskCommentManagerInterface:
         alias: Nowo\TaskBoardBundle\Service\TaskCommentManager
         public: true
@@ -360,6 +367,19 @@ services:
         arguments:
             $routes: '%nowo_task_board.routes%'
             $templates: '%nowo_task_board.templates%'
+            $logger: '@?logger'
+
+    # Since 3.11.0: the board settings and Delete board dialogs.
+    Nowo\TaskBoardBundle\Controller\TaskBoardSettingsController:
+        public: true
+        autoconfigure: false
+        tags: ['controller.service_arguments', 'container.service_subscriber']
+        arguments:
+            $routes: '%nowo_task_board.routes%'
+            $templates: '%nowo_task_board.templates%'
+            $boardFormOptions: '%nowo_task_board.board.form_options%'
+            $remoteDialog: '@?Nowo\UiKitBundle\Dialog\RemoteDialogResponder'
+            $syncStore: '@?Nowo\TaskBoardBundle\Sync\Repository\SyncStore'
             $logger: '@?logger'
 
     Nowo\TaskBoardBundle\Controller\TaskCopyController:

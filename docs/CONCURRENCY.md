@@ -233,10 +233,28 @@ Accepted. None of them leaks data or bypasses a permission.
   flush, and after the commit for every write that holds its events (Task API, client API, copies, occurrences); it
   hands the batch to the host only when the unit of work ended (`kernel.terminate`, `console.terminate`, after each
   handled Messenger message; a failed message's changes are dropped, audit ZGD-L3), so a change is never announced
-  before its commit. A flush inside a host transaction that later
+  before its commit. Since 3.11.0 (audit ZGI-L1): with `events.after_host_commit` the events reach the collector only
+  once committed (the relay drops a rolled-back write's), so a failed message publishes what it collected; without it a
+  failed message still drops them, and what an earlier handler or transaction of that message already committed is
+  only in `GET changes` (the client's poll covers it). A flush inside a host transaction that later
   rolls back may still be announced: the payload is ids only and the client reloads (it finds nothing new). The
   collector's pending rows belong to the running unit of work and are emptied by `reset()` (worker mode). A failing
   publisher never fails the request; a lost announcement is covered by `GET changes`.
+- **Board settings (3.11.0).** `TaskBoardSettingsEditor` reads the board's settings row with a write lock inside one
+  transaction and compares it with the digest the dialog showed (`BoardSettingsDigest`, rule 4): a save of a board
+  changed or deleted meanwhile is refused (409 in the web UI), nothing written. A slug another board of the tenant took
+  between the check and the flush is answered by the unique index: the transaction is rolled back to the entry level
+  (the connection closed if that rollback fails at the outermost level) and refused as a taken slug; any other failure
+  is rethrown as it is. `BOARD_UPDATED` follows the commit.
+- **Delete board (3.11.0).** One eraser slice in the request (its own transactions and signed cursor, as before); the
+  rest at `kernel.terminate` of the same request (`TerminateTaskBoardDeleteContinuation`, before the realtime collector
+  publishes and before the request boundary clears the private manager), or by the host's `board.delete_continuation`.
+  The pending deletions are request state, emptied by `reset()` (worker mode). Two people deleting the same board: the
+  second request finds the board gone (404) or resumes nothing (each run has its own cursor; the eraser deletes what is
+  left).
+- **Quick add (3.11.0).** Each line is one `TaskManager::create()` (its own write, as one task was); one quota check for
+  all the lines first. The first refusal (column policy, subtask depth) stops the rest; the tasks created before it stay
+  and the flash says how many were added.
 - **Client API comments and questions (3.10.0).** A comment is one flush (`TaskCommentManager`); a question's ask,
   answer and withdraw run in `TaskQuestionManager`'s transaction with the version check: a racing answer is `409
   conflict {currentVersion}` and nothing is written. Both go through the idempotency store (`Idempotency-Key` required

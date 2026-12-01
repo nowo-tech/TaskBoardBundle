@@ -31,6 +31,8 @@ use Symfony\Component\OptionsResolver\OptionsResolver;
 use Symfony\Component\Validator\Constraints\Callback;
 use Symfony\Component\Validator\Context\ExecutionContextInterface;
 
+use function array_keys;
+use function array_map;
 use function class_exists;
 
 /**
@@ -52,13 +54,23 @@ final class TaskFormType extends AbstractType
         $columnChoices = $options['column_choices'];
         $compact       = (bool) $options['compact'];
 
-        $this->addText($builder, 'title', [
-            // Since 1.21: an empty or missing title is a NotBlank error, not a TypeError on the DTO (string).
-            'empty_data'  => '',
-            'label'       => 'task_board.form.task.title',
-            'constraints' => TaskConstraints::taskTitle(),
-            'attr'        => ['maxlength' => self::TITLE_MAX],
-        ]);
+        if ($compact && (bool) $options['multi_line']) {
+            // Since 3.11.0 (Beacon 2026-12-01): the quick add of a column, one task per line.
+            $this->addWithDefaults($builder, 'title', TextareaType::class, [
+                'empty_data'  => '',
+                'label'       => 'task_board.form.task.title',
+                'constraints' => TaskConstraints::quickAddTitles(),
+                'attr'        => ['rows' => 1],
+            ]);
+        } else {
+            $this->addText($builder, 'title', [
+                // Since 1.21: an empty or missing title is a NotBlank error, not a TypeError on the DTO (string).
+                'empty_data'  => '',
+                'label'       => 'task_board.form.task.title',
+                'constraints' => TaskConstraints::taskTitle(),
+                'attr'        => ['maxlength' => self::TITLE_MAX],
+            ]);
+        }
 
         if (!$compact) {
             if ((bool) $options['rich_description']) {
@@ -103,6 +115,22 @@ final class TaskFormType extends AbstractType
                     'data'   => $data instanceof TaskFormData ? (string) $data->columnId : '',
                 ]);
             }
+        }
+
+        // Since 3.11.0 (Beacon 2026-12-01): the add task dialog chooses a parent among the board's tasks (id => label:
+        // two tasks may have the same title).
+        if (!$compact && $options['parent_choices'] !== []) {
+            /** @var array<string, string> $parents */
+            $parents = $options['parent_choices'];
+            $this->addChoice($builder, 'parentId', [
+                'label'                     => 'task_board.form.task.parent',
+                'help'                      => 'task_board.form.task.parent_help',
+                'choices'                   => array_map(strval(...), array_keys($parents)),
+                'choice_label'              => static fn (string $id): string => $parents[$id] ?? $id,
+                'choice_translation_domain' => false,
+                'required'                  => false,
+                'placeholder'               => 'task_board.form.task.parent_none',
+            ]);
         }
 
         if (!$compact) {
@@ -209,7 +237,13 @@ final class TaskFormType extends AbstractType
             'custom_fields' => [],
             // Since 2.31.0 (the edit form): posts the content digest of the task it shows (`baseDigest`), checked on save.
             'base_digest' => false,
+            // Since 3.11.0: the quick add's title takes one task per line (with `compact`).
+            'multi_line' => false,
+            // Since 3.11.0: the parents the add task dialog offers, task id => label ([] = no parent field).
+            'parent_choices' => [],
         ]);
+        $resolver->setAllowedTypes('multi_line', 'bool');
+        $resolver->setAllowedTypes('parent_choices', 'array');
         $resolver->setAllowedTypes('custom_fields', 'array');
         $resolver->setAllowedTypes('shown_column', 'bool');
         $resolver->setAllowedTypes('base_digest', 'bool');

@@ -12,6 +12,7 @@ use Nowo\TaskBoardBundle\ClientApi\Controller\TaskClientApiController;
 use Nowo\TaskBoardBundle\ClientApi\Security\TaskClientApiListener;
 use Nowo\TaskBoardBundle\ClientApi\TaskClientLive;
 use Nowo\TaskBoardBundle\ClientApi\TaskClientReader;
+use Nowo\TaskBoardBundle\DependencyInjection\Compiler\PrivateEntityManagerPass;
 use Nowo\TaskBoardBundle\DependencyInjection\Configuration;
 use Nowo\TaskBoardBundle\DependencyInjection\TaskBoardExtension;
 use Nowo\TaskBoardBundle\PersonalData\TaskBoardPersonalDataExporter;
@@ -19,6 +20,8 @@ use Nowo\TaskBoardBundle\PersonalData\TaskBoardPersonalDataExporterInterface;
 use Nowo\TaskBoardBundle\Realtime\TaskBoardChangeCollector;
 use Nowo\TaskBoardBundle\Realtime\TaskBoardChangePublisherInterface;
 use Nowo\TaskBoardBundle\Routing\TaskBoardRouteLoader;
+use Nowo\TaskBoardBundle\Service\TaskBoardDeleteContinuationInterface;
+use Nowo\TaskBoardBundle\Service\TerminateTaskBoardDeleteContinuation;
 use PHPUnit\Framework\TestCase;
 use Symfony\Bundle\SecurityBundle\SecurityBundle;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
@@ -110,6 +113,11 @@ final class ClientApiAndPersonalDataConfigTest extends TestCase
         self::assertTrue($container->getDefinition(TaskBoardChangeCollector::class)->hasTag('kernel.reset'));
         self::assertSame('app.realtime', (string) $container->getDefinition(TaskClientLive::class)->getArgument('$realtime'));
         self::assertTrue($container->getDefinition(TaskApiBoardOperations::class)->getArgument('$machineMayTightenHumansOnly'));
+        self::assertFalse($container->getDefinition(TaskBoardChangeCollector::class)->getArguments()['$afterHostCommit'] ?? false);
+
+        // Since 3.11.0 (audit ZGI-L1): with events.after_host_commit (DBAL 4) only committed changes reach the collector.
+        $container = $this->load(['change_publisher' => 'app.changes', 'events' => ['after_host_commit' => true]]);
+        self::assertSame(PrivateEntityManagerPass::supportsRollbackMiddleware(), $container->getDefinition(TaskBoardChangeCollector::class)->getArguments()['$afterHostCommit'] ?? false);
 
         $this->expectException(LogicException::class);
         $this->expectExceptionMessage('realtime needs client_api.principal_resolver');
@@ -131,6 +139,15 @@ final class ClientApiAndPersonalDataConfigTest extends TestCase
     /**
      * @return array<string, mixed>
      */
+    /** Since 3.11.0: `board.delete_continuation` names the host's end of a big board's deletion. */
+    public function testTheDeleteContinuation(): void
+    {
+        self::assertSame(TerminateTaskBoardDeleteContinuation::class, (string) $this->load([])->getAlias(TaskBoardDeleteContinuationInterface::class));
+        $alias = $this->load(['board' => ['delete_continuation' => 'app.delete_later']])->getAlias(TaskBoardDeleteContinuationInterface::class);
+        self::assertSame('app.delete_later', (string) $alias);
+        self::assertTrue($alias->isPublic());
+    }
+
     private function api(): array
     {
         return ['api' => ['enabled' => true, 'hooks' => ['authenticator' => 'app.api']], 'security' => ['resource_scoping' => true]];

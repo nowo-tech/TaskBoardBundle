@@ -7,6 +7,8 @@
 #}
 {% extends nowo_task_board_page_layout() ?? nowo_ui_layout.admin %}
 {% set nowo_ui_bundle = 'NowoTaskBoardBundle' %}
+{#- Since 3.11.0: Edit board and Delete board for whoever may manage the board (their dialogs load on open). -#}
+{% set _manageActions = nowo_task_board_manage_actions(board) %}
 
 {% block nowo_ui_styles %}
     {{ parent() }}
@@ -28,6 +30,7 @@
     {% if nowo_task_board_ui.page_header %}{{ nowo_ui_page_header(nowo_task_board_header({
         title: board.name ~ ' — ' ~ ('task_board.calendar.title'|trans({}, 'NowoTaskBoardBundle')),
         crumb: {href: path(nowo_task_board_route('board'), {boardId: board.id}), label: (board.icon ? board.icon ~ ' ' : '') ~ board.name},
+        actions: _manageActions,
         tabs: [
             {href: path(nowo_task_board_route('board'), {boardId: board.id, view: 'board'}), icon: 'layout-kanban', label: 'task_board.view.board'|trans({}, 'NowoTaskBoardBundle')},
             {href: path(nowo_task_board_route('list'), {boardId: board.id}), icon: 'list', label: 'task_board.view.list'|trans({}, 'NowoTaskBoardBundle')},
@@ -115,4 +118,9 @@
             {{ include('@NowoTaskBoardBundle/manage/_dialog_shells.html.twig', {add_task: true, add_task_attr: {'data-testid': 'nowo-task-cal-add-dialog'}}) }}
         {% endif %}
     </div>
+{% endblock %}
+
+{% block nowo_ui_modals %}
+    {{ parent() }}
+    {% if _manageActions is not empty %}{{ include('@NowoTaskBoardBundle/manage/_board_manage_dialogs.html.twig') }}{% endif %}
 {% endblock %}

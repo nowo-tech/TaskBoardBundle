@@ -1,10 +1,11 @@
 {#
     Since 1.24: a list of boards (e.g. a host's board switcher dialog), each one through _board_list_item.html.twig.
-    Variables: boards.
+    Variables: boards; since 3.11.0 manage_target_path (optional). The page that includes it renders
+    _board_manage_dialogs.html.twig once for the rows' Edit and Delete.
 #}
 {% set _tenantLabels = nowo_task_board_tenant_labels(boards) %}
 <ul class="nowo-task-board-list nowo-task-plain-list nowo-task-mb-0" role="list" data-testid="nowo-task-board-list">
     {% for board in boards %}
-        {{ include('@NowoTaskBoardBundle/manage/_board_list_item.html.twig', {board: board, tenantLabels: _tenantLabels}) }}
+        {{ include('@NowoTaskBoardBundle/manage/_board_list_item.html.twig', {board: board, tenantLabels: _tenantLabels, manage_target_path: manage_target_path|default(null)}) }}
     {% endfor %}
 </ul>

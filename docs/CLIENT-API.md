@@ -145,7 +145,9 @@ scope.
 | `GET tasks/{id}/files/{fileId}` | Since 3.10.0 (contract C-5): `{url, expiresAt, name, size, mime}`, a signed `https://` GET URL valid at most 300 s. The task is checked first (in the context, now), then the host checks the file belongs to it. Unknown, removed, another task's or out of reach: one `404 not_found`. Budget `file`. |
 | `POST tasks/{id}/comments` | Since 3.10.0: `{text}` (`Idempotency-Key` required; "@Label" mentions as in the web box). `201 {comment}` (the shape of `GET tasks/{id}/comments`). Budgets `write` and `comment`. |
 | `POST tasks/{id}/questions` | Since 3.10.0, with `task_questions.enabled` (else `404`): `{text, recipients: [subjectId], options?: [{label, description?, recommended?}], choice?: single\|multiple, allowOther?, context?, dueOn?: "YYYY-MM-DD"}` (`Idempotency-Key` required). `201 {question}` (the shape of `GET tasks/{id}/questions`). Budgets `write` and `comment`. |
-| `POST questions/{id}/answer` | Since 3.10.0: `{options: [optionId], otherText?, version}` — `version` (the question's `version` as read) is required, else `400 invalid_field` (`field: version`), so an answer never replaces a newer one unseen (audit ZGD-L1) (`Idempotency-Key` optional). `200 {question}`; a newer version is `409 conflict {currentVersion}`, a withdrawn question `409 question_withdrawn`, a closed task `409 task_closed`, someone who may not answer `403 forbidden`. Budget `write`. |
+| `POST questions/{id}/answer` | Since 3.10.0: `{options: [optionId], otherText?, version}` — `version` (the question's `version` as read) is required, else `400 invalid_field` (`field: version`), so an answer never replaces a newer one unseen (audit ZGD-L1). The Task API and MCP (`POST /v2/question/{id}/answer` /
+`withdraw`, `TaskApiQuestionOperations`) still accept a missing `version` for backward compatibility since 2.23.0 (no
+version check then; audit ZGI-I4): only the client API requires it (`Idempotency-Key` optional). `200 {question}`; a newer version is `409 conflict {currentVersion}`, a withdrawn question `409 question_withdrawn`, a closed task `409 task_closed`, someone who may not answer `403 forbidden`. Budget `write`. |
 | `POST logout` | Since 3.7.0 (Beacon Desktop BDA13-L2, as ChatKit 2.4.1 and the TimeTrack client API): signs the client out. The host's revoker revokes the presented token, and only it, then `TaskBoardEvents::CLIENT_API_LOGGED_OUT` (`TaskClientLoggedOutEvent`: token id, user id, `revoked`, network; ids only) is dispatched. **Always `204` with no body** when a Bearer token is sent — also for a token already revoked, expired or unknown (no oracle, no event, nothing revoked), so the client may retry freely; no Bearer token is `401 invalid_token`. No scope, account, context or budget check (a token may always be given up, also after the person lost Tasks); the context header is ignored. Afterwards every call with that token is `401 invalid_token`. A failing revoker is `500 server_error` (`409 unavailable` on a lock conflict): retry, the token is still valid. **Budgets** (audit ZDX-TB-L2, as ChatKit's): an IP whose failed-token budget (`api.hooks.rate_limiter` `failedTokenState()`) is spent gets `429 rate_limited` + `Retry-After` before the resolver is asked; a refused token still answers `204` but is counted (`registerFailedToken()`) and reported (`TaskClientApiDeniedEvent` reason `logout_unknown_token`, no token id), so probing is visible; a valid token spends a logout budget of its own (`consume()` with token id `logout:<tokenId>`, apart from its reads, so they never starve its sign-out): `429` + `Retry-After`, the token is not revoked yet. **Account checks:** the bundle runs none, but a firewall `user_checker` that refuses a disabled account (`AccountStatusException`) makes logout answer `401` without revoking: revoke a person's client tokens when you disable the account (audit ZDX-TB-I2). Route `nowo_task_board_client_v1_logout`. |
 
 Every answer that shows one task carries its revision as `ETag`.
@@ -199,13 +201,17 @@ wildcard, no other person's topic, no publish right ever reaches the client. Ren
 
 **Events.** With the root key `change_publisher` the bundle collects its own task events of each request, console
 command or handled Messenger message (a failed message's changes are dropped: its writes may have been rolled back,
-audit ZGD-L3) — created, updated, moved, status changed, completed, reopened, members, archive (also a provider sync's
+audit ZGD-L3; since 3.11.0, with `events.after_host_commit` only committed changes reach the collector, so a failed
+message publishes them; without it, what an earlier handler or transaction of that failed message committed is only in
+`GET changes`, audit ZGI-L1) — created, updated, moved, status changed, completed, reopened, members, archive (also a provider sync's
 archive and restore), links, dependencies, time, comment deleted, the tasks a column deletion moved (`task.changed`), comment added (`comment.added`), question asked / answered / withdrawn
 (`question.changed`), task erased (`task.deleted`) — as `Realtime\TaskBoardChange {type, taskId, boardId, at}` (ids and
-a UTC time only), one per type and task, and calls `publish()` once the unit of work is over (`kernel.terminate`, after
+a UTC time only), one per type, task and board (since 3.11.0, audit ZGI-I1; a deleted task keeps only its
+`task.deleted` row, ZGI-I2), and calls `publish()` once the unit of work is over (`kernel.terminate`, after
 the response was sent; `console.terminate`; after each handled Messenger message), in batches of at most 500. A task
 moved to another board gives one `task.changed` row per board (the new one and the one it left, audit ZGD-L2), so the
-host can tell the readers of the old board too (only ids; they refetch and get `404`). A publisher that
+host can tell the readers of the old board too (only ids; they refetch and get `404`); a restructure inside one board
+gives one row (audit ZGI-I3). A publisher that
 throws is logged by class and dropped: the request never fails for it, and clients fall back to `GET changes`. At most
 10 000 distinct changes are kept per unit of work. The **host** decides who receives each change (who may read the task
 **now**) and publishes it on those people's topics; the payload it sends must stay ids only.

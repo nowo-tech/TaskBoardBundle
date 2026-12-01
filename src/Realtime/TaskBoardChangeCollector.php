@@ -46,6 +46,13 @@ use function count;
  * audit ZGD-L3). A task moved to another board gives a row for each board (audit ZGD-L2). Registered only with
  * `change_publisher`.
  *
+ * Since 3.11.0 (audit ZGI-I1 – I3): one row per type, task **and board** (a move keeps its row for the new board even when
+ * the task changed on the old one earlier in the unit of work); a task deleted drops every `task.changed` row of it; a
+ * restructure inside one board gives one row, not two. Since 3.11.0 (audit ZGI-L1): with `events.after_host_commit` the
+ * events reach the collector only once committed (a rolled-back write's events are dropped by the relay), so a failed
+ * Messenger message publishes what it collected; without it a failed message still drops them (its last writes may be
+ * rolled back), and what an earlier handler of that message committed is only in `GET changes`.
+ *
  * The events it reads are dispatched after the write is flushed (and after the commit when the write holds its events:
  * the Task API, the client API, copies, occurrences), and the batch goes out only after the unit of work ended, so a
  * change is never announced before it is committed; a change rolled back by a host transaction around a flush may still
@@ -78,8 +85,11 @@ final class TaskBoardChangeCollector implements EventSubscriberInterface, ResetI
         TaskBoardEvents::COLUMN_DELETED,
     ];
 
-    /** @var array<string, TaskBoardChange> by type and task id */
+    /** @var array<string, TaskBoardChange> by type, task id and board id */
     private array $pending = [];
+
+    /** @var array<string, array<string, true>> since 3.11.0: the `task.changed` keys of each task, for a deletion */
+    private array $changedKeys = [];
 
     private bool $overflow = false;
 
@@ -87,6 +97,8 @@ final class TaskBoardChangeCollector implements EventSubscriberInterface, ResetI
         private readonly TaskBoardChangePublisherInterface $publisher,
         private readonly LoggerInterface $logger = new NullLogger(),
         private readonly ClockInterface $clock = new NativeClock(),
+        // Since 3.11.0 (audit ZGI-L1): `events.after_host_commit` is on, so every collected change is committed.
+        private readonly bool $afterHostCommit = false,
     ) {
     }
 
@@ -108,7 +120,8 @@ final class TaskBoardChangeCollector implements EventSubscriberInterface, ResetI
             'console.terminate'              => ['flush', -1024],
             WorkerMessageHandledEvent::class => ['flush', -1024],
             // Audit ZGD-L3: a failed message may have rolled its writes back: its changes are dropped, not announced.
-            WorkerMessageFailedEvent::class => ['reset', -1024],
+            // Since 3.11.0 (audit ZGI-L1): published instead when only committed changes reach the collector.
+            WorkerMessageFailedEvent::class => ['onMessageFailed', -1024],
         ];
     }
 
@@ -117,8 +130,11 @@ final class TaskBoardChangeCollector implements EventSubscriberInterface, ResetI
         if ($event instanceof TaskBoardChangedEvent) {
             foreach ($event->taskIds as $taskId) {
                 $this->add(TaskBoardChange::TYPE_TASK_CHANGED, $taskId, $event->targetBoardId);
-                // Audit ZGD-L2: a row with the board the task left too, so the host can tell that board's readers.
-                $this->add(TaskBoardChange::TYPE_TASK_CHANGED, $taskId, $event->sourceBoardId, '|' . $event->sourceBoardId);
+                // Audit ZGD-L2: a row with the board the task left too, so the host can tell that board's readers. Since
+                // 3.11.0 (audit ZGI-I3) none for a restructure inside one board: the row above is that board's.
+                if ($event->sourceBoardId !== $event->targetBoardId) {
+                    $this->add(TaskBoardChange::TYPE_TASK_CHANGED, $taskId, $event->sourceBoardId);
+                }
             }
 
             return;
@@ -148,8 +164,11 @@ final class TaskBoardChangeCollector implements EventSubscriberInterface, ResetI
 
     public function onTaskDeleted(TaskErasedEvent $event): void
     {
-        // A deleted task needs no other news.
-        unset($this->pending[TaskBoardChange::TYPE_TASK_CHANGED . '|' . $event->taskId]);
+        // A deleted task needs no other news. Since 3.11.0 (audit ZGI-I2): none of its rows, whatever the board.
+        foreach ($this->changedKeys[$event->taskId] ?? [] as $key => $_) {
+            unset($this->pending[$key]);
+        }
+        unset($this->changedKeys[$event->taskId]);
         $this->add(TaskBoardChange::TYPE_TASK_DELETED, $event->taskId, $event->boardId);
     }
 
@@ -160,13 +179,28 @@ final class TaskBoardChangeCollector implements EventSubscriberInterface, ResetI
         }
     }
 
+    /**
+     * Since 3.11.0 (audit ZGI-L1): a failed Messenger message. With `events.after_host_commit` every collected change was
+     * committed (the relay drops a rolled-back write's events), so they are published; otherwise they are dropped.
+     */
+    public function onMessageFailed(): void
+    {
+        if ($this->afterHostCommit) {
+            $this->flush();
+
+            return;
+        }
+        $this->reset();
+    }
+
     /** Publishes what the unit of work collected, in batches; a failure is logged and dropped. */
     public function flush(): void
     {
-        $changes        = array_values($this->pending);
-        $overflow       = $this->overflow;
-        $this->pending  = [];
-        $this->overflow = false;
+        $changes           = array_values($this->pending);
+        $overflow          = $this->overflow;
+        $this->pending     = [];
+        $this->changedKeys = [];
+        $this->overflow    = false;
         if ($overflow) {
             $this->logger->warning('TaskBoard realtime: more than {max} changes in one unit of work; the rest is only in GET changes.', ['bundle' => 'nowo_task_board', 'max' => self::MAX_PENDING]);
         }
@@ -181,13 +215,15 @@ final class TaskBoardChangeCollector implements EventSubscriberInterface, ResetI
 
     public function reset(): void
     {
-        $this->pending  = [];
-        $this->overflow = false;
+        $this->pending     = [];
+        $this->changedKeys = [];
+        $this->overflow    = false;
     }
 
-    private function add(string $type, string $taskId, string $boardId, string $keySuffix = ''): void
+    private function add(string $type, string $taskId, string $boardId): void
     {
-        $key = $type . '|' . $taskId . $keySuffix;
+        // Since 3.11.0 (audit ZGI-I1): keyed by board too, so a task's rows for two boards are both kept.
+        $key = $type . '|' . $taskId . '|' . $boardId;
         if (isset($this->pending[$key])) {
             return;
         }
@@ -198,6 +234,10 @@ final class TaskBoardChangeCollector implements EventSubscriberInterface, ResetI
         }
         // @igor-ignore - Held for the running unit of work only: emptied by flush() and by reset() between worker requests.
         $this->pending[$key] = new TaskBoardChange($type, $taskId, $boardId, $this->clock->now());
+        if ($type === TaskBoardChange::TYPE_TASK_CHANGED) {
+            // @igor-ignore - Held for the running unit of work only: emptied by flush() and by reset() between worker requests.
+            $this->changedKeys[$taskId][$key] = true;
+        }
     }
 
     /**

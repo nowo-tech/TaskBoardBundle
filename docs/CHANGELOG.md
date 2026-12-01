@@ -148,6 +148,60 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Target 3.11.0 (Beacon request 2026-12-01: "manage boards and add tasks from the dashboard"; audit ZGI follow-ups).
+
+### Added
+
+- **Edit board (board settings dialog).** `GET|POST /tools/task-board/board/{boardId}/settings` (`routes.board_settings`,
+  `nowo_task_board_board_settings`): the New board form's icon (`board.icon`), name and description, and the slug under
+  *Advanced*. An on-demand UiKit remote dialog (`X-Nowo-Dialog: 1`, Save first), a full page otherwise
+  (`templates.board_settings`, no JavaScript or a host link; BreadcrumbKit's trail wins with `breadcrumbsMode: auto`).
+  The dialog posts the digest of the settings it showed (`Support\BoardSettingsDigest`): a board saved meanwhile is
+  refused with 409 and a message, nothing written (REQ-RUNTIME-003 rule 4; the committed row is read with a write lock).
+  An empty slug keeps the current one; another board's slug in the same tenant is refused (422), also when a concurrent
+  write takes it (the unique index). The write is the new port `Service\TaskBoardSettingsEditorInterface`
+  (`TaskBoardSettingsEditor`); `BOARD_UPDATED` names `name`, `icon`, `description` and `slug` in `changed`.
+- **Delete board with the typed name.** `GET|POST /tools/task-board/board/{boardId}/delete` (`routes.board_delete`,
+  `templates.board_delete`): what the deletion erases (the tasks; tracked time is kept, detached), the host's warnings,
+  and the board's name to type again (trimmed, exact; `Form\TaskBoardDeleteFormType`, CSRF `task_board_board_delete`).
+  *Delete board* stays disabled until the name matches (Stimulus `nowo-task-board-delete-confirm`; the server checks it
+  again). A board that follows a provider is refused (unlink it first, as the Task API's `LIST_002`). The first request
+  runs one slice of `TaskBoardEraser::deleteBoard()`; a big board is finished after the response
+  (`Service\TerminateTaskBoardDeleteContinuation` at `kernel.terminate`, up to 15 slices, same person) with a flash that
+  says so, or by the host's `board.delete_continuation` (`Service\TaskBoardDeleteContinuationInterface`, e.g. Messenger).
+  The project's last board may be deleted (a first-board provisioner creates one on the next visit). Afterwards the page
+  goes to the boards (`?boards=1`), never back to the deleted board.
+- **`TaskBoardEvents::BOARD_DELETE_CHECK`** (`Event\BoardDeleteCheckEvent`): a host adds warning lines to the Delete
+  board dialog or refuses the deletion with a reason (409, nothing erased). Access stays the manage decision.
+- **Edit / Delete in board lists.** The board, list, Gantt and calendar headers and each row of the board index and of
+  `_board_list.html.twig` (a host's "All boards…" switcher) offer *Edit board* and *Delete board* to whoever may manage the
+  board (`TaskBoardResourceAccessChecker::canManageBoard()`, `BoardAccessCheckEvent::ACTION_MANAGE`). Twig:
+  `nowo_task_board_can_manage_board(board)`, `nowo_task_board_manage_actions(board, targetPath)`; partials
+  `_board_manage_actions.html.twig` and `_board_manage_dialogs.html.twig` (the two empty dialog shells; a host page with
+  a board list includes it once).
+- **Quick add of several tasks.** The *New task* box of a column (and of a list group) takes one task per line: a pasted
+  list adds them all, in order, in that column, after one quota check (`count` = the number of lines); at most 50 lines of
+  at most 255 characters (`TaskConstraints::quickAddTitles()`). Enter adds, Shift+Enter starts another line, an Enter that
+  confirms an IME composition sends nothing, and the box of the same column has the focus again when the page comes back
+  (Stimulus `nowo-task-board-quick-add`, sessionStorage). The box grows with its lines (`field-sizing: content`).
+- **Parent on create.** The add task dialog chooses the column and, new, a parent among the board's active tasks (indented
+  by depth; `TaskFormType` option `parent_choices`, `TaskFormData::$parentId`). A parent at `max_subtask_depth` is refused
+  with the subtask message.
+
+### Fixed
+
+- **Realtime rows per board (audits ZGI-I1 – I3).** `TaskBoardChangeCollector` keys a change by type, task **and board**:
+  a task changed on one board and moved to another keeps the new board's row; a deleted task drops every `task.changed`
+  row of it; a restructure inside one board gives one row.
+- **A failed Messenger message with `events.after_host_commit` (audit ZGI-L1).** Its collected changes are published
+  (every one was committed: the relay drops a rolled-back write's events). Without the option they are still dropped and
+  what an earlier handler of that message committed is only in `GET changes` (documented in CLIENT-API and CONCURRENCY).
+
+### Documentation
+
+- **Answer / withdraw versions (audit ZGI-I4).** CLIENT-API and API document that the Task API and MCP `answer` /
+  `withdraw` accept a missing `version` (BC since 2.23.0: no check), while the client API requires it.
+
 ## [3.10.0] - 2026-12-01
 
 Target 3.10.0 (Beacon Desktop BD-4, Beacon spec 267 blocks B–F; Beacon request 2026-12-01).

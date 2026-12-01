@@ -117,12 +117,40 @@ final class TaskBoardChangeCollectorTest extends TestCase
     public function testAFailedMessageDropsItsChanges(): void
     {
         $events = TaskBoardChangeCollector::getSubscribedEvents();
-        self::assertSame(['reset', -1024], $events[WorkerMessageFailedEvent::class]);
+        self::assertSame(['onMessageFailed', -1024], $events[WorkerMessageFailedEvent::class]);
         self::assertSame(['flush', -1024], $events[WorkerMessageHandledEvent::class]);
         $this->collector->onTaskChanged(new TaskArchivedEvent('t-1', 'b', null, null, null));
-        $this->collector->reset();
+        $this->collector->onMessageFailed();
         $this->collector->flush();
         self::assertSame([], $this->batches);
+    }
+
+    /** Since 3.11.0 (audit ZGI-L1): with `events.after_host_commit` only committed changes arrive: a failed message publishes them. */
+    public function testAFailedMessagePublishesWhenOnlyCommittedChangesArrive(): void
+    {
+        $collector = new TaskBoardChangeCollector($this->publisher(), $this->logger, new MockClock('2026-12-01 10:00:00 UTC'), true);
+        $collector->onTaskChanged(new TaskArchivedEvent('t-1', 'b', null, null, null));
+        $collector->onMessageFailed();
+        self::assertCount(1, $this->batches);
+        self::assertSame('t-1', $this->batches[0][0]->taskId);
+    }
+
+    /** Since 3.11.0 (audits ZGI-I1 – I3): one row per type, task and board; a deletion drops every row of the task. */
+    public function testRowsAreKeptPerBoardAndADeletionDropsThemAll(): void
+    {
+        $board = new TaskBoard('Demo', 'demo', new stdClass());
+        $task  = new Task(board: $board, title: 'Moved', creator: null);
+        // I1: changed on the old board, then moved: the new board's row is kept.
+        $this->collector->onTaskChanged(new TaskArchivedEvent('t-1', 'b-1', null, null, null));
+        $this->collector->onTaskChanged(new TaskBoardChangedEvent($task, new stdClass(), 'b-1', 'b-2', ['t-1']));
+        // I3: a restructure inside one board is one row.
+        $this->collector->onTaskChanged(new TaskBoardChangedEvent($task, new stdClass(), 'b-3', 'b-3', ['t-2']));
+        // I2: a deleted task keeps none of its task.changed rows.
+        $this->collector->onTaskChanged(new TaskBoardChangedEvent($task, new stdClass(), 'b-1', 'b-2', ['t-3']));
+        $this->collector->onTaskDeleted(new TaskErasedEvent('t-3', 'b-2', 'Gone', [], 0));
+        $this->collector->flush();
+
+        self::assertSame([['task.changed', 't-1', 'b-1'], ['task.changed', 't-1', 'b-2'], ['task.changed', 't-2', 'b-3'], ['task.deleted', 't-3', 'b-2']], array_map(static fn (TaskBoardChange $change): array => [$change->type, $change->taskId, $change->boardId], $this->batches[0]));
     }
 
     public function testBatchesOf500AndACapPerUnitOfWork(): void

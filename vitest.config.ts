@@ -30,6 +30,8 @@ export default defineConfig({
                 'src/Resources/assets/src/task-questions.ts',
                 // The "script loaded" console banner.
                 'src/Resources/assets/src/logger.ts',
+                // Since 3.11.0 (Beacon 2026-12-01): quick add and Delete board.
+                'src/Resources/assets/src/board-manage-utils.ts',
             ],
             thresholds: { lines: 100, functions: 100, branches: 100, statements: 100 },
             exclude: ['**/*.test.ts', '**/node_modules/**'],

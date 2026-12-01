@@ -41,6 +41,9 @@
 - [Using it from a DDD / hexagonal application](#using-it-from-a-ddd--hexagonal-application)
   - [Host ports by id (since 2.29)](#host-ports-by-id-since-229)
 - [Board index and default view (since 1.24)](#board-index-and-default-view-since-124)
+- [Edit and delete boards (since 3.11)](#edit-and-delete-boards-since-311)
+  - [Standard Symfony host](#board-management-standard-symfony-host)
+  - [DDD / hexagonal host](#board-management-ddd--hexagonal-host)
 - [Columns, column sets and the task panel (since 1.11)](#columns-column-sets-and-the-task-panel-since-111)
   - [Column icon, rename, colour, delete](#column-icon-rename-colour-delete)
   - [Column sets](#column-sets)
@@ -1193,6 +1196,95 @@ nowo_task_board:
         create_dialog_header: X-Beacon-Dialog
 ```
 
+## Edit and delete boards (since 3.11)
+
+Beacon request 2026-12-01. Whoever may **manage** a board (`TaskBoardResourceAccessChecker::canManageBoard()`: by default
+its creator and `security.manage_roles` holders; a host decides with `BoardAccessCheckEvent::ACTION_MANAGE`) gets
+*Edit board* and *Delete board*:
+
+- in the header of the board, list, Gantt and calendar pages (`nowo_task_board_manage_actions(board)`, merged into the
+  header's actions);
+- on each row of the board index and of `manage/_board_list.html.twig` / `_board_list_item.html.twig` (a host's board
+  switcher), through `manage/_board_manage_actions.html.twig` (`board`, `target_path`: where a save comes back to;
+  `_board_list.html.twig` passes its `manage_target_path`). The links name the board for a screen reader.
+
+Both open on-demand UiKit remote dialogs whose empty shells are `manage/_board_manage_dialogs.html.twig` (the bundle's
+pages render them; **a host page with a board list includes that partial once**). Without JavaScript (or from a host
+link) the same routes are full pages: `templates.board_settings` and `templates.board_delete`, with the board in the
+trail (`breadcrumbsMode: auto`: a host's BreadcrumbKit trail wins).
+
+| Route (`routes.*`) | Path | What |
+|--------------------|------|------|
+| `board_settings` | `/tools/task-board/board/{boardId}/settings` (GET, POST) | Name, icon (`board.icon`), description (`board.description_form_type`) and, under *Advanced*, the slug — the New board form (`TaskBoardFormType` with `settings: true`). Save is first. An empty slug keeps the current one; another board's slug in the tenant is `422`; a board saved meanwhile is `409` (the dialog's `baseDigest`), nothing written. `BOARD_UPDATED` names `name`, `icon`, `description`, `slug`. |
+| `board_delete` | `/tools/task-board/board/{boardId}/delete` (GET, POST) | The tasks it erases (tracked time is kept, detached), the host's warnings, and the board's name typed again (`TaskBoardDeleteFormType`, CSRF `task_board_board_delete`); *Delete board* stays disabled until it matches. A board that follows a provider is refused (unlink it first); a host may refuse too (`409`). Then the boards (`index?boards=1`) with a flash. |
+
+The answers: the fragment for `X-Nowo-Dialog: 1`, 204 + `X-Nowo-Redirect` after a write from the dialog, a redirect
+otherwise; `422` / `409` with the form and the error. A board the person cannot see (or of another tenant) is `404`, one
+they may not manage `403`, on GET and POST.
+
+**Big boards.** The request runs one slice of `TaskBoardEraser::deleteBoard()` (its time budget); when the board is not
+gone yet, the flash says the rest is deleted in the background and `TaskBoardDeleteContinuationInterface::schedule()`
+takes over: by default `TerminateTaskBoardDeleteContinuation` goes on at `kernel.terminate` (after the response, same
+person, up to 15 slices; a board still there afterwards is deleted again by the next *Delete board*). The last board of
+a project may be deleted: a first-board provisioner (`tenancy.first_board_provisioner`) creates one on the next visit.
+
+**Hooks.**
+
+| Hook | Use |
+|------|-----|
+| `BOARD_ACCESS_CHECK` with `ACTION_MANAGE` | Who sees and may use both dialogs (also the eraser, the Task API's board update / delete) |
+| `BOARD_DELETE_CHECK` (`BoardDeleteCheckEvent`) | `addWarning()` lines in the Delete board dialog; `refuse($reason)` shows the reason and deletes nothing |
+| `BOARD_UPDATED`, `BOARD_DELETED` | The audit trail after the commit (ids, changed fields, counts) |
+| `board.delete_continuation` | Your own end of a big board's deletion (e.g. Messenger) |
+| `templates.board_settings`, `templates.board_delete` | The full pages (your breadcrumbs, your layout) |
+
+### Board management: Standard Symfony host
+
+```php
+use Nowo\TaskBoardBundle\Event\BoardAccessCheckEvent;
+use Nowo\TaskBoardBundle\Event\BoardDeleteCheckEvent;
+use Nowo\TaskBoardBundle\Event\TaskBoardEvents;
+use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
+
+final class ProjectBoardRules
+{
+    #[AsEventListener(event: TaskBoardEvents::BOARD_ACCESS_CHECK)]
+    public function manage(BoardAccessCheckEvent $event): void
+    {
+        if ($event->getAction() === BoardAccessCheckEvent::ACTION_MANAGE && !$this->projects->mayManageBoards($event->getSubject(), $event->getBoardSnapshot())) {
+            $event->deny();
+        }
+    }
+
+    #[AsEventListener(event: TaskBoardEvents::BOARD_DELETE_CHECK)]
+    public function beforeDelete(BoardDeleteCheckEvent $event): void
+    {
+        $rules = $this->automations->countForBoard($event->boardId);
+        if ($rules > 0) {
+            $event->addWarning(sprintf('%d automations use this board; they will stop.', $rules));
+        }
+    }
+}
+```
+
+On a page with your own board list: `{{ include('@NowoTaskBoardBundle/manage/_board_list.html.twig', {boards: boards, manage_target_path: app.request.requestUri}) }}`
+and once on the page `{{ include('@NowoTaskBoardBundle/manage/_board_manage_dialogs.html.twig') }}`.
+
+### Board management: DDD / hexagonal host
+
+Write through the ports, after your own checks (manage decision, tenant, CSRF of your form):
+`Service\TaskBoardSettingsEditorInterface::update($board, TaskBoardFormData, $actor)` (throws
+`TaskBoardSettingsRefusedException` `changed` / `slug_taken`; set `$data->baseDigest = BoardSettingsDigest::of($board)`
+when you showed the board to someone) and `Service\TaskBoardEraserInterface::deleteBoard()` (it checks the manage
+decision itself). A Messenger continuation implements `TaskBoardDeleteContinuationInterface` and keeps the signed cursor
+in the message (never in a browser).
+
+**Quick add of several tasks and the parent on create.** The *New task* box of a column (`_inline_task_add.html.twig`) is
+a textarea: one task per line, in order, in that column (at most 50 lines of at most 255 characters; one quota check
+with the number of lines). Enter adds, Shift+Enter starts another line (IME-safe), and the box of the same column has
+the focus again when the page comes back. The add task dialog (`_add_task_modal.html.twig`) chooses the column and,
+since 3.11, a parent among the board's active tasks (`taskForm.parentId`).
+
 ## Columns, column sets and the task panel (since 1.11)
 
 All opt-in or backward compatible: a host that does nothing keeps the 1.10 pages, plus the column icon field and the
@@ -1403,7 +1495,8 @@ Each icon of `board.column_icons` is imported too, since every board page draws 
 
 The board and list actions pass `inlineTaskForms` (column id → a compact task form, editors only). It posts to
 `task_create` with `?inline=1&_target_path=<page>`: the compact form (title and the hidden column, normal priority)
-creates the task in that column and the page comes back (`_target_path` must be a local path). The *Add task* dialog
+creates the task in that column and the page comes back (`_target_path` must be a local path). Since 3.11 the title is
+a textarea and each line is a task ([Edit and delete boards](#edit-and-delete-boards-since-311)). The *Add task* dialog
 stays for hosts whose controller does not pass the forms.
 
 ## Task colour and dialogs (since 1.14)

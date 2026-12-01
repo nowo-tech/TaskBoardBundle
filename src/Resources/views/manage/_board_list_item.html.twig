@@ -1,7 +1,8 @@
 {#
     Since 1.24: one board of a board list — its name (to the board route), its description and the Board / List /
     Gantt views as links with icons, in a group named after the board; each link has an aria-label naming the board.
-    Variables: board; since 1.30.0 tenantLabels (optional). The Board link asks for the board view explicitly (?view=board) so a default view
+    Variables: board; since 1.30.0 tenantLabels (optional); since 3.11.0 manage_target_path (optional: where Edit board comes
+    back to). Since 3.11.0 Edit and Delete for whoever may manage the board (the page renders _board_manage_dialogs.html.twig). The Board link asks for the board view explicitly (?view=board) so a default view
     (board.default_view_resolver) does not redirect it.
 #}
 <li class="nowo-task-board-list__item" data-testid="nowo-task-board-list-item">
@@ -9,4 +10,5 @@
         {{ include('@NowoTaskBoardBundle/manage/_board_item_main.html.twig') }}
     </div>
     {{ include('@NowoTaskBoardBundle/manage/_board_item_views.html.twig') }}
+    {{ include('@NowoTaskBoardBundle/manage/_board_manage_actions.html.twig', {board: board, target_path: manage_target_path|default(null)}, with_context: false) }}
 </li>

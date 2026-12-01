@@ -181,6 +181,9 @@ final class TaskBoardEvents
     /** Since 2.10.0 (spec 216, FR-010): {@see ColumnDeleteCheckEvent}, warnings the column delete dialog shows. */
     public const COLUMN_DELETE_CHECK = 'nowo_task_board.column_delete_check';
 
+    /** Since 3.11.0 (Beacon 2026-12-01): {@see BoardDeleteCheckEvent}, warnings or a refusal of the *Delete board* dialog. */
+    public const BOARD_DELETE_CHECK = 'nowo_task_board.board_delete_check';
+
     /** Since 2.11.0 (DDD audit G3): {@see TaskTimeLoggedEvent}, ids only, after a manual time entry is logged. */
     public const TASK_TIME_LOGGED = 'nowo_task_board.task_time_logged';
 

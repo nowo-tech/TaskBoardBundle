@@ -143,6 +143,7 @@ use Nowo\TaskBoardBundle\Tenancy\TaskBoardTenantContext;
 use Nowo\TaskBoardBundle\Tree\TaskTreeRefusedException;
 use Nowo\TaskBoardBundle\Twig\TaskBoardTwigExtension;
 use Nowo\TaskBoardBundle\Ui\TaskBoardPages;
+use Nowo\TaskBoardBundle\Validation\TaskConstraints;
 use Nowo\TransactionDoctrine\Symfony\Conflict\ConflictResponsePolicy;
 use Nowo\UiKitBundle\Dialog\RemoteDialogResponder;
 use Nowo\UiKitBundle\Dialog\RemoteDialogTarget;
@@ -197,6 +198,7 @@ use function parse_url;
 use function preg_match;
 use function reset;
 use function sprintf;
+use function str_repeat;
 use function str_starts_with;
 use function trim;
 
@@ -567,9 +569,10 @@ final class TaskBoardManageController extends AbstractController
         }
         $calendar = $request->query->getBoolean('calendar');
         $picker   = $calendar ? [] : $this->templatePicker($user, $board, $data);
-        $form     = $this->createForm(TaskFormType::class, $data, ['column_choices' => $choices]);
-        $query    = $calendar ? ['calendar' => 1] : [];
-        $target   = $this->safeTargetPath($request);
+        // Since 3.11.0 (Beacon 2026-12-01): the parent among the board's tasks.
+        $form   = $this->createForm(TaskFormType::class, $data, ['column_choices' => $choices, 'parent_choices' => $this->parentChoices($this->parentTasks($board))]);
+        $query  = $calendar ? ['calendar' => 1] : [];
+        $target = $this->safeTargetPath($request);
         if ($calendar && $target !== null) {
             $query['_target_path'] = $target;
         }
@@ -990,29 +993,22 @@ final class TaskBoardManageController extends AbstractController
 
         // Since 1.12: `?inline=1` is the inline "+ New task" of a column or a list group — the compact form (title and
         // the hidden column, normal priority) — and comes back to `_target_path` (the board or the list).
-        $inline = $request->query->getBoolean('inline');
-        $form   = $this->createForm(TaskFormType::class, new TaskFormData(), [
+        // Since 3.11.0 (Beacon 2026-12-01): the quick add takes one task per line; the dialog chooses a parent.
+        $inline  = $request->query->getBoolean('inline');
+        $parents = $inline ? [] : $this->parentTasks($board);
+        $form    = $this->createForm(TaskFormType::class, new TaskFormData(), [
             'column_choices' => $this->buildColumnChoices($board),
             'compact'        => $inline,
+            'multi_line'     => $inline,
+            'parent_choices' => $this->parentChoices($parents),
         ]);
         $form->handleRequest($request);
 
         if ($form->isSubmitted() && $form->isValid()) {
             /** @var TaskFormData $data */
-            $data    = $form->getData();
-            $refusal = $this->quota->refusal(TaskBoardQuotaCheckEvent::ACTION_TASK_CREATE, $board->getTenantKey(), $board, 1, $user);
-            if ($refusal !== null) {
-                $this->addFlash('error', $refusal);
-            } else {
-                try {
-                    $created = $this->taskManager->create($board, $data, $user);
-                    $this->logWrite('task_create', ['board_id' => $boardId, 'task_id' => $created->getId()]);
-                } catch (ColumnTransitionRefusedException $refused) {
-                    // Since 2.16.0 (spec 234): the host's column transition policy refused the column.
-                    $this->logRefused('task_transition_policy');
-                    $this->addFlash('error', $this->transitionMessage($refused));
-                }
-            }
+            $data = $form->getData();
+            // The form accepts only the offered parents (an active task of this board).
+            $this->createTasks($board, $data, $inline ? TaskConstraints::quickAddLines($data->title) : [$data->title], $user, $parents[(string) $data->parentId][0] ?? null);
         } elseif ($form->isSubmitted()) {
             // Since 1.15: a refused task (e.g. a title over 255 characters) says why instead of vanishing.
             $this->flashFormErrors($form);
@@ -1022,6 +1018,74 @@ final class TaskBoardManageController extends AbstractController
         $target = $inline || $request->query->getBoolean('calendar') ? $this->safeTargetPath($request) : null;
 
         return $target !== null ? $this->redirect($target) : $this->redirectToRoute($this->routes['board']['name'], ['boardId' => $boardId]);
+    }
+
+    /**
+     * Since 3.11.0 (Beacon 2026-12-01): one task per title (the quick add's lines, in order; the dialog's one title), after
+     * one quota check for all of them. The first refusal (the column transition policy, the subtask depth) stops the
+     * rest; the tasks created before it stay, and the flash says how many were added.
+     *
+     * @param list<string> $titles
+     */
+    private function createTasks(TaskBoard $board, TaskFormData $data, array $titles, UserInterface $user, ?Task $parent): void
+    {
+        $refusal = $this->quota->refusal(TaskBoardQuotaCheckEvent::ACTION_TASK_CREATE, $board->getTenantKey(), $board, count($titles), $user);
+        if ($refusal !== null) {
+            $this->addFlash('error', $refusal);
+
+            return;
+        }
+        $created = 0;
+        try {
+            foreach ($titles as $title) {
+                $one        = clone $data;
+                $one->title = $title;
+                $task       = $this->taskManager->create($board, $one, $user, $parent);
+                $this->logWrite('task_create', ['board_id' => $board->getId(), 'task_id' => $task->getId(), 'parent_id' => $parent?->getId()]);
+                ++$created;
+            }
+        } catch (ColumnTransitionRefusedException $refused) {
+            // Since 2.16.0 (spec 234): the host's column transition policy refused the column.
+            $this->logRefused('task_transition_policy');
+            $this->addFlash('error', $this->transitionMessage($refused));
+        } catch (TaskTreeRefusedException $refused) {
+            // Since 3.11.0: the chosen parent is at `max_subtask_depth`, or its tree changed meanwhile.
+            $this->logRefused('task_subtask_' . $refused->reason);
+            $this->addFlash('error', $refused->reason === TaskTreeRefusedException::TOO_DEEP ? 'task_board.flash.subtask_too_deep' : 'task_board.flash.subtask_conflict');
+        }
+        if ($created > 1) {
+            $this->addFlash('success', $this->translator->trans('task_board.flash.tasks_created', ['%count%' => $created], TaskBoardPages::DOMAIN));
+        }
+    }
+
+    /**
+     * Since 3.11.0 (Beacon 2026-12-01): the parents the add task dialog offers — the board's active tasks (as the board
+     * page loads them, at most `board.max_tasks`), each under its ancestors, by id. The form's choices are their ids (a
+     * posted id that is not one of them is refused by the form); the labels are indented by depth.
+     *
+     * @return array<string, array{0: Task, 1: string}> id => [task, label]
+     */
+    private function parentTasks(TaskBoard $board): array
+    {
+        [$tasks] = $this->boardTasks($board);
+        $parents = [];
+        foreach (TaskTree::fromTasks($tasks)->ordered() as [$task, $depth]) {
+            $number                  = $this->taskNumbers instanceof TaskNumberLedger ? $task->getNumber() : null;
+            $prefix                  = $number === null ? '' : ($task->getBoard()->getNumberPrefix() !== null ? $task->getBoard()->getNumberPrefix() . '-' . $number : '#' . $number) . ' ';
+            $parents[$task->getId()] = [$task, str_repeat('— ', $depth) . $prefix . $task->getTitle()];
+        }
+
+        return $parents;
+    }
+
+    /**
+     * @param array<string, array{0: Task, 1: string}> $parents
+     *
+     * @return array<string, string> id => label
+     */
+    private function parentChoices(array $parents): array
+    {
+        return array_map(static fn (array $parent): string => $parent[1], $parents);
     }
 
     #[Route('/tools/task-board/board/{boardId}/import', name: 'nowo_task_board_board_import', methods: ['GET', 'POST'])]
@@ -2946,7 +3010,9 @@ final class TaskBoardManageController extends AbstractController
             $forms[$columnId] = $this->createForm(TaskFormType::class, new TaskFormData(columnId: $columnId), [
                 'column_choices' => $columnChoices,
                 'compact'        => true,
-                'action'         => $action,
+                // Since 3.11.0 (Beacon 2026-12-01): one task per line.
+                'multi_line' => true,
+                'action'     => $action,
             ])->createView();
         }
 

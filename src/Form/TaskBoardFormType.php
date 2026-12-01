@@ -13,6 +13,7 @@ use Nowo\TaskBoardBundle\Validation\TaskConstraints;
 use Symfony\Component\Form\AbstractType;
 use Symfony\Component\Form\Extension\Core\Type\ChoiceType;
 use Symfony\Component\Form\Extension\Core\Type\FormType;
+use Symfony\Component\Form\Extension\Core\Type\HiddenType;
 use Symfony\Component\Form\Extension\Core\Type\TextType;
 use Symfony\Component\Form\FormBuilderInterface;
 use Symfony\Component\Form\FormEvent;
@@ -61,8 +62,9 @@ final class TaskBoardFormType extends AbstractType
             'label'    => 'task_board.form.board.slug',
             'required' => false,
             // Since 1.14.1: an empty slug is '' (the board creator derives it from the name), not null.
-            'empty_data'  => '',
-            'help'        => 'task_board.form.board.slug_help',
+            'empty_data' => '',
+            // Since 3.11.0: the settings form keeps the current slug when it is emptied.
+            'help'        => $options['settings'] ? 'task_board.form.board.slug_help_edit' : 'task_board.form.board.slug_help',
             'constraints' => TaskConstraints::boardSlug(),
             'attr'        => ['maxlength' => 255],
         ]);
@@ -77,6 +79,11 @@ final class TaskBoardFormType extends AbstractType
                 'label'    => 'task_board.form.board.description',
                 'required' => false,
             ]);
+        }
+
+        // Since 3.11.0: the board settings form posts the digest of the board it showed (REQ-RUNTIME-003 rule 4).
+        if ($options['settings']) {
+            $builder->add('baseDigest', HiddenType::class, ['required' => false, 'label' => false]);
         }
 
         // Since 1.11: start from a column set instead of board.default_columns (no field without sets).
@@ -106,6 +113,8 @@ final class TaskBoardFormType extends AbstractType
             'description_form_type'    => null,
             'description_form_options' => [],
             'advanced_slug'            => false,
+            // Since 3.11.0: the board settings form (the hidden base digest, the slug help of an edit).
+            'settings' => false,
             // Translated by the controller: constraint messages are not in this form's domain.
             'icon_too_long_message'  => 'Too long for an icon: this emoji is several characters joined together. Pick a simpler one.',
             'icon_invalid_message'   => 'An icon is one emoji.',
@@ -119,6 +128,7 @@ final class TaskBoardFormType extends AbstractType
         $resolver->setAllowedTypes('description_form_type', ['null', 'string']);
         $resolver->setAllowedTypes('description_form_options', 'array');
         $resolver->setAllowedTypes('advanced_slug', 'bool');
+        $resolver->setAllowedTypes('settings', 'bool');
     }
 
     /**

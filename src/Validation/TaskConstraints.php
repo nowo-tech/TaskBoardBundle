@@ -19,7 +19,13 @@ use Symfony\Component\Validator\Constraints\Regex;
 use Symfony\Component\Validator\Constraints\Url;
 use Symfony\Component\Validator\Context\ExecutionContextInterface;
 
+use function array_filter;
+use function array_map;
+use function array_values;
+use function count;
 use function is_string;
+use function mb_strlen;
+use function preg_split;
 
 /**
  * Since 2.2.0 (spec 213): the rules of the fields a write takes, in one place, so that a write that does not go through
@@ -57,11 +63,57 @@ final class TaskConstraints
     /** Since 2.3.0 (audit IC-L3): the most tags a task has, as the task form's tag field and the API allow. */
     public const TAGS_MAX = 20;
 
+    /** Since 3.11.0: the most tasks one quick add creates (one per line). */
+    public const QUICK_ADD_MAX_LINES = 50;
+
     /** @return list<Constraint> */
     public static function taskTitle(): array
     {
         // Since 1.15: the column is VARCHAR(255) — a longer title is an error, not a database error.
         return [new NotBlank(), new Length(max: self::TITLE_MAX)];
+    }
+
+    /**
+     * Since 3.11.0 (Beacon 2026-12-01): the quick add of a column takes one task per line — at least one title, at most
+     * {@see self::QUICK_ADD_MAX_LINES} lines, each at most {@see self::TITLE_MAX} characters. Blank lines are skipped.
+     *
+     * @return list<Constraint>
+     */
+    public static function quickAddTitles(): array
+    {
+        return [new NotBlank(), new Callback(static function (mixed $value, ExecutionContextInterface $context): void {
+            $titles = self::quickAddLines(is_string($value) ? $value : '');
+            if (count($titles) > self::QUICK_ADD_MAX_LINES) {
+                self::violation($context, message: 'task_board.quick_add.too_many', max: self::QUICK_ADD_MAX_LINES);
+
+                return;
+            }
+            foreach ($titles as $title) {
+                if (mb_strlen($title) > self::TITLE_MAX) {
+                    self::violation($context, message: 'task_board.quick_add.too_long', max: self::TITLE_MAX);
+
+                    return;
+                }
+            }
+        })];
+    }
+
+    /** A violation whose message is a key of the `validators` domain, with `%max%`. */
+    private static function violation(ExecutionContextInterface $context, string $message, int $max): void
+    {
+        $context->buildViolation($message)->setParameter('%max%', (string) $max)->setTranslationDomain('validators')->addViolation();
+    }
+
+    /**
+     * Since 3.11.0: the titles of a quick add, one per line, trimmed, blank lines skipped.
+     *
+     * @return list<string>
+     */
+    public static function quickAddLines(string $text): array
+    {
+        $lines = preg_split('/\R/u', $text);
+
+        return array_values(array_filter(array_map(trim(...), $lines === false ? [$text] : $lines), static fn (string $line): bool => $line !== ''));
     }
 
     /** @return list<Constraint> */

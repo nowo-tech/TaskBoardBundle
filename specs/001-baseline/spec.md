@@ -298,6 +298,18 @@ the board.
 
 ### Additions 3.4.0
 
+- **FR-BOARD-MANAGE-001** (3.11.0, Beacon request 2026-12-01): *Edit board* (`board_settings`: name, icon,
+  description, slug under Advanced; `TaskBoardSettingsEditor` on the write-locked row with the dialog's
+  `BoardSettingsDigest`, 409 when changed meanwhile, a tenant's taken slug 422) and *Delete board* (`board_delete`: the
+  typed name, CSRF, a provider-linked board refused, `BOARD_DELETE_CHECK` warnings / refusal, one eraser slice then
+  `TaskBoardDeleteContinuationInterface`, default `TerminateTaskBoardDeleteContinuation` at `kernel.terminate`) as
+  on-demand dialogs and full pages, offered in the board headers and the board lists' rows to whoever
+  `canManageBoard()` allows (404 / 403 otherwise).
+- **FR-BOARD-MANAGE-002** (3.11.0): the quick add of a column takes one task per line (at most 50, one quota check,
+  IME-safe Enter, focus back on the same column), and the add task dialog chooses a parent among the board's active
+  tasks.
+- **FR-CLIENT-007** (3.11.0, audits ZGI-L1, ZGI-I1 – I3): realtime rows per type, task and board; a deleted task keeps
+  only its `task.deleted` row; a failed Messenger message publishes its changes with `events.after_host_commit`.
 - **FR-CLIENT-003** (3.10.0, Beacon spec 267 block C, contract C-3): `GET realtime` over `TaskClientRealtimeInterface`
   (`client_api.realtime`), topic `/nowo-task-board/users/<public id>`, the host's JWT checked claim by claim (exactly one
   topic, no publish, at most 900 s, signed, `https://` hub; else `500`); root key `change_publisher`:

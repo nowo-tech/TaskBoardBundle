@@ -1,0 +1,14 @@
+{#
+    Since 3.11.0 (Beacon 2026-12-01): the Edit board dialog, the content of the GET of `board_settings` answered as a
+    fragment for UiKit's remote dialog (and its 422 / 409 answers with the values and the error). Save and Cancel sit in the
+    footer, Save first (form="nowo-task-board-settings-form"). Variables: board, settingsForm.
+#}
+{{ form_start(settingsForm, {method: 'POST', attr: {id: 'nowo-task-board-settings-form', class: 'nowo-task-dialog__body nowo-task-board-settings-form', 'data-testid': 'nowo-task-board-settings-form'}}) }}
+    {{ include('@NowoTaskBoardBundle/manage/_board_settings_fields.html.twig', {form: settingsForm}, with_context: false) }}
+{{ form_end(settingsForm) }}
+<div class="nowo-task-dialog__footer nowo-task-dialog__actions" data-nowo-ui-dialog-actions>
+    <button type="submit" form="nowo-task-board-settings-form" class="{{ nowo_ui_class('btn_primary', 'NowoTaskBoardBundle') }}" data-testid="nowo-task-board-settings-submit">
+        {{ include('@NowoTaskBoardBundle/manage/_icon.html.twig', {name: 'device-floppy'}) }}{{ 'task_board.action.save'|trans({}, 'NowoTaskBoardBundle') }}
+    </button>
+    <button type="button" class="{{ nowo_ui_class('btn_secondary', 'NowoTaskBoardBundle') }}" data-nowo-ui-dialog-close>{{ 'task_board.action.cancel'|trans({}, 'NowoTaskBoardBundle') }}</button>
+</div>

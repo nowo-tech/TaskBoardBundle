@@ -17,6 +17,7 @@ use Nowo\TaskBoardBundle\ClientApi\Security\TaskClientApiListener;
 use Nowo\TaskBoardBundle\Controller\TaskBoardConnectionController;
 use Nowo\TaskBoardBundle\Controller\TaskBoardManageController;
 use Nowo\TaskBoardBundle\Controller\TaskBoardMultiBoardController;
+use Nowo\TaskBoardBundle\Controller\TaskBoardSettingsController;
 use Nowo\TaskBoardBundle\Controller\TaskCopyController;
 use Nowo\TaskBoardBundle\Controller\TaskCustomFieldController;
 use Nowo\TaskBoardBundle\Controller\TaskMenuController;
@@ -79,6 +80,8 @@ final class TaskBoardRouteLoader extends Loader
         TaskSyncImportPlanController::class,
         // Since 3.3.0.
         TaskCustomFieldController::class,
+        // Since 3.11.0.
+        TaskBoardSettingsController::class,
     ];
 
     /**
@@ -262,6 +265,9 @@ final class TaskBoardRouteLoader extends Loader
         $this->addRoute($collection, $attributes, 'task_restore', TaskBoardManageController::class . '::restoreTask');
         // Since 2.22.0.
         $this->addRoute($collection, $attributes, 'task_menu', TaskMenuController::class . '::act');
+        // Since 3.11.0: the board settings and Delete board dialogs.
+        $this->addRoute($collection, $attributes, 'board_settings', TaskBoardSettingsController::class . '::settings');
+        $this->addRoute($collection, $attributes, 'board_delete', TaskBoardSettingsController::class . '::delete');
         if ($this->customFieldsEnabled) {
             // Since 3.3.0: the board's Custom fields page.
             foreach (['board_fields' => 'fields', 'board_field_new' => 'create', 'board_field_edit' => 'edit', 'board_field_delete' => 'delete', 'board_field_reimport' => 'reimport'] as $key => $action) {

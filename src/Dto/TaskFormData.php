@@ -30,6 +30,12 @@ final class TaskFormData
      */
     public ?string $baseDigest = null;
 
+    /**
+     * Since 3.11.0 (Beacon 2026-12-01): the parent the add task dialog chose (a task of the same board), null for a
+     * top-level task. The controller checks it; {@see TaskManager::create()} takes the parent as its own argument.
+     */
+    public ?string $parentId = null;
+
     public function __construct(
         public string $title = '',
         public ?string $description = null,

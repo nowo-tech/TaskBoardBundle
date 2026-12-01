@@ -2,3 +2,5 @@ task_board.import.form.file_invalid: Upload a valid CSV or JSON export (max 20 M
 task_board.sync.browser.pick_list: "Choose a list."
 task_board.import_plan.error.pick_one: "Choose one."
 task_board.custom_field.form.color_invalid: "Use a colour like #e03131."
+task_board.quick_add.too_many: "At most %max% tasks at once: one per line."
+task_board.quick_add.too_long: "A task title has at most %max% characters."

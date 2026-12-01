@@ -1,0 +1,17 @@
+{% extends '@NowoUiKitBundle/page/form.html.twig' %}
+{#
+    Since 3.11.0 (Beacon 2026-12-01): Delete board as a page (web_ui.templates.board_delete) — the dialog without
+    JavaScript, or from a host link. Variables: page (FormPage; no form when the deletion is refused), board, deleteForm,
+    taskCount, warnings, refusal.
+#}
+
+{% block nowo_ui_styles %}
+    {{ parent() }}
+    <link rel="stylesheet" href="{{ asset('css/task-board.css', 'nowo_task_board') }}">
+{% endblock %}
+
+{% block nowo_ui_page_header %}{% if nowo_task_board_ui.page_header %}{{ parent() }}{% endif %}{% endblock %}
+
+{% block nowo_ui_form_body %}
+    {{ include('@NowoTaskBoardBundle/manage/_board_delete_body.html.twig') }}
+{% endblock %}

@@ -62,6 +62,30 @@ final readonly class TaskTree
     }
 
     /**
+     * Since 3.11.0: every loaded task once, depth-first from the roots (siblings in their order), with its depth (0 for a
+     * root). Each task has one parent, so it is met once; a loop in the data has no root and is left out.
+     *
+     * @return list<array{0: Task, 1: int}>
+     */
+    public function ordered(): array
+    {
+        $out   = [];
+        $stack = [];
+        foreach (array_reverse($this->roots) as $root) {
+            $stack[] = [$root, 0];
+        }
+        while (($top = array_pop($stack)) !== null) {
+            [$task, $depth] = $top;
+            $out[]          = [$task, $depth];
+            foreach (array_reverse($this->childrenOf($task)) as $child) {
+                $stack[] = [$child, $depth + 1];
+            }
+        }
+
+        return $out;
+    }
+
+    /**
      * The direct subtasks of `$task` among the loaded tasks.
      *
      * @return list<Task>

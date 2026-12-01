@@ -7,6 +7,7 @@ namespace Nowo\TaskBoardBundle\Twig;
 use DateTimeImmutable;
 use Nowo\TaskBoardBundle\Avatar\TaskMemberAvatars;
 use Nowo\TaskBoardBundle\Board\BoardTenantLabelProviderInterface;
+use Nowo\TaskBoardBundle\Controller\TaskBoardSettingsController;
 use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
 use Nowo\TaskBoardBundle\Entity\TaskChangeHistory;
@@ -40,6 +41,7 @@ use Nowo\TaskBoardBundle\Text\ReservedAttributeStripper;
 use Nowo\TaskBoardBundle\Text\TaskTextRendererInterface;
 use Nowo\TaskBoardBundle\Ui\TaskBoardPages;
 use Nowo\TaskBoardBundle\User\TaskBoardUsers;
+use Nowo\UiKitBundle\Twig\ThemeExtension;
 use Nowo\UiKitBundle\View\Column;
 use Nowo\UiKitBundle\View\Label;
 use Nowo\UiKitBundle\View\PageHeader;
@@ -256,6 +258,41 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
     }
 
     /**
+     * Since 3.11.0 (Beacon 2026-12-01): whether the current person may manage the board — its settings and *Delete board*
+     * ({@see TaskBoardResourceAccessChecker::canManageBoard()}, the host's `BoardAccessCheckEvent::ACTION_MANAGE`). The
+     * routes check it again.
+     */
+    public function canManageBoard(TaskBoard $board): bool
+    {
+        $user = $this->tokenStorage?->getToken()?->getUser();
+
+        return $user instanceof UserInterface && $this->resourceAccess instanceof TaskBoardResourceAccessChecker && $this->resourceAccess->canManageBoard($user, $board);
+    }
+
+    /**
+     * Since 3.11.0 (Beacon 2026-12-01): the *Edit board* and *Delete board* actions of a board for the current person —
+     * none without the manage decision — as `nowo_task_board_header` actions: links to the full pages that open the
+     * on-demand dialogs (manage/_board_manage_dialogs.html.twig) instead. `$targetPath`: where a save comes back to
+     * (a local path; the board page by default; a deletion always goes to the boards).
+     *
+     * @return list<array{href: string, label: Label, icon: string, variant?: string, attributes: array<string, bool|float|int|string|null>}>
+     */
+    public function manageActions(TaskBoard $board, ?string $targetPath = null): array
+    {
+        if (!$this->urls instanceof UrlGeneratorInterface || !isset($this->routes['board_settings'], $this->routes['board_delete']) || !$this->canManageBoard($board)) {
+            return [];
+        }
+        $query    = ['boardId' => $board->getId()] + ($targetPath !== null && $targetPath !== '' ? ['_target_path' => $targetPath] : []);
+        $settings = $this->urls->generate($this->routeName('board_settings'), $query);
+        $delete   = $this->urls->generate($this->routeName('board_delete'), $query);
+
+        return [
+            ['href' => $settings, 'label' => TaskBoardPages::label('task_board.board_settings.action'), 'icon' => 'pencil', 'attributes' => ThemeExtension::remoteFormOpener(TaskBoardSettingsController::SETTINGS_DIALOG, null, false, $settings) + ['aria-haspopup' => 'dialog', 'data-testid' => 'nowo-task-board-settings']],
+            ['href' => $delete, 'label' => TaskBoardPages::label('task_board.board_delete.action'), 'icon' => 'trash', 'variant' => 'danger', 'attributes' => ThemeExtension::remoteFormOpener(TaskBoardSettingsController::DELETE_DIALOG, null, false, $delete) + ['aria-haspopup' => 'dialog', 'data-testid' => 'nowo-task-board-delete']],
+        ];
+    }
+
+    /**
      * Since 1.27.0: the typed custom fields of a synced task ([] without sync).
      *
      * @return list<array{name: string, type: string, value: mixed, text: string, choices: list<array{id: string, name: string, color: string|null}>, config: array<string, int|string>}>
@@ -420,6 +457,9 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
             new TwigFunction('nowo_task_board_calendar_enabled', fn (): bool => $this->calendarEnabled),
             new TwigFunction('nowo_task_board_calendar_tabs', $this->calendarTabs(...)),
             new TwigFunction('nowo_task_board_can_copy', $this->canCopy(...)),
+            // Since 3.11.0: the board settings and Delete board actions.
+            new TwigFunction('nowo_task_board_can_manage_board', $this->canManageBoard(...)),
+            new TwigFunction('nowo_task_board_manage_actions', $this->manageActions(...)),
             new TwigFunction('nowo_task_board_recurrence', $this->recurrence(...)),
             new TwigFunction('nowo_task_board_repeats', $this->repeats(...)),
             new TwigFunction('nowo_task_board_change_cause', $this->changeCause(...)),

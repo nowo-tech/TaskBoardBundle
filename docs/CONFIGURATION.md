@@ -112,6 +112,8 @@ Each route has `path` and `name`. Optional `route_prefix` is prepended to every 
 | `routes.gantt` | `/tools/task-board/board/{boardId}/gantt` | `nowo_task_board_gantt` |
 | `routes.task` | `/tools/task-board/task/{taskId}` | `nowo_task_board_task` |
 | `routes.board_create` | `/tools/task-board/create` | `nowo_task_board_board_create` |
+| `routes.board_settings` | `/tools/task-board/board/{boardId}/settings` | `nowo_task_board_board_settings` (since 3.11.0) |
+| `routes.board_delete` | `/tools/task-board/board/{boardId}/delete` | `nowo_task_board_board_delete` (since 3.11.0) |
 | `routes.task_create` | `/tools/task-board/board/{boardId}/create` | `nowo_task_board_task_create` |
 | `routes.task_move` | `/tools/task-board/task/{taskId}/move` | `nowo_task_board_task_move` |
 | `routes.task_advance` | `/tools/task-board/task/{taskId}/advance` | `nowo_task_board_task_advance` |
@@ -417,6 +419,8 @@ nowo_task_board:
 | `templates.gantt` | `@NowoTaskBoardBundle/manage/gantt.html.twig` | Gantt view page. |
 | `templates.task` | `@NowoTaskBoardBundle/manage/task.html.twig` | Task detail page. |
 | `templates.import` | `@NowoTaskBoardBundle/manage/import.html.twig` | Import page. |
+| `templates.board_settings` | `@NowoTaskBoardBundle/manage/board_settings.html.twig` | Since 3.11.0: the Edit board page (the dialog without JavaScript or from a host link). |
+| `templates.board_delete` | `@NowoTaskBoardBundle/manage/board_delete.html.twig` | Since 3.11.0: the Delete board page. |
 | `templates.task_panel` | `@NowoTaskBoardBundle/manage/task_panel.html.twig` | Task editing panel without layout (since 1.11), for side drawers. |
 | `templates.filters_collapse` | `null` | Since 1.17: host partial that folds the list view filters (e.g. `@NowoUiKitBundle/partials/_filters_collapse.html.twig`), included first in the filter form with `key` / `fold_key` and `form` / `filter_form`. Null keeps the bundle's "Filters" toggle. |
 | `templates.filters_form_class` | `''` | Since 1.17: extra classes on the list view filter form (the host's filter card). |
@@ -480,6 +484,7 @@ All optional; the defaults keep the 1.9 behaviour. See [Multi-tenant hosts](USAG
 | `board.max_tasks` | `500` | Since 1.21 ([REQ-PERF-001](#query-budget-since-121)): the most tasks the board, list, Gantt and task pages load per board |
 | `board.default_view_resolver` | `null` | Since 1.24: service id of a `TaskBoardDefaultViewPolicyInterface` (the view a board opens in for a user: `board`, `list` or `gantt`). The plain board route redirects to the list / Gantt route; `?view=board`, XHR and links from the same board keep the board view. `null` = always the board view |
 | `board.create_dialog_header` | `null` | Since 1.24: request header of the host's dialogs (e.g. `X-Beacon-Dialog`). An invalid *New board* carrying it answers `422` with only `manage/_board_create_form.html.twig`; without it, `422` with the index page and the dialog open |
+| `board.delete_continuation` | `null` | Since 3.11.0: service id of a `Service\TaskBoardDeleteContinuationInterface` that finishes a *Delete board* of the web UI the first request could not finish (a big board), e.g. through Messenger. `null` = the bundle's `TerminateTaskBoardDeleteContinuation` (after the response, at `kernel.terminate`, same person, up to 15 eraser slices) |
 
 Host object link resolvers (`TaskObjectLinkResolverInterface`) need no option: they are autoconfigured.
 
