@@ -108,15 +108,20 @@ final class OAuthValueObjectsTest extends TestCase
         self::assertSame('pk_placeholder', ClickUpAuthorization::header(new ProviderCredential('pk_placeholder', 'c', ['scheme' => 'personal'])));
         self::assertNull((new ProviderCredential('x', 'c', ['scheme' => 1]))->scheme());
 
-        $unknown = new ProviderCredential('x', 'c', ['scheme' => 'basic']);
+        $unknown = new ProviderCredential('x', 'c', ['scheme' => 'digest']);
         self::assertNull($unknown->scheme());
-        try {
-            ClickUpAuthorization::header($unknown);
-            self::fail('unknown scheme');
-        } catch (ProviderException $exception) {
-            self::assertSame(ProviderErrorCode::UnsupportedCredential, $exception->code());
-            self::assertFalse($exception->code()->isPassing());
-            self::assertSame('The provider does not accept this kind of credential.', $exception->getMessage());
+        // Since 3.12.0 `basic` is a known scheme (Jira Cloud), and ClickUp still refuses it.
+        $basic = new ProviderCredential('x', 'c', ['scheme' => 'basic', 'site' => 'https://example.atlassian.net', 'email' => 'user1@example.test']);
+        self::assertSame(CredentialScheme::Basic, $basic->scheme());
+        foreach ([$unknown, $basic] as $credential) {
+            try {
+                ClickUpAuthorization::header($credential);
+                self::fail('unknown scheme');
+            } catch (ProviderException $exception) {
+                self::assertSame(ProviderErrorCode::UnsupportedCredential, $exception->code());
+                self::assertFalse($exception->code()->isPassing());
+                self::assertSame('The provider does not accept this kind of credential.', $exception->getMessage());
+            }
         }
     }
 

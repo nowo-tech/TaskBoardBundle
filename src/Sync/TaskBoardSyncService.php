@@ -336,6 +336,11 @@ final readonly class TaskBoardSyncService
             $connection = $this->link($board, $provider, $credential, $container, $actor);
         } elseif ($connection->getProvider() !== $provider->id() || $connection->getContainerId() !== $listId) {
             return $this->bare($board, $provider->id(), SyncStatus::Failed, 'board_linked_elsewhere');
+        } elseif (($refusal = $this->scopeRefusal($provider, $credential, $connection)) !== null) {
+            // Since 3.12.0 (audit ZGW-L1): the credential now names another site or workspace than the one the board was
+            // linked with (a host changed a Jira connection's site under the same reference): refused before any request,
+            // or the run would mix two sites' tasks and archive the first one's.
+            return $this->bare($board, $provider->id(), SyncStatus::Failed, $refusal);
         }
 
         $now    = $this->clock->now();
@@ -773,6 +778,22 @@ final readonly class TaskBoardSyncService
     }
 
     /** A report of a run that did not start (no history row). */
+    /**
+     * Since 3.12.0 (audit ZGW-L1): null when the credential's import scope is the connection's (always for ClickUp, whose
+     * scope is the provider id), `foreign_workspace` when it names another one, or the provider's code when the
+     * credential itself is refused (no request is made either way).
+     */
+    private function scopeRefusal(TaskProviderInterface $provider, ProviderCredential $credential, TaskBoardConnection $connection): ?string
+    {
+        try {
+            $scope = Text::cut($provider->importScope($credential), 64);
+        } catch (ProviderException $exception) {
+            return $exception->errorCode->value;
+        }
+
+        return $scope === $connection->getImportScope() ? null : 'foreign_workspace';
+    }
+
     private function bare(TaskBoard $board, string $provider, SyncStatus $status, ?string $errorCode, string $runId = ''): SyncReport
     {
         $report = new SyncReport(

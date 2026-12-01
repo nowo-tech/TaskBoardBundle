@@ -74,6 +74,50 @@ final readonly class ProviderHttpClient
      */
     public function getJson(string $url, array $query, array $headers, ?string $budgetKey = null): array
     {
+        [$response, $responseHeaders] = $this->send($url, $query, $headers, $budgetKey, false);
+
+        $limit = $responseHeaders['x-ratelimit-limit'][0] ?? '';
+        if ($budgetKey !== null && ctype_digit($limit)) {
+            $this->budget?->observeLimit($budgetKey, (int) $limit);
+        }
+        $data = $this->decode($this->body($response, $responseHeaders));
+        $this->waitWhenExhausted($responseHeaders);
+
+        return $data;
+    }
+
+    /**
+     * Since 3.12.0 (Jira attachments): the `Location` of a redirect answer to a GET, never followed — the short-lived
+     * download address a provider hands out once the caller is authenticated. A 2xx answer (the content itself) or a
+     * redirect without a `Location` is null; the body is never read. Budget, 429, 5xx and error codes as {@see self::getJson()}.
+     *
+     * @param array<string, scalar> $query
+     * @param array<string, string> $headers
+     *
+     * @throws ProviderException
+     */
+    public function redirectLocation(string $url, array $query, array $headers, ?string $budgetKey = null): ?string
+    {
+        [$response, $responseHeaders, $status] = $this->send($url, $query, $headers, $budgetKey, true);
+        $response->cancel();
+        $this->waitWhenExhausted($responseHeaders);
+        $location = $responseHeaders['location'][0] ?? null;
+
+        return $status >= 300 && is_string($location) && trim($location) !== '' ? trim($location) : null;
+    }
+
+    /**
+     * One GET with the retries: the answer once it is a success (or, with `$redirects`, a redirect).
+     *
+     * @param array<string, scalar> $query
+     * @param array<string, string> $headers
+     *
+     * @throws ProviderException
+     *
+     * @return array{0: ResponseInterface, 1: array<string, list<string>>, 2: int}
+     */
+    private function send(string $url, array $query, array $headers, ?string $budgetKey, bool $redirects): array
+    {
         $rateRetries   = 0;
         $serverRetries = 0;
         while (true) {
@@ -116,7 +160,7 @@ final readonly class ProviderHttpClient
 
                 throw new ProviderException(ProviderErrorCode::ServerError);
             }
-            if ($status < 200 || $status >= 300) {
+            if (($status < 200 || $status >= 300) && !($redirects && $status >= 300 && $status < 400)) {
                 $response->cancel();
 
                 throw new ProviderException(match ($status) {
@@ -124,19 +168,22 @@ final readonly class ProviderHttpClient
                 });
             }
 
-            $limit = $responseHeaders['x-ratelimit-limit'][0] ?? '';
-            if ($budgetKey !== null && ctype_digit($limit)) {
-                $this->budget?->observeLimit($budgetKey, (int) $limit);
-            }
-            $data = $this->decode($this->body($response, $responseHeaders));
-            if (($responseHeaders['x-ratelimit-remaining'][0] ?? null) === '0') {
-                $wait = $this->secondsUntilReset($responseHeaders);
-                if ($wait !== null && $wait > 0) {
-                    $this->sleeper->sleep(min($wait, $this->maxInlineWait));
-                }
-            }
+            return [$response, $responseHeaders, $status];
+        }
+    }
 
-            return $data;
+    /**
+     * `X-RateLimit-Remaining: 0` waits for the reset (at most `maxInlineWait`).
+     *
+     * @param array<string, list<string>> $headers
+     */
+    private function waitWhenExhausted(array $headers): void
+    {
+        if (($headers['x-ratelimit-remaining'][0] ?? null) === '0') {
+            $wait = $this->secondsUntilReset($headers);
+            if ($wait !== null && $wait > 0) {
+                $this->sleeper->sleep(min($wait, $this->maxInlineWait));
+            }
         }
     }
 

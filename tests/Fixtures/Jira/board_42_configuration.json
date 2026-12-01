@@ -1,0 +1,19 @@
+{
+  "id": 42,
+  "name": "DEV board",
+  "filter": {
+    "id": "10100"
+  },
+  "columnConfig": {
+    "columns": [
+      {
+        "name": "To Do",
+        "statuses": [
+          {
+            "id": "10000"
+          }
+        ]
+      }
+    ]
+  }
+}

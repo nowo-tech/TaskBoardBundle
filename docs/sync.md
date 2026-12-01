@@ -2,7 +2,8 @@
 
 A board can follow a list of another task tool and keep it up to date: the first run imports every task, later runs
 create the new ones, update the changed ones, archive the ones the provider deleted and restore the ones that come
-back. ClickUp (API v2) is the first provider; the contract is ready for others.
+back. ClickUp (API v2) is the first provider; since 3.12.0 Jira Cloud (REST API v3, API token) is the second, opt-in
+([Jira Cloud](#jira-cloud-since-3120)).
 
 The feature is **opt-in** (`sync.enabled: false` by default): without it there are no routes, no services, no Doctrine
 mapping of the sync tables and no header change.
@@ -16,6 +17,11 @@ mapping of the sync tables and no header change.
   - [Host recipe: start and callback routes](#host-recipe-start-and-callback-routes)
   - [Storing the token and the app credentials](#storing-the-token-and-the-app-credentials)
   - [Security notes and residual risk](#security-notes-and-residual-risk)
+- [Jira Cloud (since 3.12.0)](#jira-cloud-since-3120)
+  - [Credential and site guard](#credential-and-site-guard)
+  - [Tree, tasks and refresh](#tree-tasks-and-refresh)
+  - [People, comments, attachments and worklogs](#people-comments-attachments-and-worklogs)
+  - [Jira security notes](#jira-security-notes)
 - [Guided import from ClickUp: import plans (since 3.2.0)](#guided-import-from-clickup-import-plans-since-320)
   - [Turning it on](#turning-it-on)
   - [The steps](#the-steps)
@@ -298,6 +304,112 @@ under ClickUp's *Settings → Apps*.
 - **Worker mode**: the helper and the value objects keep no state between requests (FrankenPHP worker with and
   without kernel reset); no write happens in the bundle, so CU-1 adds no lock or race (REQ-RUNTIME-003).
 - Shared per-token rate budget (100 requests / minute on most plans) comes with the guided import (CU-2).
+
+## Jira Cloud (since 3.12.0)
+
+`Nowo\TaskBoardBundle\Sync\Provider\Jira\JiraTaskProvider`, provider id `jira`, is registered with
+`sync.providers.jira.enabled: true` (off by default). It implements `TaskProviderInterface` and the optional
+`PeopleProviderInterface`, `TimeEntryProviderInterface`, `SourceProviderInterface`, `TaskDetailProviderInterface`,
+`TaskTypeProviderInterface`, `WorkspaceScopeProviderInterface`, `FieldCoverageProviderInterface`,
+`ProviderApiGapsInterface` and `AttachmentUrlResolverInterface`. The connect dialog lists it next to ClickUp; its token
+step is the host's `credentialFormUrl($board, 'jira')` (there is no OAuth for Jira yet: D-20261130-24, API token first).
+
+### Credential and site guard
+
+The host's credential source gives, for a Jira connection, a `basic` credential: the API token is the secret, the site
+and the Atlassian account e-mail are non-secret options.
+
+```php
+new ProviderCredential($apiToken, $connectionRef, [
+    CredentialScheme::OPTION       => CredentialScheme::Basic->value, // 'scheme' => 'basic'
+    CredentialScheme::OPTION_SITE  => 'https://example.atlassian.net', // 'site'
+    CredentialScheme::OPTION_EMAIL => 'someone@example.com',          // 'email'
+]);
+```
+
+- The adapter sends `Authorization: Basic base64(email:token)`, and only to the credential's `site`, and only when it is
+  `^https://[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.atlassian\.net$` (a trailing slash and upper case are tolerated);
+  anything else is `unsafe_url` before a request is made. Another scheme, or a missing or invalid e-mail, is
+  `unsupported_credential`. ClickUp keeps refusing `basic` credentials.
+- `ProviderCredential::__debugInfo()` shows neither the token nor the e-mail.
+
+### Tree, tasks and refresh
+
+| Level | Container id | Selectable | Source |
+| --- | --- | --- | --- |
+| Site | `w:<site name>` | no | the credential (no call) |
+| Project | `p:<project id>` | no | `GET rest/api/3/project/search` (100 per page, 5 pages per level) |
+| The project's issues | `<project id>` | yes | `GET rest/api/3/project/{id}` |
+| A board of the project | `board-<board id>` | yes | `GET rest/agile/1.0/board?projectKeyOrId=` (none without Jira Software) |
+
+- `findContainer()` takes a project id, a project key (`DEV`), `board-<id>` or a browse address of the credential's site
+  (`/browse/DEV-12`, `/jira/software/c/projects/DEV/boards/42`, `/secure/RapidBoard.jspa?rapidView=42`); another site's
+  address is not found. `resolveListFromUrl()` reads these addresses without a call; `searchLists()` is
+  `GET project/search?query=`.
+- Tasks: `GET rest/api/3/search/jql` with `project = <id>` (a board: `filter = <the board's filter>`), `ORDER BY updated
+  ASC, id ASC`, 100 per page, paged by `nextPageToken`; a refresh adds `updated >= "<watermark − 12 h>"` (JQL dates are in
+  the token user's time zone; the run's overlap re-reads the edge). The deletions scan reads ids only (1 000 per page, at
+  most 1 000 pages) and throws on a token that comes back.
+- Mapping: the issue's numeric id is the external id (stable when it moves or its project key changes), its key the custom
+  id, `{site}/browse/{key}` the source link. Ids repeat across sites, so the import scope names the site
+  (`jira:<16 hex of the SHA-256 of the site>`): two sites never share tasks, a board relinked to another site gets new
+  tasks, and Jira CSV imports (scope `jira`, keys) are not adopted by a sync. Summary → title; status → column, with `statusCategory` `new` / `indeterminate`
+  / `done` → open / in progress / completed; priority (Highest, Blocker, Critical → urgent; High, Major → high; Low,
+  Lowest, Minor, Trivial → low; others → normal); due date; labels → tags; `timeoriginalestimate` → estimate;
+  `timespent`; assignee, creator (else reporter); sub-tasks under their parent; issue links → dependencies (Blocks →
+  blocks / blocked by, Duplicate → duplicates, others → related); resolution date → done date; issue type id.
+- Description and comments are Atlassian Document Format, rendered by `JiraAdfRenderer` to Markdown: paragraphs, headings,
+  lists, task lists, quotes, panels, code blocks, rules, expands, tables, mentions, emoji, dates, status lozenges, smart
+  links; Jira's own media are named (`[shot.png]`) and copied as attachments, never fetched from the text. External
+  images of the text are downloaded as inline images (allow-listed hosts, no credential). A code block inside a list,
+  quote or panel shows `<` as `\<` (the sanitizer trusts only fences at the start of a line).
+- Statuses (`listStatuses()`): `GET project/{id}/statuses`, every issue type's statuses once, to do → in progress → done
+  (a board: its project's).
+- The completeness report lists what is not kept: custom fields, start date, sprints, components, fix versions, status
+  history, epic parents, inline images; comment threads and checklists do not exist in Jira.
+
+### People, comments, attachments and worklogs
+
+- People: `GET rest/api/3/users/search`, Atlassian accounts only (apps and customers left out), by `accountId`, with the
+  e-mail when the site's privacy settings show it; the workspace is the site name.
+- Watchers: `GET issue/{id}/watchers` in the detail call (`sync.watchers.max_detail_calls_per_run`).
+- Comments: `GET issue/{id}/comment?orderBy=created`, 100 per page, up to `sync.max_comments_per_task`.
+- Attachments: `fields.attachment[]`. Their `content` address needs the credential, so just before a download the
+  adapter calls `GET rest/api/3/attachment/content/{id}` on the site with the credential, does not follow the redirect,
+  and hands its `Location` (Jira's media host) to the fetcher, which downloads it as any file: allow-listed host
+  (`sync.providers.jira.attachment_hosts`, default `*.atlassian.net` and `api.media.atlassian.com`), no credential, size
+  and type checks. No redirect, or a host outside the list, refuses the file (`download_failed` / not fetched).
+- Worklogs (`TimeEntryProviderInterface`): the token reads every worklog it may see (admin mode). A window reads the
+  issues with a worklog in it (`worklogDate`, one day wider on each side, `worklogAuthor` = the directory's people, else
+  `currentUser()`), their embedded worklogs, or `issue/{id}/worklog?startedAfter=…&startedBefore=…` when Jira embedded
+  fewer than it has; entries are filtered by their exact start. At most 20 search pages per window and 20 worklog pages
+  per issue: past that the window fails (`response_too_large`) rather than look complete. Worklog comments are plain text.
+- 429 answers wait `Retry-After` inline (up to `sync.http.max_inline_wait`) or pause the run (`rate_limited`), as for
+  ClickUp; every call takes from the token's shared budget (`sync.rate_limit`). That budget's `default_limit` (100 a
+  minute) is ClickUp's; Jira Cloud's limits are cost-based and usually higher, so a Jira host may raise
+  `sync.rate_limit.default_limit` (the budget is per connection reference, shared by every provider's connections). A
+  run is paused rather than failed when Jira answers 429 anyway.
+- A connection's site is part of the board's link (audit ZGW-L1): when the credential of the same connection reference
+  later names another site, every run of the board is refused before any request with `foreign_workspace` (it would mix
+  two sites' tasks and archive the first one's). A new site needs a new connection: unlink the board and link it again.
+
+### Jira security notes
+
+- SSRF: one host per credential, checked before each request; GET only; `max_redirects: 0` on every API call; the
+  attachment address is read from the site's redirect and must be https on an allow-listed host; the fetcher re-checks it
+  (no IP literals, private networks refused, optional `UrlGuardInterface`).
+- Injection: ADF is JSON rendered from an allow-list; every text is escaped (Markdown punctuation and `<`), link targets
+  are http, https or mailto only and percent-encoded, code stays inside a fence longer than any backtick run it holds;
+  depth (32) and node (20 000) budgets; then `RemoteContentSanitizer` as for every provider.
+- To validate against the live API besides the fixtures' list (`tests/Fixtures/Jira/README.md`): the `X-RateLimit-*`
+  headers Jira sends (whether `X-RateLimit-Limit` is a per-minute request count the shared budget can size itself on,
+  and what `X-RateLimit-Remaining: 0` / `X-RateLimit-Reset` mean there — the client waits for the reset as for ClickUp).
+- Bounded paging everywhere (projects, issues, ids, comments, people, worklogs); a `nextPageToken` that comes back or does
+  not look like one is `invalid_response`.
+- Tenant scoping is the host's, as for ClickUp: the credential source answers per board or tenant, and the people
+  directory is per tenant and site.
+- The adapter keeps no state between calls (FrankenPHP worker mode); unexpected answer shapes are logged at debug level
+  with their keys only.
 
 ## Guided import from ClickUp: import plans (since 3.2.0)
 
@@ -1029,6 +1141,22 @@ when@test:
             tags: [nowo_task_board.task_provider]
 ```
 
+Since 3.12.0 `InMemoryTaskProvider::jira($acceptedSecret = 'jira_test_token')` stands in for the Jira provider (id `jira`,
+Jira's attachment hosts) and checks the credential like the adapter (`basic`, an Atlassian Cloud `site`, an `email`):
+
+```yaml
+when@test:
+    nowo_task_board:
+        sync:
+            providers: { jira: { enabled: false } }
+    services:
+        app.fake_jira:
+            class: Nowo\TaskBoardBundle\Sync\Testing\InMemoryTaskProvider
+            factory: ['Nowo\TaskBoardBundle\Sync\Testing\InMemoryTaskProvider', 'jira']
+            arguments: ['jira_test_token']
+            tags: [nowo_task_board.task_provider]
+```
+
 The demo uses it (`demo/symfony8/src/Sync/DemoTaskProviderFactory.php`) and its Playwright suite runs the whole flow
 with axe (`make -C demo/symfony8 test-e2e`).
 
@@ -1038,4 +1166,7 @@ Implement `Nowo\TaskBoardBundle\Sync\Provider\TaskProviderInterface` (autoconfig
 `nowo_task_board.task_provider`): `listContainers()`, `findContainer()`, `fetchTasks()` (pages, `updatedSince`),
 `fetchComments()`, `existingTaskIds()` (must throw rather than return a partial list), `capabilities()` (including the
 attachment hosts) and `importScope()`. Use `ProviderHttpClient` for the API calls (fixed base URI, no redirects, rate
-limits, caps) and `RemoteContentSanitizer` for the text, and never put the credential in an exception.
+limits, caps) and `RemoteContentSanitizer` for the text, and never put the credential in an exception. Since 3.12.0 a
+provider whose attachment addresses need the credential implements `AttachmentUrlResolverInterface`: the sync asks it for
+the download address just before each download (`ProviderHttpClient::redirectLocation()` reads a redirect without
+following it), and the fetcher still downloads without any credential.

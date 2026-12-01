@@ -159,6 +159,34 @@ final class ProviderHttpClientTest extends TestCase
         }
     }
 
+    /** Since 3.12.0: the Location of a redirect, never followed; a 2xx or a redirect without one is null; errors as getJson(). */
+    public function testRedirectLocation(): void
+    {
+        $redirect = static fn (array $headers): MockResponse => new MockResponse('', ['http_code' => 303, 'response_headers' => $headers]);
+        $client   = $this->client([
+            new MockResponse('', ['http_code' => 429, 'response_headers' => ['retry-after' => '2']]),
+            $redirect(['location' => ' https://api.media.atlassian.com/file/1/binary?token=t ', 'x-ratelimit-remaining' => '0', 'x-ratelimit-reset' => '1790000004']),
+            new MockResponse('%PDF'),
+            $redirect([]),
+            new MockResponse('', ['http_code' => 401]),
+        ]);
+        self::assertSame('https://api.media.atlassian.com/file/1/binary?token=t', $client->redirectLocation('https://example.atlassian.net/rest/api/3/attachment/content/1', ['redirect' => 'true'], ['Authorization' => 'Basic x']));
+        self::assertSame([2, 4], $this->sleeper->waits);
+        self::assertSame(0, $this->options[1]['max_redirects']);
+        self::assertNull($client->redirectLocation('https://example.atlassian.net/a', [], []), 'the content itself');
+        self::assertNull($client->redirectLocation('https://example.atlassian.net/a', [], []), 'no Location');
+        try {
+            $client->redirectLocation('https://example.atlassian.net/a', [], ['Authorization' => 'Basic secret']);
+            self::fail('401');
+        } catch (ProviderException $exception) {
+            self::assertSame(ProviderErrorCode::AuthFailed, $exception->errorCode);
+            self::assertStringNotContainsString('secret', $exception->getMessage());
+        }
+        // getJson() still refuses a redirect.
+        $this->expectException(ProviderException::class);
+        $this->client([$redirect(['location' => 'https://elsewhere.test/'])])->getJson('https://api.test/x', [], []);
+    }
+
     /**
      * @param list<MockResponse> $responses
      */

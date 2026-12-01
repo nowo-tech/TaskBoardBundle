@@ -8,6 +8,7 @@
 - [Provider sync: host duties and known limits](#provider-sync-host-duties-and-known-limits)
 - [ClickUp OAuth connection (since 3.1.0)](#clickup-oauth-connection-since-310)
 - [ClickUp import plans (since 3.2.0)](#clickup-import-plans-since-320)
+- [Jira Cloud provider (since 3.12.0)](#jira-cloud-provider-since-3120)
 - [Sync writes by e-mail (fixed in 1.28.0)](#sync-writes-by-e-mail-fixed-in-1280)
 - [New board scope step (since 1.30)](#new-board-scope-step-since-130)
 - [Unmatched columns (since 1.28.0)](#unmatched-columns-since-1280)
@@ -550,6 +551,24 @@ See [.github/SECURITY.md](../.github/SECURITY.md) for coordinated disclosure.
 - [ ] CSRF on all session mutations (forms + bare POSTs / kanban `fetch`) — REQ-SEC-005
 - [ ] No secrets in logs
 - [ ] AI security audit grade recorded (see `BUNDLES_SECURITY_ANALYSIS.md` — REQ-SEC-004)
+
+## Jira Cloud provider (since 3.12.0)
+
+- Opt-in (`sync.providers.jira.enabled`). Only `basic` credentials (API token + `site` + `email`); the site must be
+  `https://<name>.atlassian.net` (strict pattern, no path, port, user info or other host) and is checked before every
+  request (`unsafe_url` otherwise). The `Authorization: Basic` header goes to that site only; every call is a GET with
+  no redirect followed and the usual timeouts, size cap, JSON depth and per-token budget.
+- Attachments: the credential is used once per file to read the site's redirect to Jira's media host; the download itself
+  carries no credential and passes the fetcher's checks (https, allow-listed host — `*.atlassian.net`,
+  `api.media.atlassian.com`, host-extendable —, no IP literal, private networks refused, size and sniffed type, SVG / HTML
+  / executables refused). A file whose address is not on the credential's site is never resolved.
+- Rich text (ADF) is rendered from an allow-list; texts are escaped, links limited to http / https / mailto, code fenced
+  safely, depth and node budgets; then sanitized as every provider's text. Names are one clean line; e-mails are
+  validated.
+- Paging is bounded everywhere; a repeated or malformed `nextPageToken` is refused, so a partial id scan never archives.
+- Debug output of a credential redacts the token and the e-mail; logs of unexpected answers hold keys only.
+- Residual risk: a token is the user's full Jira access (Atlassian API tokens have no read-only scope); read-only is the
+  bundle's guarantee (GET only). Unconfirmed points against the live API are listed in UPGRADING (To 3.12.0).
 
 ## ClickUp import plans (since 3.2.0)
 

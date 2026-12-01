@@ -14,9 +14,21 @@ enum CredentialScheme: string
     /** The option key in {@see ProviderCredential::$options}. */
     public const OPTION = 'scheme';
 
+    /** Since 3.12.0: the option holding the site origin of a {@see self::Basic} credential (`https://<site>.atlassian.net`). */
+    public const OPTION_SITE = 'site';
+
+    /** Since 3.12.0: the option holding the account e-mail of a {@see self::Basic} credential (redacted in debug output). */
+    public const OPTION_EMAIL = 'email';
+
     /** A personal API token pasted by a user (ClickUp: `pk_…`, sent as is in `Authorization`). */
     case Personal = 'personal';
 
     /** An OAuth 2 access token (sent as `Authorization: Bearer <token>`). */
     case OAuth = 'oauth';
+
+    /**
+     * Since 3.12.0 (Jira Cloud): an API token sent as `Authorization: Basic base64(<email>:<token>)`. The credential's
+     * non-secret options {@see self::OPTION_SITE} and {@see self::OPTION_EMAIL} name the site and the account.
+     */
+    case Basic = 'basic';
 }

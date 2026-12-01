@@ -395,6 +395,7 @@ task_board.view.capped: '%shown% von %total% Aufgaben werden angezeigt. Dieses B
 
 # Since 1.23: provider connections and sync, archived tasks.
 task_board.sync.provider.clickup: "ClickUp"
+task_board.sync.provider.jira: "Jira"
 task_board.sync.provider.unknown: "Anbieter"
 task_board.sync.page.title: "Anbieterverbindung"
 task_board.sync.page.subtitle: "Übernimm die Aufgaben einer Liste aus einem anderen Tool und halte sie aktuell."
@@ -512,6 +513,7 @@ task_board.sync.error.provider_unavailable: "Dieser Anbieter ist nicht verfügba
 task_board.sync.error.credential_unavailable: "Die gespeicherte Verbindung ist weg oder für dieses Board nicht mehr erlaubt."
 task_board.sync.error.actor_not_allowed: "Der Benutzer dieser Synchronisierung darf die Verbindung des Boards nicht mehr verwalten."
 task_board.sync.error.board_linked_elsewhere: "Das Board ist mit einer anderen Liste verknüpft."
+task_board.sync.error.foreign_workspace: "Die gespeicherte Verbindung zeigt jetzt auf eine andere Site oder einen anderen Workspace als beim Verknüpfen dieses Boards. Heben Sie die Verknüpfung auf und verknüpfen Sie das Board mit dieser Verbindung neu."
 task_board.sync.error.mass_archive_guard: "%count% von %total% verknüpften Aufgaben wurden nicht archiviert: Der Anbieter listet sie nicht mehr."
 task_board.sync.error.deletions_skipped: "Gelöschte Aufgaben wurden diesmal nicht geprüft (die Liste des Anbieters war nicht vollständig lesbar)."
 task_board.sync.error.paging_stopped: "Die Liste des Anbieters kam nicht weiter (eine Seite brachte keine neue Aufgabe); der Rest wurde nicht gelesen."
