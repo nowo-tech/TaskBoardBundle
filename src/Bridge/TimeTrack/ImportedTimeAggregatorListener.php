@@ -45,10 +45,21 @@ final readonly class ImportedTimeAggregatorListener
         $this->totals->follow($entry->getId(), $taskId, $seconds, $event->getPreviousTaskId() ?? $taskId, $event->getPreviousDurationSeconds());
     }
 
+    /**
+     * Audit ZFT-I2: subtracting the sums without the ledger is right only because the removed entries are imported ones,
+     * and TimeTrack makes every imported entry read-only (`TimeEntrySource::isReadOnly()`: its void and correction
+     * services refuse it with `READ_ONLY`): no void,
+     * unvoid or correction ever moved one of them, so the sum is what they counted. If TimeTrack ever lets an imported
+     * entry be voided or corrected, this must go through the ledger entry by entry.
+     */
     public function onRemoved(TimeEntriesRemovedEvent $event): void
     {
+        $taskIds = [];
         foreach ($event->getSecondsByTask() as $taskId => $seconds) {
+            $taskIds[] = (string) $taskId;
             $this->totals->adjust((string) $taskId, -$seconds);
         }
+        // The removed entries' ledger rows go too (a refused removal removes nothing and carries no task).
+        $this->totals->prune($taskIds);
     }
 }

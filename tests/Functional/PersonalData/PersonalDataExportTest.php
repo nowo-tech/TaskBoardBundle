@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\TaskBoardBundle\Tests\Functional\PersonalData;
 
 use DateTimeImmutable;
+use Doctrine\DBAL\Types\Types;
 use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Entity\TaskChangeHistory;
 use Nowo\TaskBoardBundle\Entity\TaskComment;
@@ -31,11 +32,14 @@ use ReflectionProperty;
 use stdClass;
 
 use function array_column;
+use function array_flip;
 use function array_keys;
 use function array_unique;
 use function array_values;
 use function json_encode;
 use function sort;
+
+use const DATE_ATOM;
 
 /**
  * Since 3.4.0 (Beacon WORKLIST): the personal-data export lists what the account erasure detaches — one section per
@@ -52,8 +56,11 @@ final class PersonalDataExportTest extends SyncFunctionalTestCase
     public function testEveryErasureStepHasItsSectionAndEverySectionIsInTheDocument(): void
     {
         self::assertSame([...TaskSyncPeopleReassigner::ERASURE_STEPS, 'recurrence'], array_keys(TaskBoardPersonalDataExporter::ERASURE_SECTIONS));
-        $sections = [...array_values(array_unique(TaskBoardPersonalDataExporter::ERASURE_SECTIONS)), ...TaskBoardPersonalDataExporter::EXTRA_SECTIONS];
-        $all      = TaskBoardPersonalDataExporter::SECTIONS;
+        $sections = [...array_values(array_unique(TaskBoardPersonalDataExporter::ERASURE_SECTIONS)), ...TaskBoardPersonalDataExporter::EXTRA_SECTIONS, ...array_keys(TaskBoardPersonalDataExporter::ALSO_ERASED_SECTIONS)];
+        foreach (TaskBoardPersonalDataExporter::ALSO_ERASED_SECTIONS as $step) {
+            self::assertArrayHasKey($step, TaskBoardPersonalDataExporter::ERASURE_SECTIONS);
+        }
+        $all = TaskBoardPersonalDataExporter::SECTIONS;
         sort($sections);
         sort($all);
         self::assertSame($all, $sections);
@@ -78,6 +85,8 @@ final class PersonalDataExportTest extends SyncFunctionalTestCase
         self::assertEqualsCanonicalizing([['created'], ['started']], array_column($document['import_plans'], 'roles'));
         self::assertSame('field-1', $document['custom_field_values'][0]['field_id']);
         self::assertSame('assignee', $document['member_history'][0]['role']);
+        // Audit ZFT-I3: the void Bob made on someone else's entry, with its reason (free text, as a comment).
+        self::assertSame([['id' => $this->voidedId(), 'task_id' => $document['tasks_created'][0]['id'], 'voided_at' => (new DateTimeImmutable('2026-11-03 10:00:00'))->format(DATE_ATOM), 'void_reason' => 'Logged twice']], $document['voids_made']);
         $json = (string) json_encode($document);
         self::assertStringNotContainsString('conn-secret-ref', $json, 'never a connection reference');
         self::assertStringNotContainsString('Body of a comment', $json, 'no bodies');
@@ -93,9 +102,10 @@ final class PersonalDataExportTest extends SyncFunctionalTestCase
         $this->em->clear();
 
         $after = $this->exporter()->export($this->em->find(AppUser::class, $bob->getId()) ?? $bob);
-        foreach (TaskBoardPersonalDataExporter::ERASURE_SECTIONS as $step => $section) {
+        foreach ([...TaskBoardPersonalDataExporter::ERASURE_SECTIONS, ...array_flip(TaskBoardPersonalDataExporter::ALSO_ERASED_SECTIONS)] as $step => $section) {
             self::assertSame([], $after[$section], $step . ' => ' . $section);
         }
+        self::assertSame('Logged twice', $this->em->getConnection()->fetchOne('SELECT void_reason FROM task_board_task_time_entries WHERE id = ?', [$this->voidedId()]), 'the void and its reason stay');
         // What the database removes with the user's row is still theirs until then.
         self::assertNotSame([], $after['task_memberships']);
     }
@@ -138,7 +148,17 @@ final class PersonalDataExportTest extends SyncFunctionalTestCase
         $suggested = new TaskSyncPerson($directory, 'r-2', 'Not Bob', new DateTimeImmutable());
         $suggested->map(TaskSyncPersonMapping::Suggested, $bob, null, new DateTimeImmutable());
         $this->em->persist($suggested);
+        // Audit ZFT-I3: someone else's entry that Bob voided.
+        $voided = new TaskTimeEntry($task, $this->owner, 45, new DateTimeImmutable('2026-11-02'));
+        $this->em->persist($voided);
         $this->em->flush();
+        $this->em->createQuery('UPDATE ' . TaskTimeEntry::class . ' e SET e.voidedAt = :at, e.voidedById = :by, e.voidedByName = :name, e.voidReason = :reason WHERE e.id = :id')
+            ->setParameter('at', new DateTimeImmutable('2026-11-03 10:00:00'), Types::DATETIME_IMMUTABLE)
+            ->setParameter('by', (string) $bob->getId())
+            ->setParameter('name', 'Bob')
+            ->setParameter('reason', 'Logged twice')
+            ->setParameter('id', $voided->getId())
+            ->execute();
 
         return $bob;
     }
@@ -149,6 +169,11 @@ final class PersonalDataExportTest extends SyncFunctionalTestCase
         self::assertInstanceOf(TaskBoardPersonalDataExporterInterface::class, $exporter);
 
         return $exporter;
+    }
+
+    private function voidedId(): string
+    {
+        return (string) $this->em->getConnection()->fetchOne("SELECT id FROM task_board_task_time_entries WHERE void_reason = 'Logged twice'");
     }
 
     private function suggestedId(): string

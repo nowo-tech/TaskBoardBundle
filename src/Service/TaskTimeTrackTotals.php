@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\TaskBoardBundle\Service;
 
 use DateTimeImmutable;
+use DateTimeZone;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\LockMode;
 use Doctrine\DBAL\Types\Types;
@@ -18,42 +19,73 @@ use Nowo\TaskBoardBundle\Entity\TaskTimeTrackCount;
 use Nowo\TransactionContract\TransientStorageFailure;
 use Throwable;
 
+use function array_chunk;
+use function array_diff;
 use function array_filter;
 use function array_keys;
 use function array_map;
 use function array_unique;
 use function array_values;
+use function count;
+use function date_default_timezone_get;
 use function in_array;
 use function is_string;
 use function max;
 use function sort;
 use function spl_object_id;
 use function strval;
+use function time;
 
 /**
  * Since 3.9.0 (Beacon D-20261129-07): keeps `Task::$totalTimeSeconds` in step with what each TimeTrack entry counts —
  * created, imported, voided, unvoided or corrected — through the per-entry ledger {@see TaskTimeTrackCount}.
  *
- * {@see self::follow()} is told what the entry counts **now** (its task and seconds; a voided entry counts 0) and, for an
- * entry the ledger does not know yet (counted before 3.9.0, or by an older listener), what it counted before the change.
- * It moves the totals by the difference only, so it is idempotent: the same change applied twice moves nothing, and a
- * change older than the one the ledger holds (`occurredAt` before `applied_at`) is ignored. A change without a time of its
- * own (a new or imported entry: the timer and import events carry none) is never judged late and keeps the row's time
- * (the oldest time for a new row), so the servers' clocks never decide whether a TimeTrack change applies.
+ * Since 3.9.1 (audit ZFT-L1/L2) every change is a **reconcile of one entry**: under the locks, the entry's current state
+ * is read from TimeTrack ({@see TimeTrackEntryStateReaderInterface}: its task, seconds and void mark, through TimeTrack's
+ * public read port) and the totals move from what the ledger row says the entry counts to what it counts now. The order
+ * in which TimeTrack's events arrive no longer matters: a void and an unvoid of the same second handled the other way
+ * round, a void handled before the entry's creation, a correction racing a void, a replay — each leaves the totals at
+ * what TimeTrack holds. An entry the ledger does not know counted nothing yet when it was written after the ledger's epoch
+ * (its creation event is still to come), and its event's "before" when it was written earlier (counted by TaskBoard <=
+ * 3.8). The epoch is a reserved ledger row ({@see self::EPOCH_ENTRY}), written on first use and moved by
+ * {@see self::recompute()}.
+ *
+ * Without a read port (TimeTrack < 2.5), or for an entry the port does not return (ownerless, anonymised, gone),
+ * {@see self::follow()} keeps the 3.9.0 rule: the event says what the entry counts **now** and, for an entry the ledger
+ * does not know, what it counted before; a change older than the one the ledger holds (`occurredAt` before `applied_at`)
+ * is ignored, and a repeated creation moves nothing.
  *
  * Concurrency (REQ-RUNTIME-003): one write unit at the connection's level (a savepoint inside a host's transaction).
  * Inside it the TaskBoard task rows involved are locked first, in ascending id (`SELECT … FOR UPDATE`, the bundle's lock
- * order), then the entry's ledger row; the totals move by one `UPDATE … SET total_time_seconds = total_time_seconds + ?`
- * each (clamped at 0 in the same unit), never from a value read in PHP. Two concurrent changes of one entry wait for each
- * other and the second sees the first's ledger row; two first changes that race on inserting it end with one unique key
+ * order), then the entry's ledger row, then TimeTrack's state is read (TimeTrack dispatches its events after its commit,
+ * so the handler of the last change reads that change); the totals move by one
+ * `UPDATE … SET total_time_seconds = total_time_seconds + ?` each (clamped at 0 in the same unit), never from a value
+ * read in PHP. When the ledger row or TimeTrack names a task the unit did not lock (it changed after the unlocked read),
+ * the unit is rolled back and run again with it locked (at most {@see self::ATTEMPTS} times, then
+ * {@see TransientStorageFailure}). Two first changes that race on inserting the ledger row end with one unique key
  * violation, and that unit is replayed once (it then reads the row). A deadlock or lock wait timeout is rolled back and
  * thrown as {@see TransientStorageFailure}. Stateless.
  */
 final readonly class TaskTimeTrackTotals
 {
+    /**
+     * Since 3.9.1: the ledger row that holds the epoch in its `applied_at` (no TimeTrack id is this long, so it never
+     * names an entry). An unknown entry written before it was counted by TaskBoard <= 3.8; one written after it counted
+     * nothing yet.
+     */
+    public const EPOCH_ENTRY = '#nowo-task-board:time-track-ledger:epoch';
+
+    /** Since 3.9.1: runs of a unit when the entry keeps naming tasks it did not lock. */
+    public const ATTEMPTS = 3;
+
+    /** Ids per `IN` list. */
+    private const CHUNK = 500;
+
     public function __construct(
         private EntityManagerInterface $entityManager,
         private ?ManagerRegistry $managerRegistry = null,
+        // Since 3.9.1 (audit ZFT-L1/L2): TimeTrack's current state of an entry (TimeTrack >= 2.5); null: the events only.
+        private ?TimeTrackEntryStateReaderInterface $entries = null,
     ) {
     }
 
@@ -63,25 +95,35 @@ final readonly class TaskTimeTrackTotals
      * entry). Tasks that are not TaskBoard tasks are skipped. `$newEntry` (a timer stop or a created entry): an entry the
      * ledger already knows moves nothing (a repeated creation never counts it again). True when a total moved.
      *
+     * Since 3.9.1, with a read port that returns the entry, those values are only the fallback: the entry is reconciled
+     * with its current state in TimeTrack (see the class), so any order of its events ends at the same totals.
+     *
      * @throws TransientStorageFailure on a deadlock or lock wait timeout (nothing was written)
      */
     public function follow(string $entryId, ?string $taskId, int $seconds, ?string $beforeTaskId = null, int $beforeSeconds = 0, ?DateTimeImmutable $occurredAt = null, bool $newEntry = false): bool
     {
         $taskId       = $taskId === '' ? null : $taskId;
         $beforeTaskId = $beforeTaskId === '' ? null : $beforeTaskId;
-        // The task the ledger names may be neither of the two (a late event): it is locked too.
-        $known      = $this->ledgerTask($entryId);
-        $candidates = array_values(array_unique(array_filter([$taskId, $beforeTaskId, $known], is_string(...))));
-        if ($candidates === []) {
-            return false;
-        }
+        $epoch        = $this->entries?->available() === true ? $this->epoch() : null;
+        // Read without a lock, only to know which task rows to lock: the task the ledger names and the entry's task in
+        // TimeTrack now may be neither of the event's two (a late event). The unit checks them again under its locks.
+        $also = array_filter([$this->ledgerTask($entryId), $epoch instanceof DateTimeImmutable ? $this->entries?->current($entryId)?->taskId : null], is_string(...));
+        for ($attempt = 1;; ++$attempt) {
+            $candidates = array_values(array_unique(array_filter([$taskId, $beforeTaskId, ...$also], is_string(...))));
+            if ($candidates === []) {
+                return false;
+            }
+            $write = fn (): array => $this->apply($entryId, $candidates, $taskId, max(0, $seconds), $beforeTaskId, max(0, $beforeSeconds), $occurredAt, $newEntry, $epoch);
+            try {
+                $moved = $this->replayingInsertRace($write);
 
-        $write = fn (): array => $this->apply($entryId, $candidates, $taskId, max(0, $seconds), $beforeTaskId, max(0, $beforeSeconds), $occurredAt, $newEntry);
-        try {
-            $moved = $this->unit($write);
-        } catch (UniqueConstraintViolationException) {
-            // Another first change of the same entry inserted its ledger row meanwhile: replay once, reading that row.
-            $moved = $this->unit($write);
+                break;
+            } catch (TimeTrackLedgerTasksChanged $changed) {
+                if ($attempt >= self::ATTEMPTS) {
+                    throw TransientStorageFailure::fromPrevious($changed);
+                }
+                $also = [...$also, ...$changed->taskIds];
+            }
         }
         // After the commit: loaded tasks follow the database.
         foreach ($moved as $id) {
@@ -89,6 +131,43 @@ final readonly class TaskTimeTrackTotals
         }
 
         return $moved !== [];
+    }
+
+    /**
+     * Since 3.9.1 (audit ZFT-I2): drops the ledger rows of these tasks whose entry TimeTrack's read port no longer returns
+     * — after `TIME_ENTRIES_REMOVED`, which names no entry. A row of an entry the port does not return although it is
+     * still there (an ownerless imported entry) only makes its next import fall back to that event's "before", which an
+     * import always carries. Task rows locked first, then the ledger rows, in one unit. Returns the rows dropped (0
+     * without a read port).
+     *
+     * @param list<string> $taskIds
+     *
+     * @throws TransientStorageFailure
+     */
+    public function prune(array $taskIds): int
+    {
+        $entries = $this->entries;
+        $taskIds = array_values(array_filter($taskIds, static fn (string $id): bool => $id !== ''));
+        if ($taskIds === [] || $entries?->available() !== true) {
+            return 0;
+        }
+
+        return $this->unit(function () use ($taskIds, $entries): int {
+            $this->lockTasks($taskIds);
+            /** @var list<string> $rows */
+            $rows = $this->entityManager->createQuery('SELECT c.entryId FROM ' . TaskTimeTrackCount::class . ' c WHERE c.taskId IN (:ids) ORDER BY c.entryId ASC')
+                ->setParameter('ids', $taskIds)
+                ->setLockMode(LockMode::PESSIMISTIC_WRITE)
+                ->getSingleColumnResult();
+            $gone = array_values(array_filter($rows, static fn (string $entryId): bool => !$entries->current($entryId) instanceof TimeTrackEntryState));
+            foreach (array_chunk($gone, self::CHUNK) as $chunk) {
+                $this->entityManager->createQuery('DELETE FROM ' . TaskTimeTrackCount::class . ' c WHERE c.entryId IN (:ids)')
+                    ->setParameter('ids', $chunk)
+                    ->execute();
+            }
+
+            return count($gone);
+        });
     }
 
     /**
@@ -123,6 +202,10 @@ final readonly class TaskTimeTrackTotals
      * task id => seconds of its non-voided entries; a task left out counts 0), each task row locked, in one unit. For the
      * one-off recompute of a host that ran TimeTrack >= 2.5 before TaskBoard 3.9. Returns the tasks whose total changed.
      *
+     * Since 3.9.1 the ledger follows: the rows of these tasks are dropped (the totals now hold what each entry counts in
+     * TimeTrack) and, with a read port, the epoch moves to now, so the next change of any of those entries is taken
+     * from its event's "before", as for an entry counted before the ledger.
+     *
      * @param list<string> $taskIds
      * @param array<string, int> $secondsByTask
      *
@@ -135,13 +218,23 @@ final readonly class TaskTimeTrackTotals
         if ($taskIds === []) {
             return [];
         }
-        $changed = $this->unit(function () use ($taskIds, $secondsByTask): array {
+        $epoch   = $this->entries?->available() === true ? $this->epoch() : null;
+        $changed = $this->unit(function () use ($taskIds, $secondsByTask, $epoch): array {
             $changed = [];
-            foreach ($this->lockTasks($taskIds) as $id) {
+            $locked  = $this->lockTasks($taskIds);
+            foreach ($locked as $id) {
                 $changed[] = (int) $this->entityManager->createQuery('UPDATE ' . Task::class . ' t SET t.totalTimeSeconds = :total WHERE t.id = :id AND t.totalTimeSeconds <> :total')
                     ->setParameter('total', max(0, $secondsByTask[$id] ?? 0))
                     ->setParameter('id', $id)
                     ->execute() === 1 ? $id : null;
+            }
+            foreach (array_chunk($locked, self::CHUNK) as $chunk) {
+                $this->entityManager->createQuery('DELETE FROM ' . TaskTimeTrackCount::class . ' c WHERE c.taskId IN (:ids)')
+                    ->setParameter('ids', $chunk)
+                    ->execute();
+            }
+            if ($epoch instanceof DateTimeImmutable) {
+                $this->writeLedger(self::EPOCH_ENTRY, true, null, 0, $this->now());
             }
 
             return array_values(array_filter($changed, is_string(...)));
@@ -156,27 +249,50 @@ final readonly class TaskTimeTrackTotals
     /**
      * @param list<string> $candidates
      *
+     * @throws TimeTrackLedgerTasksChanged when the ledger row or TimeTrack names a task not among `$candidates`
+     *
      * @return list<string> the tasks whose total moved
      */
-    private function apply(string $entryId, array $candidates, ?string $taskId, int $seconds, ?string $beforeTaskId, int $beforeSeconds, ?DateTimeImmutable $occurredAt, bool $newEntry): array
+    private function apply(string $entryId, array $candidates, ?string $taskId, int $seconds, ?string $beforeTaskId, int $beforeSeconds, ?DateTimeImmutable $occurredAt, bool $newEntry, ?DateTimeImmutable $epoch): array
     {
         $existing = $this->lockTasks($candidates);
         $row      = $this->lockLedger($entryId);
-        if ($row !== null && ($newEntry || ($occurredAt instanceof DateTimeImmutable && $row['appliedAt'] > $occurredAt))) {
-            // A change older than the one already applied: the ledger is newer, nothing moves.
+        // Read after the locks: the handler of TimeTrack's last change of the entry sees that change.
+        $state = $epoch instanceof DateTimeImmutable ? $this->entries?->current($entryId) : null;
+        $stray = array_values(array_diff(array_filter([$row['taskId'] ?? null, $state?->taskId], is_string(...)), $candidates));
+        if ($stray !== []) {
+            throw new TimeTrackLedgerTasksChanged($stray);
+        }
+        if ($state instanceof TimeTrackEntryState) {
+            // Audit ZFT-L1/L2: what the entry counts now, whatever the event; an unknown entry written after the epoch
+            // counted nothing yet (its creation is still to come), one written before it what its event says it counted.
+            [$toTask, $toSeconds]     = [$state->taskId, $state->countedSeconds()];
+            $legacy                   = $epoch instanceof DateTimeImmutable && $state->createdAt < $epoch && !$newEntry;
+            [$fromTask, $fromSeconds] = $row !== null ? [$row['taskId'], $row['seconds']] : ($legacy ? [$beforeTaskId, $beforeSeconds] : [null, 0]);
+        } else {
+            if ($row !== null && ($newEntry || ($occurredAt instanceof DateTimeImmutable && $row['appliedAt'] > $occurredAt))) {
+                // No current state: a change older than the one already applied is ignored (the ledger is newer).
+                return [];
+            }
+            [$toTask, $toSeconds]     = [$taskId, $seconds];
+            [$fromTask, $fromSeconds] = $row !== null ? [$row['taskId'], $row['seconds']] : [$beforeTaskId, $beforeSeconds];
+        }
+        if ($row === null && $existing === []) {
+            // Audit ZFT-I2: no TaskBoard task before or now: nothing to count, no ledger row.
             return [];
         }
-        [$fromTask, $fromSeconds] = $row !== null ? [$row['taskId'], $row['seconds']] : [$beforeTaskId, $beforeSeconds];
-        $toTask                   = $taskId !== null && in_array($taskId, $existing, true) ? $taskId : null;
-        $toSeconds                = $toTask === null ? 0 : $seconds;
-        $deltas                   = [];
+        $toTask    = $toTask !== null && in_array($toTask, $existing, true) ? $toTask : null;
+        $toSeconds = $toTask === null ? 0 : $toSeconds;
+        $deltas    = [];
         if ($fromTask !== null && in_array($fromTask, $existing, true)) {
             $deltas[$fromTask] = -$fromSeconds;
         }
         if ($toTask !== null) {
             $deltas[$toTask] = ($deltas[$toTask] ?? 0) + $toSeconds;
         }
-        $this->writeLedger($entryId, $row !== null, $toTask, $toSeconds, $occurredAt ?? $row['appliedAt'] ?? new DateTimeImmutable('@0'));
+        $applied = $row['appliedAt'] ?? null;
+        $at      = $occurredAt instanceof DateTimeImmutable && (!$applied instanceof DateTimeImmutable || $occurredAt > $applied) ? $occurredAt : ($applied ?? new DateTimeImmutable('@0'));
+        $this->writeLedger($entryId, $row !== null, $toTask, $toSeconds, $at);
         $moved = [];
         $ids   = array_map(strval(...), array_keys($deltas));
         sort($ids);
@@ -188,6 +304,64 @@ final readonly class TaskTimeTrackTotals
         }
 
         return $moved;
+    }
+
+    /**
+     * Runs the unit; a unique key violation (another first change of the entry inserted its ledger row meanwhile) is
+     * replayed once, reading that row.
+     *
+     * @param callable(): list<string> $write
+     *
+     * @return list<string>
+     */
+    private function replayingInsertRace(callable $write): array
+    {
+        try {
+            return $this->unit($write);
+        } catch (UniqueConstraintViolationException) {
+            return $this->unit($write);
+        }
+    }
+
+    /**
+     * Since 3.9.1: the ledger's epoch, written now on first use (a concurrent first write keeps the first one).
+     *
+     * @throws TransientStorageFailure
+     */
+    private function epoch(): DateTimeImmutable
+    {
+        $epoch = $this->ledgerTime(self::EPOCH_ENTRY);
+        if ($epoch instanceof DateTimeImmutable) {
+            return $epoch;
+        }
+        $now = $this->now();
+        try {
+            $this->unit(fn () => $this->writeLedger(self::EPOCH_ENTRY, false, null, 0, $now));
+        } catch (UniqueConstraintViolationException) {
+            // Another process wrote it first: theirs is the epoch.
+        }
+
+        return $this->ledgerTime(self::EPOCH_ENTRY) ?? $now;
+    }
+
+    /** The `applied_at` of a ledger row, read without a lock. */
+    private function ledgerTime(string $entryId): ?DateTimeImmutable
+    {
+        /** @var list<array{appliedAt: DateTimeImmutable}> $rows */
+        $rows = $this->entityManager->createQuery('SELECT c.appliedAt FROM ' . TaskTimeTrackCount::class . ' c WHERE c.entryId = :entry')
+            ->setParameter('entry', $entryId)
+            ->getArrayResult();
+
+        return $rows[0]['appliedAt'] ?? null;
+    }
+
+    /**
+     * Now, whole seconds, in the PHP default time zone: Doctrine stores the wall time without its offset, as TimeTrack
+     * stores `created_at` (its `StorageTime::normalize()`), so the two compare as instants.
+     */
+    private function now(): DateTimeImmutable
+    {
+        return (new DateTimeImmutable('@' . time()))->setTimezone(new DateTimeZone(date_default_timezone_get()));
     }
 
     /**

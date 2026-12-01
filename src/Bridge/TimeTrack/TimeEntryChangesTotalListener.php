@@ -20,7 +20,11 @@ use Nowo\TimeTrackBundle\Query\TimeEntryRecord;
  *   entry counts 0 before and after, so its correction moves nothing.
  *
  * Each change goes through {@see TaskTimeTrackTotals::follow()}: per-entry ledger, task rows locked in id order, atomic
- * clamped UPDATEs, idempotent (a repeated or older event moves nothing). Entries without a task, and tasks that are not
+ * clamped UPDATEs, idempotent (a repeated or older event moves nothing). Since 3.9.1 (audit ZFT-L1/L2) the event only
+ * says which entry changed: under the locks the entry is read again from TimeTrack and reconciled with its current state,
+ * so events handled out of order (a void and an unvoid of the same second, a void before the entry's creation event, a
+ * correction racing a void) leave the right totals; the event's values are the fallback for an entry TimeTrack's read
+ * port does not return. Entries without a task, and tasks that are not
  * TaskBoard's, are skipped. TaskBoard owns these totals from 3.9.0 on: a host must not move them itself for TimeTrack's
  * changes (Beacon's bridging listener and its correction page's `adjustTotalTime()` go).
  *

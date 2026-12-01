@@ -4,6 +4,7 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 
 ## Table of contents
 
+- [To 3.9.1](#to-391)
 - [To 3.9.0](#to-390)
   - [Schema change for every host: voids and the TimeTrack ledger](#schema-change-for-every-host-voids-and-the-timetrack-ledger)
   - [BC: time entries are voided, never deleted](#bc-time-entries-are-voided-never-deleted)
@@ -248,6 +249,27 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
   - [Install](#install)
 - [Future 1.x releases](#future-1x-releases)
   - [FormKitBundle (admin forms)](#formkitbundle-admin-forms)
+
+## To 3.9.1
+
+```bash
+composer update nowo-tech/task-board-bundle
+```
+
+No schema change. With TimeTrack >= 2.5 the task totals are reconciled with each entry's current state in TimeTrack
+(audits ZFT-L1 / ZFT-L2): every void, unvoid, correction, timer stop, creation or import re-reads the entry through
+TimeTrack's public read port (`Nowo\TimeTrackBundle\Query\TimeEntryQueryInterface`) under the ledger lock, so events
+handled out of order no longer leave a total wrong. Nothing to change in a host that uses the container; one that builds
+`TaskTimeTrackTotals` by hand may pass `Bridge\TimeTrack\TimeTrackEntryStateReader` as its third argument (without it,
+the 3.9.0 behaviour).
+
+- The ledger (`task_board_time_track_counts`) gets one reserved row, `#nowo-task-board:time-track-ledger:epoch`, on first
+  use: entries TimeTrack wrote before it and that the ledger does not know are taken as counted (TaskBoard <= 3.8).
+- A total left wrong by 3.9.0 (a void and an unvoid of the same second, or a void handled before its creation event)
+  stays wrong until it is recomputed: run `nowo:task-board:time-track:recompute-totals --dry-run`, then without
+  `--dry-run`, while no time is being tracked. Since 3.9.1 the command also drops the ledger rows of the tasks it sets and
+  moves the epoch to now, so later changes start from the recomputed totals.
+- The personal-data export has a new section, `voids_made` (UserKit's `task_board` section lists it as is).
 
 ## To 3.9.0
 

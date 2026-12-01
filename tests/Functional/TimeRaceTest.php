@@ -10,6 +10,7 @@ use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\DBAL\Tools\DsnParser;
 use Nowo\TaskBoardBundle\Service\TaskTimeLogger;
+use Nowo\TaskBoardBundle\Service\TaskTimeTrackTotals;
 use Nowo\TaskBoardBundle\Tests\Functional\App\FunctionalKernel;
 use Nowo\TaskBoardBundle\ValueObject\Uuid;
 use Nowo\TimeTrackBundle\Event\TimeEntryVoidedEvent;
@@ -17,6 +18,7 @@ use PHPUnit\Framework\Attributes\Group;
 
 use function array_map;
 use function class_exists;
+use function date;
 use function fgets;
 use function file_get_contents;
 use function proc_close;
@@ -94,6 +96,63 @@ final class TimeRaceTest extends FunctionalTestCase
         self::assertSame(1, (int) $this->em->getConnection()->fetchOne('SELECT COUNT(*) FROM task_board_time_track_counts WHERE entry_id = ?', [$entry]));
     }
 
+    /** Since 3.9.1 (audit ZFT-L1): a void and an unvoid of the same second handled at once leave what TimeTrack holds. */
+    public function testAVoidAndAnUnvoidHandledAtOnceLeaveTheEntryCounted(): void
+    {
+        $task  = $this->task($this->board(), 'P1');
+        $entry = Uuid::generate()->toString();
+        $this->ledger($entry, $task->getId(), 600, 1000);
+        // TimeTrack: voided, then unvoided in the same second; both committed.
+        $state = [$task->getId(), '600', '0', date('Y-m-d H:i:s')];
+
+        $results = $this->race('SELECT id FROM task_board_tasks WHERE id = ? FOR UPDATE', $task->getId(), [
+            ['reconcile', $entry, $task->getId(), '0', $task->getId(), '600', '0', ...$state],
+            ['reconcile', $entry, $task->getId(), '600', $task->getId(), '0', '0', ...$state],
+        ]);
+
+        self::assertSame(['unchanged', 'unchanged'], $results);
+        self::assertSame(1000, $this->totalOf($task->getId()));
+    }
+
+    /** Since 3.9.1 (audit ZFT-L2): a void and the entry's TIMER_STOP handled at once never take off uncounted time. */
+    public function testAVoidAndItsTimerStopHandledAtOnceCountNothing(): void
+    {
+        $task  = $this->task($this->board(), 'P2');
+        $entry = Uuid::generate()->toString();
+        $this->ledger(null, $task->getId(), 0, 400);
+        $state = [$task->getId(), '600', '1', date('Y-m-d H:i:s')];
+
+        $results = $this->race('SELECT id FROM task_board_tasks WHERE id = ? FOR UPDATE', $task->getId(), [
+            ['reconcile', $entry, $task->getId(), '0', $task->getId(), '600', '0', ...$state],
+            ['reconcile', $entry, $task->getId(), '600', $task->getId(), '0', '1', ...$state],
+        ]);
+
+        self::assertSame(['unchanged', 'unchanged'], $results);
+        self::assertSame(400, $this->totalOf($task->getId()));
+        self::assertSame(1, (int) $this->em->getConnection()->fetchOne('SELECT COUNT(*) FROM task_board_time_track_counts WHERE entry_id = ?', [$entry]));
+    }
+
+    /** Since 3.9.1: a correction to another task and a void handled at once: the entry counts nowhere, once. */
+    public function testACorrectionAndAVoidHandledAtOnceEndAtTimeTracksState(): void
+    {
+        $board = $this->board();
+        $from  = $this->task($board, 'From');
+        $to    = $this->task($board, 'To');
+        $entry = Uuid::generate()->toString();
+        $this->ledger($entry, $from->getId(), 600, 1000);
+        $this->em->getConnection()->executeStatement('UPDATE task_board_tasks SET total_time_seconds = 200 WHERE id = ?', [$to->getId()]);
+        // TimeTrack: voided on "From", then corrected to "To" (still voided).
+        $state = [$to->getId(), '900', '1', date('Y-m-d H:i:s')];
+
+        $results = $this->race('SELECT id FROM task_board_tasks WHERE id = ? FOR UPDATE', $from->getId(), [
+            ['reconcile', $entry, $from->getId(), '0', $from->getId(), '600', '0', ...$state],
+            ['reconcile', $entry, $to->getId(), '0', $from->getId(), '0', '0', ...$state],
+        ]);
+
+        self::assertSame(['moved', 'unchanged'], $results);
+        self::assertSame([400, 200], [$this->totalOf($from->getId()), $this->totalOf($to->getId())]);
+    }
+
     public function testTwoVoidsOfOneManualEntryAtOnceChangeItOnce(): void
     {
         $task   = $this->task($this->board(), 'Manual');
@@ -111,6 +170,24 @@ final class TimeRaceTest extends FunctionalTestCase
         $connection = $this->em->getConnection();
         self::assertSame(1, (int) $connection->fetchOne("SELECT COUNT(*) FROM task_board_task_change_history WHERE task_id = ? AND change_type = 'time_voided'", [$task->getId()]), 'one void recorded');
         self::assertNotNull($connection->fetchOne('SELECT voided_at FROM task_board_task_time_entries WHERE id = ?', [$entry->getId()]));
+    }
+
+    /**
+     * An old ledger epoch, the task's total and (with an entry) the entry's ledger row: what it counts on the task.
+     */
+    private function ledger(?string $entryId, string $taskId, int $seconds, int $total): void
+    {
+        $connection = $this->em->getConnection();
+        $connection->insert('task_board_time_track_counts', ['entry_id' => TaskTimeTrackTotals::EPOCH_ENTRY, 'task_id' => null, 'seconds' => 0, 'applied_at' => '2026-01-01 00:00:00']);
+        if ($entryId !== null) {
+            $connection->insert('task_board_time_track_counts', ['entry_id' => $entryId, 'task_id' => $taskId, 'seconds' => $seconds, 'applied_at' => '2026-11-29 10:00:00']);
+        }
+        $connection->executeStatement('UPDATE task_board_tasks SET total_time_seconds = ? WHERE id = ?', [$total, $taskId]);
+    }
+
+    private function totalOf(string $taskId): int
+    {
+        return (int) $this->em->getConnection()->fetchOne('SELECT total_time_seconds FROM task_board_tasks WHERE id = ?', [$taskId]);
     }
 
     /**
