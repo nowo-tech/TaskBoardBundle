@@ -208,8 +208,10 @@ Accepted. None of them leaks data or bypasses a permission.
 - **TimeTrack removals carry sums, not entries (3.9).** `TIME_ENTRIES_REMOVED` subtracts per-task sums without the
   ledger: right only because imported entries are read-only in TimeTrack (never voided or corrected). Since 3.9.1 the
   ledger rows of those tasks whose entry TimeTrack's store confirms is gone are pruned after it. An entry the read port
-  only hides (ownerless, anonymised) keeps its row (audit ZFT-v-L1), and an import's "before" is authoritative for an
-  entry without a row, so a person mapped later and re-imported is never counted twice.
+  only hides (ownerless, anonymised) keeps its row (audit ZFT-v-L1), so a person mapped later and re-imported is
+  never counted twice. An import's "before" is authoritative for an entry without a row only when TimeTrack wrote the
+  entry before the ledger's epoch; since 3.9.2 an entry written after it starts from nothing, so its "Updated" import
+  handled before its "Created" import still ends at what TimeTrack holds (audit ZFT-v2-L1).
 - **Unknown entries around the epoch (3.9.1).** An entry with no ledger row whose creation event is still to come is
   told from one counted by TaskBoard <= 3.8 by TimeTrack's `created_at` against the ledger's epoch, written on first
   use. A void handled before the creation event of an entry written just before that first use is taken as counted
@@ -370,4 +372,7 @@ and rethrows. The erasure path (`forget()`, inside `detachUser()`) keeps its cal
   `TimeTrackTotalsFollowTest` (replays, late events, entries counted before 3.9, clamp) on every database. Since 3.9.1:
   `TimeRaceTest::testAVoidAndAnUnvoidHandledAtOnceLeaveTheEntryCounted`, `testAVoidAndItsTimerStopHandledAtOnceCountNothing`,
   `testACorrectionAndAVoidHandledAtOnceEndAtTimeTracksState` (two processes) and `TimeTrackTotalsReconcileTest` (the
-  audit's out-of-order probes, replays, epoch, prune, recompute) on every database.
+  audit's out-of-order probes, replays, epoch, prune, recompute) on every database. Since 3.9.2:
+  `TimeTrackTotalsReconcileTest::testAnUpdatedImportHandledBeforeItsCreatedImportCountsTimeTracksState` (probe V6) and
+  `TimeTrackRealStoreReconcileTest` (create, correct, void / unvoid, gone next to ownerless, epoch and out-of-order cases
+  read through TimeTrack's real Doctrine read port and store, audit ZFT-v-I4) on every database.

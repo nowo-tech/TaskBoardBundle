@@ -42,7 +42,8 @@ final readonly class ImportedTimeAggregatorListener
         $voided  = method_exists($entry, 'isVoided') && $entry->isVoided();
         $seconds = $voided ? 0 : $entry->getDurationSeconds();
 
-        // Audit ZFT-v-L1: an import's "before" is what the entry counted (authoritative, whatever the ledger's epoch).
+        // Audit ZFT-v-L1: an import's "before" is what the entry counted; since 3.9.2 (audit ZFT-v2-L1) only for an entry
+        // TimeTrack wrote before the ledger's epoch (a later one counted nothing yet, whatever order its imports run in).
         $this->totals->follow($entry->getId(), $taskId, $seconds, $event->getPreviousTaskId() ?? $taskId, $event->getPreviousDurationSeconds(), beforeIsKnown: true);
     }
 

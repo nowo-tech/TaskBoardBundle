@@ -50,7 +50,8 @@ use function time;
  * 3.8). The epoch is a reserved ledger row ({@see self::EPOCH_ENTRY}), written on first use and moved by
  * {@see self::recompute()}.
  *
- * An import's "before" is authoritative and wins over the epoch for an unknown entry (audit ZFT-v-L1).
+ * An import's "before" is authoritative for an unknown entry written before the epoch (audit ZFT-v-L1); since 3.9.2 an
+ * entry written after it starts from nothing whatever its import says (audit ZFT-v2-L1).
  *
  * Without a read port (TimeTrack < 2.5), or for an entry the port does not return (ownerless, anonymised, gone),
  * {@see self::follow()} keeps the 3.9.0 rule: the event says what the entry counts **now** and, for an entry the ledger
@@ -100,7 +101,9 @@ final readonly class TaskTimeTrackTotals
      * Since 3.9.1, with a read port that returns the entry, those values are only the fallback: the entry is reconciled
      * with its current state in TimeTrack (see the class), so any order of its events ends at the same totals.
      * `$beforeIsKnown` (audit ZFT-v-L1): the event's "before" is authoritative (an import carries the entry's previous
-     * task and duration), so an entry the ledger does not know starts from it whatever the epoch says. The reserved
+     * task and duration), so an entry the ledger does not know, written before the epoch, starts from it even on a
+     * creation. Since 3.9.2 (audit ZFT-v2-L1) it is never applied to an entry written after the epoch: that entry counted
+     * nothing yet, whatever its import says it counted before (its "Updated" handled before its "Created"). The reserved
      * {@see self::EPOCH_ENTRY} is never an entry (false, nothing written; audit ZFT-v-I1).
      *
      * Inside a host's transaction (audit ZFT-v-I2) a task that changes between the unlocked read and the locks is not
@@ -278,9 +281,11 @@ final readonly class TaskTimeTrackTotals
         if ($state instanceof TimeTrackEntryState) {
             // Audit ZFT-L1/L2: what the entry counts now, whatever the event; an unknown entry written after the epoch
             // counted nothing yet (its creation is still to come), one written before it what its event says it counted;
-            // an authoritative "before" (an import, audit ZFT-v-L1) is what it counted, whatever the epoch says.
+            // an authoritative "before" (an import, audit ZFT-v-L1) is what it counted, but only for an entry written
+            // before the epoch too (audit ZFT-v2-L1: an import's "Updated" handled before its "Created" names a "before"
+            // that was never counted).
             [$toTask, $toSeconds]     = [$state->taskId, $state->countedSeconds()];
-            $useBefore                = $beforeIsKnown || ($epoch instanceof DateTimeImmutable && $state->createdAt < $epoch && !$newEntry);
+            $useBefore                = $epoch instanceof DateTimeImmutable && $state->createdAt < $epoch && ($beforeIsKnown || !$newEntry);
             [$fromTask, $fromSeconds] = $row !== null ? [$row['taskId'], $row['seconds']] : ($useBefore ? [$beforeTaskId, $beforeSeconds] : [null, 0]);
         } else {
             if ($row !== null && ($newEntry || ($occurredAt instanceof DateTimeImmutable && $row['appliedAt'] > $occurredAt))) {
