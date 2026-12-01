@@ -38,6 +38,7 @@ use Nowo\TaskBoardBundle\Service\NoTaskTimePeriodLock;
 use Nowo\TaskBoardBundle\Service\NullTaskTimeBillableDefaultProvider;
 use Nowo\TaskBoardBundle\Service\TaskManager;
 use Nowo\TaskBoardBundle\Service\TaskTimeBillableDefaultProviderInterface;
+use Nowo\TaskBoardBundle\Service\TaskTimeHostLogger;
 use Nowo\TaskBoardBundle\Service\TaskTimePeriodLockInterface;
 use Nowo\TaskBoardBundle\Tenancy\SlugTaskBoardTenantResolver;
 use Nowo\TaskBoardBundle\Tenancy\TaskBoardTenantResolverInterface;
@@ -141,6 +142,24 @@ final class TaskBoardExtensionTest extends TestCase
         (new TaskBoardExtension(timeTrackEntryCreatedEvent: 'Nowo\\TimeTrackBundle\\Event\\MissingCreatedEvent'))->load([['user_class' => User::class]], $without);
         self::assertTrue($without->hasDefinition(TimeSpentAggregatorListener::class));
         self::assertSame([], $without->getDefinition(TimeSpentAggregatorListener::class)->getTag('kernel.event_listener'));
+    }
+
+    /** Since 3.13.0 (TB-1): `time_entries.host_store` registers the host logger for the page and the API; none without it. */
+    public function testTheHostTimeStoreIsWiredOnlyWhenConfigured(): void
+    {
+        $with = new ContainerBuilder();
+        $with->setParameter('kernel.environment', 'test');
+        $with->setParameter('kernel.bundles', ['SecurityBundle' => SecurityBundle::class]);
+        (new TaskBoardExtension())->load([['user_class' => User::class, 'time_entries' => ['host_store' => 'app.store']]], $with);
+        self::assertSame('app.store', (string) $with->getDefinition(TaskTimeHostLogger::class)->getArgument('$store'));
+        self::assertSame(TaskTimeHostLogger::class, (string) $with->getDefinition(TaskBoardManageController::class)->getArgument('$timeHostLogger'));
+        $without = new ContainerBuilder();
+        $without->setParameter('kernel.environment', 'test');
+        $without->setParameter('kernel.bundles', ['SecurityBundle' => SecurityBundle::class]);
+        (new TaskBoardExtension())->load([['user_class' => User::class]], $without);
+        // Symfony keeps an excluded class as an abstract `container.excluded` definition: never a service.
+        self::assertTrue(!$without->hasDefinition(TaskTimeHostLogger::class) || $without->getDefinition(TaskTimeHostLogger::class)->hasTag('container.excluded'));
+        self::assertArrayNotHasKey('$timeHostLogger', $without->getDefinition(TaskBoardManageController::class)->getArguments());
     }
 
     /** Since 2.12.0: manual entries take TimeTrack's billable default (>= 1.21) and period lock (>= 1.13) when present. */

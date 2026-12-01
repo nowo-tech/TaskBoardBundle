@@ -150,6 +150,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Target 3.13.0 (minor: Beacon spec 273 block B, TB-1 and the TaskBoard part of TT-6, owner D-20261201-25).
+
+### Added
+
+- **Log time into a host store** (`time_entries.host_store`, a `Service\TaskTimeHostStoreInterface` service id; null by
+  default). With a store, the task page's *Log time* and `ManualTaskApiTimeEntries::log()` write into it (no
+  `task_board_task_time_entries` row), record `time_logged` in the task's history and dispatch `TASK_TIME_LOGGED` with
+  the host's entry id; the Time section lists the store's rows (`Service\TaskTimeHostRow`) beside the bundle's, by day.
+  The task total is not moved by the bundle (a TimeTrack store's entries already reach the ledger through
+  `TIME_ENTRY_CREATED`). New `Service\TaskTimeHostLogger`.
+- **`Exception\TaskTimeLogRefusedException`** with the codes `period_locked`, `period_submitted`, `not_trackable`,
+  `overlap`, `too_old`, `future`, `too_long`, `invalid`: the task page shows `task_board.time.error.<code>` (7 locales;
+  in the Log time dialog, 422), the Task API answers 409 `TIME_004` / `TIME_005` or 422 `TIME_006` with `reason`.
+
+### Changed
+
+- **`TaskTimeLogger::log()` asks `TaskTimePeriodLockInterface`** (as `TaskTimeVoidService` and `TaskTimeBillableService`
+  do): a day in a locked or submitted period is refused (`TaskTimeLogRefusedException` `period_locked`), the check and
+  the save in one transaction of the bundle's entity manager. The task page shows the refusal; the Task API answers 409
+  `TIME_004`.
+- **TimeTrack period lock, user without an id (TT-6)**: locked only where its scope keeps timesheets, when TimeTrack's
+  scope policy implements TimeTrack 2.8's optional `TimesheetScopeActivityInterface`; fail closed otherwise (no scope, or
+  an older TimeTrack). No TimeTrack requirement change.
+
 ## [3.11.1] - 2026-12-01
 
 Target 3.11.1 (patch: audit ZGN follow-ups; Beacon Desktop client-API question recipients, CLIENTS 2026-12-01).

@@ -136,6 +136,13 @@ the board.
 - **FR-PANEL-001** (1.11): `task_panel` — the task editing fragment without layout for side drawers; its writes come back to a local `_target_path` or answer the refreshed fragment.
 - **FR-DEP-001** (1.15): task dependencies (`TaskDependencyType`: blocks, blocked by, related, duplicates) inside one board; self, duplicate, cross-board and cyclic dependencies are refused (`InvalidTaskDependencyException`).
 - **FR-TIME-001** (1.15): manual time entries per task (`TaskTimeLogger`), CSRF-protected add by editors (remove until 3.8; since 3.9.0 void, FR-TIME-003).
+- **FR-TIME-005** (3.13.0, Beacon spec 273 TB-1, owner D-20261201-25): `time_entries.host_store` — the task page's Log
+  time and `ManualTaskApiTimeEntries::log()` write into the host's `TaskTimeHostStoreInterface` (no bundle row), through
+  `TaskTimeHostLogger` (history row, `TASK_TIME_LOGGED` with the host id, no total change); the Time section merges the
+  store's `TaskTimeHostRow`s by day; refusals `TaskTimeLogRefusedException` (8 codes) → `task_board.time.error.<code>` /
+  409 `TIME_004` / `TIME_005` / 422 `TIME_006`. `TaskTimeLogger::log()` asks `TaskTimePeriodLockInterface` (refuses
+  `period_locked`). TT-6: `TimeTrackTaskTimePeriodLock` locks a user without an id only where its scope keeps timesheets
+  (TimeTrack's optional `TimesheetScopeActivityInterface`), fail closed otherwise.
 - **FR-TIME-002** (1.15): estimate vs spent deviation of a task and of its subtasks (`TaskDeviation`).
 - **FR-TIME-003** (3.9.0, owner D-20261129-21): manual time entries are voided, never deleted — `TaskTimeVoidService`
   void / unvoid with a required reason, actor and time (its author or a board manager, never an anonymised entry, never in

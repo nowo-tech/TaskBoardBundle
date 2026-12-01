@@ -4,6 +4,9 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 
 ## Table of contents
 
+- [To 3.13.0](#to-3130)
+  - [Log time and the period lock (every host)](#log-time-and-the-period-lock-every-host)
+  - [Log time into a host store (optional)](#log-time-into-a-host-store-optional)
 - [To 3.11.1](#to-3111)
   - [Client API question recipients](#client-api-question-recipients)
 - [To 3.11.0](#to-3110)
@@ -260,6 +263,34 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
   - [Install](#install)
 - [Future 1.x releases](#future-1x-releases)
   - [FormKitBundle (admin forms)](#formkitbundle-admin-forms)
+
+## To 3.13.0
+
+```bash
+composer update nowo-tech/task-board-bundle
+```
+
+No schema change, no BC break.
+
+### Log time and the period lock (every host)
+
+- **`TaskTimeLogger::log()` now refuses a locked or submitted period** (`TaskTimePeriodLockInterface`, TimeTrack's
+  timesheets when it is installed) with `Exception\TaskTimeLogRefusedException` (`period_locked`). Without a lock port
+  (no TimeTrack) nothing changes. A host that calls `TaskTimeLoggerInterface::log()` itself catches the exception (the
+  task page shows `task_board.time.error.period_locked`; the Task API answers 409 `TIME_004`).
+- **Ownerless entries (TT-6)**: with TimeTrack >= 2.8 and a scope policy implementing `TimesheetScopeActivityInterface`,
+  a user without an id is no longer locked in a scope without timesheets. Older TimeTrack: unchanged (locked).
+
+### Log time into a host store (optional)
+
+- Implement `Service\TaskTimeHostStoreInterface` (framework-free: `TaskSnapshot`, the host user, scalars) and set
+  `nowo_task_board.time_entries.host_store` to its service id. The store applies its own rules and refuses with a
+  `TaskTimeLogRefusedException` code; `rows()` returns the `TaskTimeHostRow`s the viewer may see.
+- A store over TimeTrack must create the entry with the TaskBoard task's id as its TimeTrack `taskId` and dispatch
+  TimeTrack's `TIME_ENTRY_CREATED` (TimeTrack's `ManualEntryService` does): the task total follows through TaskBoard's
+  ledger, never counted twice.
+- Older entries in `task_board_task_time_entries` stay listed and keep their void / billable rules.
+- Translations: `task_board.time.locked` and `task_board.time.error.<code>` (override them in your catalogue if needed).
 
 ## To 3.11.1
 

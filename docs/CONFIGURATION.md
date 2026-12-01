@@ -30,6 +30,7 @@
   - [Gantt (since 1.15)](#gantt-since-115)
   - [Rich description editor (Tiptap profile `task`)](#rich-description-editor-tiptap-profile-task)
 - [TimeTrack integration (optional)](#timetrack-integration-optional)
+  - [Log time into a host store (since 3.13)](#log-time-into-a-host-store-since-313)
 - [Task import](#task-import)
   - [Assignee resolver](#assignee-resolver)
   - [Custom importers](#custom-importers)
@@ -591,6 +592,18 @@ Since 2.28.0 TaskBoard needs TimeTrack 1.23 or later (`^1.23 || ^2.0`). The 1.x 
 Wire them in `nowo_time_track` config — see [INSTALLATION.md](INSTALLATION.md).
 
 If TimeTrack is not installed, no aliases or bridge services are registered.
+
+### Log time into a host store (since 3.13)
+
+```yaml
+nowo_task_board:
+    time_entries:
+        host_store: App\Tasks\Infrastructure\TimeTrackTaskTimeStore   # a Service\TaskTimeHostStoreInterface; null (default) = the bundle's own entries
+```
+
+With `host_store` set, the task page's *Log time* and the Task API's `ManualTaskApiTimeEntries::log()` write into that
+service (no `task_board_task_time_entries` row), and the task's Time section lists its rows beside the bundle's. See
+[USAGE](USAGE.md#log-time-into-a-host-store-since-313).
 
 See [Import export guides](import/README.md) for step-by-step ClickUp, Jira, and Trello export instructions.
 

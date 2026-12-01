@@ -1153,6 +1153,13 @@ final class TaskBoardManageControllerAccessTest extends TestCase
         self::assertSame(45, $this->task->getLoggedMinutes());
     }
 
+    /** Since 3.13.0: without a time logger or a host store, Log time is not available. */
+    public function testWithoutATimeWriterLogTimeIsNotFound(): void
+    {
+        $this->expectException(NotFoundHttpException::class);
+        $this->controller($this->owner, time: false)->logTime($this->task->getId(), Request::create('/'));
+    }
+
     public function testTaskViewPassesTheDependencyAndTimeFormsAndTheDeviation(): void
     {
         $child            = new Task($this->board, 'Child', $this->owner, parent: $this->task, estimatedMinutes: 30);
@@ -1223,7 +1230,7 @@ final class TaskBoardManageControllerAccessTest extends TestCase
      * @param list<TaskBoard> $boards
      * @param list<string> $listRoles
      */
-    private function controller(TestUser $user, array $boards = [], array $listRoles = ['ROLE_USER'], ?FormFactoryInterface $realFormFactory = null, bool $csrfValid = true, ?EventDispatcher $dispatcher = null, ?ColumnSetManager $columnSets = null, mixed $formData = null, bool $formValid = true, ?Request $currentRequest = null, bool $rootError = false, bool $translator = false, bool $readersCanComment = true, bool $comments = true, ?TaskBoardAccessCheckerInterface $accessChecker = null, ?TaskBoardDefaultViewResolverInterface $defaultView = null, bool $routerThrows = false, ?ColumnTransitionPolicyInterface $transitions = null, ?OrderedRowLockInterface $rowLock = null): TaskBoardManageController
+    private function controller(TestUser $user, array $boards = [], array $listRoles = ['ROLE_USER'], ?FormFactoryInterface $realFormFactory = null, bool $csrfValid = true, ?EventDispatcher $dispatcher = null, ?ColumnSetManager $columnSets = null, mixed $formData = null, bool $formValid = true, ?Request $currentRequest = null, bool $rootError = false, bool $translator = false, bool $readersCanComment = true, bool $comments = true, ?TaskBoardAccessCheckerInterface $accessChecker = null, ?TaskBoardDefaultViewResolverInterface $defaultView = null, bool $routerThrows = false, ?ColumnTransitionPolicyInterface $transitions = null, ?OrderedRowLockInterface $rowLock = null, bool $time = true): TaskBoardManageController
     {
         $boardRepository = $this->createMock(TaskBoardRepositoryInterface::class);
         $boardRepository->method('findById')->willReturnCallback(fn (string $id): ?TaskBoard => $id === $this->board->getId() ? $this->board : null);
@@ -1274,7 +1281,7 @@ final class TaskBoardManageControllerAccessTest extends TestCase
             columnSetManager: $columnSets,
             columnIcons: ['tabler:bug'],
             dependencyManager: new TaskDependencyManager($taskRepository, $recorder),
-            timeLogger: new TaskTimeLogger($taskRepository, $recorder, $this->createStub(TaskTimeEntryRepositoryInterface::class)),
+            timeLogger: $time ? new TaskTimeLogger($taskRepository, $recorder, $this->createStub(TaskTimeEntryRepositoryInterface::class)) : null,
             weekStartResolver: new ConfiguredWeekStartResolver('sunday'),
             commentManager: $comments ? new TaskCommentManager($this->commentRepository(), $candidates = $this->mentionCandidates()) : null,
             commentRepository: $comments ? $this->commentRepository() : null,
