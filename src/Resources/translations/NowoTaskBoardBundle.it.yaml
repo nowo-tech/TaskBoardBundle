@@ -395,6 +395,7 @@ task_board.view.capped: 'Mostrate %shown% di %total% attività. Questa bacheca h
 
 # Since 1.23: provider connections and sync, archived tasks.
 task_board.sync.provider.clickup: "ClickUp"
+task_board.sync.provider.jira: "Jira"
 task_board.sync.provider.unknown: "Provider"
 task_board.sync.page.title: "Connessione al provider"
 task_board.sync.page.subtitle: "Porta le attività di un elenco da un altro strumento e tienile aggiornate."

@@ -50,6 +50,7 @@ use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncDirectory;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncItem;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncPerson;
 use Nowo\TaskBoardBundle\Sync\Exception\ProviderException;
+use Nowo\TaskBoardBundle\Sync\Exception\RateLimitedException;
 use Nowo\TaskBoardBundle\Sync\Exception\UnsafeRemoteFileException;
 use Nowo\TaskBoardBundle\Sync\Field\SyncCustomFieldWriter;
 use Nowo\TaskBoardBundle\Sync\Field\SyncFieldSuppression;
@@ -61,6 +62,7 @@ use Nowo\TaskBoardBundle\Sync\People\PeopleSession;
 use Nowo\TaskBoardBundle\Sync\People\SyncPeopleWriter;
 use Nowo\TaskBoardBundle\Sync\People\SyncUser;
 use Nowo\TaskBoardBundle\Sync\People\TaskSyncPeopleDirectoryService;
+use Nowo\TaskBoardBundle\Sync\Provider\AttachmentUrlResolverInterface;
 use Nowo\TaskBoardBundle\Sync\Provider\RemoteAttachment;
 use Nowo\TaskBoardBundle\Sync\Provider\RemoteComment;
 use Nowo\TaskBoardBundle\Sync\Provider\RemotePersonRef;
@@ -1014,8 +1016,15 @@ final readonly class SyncTaskWriter
 
             return null;
         }
+        $url = $this->downloadUrl($ctx, $attachment);
+        if ($url === null) {
+            ++$ctx->filesRefused;
+            $ctx->warn('file_refused', ['%name%' => $name, '%reason%' => UnsafeRemoteFileException::FAILED]);
+
+            return null;
+        }
         try {
-            $file = $this->fetcher->fetch($ctx->provider->capabilities()->attachmentHosts, $attachment->url, $attachment->name, $attachment->size, max(0, $ctx->budgetBytes - $ctx->bytes), $imagesOnly);
+            $file = $this->fetcher->fetch($ctx->provider->capabilities()->attachmentHosts, $url, $attachment->name, $attachment->size, max(0, $ctx->budgetBytes - $ctx->bytes), $imagesOnly);
         } catch (UnsafeRemoteFileException $exception) {
             ++$ctx->filesRefused;
             $ctx->warn('file_refused', ['%name%' => $name, '%reason%' => $exception->reason]);
@@ -1036,6 +1045,25 @@ final readonly class SyncTaskWriter
         $ctx->bytes += $file->size;
 
         return $stored;
+    }
+
+    /**
+     * Since 3.12.0: the address to download — the attachment's own, or the short-lived one a provider whose addresses
+     * need the credential hands out ({@see AttachmentUrlResolverInterface}); null when it gives none or fails (a rate
+     * limit still pauses the run, like any provider call).
+     */
+    private function downloadUrl(SyncRunContext $ctx, RemoteAttachment $attachment): ?string
+    {
+        if (!$ctx->provider instanceof AttachmentUrlResolverInterface) {
+            return $attachment->url;
+        }
+        try {
+            return $ctx->provider->resolveAttachmentUrl($ctx->credential, $attachment);
+        } catch (RateLimitedException $exception) {
+            throw $exception;
+        } catch (ProviderException) {
+            return null;
+        }
     }
 
     /**

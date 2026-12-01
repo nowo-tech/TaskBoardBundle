@@ -395,6 +395,7 @@ task_board.view.capped: '%shown% von %total% Aufgaben werden angezeigt. Dieses B
 
 # Since 1.23: provider connections and sync, archived tasks.
 task_board.sync.provider.clickup: "ClickUp"
+task_board.sync.provider.jira: "Jira"
 task_board.sync.provider.unknown: "Anbieter"
 task_board.sync.page.title: "Anbieterverbindung"
 task_board.sync.page.subtitle: "Übernimm die Aufgaben einer Liste aus einem anderen Tool und halte sie aktuell."

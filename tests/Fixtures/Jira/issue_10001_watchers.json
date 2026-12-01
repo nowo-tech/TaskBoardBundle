@@ -1,0 +1,27 @@
+{
+  "self": "https://example.atlassian.net/rest/api/3/issue/DEV-1/watchers",
+  "isWatching": true,
+  "watchCount": 2,
+  "watchers": [
+    {
+      "self": "https://example.atlassian.net/rest/api/3/user",
+      "accountId": "557058:00000000-0000-4000-8000-000000000001",
+      "displayName": "User 1",
+      "active": true,
+      "accountType": "atlassian",
+      "timeZone": "Europe/Madrid",
+      "emailAddress": "user1@example.test"
+    },
+    {
+      "self": "https://example.atlassian.net/rest/api/3/user",
+      "accountId": "557058:00000000-0000-4000-8000-000000000002",
+      "displayName": "User 2",
+      "active": true,
+      "accountType": "atlassian",
+      "timeZone": "Europe/Madrid"
+    },
+    {
+      "accountId": "bad id!"
+    }
+  ]
+}

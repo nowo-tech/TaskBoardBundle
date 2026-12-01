@@ -8,6 +8,7 @@ use LogicException;
 use Nowo\TaskBoardBundle\Port\Internal\ProviderCredentialResolverInterface;
 use SensitiveParameter;
 
+use function array_key_exists;
 use function is_string;
 use function mb_substr;
 
@@ -22,7 +23,8 @@ final readonly class ProviderCredential
     /**
      * @param string $connectionRef the host's opaque id of the stored connection (at most 191 characters)
      * @param array<string, scalar> $options non-secret options; since 3.1.0 `scheme` is {@see CredentialScheme}
-     *                                       (`personal` when missing, `oauth`)
+     *                                       (`personal` when missing, `oauth`; since 3.12.0 `basic` with `site` and
+     *                                       `email`)
      */
     public function __construct(
         #[SensitiveParameter]
@@ -60,7 +62,13 @@ final readonly class ProviderCredential
      */
     public function __debugInfo(): array
     {
-        return ['connectionRef' => $this->connectionRef, 'secret' => '[redacted]', 'options' => $this->options];
+        // Since 3.12.0: the account e-mail of a Basic credential is personal data: redacted like the secret.
+        $options = $this->options;
+        if (array_key_exists(CredentialScheme::OPTION_EMAIL, $options)) {
+            $options[CredentialScheme::OPTION_EMAIL] = '[redacted]';
+        }
+
+        return ['connectionRef' => $this->connectionRef, 'secret' => '[redacted]', 'options' => $options];
     }
 
     /**

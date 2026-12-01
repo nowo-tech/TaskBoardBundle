@@ -395,6 +395,7 @@ task_board.view.capped: 'A mostrar %shown% de %total% tarefas. Este quadro tem m
 
 # Since 1.23: provider connections and sync, archived tasks.
 task_board.sync.provider.clickup: "ClickUp"
+task_board.sync.provider.jira: "Jira"
 task_board.sync.provider.unknown: "Fornecedor"
 task_board.sync.page.title: "Ligação ao fornecedor"
 task_board.sync.page.subtitle: "Traga as tarefas de uma lista de outra ferramenta e mantenha-as atualizadas."

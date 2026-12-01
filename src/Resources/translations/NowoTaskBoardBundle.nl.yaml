@@ -395,6 +395,7 @@ task_board.view.capped: '%shown% van %total% taken getoond. Dit bord heeft meer 
 
 # Since 1.23: provider connections and sync, archived tasks.
 task_board.sync.provider.clickup: "ClickUp"
+task_board.sync.provider.jira: "Jira"
 task_board.sync.provider.unknown: "Provider"
 task_board.sync.page.title: "Providerkoppeling"
 task_board.sync.page.subtitle: "Haal de taken van een lijst uit een andere tool op en houd ze actueel."

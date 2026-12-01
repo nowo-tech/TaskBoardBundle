@@ -395,6 +395,7 @@ task_board.view.capped: 'Showing %shown% of %total% tasks. This board has more t
 
 # Since 1.23: provider connections and sync, archived tasks.
 task_board.sync.provider.clickup: "ClickUp"
+task_board.sync.provider.jira: "Jira"
 task_board.sync.provider.unknown: "Provider"
 task_board.sync.page.title: "Provider connection"
 task_board.sync.page.subtitle: "Bring the tasks of a list from another tool and keep them up to date."

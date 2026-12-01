@@ -1,0 +1,72 @@
+{
+  "issues": [
+    {
+      "id": "10003",
+      "key": "DEV-3",
+      "self": "https://example.atlassian.net/rest/api/3/issue/10003",
+      "fields": {
+        "summary": "Write the tests",
+        "status": {
+          "name": "Done",
+          "statusCategory": {
+            "key": "done",
+            "colorName": "blue-gray"
+          }
+        },
+        "priority": null,
+        "labels": null,
+        "issuetype": {
+          "id": "10003",
+          "name": "Sub-task",
+          "subtask": true,
+          "hierarchyLevel": -1
+        },
+        "created": "2026-11-01T09:00:00.000+0000",
+        "updated": "2026-11-02T10:30:00.000+0100",
+        "project": {
+          "id": "10000",
+          "key": "DEV",
+          "name": "Development"
+        },
+        "assignee": null,
+        "reporter": {
+          "self": "https://example.atlassian.net/rest/api/3/user",
+          "accountId": "557058:00000000-0000-4000-8000-000000000001",
+          "displayName": "User 1",
+          "active": true,
+          "accountType": "atlassian",
+          "timeZone": "Europe/Madrid",
+          "emailAddress": "user1@example.test"
+        },
+        "creator": {
+          "self": "https://example.atlassian.net/rest/api/3/user",
+          "accountId": "557058:00000000-0000-4000-8000-000000000001",
+          "displayName": "User 1",
+          "active": true,
+          "accountType": "atlassian",
+          "timeZone": "Europe/Madrid",
+          "emailAddress": "user1@example.test"
+        },
+        "duedate": null,
+        "timeoriginalestimate": null,
+        "timespent": 1800,
+        "resolutiondate": "2026-11-03T12:00:00.000+0000",
+        "description": null,
+        "issuelinks": [],
+        "attachment": [],
+        "parent": {
+          "id": "10002",
+          "key": "DEV-2"
+        }
+      }
+    },
+    {
+      "id": "10009",
+      "key": "DEV-9",
+      "fields": {
+        "summary": ""
+      }
+    }
+  ],
+  "isLast": true
+}

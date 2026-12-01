@@ -10,6 +10,8 @@ use Nowo\TaskBoardBundle\Sync\Exception\ProviderException;
 use Nowo\TaskBoardBundle\Sync\Provider\ContainerPage;
 use Nowo\TaskBoardBundle\Sync\Provider\CustomFieldListProviderInterface;
 use Nowo\TaskBoardBundle\Sync\Provider\FieldCoverageProviderInterface;
+use Nowo\TaskBoardBundle\Sync\Provider\Jira\JiraAuthorization;
+use Nowo\TaskBoardBundle\Sync\Provider\Jira\JiraTaskProvider;
 use Nowo\TaskBoardBundle\Sync\Provider\PeopleProviderInterface;
 use Nowo\TaskBoardBundle\Sync\Provider\ProviderApiGapsInterface;
 use Nowo\TaskBoardBundle\Sync\Provider\ProviderCapabilities;
@@ -59,7 +61,8 @@ use function usort;
  * ({@see self::withTimeEntries()}, {@see self::withTaskIntervals()}), folder / space sources ({@see self::addSource()})
  * and statuses ({@see self::withStatuses()}). The `people` / `timeEntries` capabilities are on only once a workspace
  * or time entries are set, so a 1.23 script keeps 1.23 behaviour. Since 3.2.0 it also scripts the custom field
- * definitions of a source ({@see self::withFieldDefinitions()}).
+ * definitions of a source ({@see self::withFieldDefinitions()}). Since 3.12.0 {@see self::jira()} stands in for the Jira
+ * Cloud provider (id `jira`, `basic` credentials checked like the adapter does).
  *
  * @final
  */
@@ -123,8 +126,20 @@ class InMemoryTaskProvider implements TaskProviderInterface, PeopleProviderInter
         private readonly string $acceptedSecret = 'pk_test_token',
         private readonly int $pageSize = 100,
         private readonly array $attachmentHosts = ['*.clickup-attachments.com'],
+        // Since 3.12.0: also check the credential as the Jira adapter does (`basic` scheme, an Atlassian Cloud `site`, an
+        // `email`): unsupported_credential / unsafe_url before anything else.
+        private readonly bool $basicCredential = false,
     ) {
         $this->timeAccess = new TimeAccess(TimeAccessMode::Admin);
+    }
+
+    /**
+     * Since 3.12.0: a stand-in for the Jira Cloud provider (id `jira`, Jira's attachment hosts) for e2e suites — it takes
+     * only a `basic` credential with an Atlassian Cloud `site` and an `email`, whose secret is `$acceptedSecret`.
+     */
+    public static function jira(string $acceptedSecret = 'jira_test_token', int $pageSize = 100): self
+    {
+        return new self(JiraTaskProvider::ID, $acceptedSecret, $pageSize, JiraTaskProvider::DEFAULT_ATTACHMENT_HOSTS, true);
     }
 
     /**
@@ -548,6 +563,9 @@ class InMemoryTaskProvider implements TaskProviderInterface, PeopleProviderInter
             if ($failure !== null) {
                 throw $failure;
             }
+        }
+        if ($this->basicCredential) {
+            JiraAuthorization::header($credential);
         }
         if ($credential->reveal() !== $this->acceptedSecret) {
             throw new ProviderException(ProviderErrorCode::AuthFailed);

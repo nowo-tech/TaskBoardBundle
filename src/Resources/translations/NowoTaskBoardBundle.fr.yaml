@@ -395,6 +395,7 @@ task_board.view.capped: '%shown% tâches affichées sur %total%. Ce tableau cont
 
 # Since 1.23: provider connections and sync, archived tasks.
 task_board.sync.provider.clickup: "ClickUp"
+task_board.sync.provider.jira: "Jira"
 task_board.sync.provider.unknown: "Fournisseur"
 task_board.sync.page.title: "Connexion au fournisseur"
 task_board.sync.page.subtitle: "Importez les tâches d'une liste d'un autre outil et gardez-les à jour."

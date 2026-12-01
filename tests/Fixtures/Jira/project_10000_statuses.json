@@ -1,0 +1,55 @@
+[
+  {
+    "id": "10001",
+    "name": "Task",
+    "subtask": false,
+    "statuses": [
+      {
+        "id": "3",
+        "name": "Done",
+        "statusCategory": {
+          "key": "done"
+        }
+      },
+      {
+        "id": "1",
+        "name": "To Do",
+        "statusCategory": {
+          "key": "new"
+        }
+      },
+      {
+        "id": "2",
+        "name": "In Progress",
+        "statusCategory": {
+          "key": "indeterminate"
+        }
+      }
+    ]
+  },
+  {
+    "id": "10003",
+    "name": "Sub-task",
+    "subtask": true,
+    "statuses": [
+      {
+        "id": "1",
+        "name": "To Do",
+        "statusCategory": {
+          "key": "new"
+        }
+      },
+      {
+        "id": "4",
+        "name": "In Review",
+        "statusCategory": {
+          "key": "indeterminate"
+        }
+      },
+      {
+        "id": "5",
+        "name": ""
+      }
+    ]
+  }
+]
