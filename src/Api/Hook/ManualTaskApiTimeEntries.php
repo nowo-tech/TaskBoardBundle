@@ -17,19 +17,29 @@ use Nowo\TaskBoardBundle\Api\Value\TaskApiTimeQuery;
 use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Entity\TaskTimeEntry;
 use Nowo\TaskBoardBundle\Exception\TaskTimeBillableRefusedException;
+use Nowo\TaskBoardBundle\Exception\TaskTimeLogRefusedException;
 use Nowo\TaskBoardBundle\Exception\TaskTimeVoidRefusedException;
 use Nowo\TaskBoardBundle\Port\Internal\TaskApiTimeEntriesInterface;
 use Nowo\TaskBoardBundle\Service\TaskTimeBillableService;
+use Nowo\TaskBoardBundle\Service\TaskTimeHostLogger;
 use Nowo\TaskBoardBundle\Service\TaskTimeLogger;
 use Nowo\TaskBoardBundle\Service\TaskTimeVoidService;
 use Nowo\TaskBoardBundle\Support\ActorId;
 use Nowo\TaskBoardBundle\User\TaskBoardUsers;
 use SortDirection;
 
+use function trim;
+
 /**
  * Since 2.2.0 (spec 213): a time store over the bundle's own manual entries, through {@see TaskTimeLogger} as the task page
  * logs them. For a host without its own time store: `api.hooks.time_entries: Nowo\TaskBoardBundle\Api\Hook\ManualTaskApiTimeEntries`.
  * It lists the token's own person's entries on tasks the token may open, and logs on a task only.
+ *
+ * Since 3.13.0 (Beacon spec 273, TB-1): with `time_entries.host_store` a log goes into the host's store
+ * ({@see TaskTimeHostLogger}; the answer carries the host's entry id) and no bundle row is written; the list, billable
+ * and void routes keep serving the bundle's own (older) entries. A refused log ({@see TaskTimeLogRefusedException}, from
+ * the host's store or from the bundle's period lock) answers 409 `TIME_004` (locked or submitted period), 409 `TIME_005`
+ * (overlap) or 422 `TIME_006` (the other codes), with the code as `reason`.
  */
 final readonly class ManualTaskApiTimeEntries implements TaskApiTimeEntriesInterface, TaskApiTimeEntryBillableInterface, TaskApiTimeEntryVoidInterface
 {
@@ -47,6 +57,8 @@ final readonly class ManualTaskApiTimeEntries implements TaskApiTimeEntriesInter
         private ?TaskBoardUsers $userReferences = null,
         // Since 3.9.0 (owner D-20261129-21): the audited void / unvoid (none: both routes answer 403 TIME_003).
         private ?TaskTimeVoidService $voids = null,
+        // Since 3.13.0 (TB-1): `time_entries.host_store` (none: the bundle's own entries, through the logger).
+        private ?TaskTimeHostLogger $hostLogger = null,
     ) {
     }
 
@@ -90,7 +102,32 @@ final readonly class ManualTaskApiTimeEntries implements TaskApiTimeEntriesInter
             throw new TaskApiRefusal(400, 'INPUT_002', 'Invalid tid: manual time is logged on a task');
         }
 
-        return $this->entry($this->logger->log($task, $principal->user, max(1, intdiv($entry->durationSeconds, 60)), $entry->start, $entry->description, $entry->billable), $this->users->apiId($principal->user));
+        $minutes = max(1, intdiv($entry->durationSeconds, 60));
+        $apiId   = $this->users->apiId($principal->user);
+
+        try {
+            if ($this->hostLogger instanceof TaskTimeHostLogger) {
+                // @igor-ignore - Delegates to the host's store; this store keeps nothing.
+                $id   = $this->hostLogger->log($task, $principal->user, $minutes, $entry->start, $entry->description, $entry->billable);
+                $note = $entry->description !== null && trim($entry->description) !== '' ? trim($entry->description) : null;
+
+                return new TaskApiTimeEntry($id, $apiId, $entry->start->setTime(0, 0), $minutes * 60, $task->getId(), $note, $entry->billable);
+            }
+
+            return $this->entry($this->logger->log($task, $principal->user, $minutes, $entry->start, $entry->description, $entry->billable), $apiId);
+        } catch (TaskTimeLogRefusedException $e) {
+            throw self::refusal($e);
+        }
+    }
+
+    /** Since 3.13.0 (TB-1): the API answer of a refused log, with the code as `reason`. */
+    public static function refusal(TaskTimeLogRefusedException $e): TaskApiRefusal
+    {
+        return match (true) {
+            $e->isPeriod()                                         => new TaskApiRefusal(409, 'TIME_004', 'This time can no longer be logged: its period is locked or awaiting approval', ['reason' => $e->errorCode]),
+            $e->errorCode === TaskTimeLogRefusedException::OVERLAP => new TaskApiRefusal(409, 'TIME_005', 'This time overlaps time already tracked that day', ['reason' => $e->errorCode]),
+            default                                                => new TaskApiRefusal(422, 'TIME_006', 'This time entry was refused', ['reason' => $e->errorCode]),
+        };
     }
 
     /**

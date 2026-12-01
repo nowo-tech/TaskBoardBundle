@@ -174,6 +174,8 @@ final class FunctionalKernel extends Kernel
         $container->services()->set('app.time_billable', ScriptedTimeBillable::class);
         $container->services()->alias(TaskTimeBillableDefaultProviderInterface::class, 'app.time_billable');
         $container->services()->alias(TaskTimePeriodLockInterface::class, 'app.time_billable');
+        // Since 3.13.0 (TB-1): the host's time store (used when a test sets time_entries.host_store).
+        $container->services()->set('app.time_host_store', ScriptedTimeHostStore::class);
         // Since 1.25: host-facing services no bundle code calls (the host does), kept public for the tests.
         $container->services()->alias('app.board_eraser', TaskBoardEraser::class)->public();
         $container->services()->alias('app.snapshot_purger', TaskTimeEntrySnapshotPurger::class)->public();

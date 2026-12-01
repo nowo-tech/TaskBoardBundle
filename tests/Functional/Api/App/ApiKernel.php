@@ -22,6 +22,7 @@ use Nowo\TaskBoardBundle\Tests\Functional\App\RecordingQuotaListener;
 use Nowo\TaskBoardBundle\Tests\Functional\App\ScriptedMemberBadges;
 use Nowo\TaskBoardBundle\Tests\Functional\App\ScriptedQuestionRecipients;
 use Nowo\TaskBoardBundle\Tests\Functional\App\ScriptedTimeBillable;
+use Nowo\TaskBoardBundle\Tests\Functional\App\ScriptedTimeHostStore;
 use Nowo\TaskBoardBundle\Tests\Functional\App\TestCredentialResolver;
 use Nowo\TaskBoardBundle\Tests\Functional\App\TestSyncLimitChecker;
 use Nowo\TaskBoardBundle\Tests\Support\PrivateEntityManagerReplay;
@@ -120,6 +121,8 @@ final class ApiKernel extends Kernel
         $container->services()->set('app.time_billable', ScriptedTimeBillable::class);
         $container->services()->alias(TaskTimeBillableDefaultProviderInterface::class, 'app.time_billable');
         $container->services()->alias(TaskTimePeriodLockInterface::class, 'app.time_billable');
+        // Since 3.13.0 (TB-1): the host's time store (used when a test sets time_entries.host_store).
+        $container->services()->set('app.time_host_store', ScriptedTimeHostStore::class);
         // The host's plan limits and its audit of API writes.
         $services->set('app.quota_listener', RecordingQuotaListener::class)->public()
             ->tag('kernel.event_listener', ['event' => TaskBoardEvents::QUOTA_CHECK]);

@@ -1,0 +1,35 @@
+{#
+    Since 3.13.0 (Beacon spec 273, TB-1): one entry of the host's time store (time_entries.host_store) in the task's Time
+    section, beside the bundle's own entries. Variables: row (Nowo\TaskBoardBundle\Service\TaskTimeHostRow), task,
+    taskDialogId, canEditTask / timeLogging (the section's _canEdit). The bundle only shows it: Void / Restore and the
+    billable switch are the host's routes (row.voidUrl / row.billableUrl, each a dialog loaded on demand), never offered
+    while the row is locked (a submitted or approved period).
+#}
+{% set _hostCanAct = (canEditTask ?? true) and not row.locked %}
+<li class="nowo-task-rows__item nowo-task-time-entries__item nowo-task-time-entries__item--host{{ row.voided ? ' nowo-task-time-entries__item--voided' : '' }}" data-time-entry-id="{{ row.id }}" data-time-source="host"{% if row.voided %} data-voided="1"{% endif %}{% if row.locked %} data-locked="1"{% endif %}>
+    <time datetime="{{ row.day|date('Y-m-d') }}" class="nowo-task-time-entries__date">{{ row.day|date('Y-m-d') }}</time>
+    {% if row.voided %}
+        <s class="nowo-task-time-entries__minutes">{{ row.minutes|nowo_task_board_duration }}</s>
+    {% else %}
+        <strong class="nowo-task-time-entries__minutes">{{ row.minutes|nowo_task_board_duration }}</strong>
+    {% endif %}
+    <span class="nowo-task-time-entries__user">{{ row.userLabel }}</span>
+    {% if row.note is not null and row.note != '' %}<span class="nowo-task-time-entries__note">{{ row.note }}</span>{% endif %}
+    {% if row.billable is not null %}
+        <span class="{{ nowo_ui_class(row.billable ? 'badge_success' : 'badge_neutral', 'NowoTaskBoardBundle') }} nowo-task-badge nowo-task-time-entries__billable" data-billable="{{ row.billable ? '1' : '0' }}">{{ (row.billable ? 'task_board.time.billable_yes' : 'task_board.time.billable_no')|trans({}, 'NowoTaskBoardBundle') }}</span>
+    {% endif %}
+    {% if row.voided %}
+        <span class="{{ nowo_ui_class('badge_warning', 'NowoTaskBoardBundle') }} nowo-task-badge nowo-task-time-entries__voided">{{ 'task_board.time.voided'|trans({}, 'NowoTaskBoardBundle') }}</span>
+    {% endif %}
+    {% if row.locked %}
+        <span class="{{ nowo_ui_class('badge_neutral', 'NowoTaskBoardBundle') }} nowo-task-badge nowo-task-time-entries__locked">{{ 'task_board.time.locked'|trans({}, 'NowoTaskBoardBundle') }}</span>
+    {% endif %}
+    {% if _hostCanAct and row.billableUrl %}
+        {% set _billableLabel = (row.billable ? 'task_board.time.mark_not_billable' : 'task_board.time.mark_billable')|trans({}, 'NowoTaskBoardBundle') %}
+        <a href="{{ row.billableUrl }}" class="{{ nowo_ui_class('btn_sm', 'NowoTaskBoardBundle') }} {{ nowo_ui_class('btn_secondary', 'NowoTaskBoardBundle') }} nowo-task-time-entries__billable-toggle" data-testid="nowo-task-time-host-billable" {{ nowo_ui_html_attrs(nowo_ui_remote_form_opener(taskDialogId|default('nowo-task-board-task-dialog-' ~ task.id), _billableLabel, false, row.billableUrl)|merge({'aria-haspopup': 'dialog'})) }}>{{ _billableLabel }}</a>
+    {% endif %}
+    {% if _hostCanAct and row.voidUrl %}
+        {% set _voidLabel = (row.voided ? 'task_board.time.unvoid' : 'task_board.time.void')|trans({}, 'NowoTaskBoardBundle') %}
+        <a href="{{ row.voidUrl }}" class="{{ nowo_ui_class('btn_sm', 'NowoTaskBoardBundle') }} {{ nowo_ui_class('btn_secondary', 'NowoTaskBoardBundle') }} nowo-task-time-entries__{{ row.voided ? 'unvoid' : 'void' }}" data-testid="nowo-task-time-host-{{ row.voided ? 'unvoid' : 'void' }}" {{ nowo_ui_html_attrs(nowo_ui_remote_form_opener(taskDialogId|default('nowo-task-board-task-dialog-' ~ task.id), _voidLabel, false, row.voidUrl)|merge({'aria-haspopup': 'dialog'})) }}>{{ _voidLabel }}</a>
+    {% endif %}
+</li>

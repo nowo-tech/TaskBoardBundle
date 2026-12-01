@@ -74,6 +74,21 @@ final class ApiManualTimeTest extends ApiTestCase
         $this->assertRefused(400, 'INPUT_002');
     }
 
+    /** Since 3.13.0 (TB-1): a log in a locked or submitted period is refused (409 TIME_004), nothing is written. */
+    public function testALogInALockedPeriodIsRefused(): void
+    {
+        $task = $this->task($this->board(tenantKey: 'tenant-a'), 'Timed');
+        $this->issueToken(TaskApiLevel::MyTasks);
+        ScriptedTimeBillable::$lockedDays = ['2026-09-21'];
+
+        $this->send('POST', '/api/tasks/v2/team/team-1/time_entries', ['tid' => $task->getId(), 'start' => 1790000000000, 'duration' => 600000]);
+        self::assertResponseStatusCodeSame(409);
+        self::assertSame(['TIME_004', 'period_locked'], [$this->json()['ECODE'] ?? null, $this->json()['reason'] ?? null]);
+        ScriptedTimeBillable::reset();
+        $this->em->clear();
+        self::assertSame(0, $this->em->getRepository(TaskTimeEntry::class)->count([]));
+    }
+
     /** Since 2.12.0 (Beacon D-20261111-12): `billable` on a log, and `PUT` for the token's own entries. */
     public function testBillableIsLoggedReadAndChangedOnOwnEntries(): void
     {
