@@ -35,6 +35,7 @@ use Symfony\Component\Console\Tester\CommandTester;
 
 use function array_flip;
 use function array_intersect_key;
+use function array_values;
 use function class_exists;
 
 /**
@@ -260,7 +261,7 @@ final class TimeTrackTotalsReconcileTest extends FunctionalTestCase
         self::assertSame(550, $this->total($task));
 
         // TimeTrack deleted one of them: the sums go, then its ledger row (the other entry's stays).
-        $this->states->set($removed->getId(), null);
+        $this->states->remove($removed->getId());
         $this->imports()->onRemoved(new TimeEntriesRemovedEvent('csv', 'all', new ImportedTimeEntryRemoval(1, [$task->getId() => 150])));
         self::assertSame(400, $this->total($task));
         self::assertSame([1, 0], [$this->rows($kept->getId()), $this->rows($removed->getId())]);
@@ -270,6 +271,74 @@ final class TimeTrackTotalsReconcileTest extends FunctionalTestCase
         $this->states->set($kept->getId(), null);
         self::assertSame(0, (new TaskTimeTrackTotals($this->em, null, new ScriptedTimeTrackEntryStates(false)))->prune([$task->getId()]));
         self::assertSame(1, $this->rows($kept->getId()));
+    }
+
+    /**
+     * Audit ZFT-v-L1 (probe V4): an ownerless imported entry, hidden by the read port, keeps its ledger row through a
+     * removal on its task; once its person is mapped, the next re-import counts it once — also when its row was lost.
+     */
+    public function testAnOwnerlessImportedEntryIsNeverCountedTwice(): void
+    {
+        $task      = $this->task($this->board(), 'Ownerless');
+        $ownerless = $this->entry($task->getId(), 600);
+        $other     = $this->entry($task->getId(), 100);
+        // Ownerless: the read port does not return it (the event's values apply).
+        $this->states->set($ownerless->getId(), null);
+        $this->states->set($other->getId(), $this->state($task->getId(), 100, false, '+1 minute'));
+        $this->imports()->onImported(new TimeEntryImportedEvent($ownerless, ImportedTimeEntryOutcome::Created, 0));
+        $this->imports()->onImported(new TimeEntryImportedEvent($other, ImportedTimeEntryOutcome::Created, 0));
+        self::assertSame(700, $this->total($task));
+
+        // Another entry of the task is removed: only its row goes, the hidden entry's row stays.
+        $this->states->remove($other->getId());
+        $this->imports()->onRemoved(new TimeEntriesRemovedEvent('csv', 'all', new ImportedTimeEntryRemoval(1, [$task->getId() => 100])));
+        self::assertSame([600, 1, 0], [$this->total($task), $this->rows($ownerless->getId()), $this->rows($other->getId())]);
+
+        // The person is mapped (the entry is visible now, written after the epoch), then re-imported unchanged.
+        $this->states->set($ownerless->getId(), $this->state($task->getId(), 600, false, '+1 minute'));
+        $this->imports()->onImported(new TimeEntryImportedEvent($ownerless, ImportedTimeEntryOutcome::Updated, 600, $task->getId()));
+        self::assertSame(600, $this->total($task));
+
+        // Even without its row (pruned by 3.9.1's first PR), the import's "before" is authoritative: 600, not 1200.
+        $this->em->getConnection()->executeStatement('DELETE FROM task_board_time_track_counts WHERE entry_id = ?', [$ownerless->getId()]);
+        $this->imports()->onImported(new TimeEntryImportedEvent($ownerless, ImportedTimeEntryOutcome::Updated, 600, $task->getId()));
+        self::assertSame(600, $this->total($task));
+    }
+
+    /** Audit ZFT-v-I1: the epoch's reserved id is never an entry. */
+    public function testTheEpochIdIsNeverFollowed(): void
+    {
+        $task = $this->task($this->board(), 'Epoch id');
+        $this->totals()->follow('warm-up', null, 0);
+        $epoch = $this->em->getConnection()->fetchOne('SELECT applied_at FROM task_board_time_track_counts WHERE entry_id = ?', [TaskTimeTrackTotals::EPOCH_ENTRY]);
+
+        self::assertFalse($this->totals()->follow(TaskTimeTrackTotals::EPOCH_ENTRY, $task->getId(), 600, occurredAt: new DateTimeImmutable('2030-01-01')));
+        self::assertSame(0, $this->total($task));
+        self::assertSame([$epoch, null], array_values((array) $this->em->getConnection()->fetchAssociative('SELECT applied_at, task_id FROM task_board_time_track_counts WHERE entry_id = ?', [TaskTimeTrackTotals::EPOCH_ENTRY])));
+    }
+
+    /** Audit ZFT-v-I2: inside a host's transaction a task changed before the locks is a transient failure at once. */
+    public function testInsideAHostTransactionAChangedTaskIsNotRetried(): void
+    {
+        $board = $this->board();
+        $one   = $this->task($board, 'One');
+        $two   = $this->task($board, 'Two');
+        $entry = $this->entry($one->getId(), 600);
+        $this->states->set($entry->getId(), $this->state($one->getId(), 600, false));
+        $this->timers()->__invoke(new TimerStopEvent($this->owner, $entry));
+        $this->states->set($entry->getId(), $this->state($one->getId(), 600, false), $this->state($two->getId(), 600, false));
+        $connection = $this->em->getConnection();
+        $connection->beginTransaction();
+        try {
+            $this->totals()->follow($entry->getId(), $one->getId(), 600);
+            self::fail('A changed task inside a host transaction is transient.');
+        } catch (TransientStorageFailure $failure) {
+            self::assertInstanceOf(TimeTrackLedgerTasksChanged::class, $failure->getPrevious());
+            self::assertSame(1, $connection->getTransactionNestingLevel(), 'the host transaction is still open');
+        } finally {
+            $connection->rollBack();
+        }
+        self::assertSame([600, 0], [$this->total($one), $this->total($two)]);
     }
 
     /** The recompute drops the ledger rows of the tasks it sets and moves the epoch, so the next change starts from there. */

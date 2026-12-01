@@ -20,6 +20,9 @@ final class ScriptedTimeTrackEntryStates implements TimeTrackEntryStateReaderInt
     /** @var array<string, list<TimeTrackEntryState|null>> */
     private array $answers = [];
 
+    /** @var array<string, true> entries TimeTrack's store has no row for */
+    private array $gone = [];
+
     public function __construct(private readonly bool $available = true)
     {
     }
@@ -27,6 +30,18 @@ final class ScriptedTimeTrackEntryStates implements TimeTrackEntryStateReaderInt
     public function set(string $entryId, ?TimeTrackEntryState ...$answers): void
     {
         $this->answers[$entryId] = $answers;
+    }
+
+    /** The entry is deleted in TimeTrack: the read port does not return it and the store has no row. */
+    public function remove(string $entryId): void
+    {
+        $this->answers[$entryId] = [null];
+        $this->gone[$entryId]    = true;
+    }
+
+    public function gone(string $entryId): bool
+    {
+        return isset($this->gone[$entryId]);
     }
 
     public function available(): bool

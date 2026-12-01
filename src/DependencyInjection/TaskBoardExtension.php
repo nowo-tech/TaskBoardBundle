@@ -1485,7 +1485,8 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
             // Since 3.9.1 (audit ZFT-L1/L2): every change reconciles the entry with its current state, read through
             // TimeTrack's public read port (null when the host has no such service: the events only, as in 3.9.0).
             $container->register(TimeTrackEntryStateReader::class, TimeTrackEntryStateReader::class)
-                ->setArgument('$query', new Reference(TimeEntryQueryInterface::class, ContainerInterface::NULL_ON_INVALID_REFERENCE));
+                ->setArgument('$query', new Reference(TimeEntryQueryInterface::class, ContainerInterface::NULL_ON_INVALID_REFERENCE))
+                ->setArgument('$store', new Reference(self::TIME_TRACK_ENTRY_REPOSITORY, ContainerInterface::NULL_ON_INVALID_REFERENCE));
             $container->getDefinition(TaskTimeTrackTotals::class)->setArgument('$entries', new Reference(TimeTrackEntryStateReader::class));
             // Audit ZFT-I1: the one-off recompute of the totals from TimeTrack's non-voided entries.
             $container->register(TaskBoardRecomputeTimeTrackTotalsCommand::class, TaskBoardRecomputeTimeTrackTotalsCommand::class)

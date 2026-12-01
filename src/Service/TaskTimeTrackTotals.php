@@ -50,6 +50,8 @@ use function time;
  * 3.8). The epoch is a reserved ledger row ({@see self::EPOCH_ENTRY}), written on first use and moved by
  * {@see self::recompute()}.
  *
+ * An import's "before" is authoritative and wins over the epoch for an unknown entry (audit ZFT-v-L1).
+ *
  * Without a read port (TimeTrack < 2.5), or for an entry the port does not return (ownerless, anonymised, gone),
  * {@see self::follow()} keeps the 3.9.0 rule: the event says what the entry counts **now** and, for an entry the ledger
  * does not know, what it counted before; a change older than the one the ledger holds (`occurredAt` before `applied_at`)
@@ -97,11 +99,22 @@ final readonly class TaskTimeTrackTotals
      *
      * Since 3.9.1, with a read port that returns the entry, those values are only the fallback: the entry is reconciled
      * with its current state in TimeTrack (see the class), so any order of its events ends at the same totals.
+     * `$beforeIsKnown` (audit ZFT-v-L1): the event's "before" is authoritative (an import carries the entry's previous
+     * task and duration), so an entry the ledger does not know starts from it whatever the epoch says. The reserved
+     * {@see self::EPOCH_ENTRY} is never an entry (false, nothing written; audit ZFT-v-I1).
+     *
+     * Inside a host's transaction (audit ZFT-v-I2) a task that changes between the unlocked read and the locks is not
+     * retried: the savepoint's rollback keeps the locks already taken, so a rerun could break the lock order. It is a
+     * {@see TransientStorageFailure} at once (the host retries its own unit).
      *
      * @throws TransientStorageFailure on a deadlock or lock wait timeout (nothing was written)
      */
-    public function follow(string $entryId, ?string $taskId, int $seconds, ?string $beforeTaskId = null, int $beforeSeconds = 0, ?DateTimeImmutable $occurredAt = null, bool $newEntry = false): bool
+    public function follow(string $entryId, ?string $taskId, int $seconds, ?string $beforeTaskId = null, int $beforeSeconds = 0, ?DateTimeImmutable $occurredAt = null, bool $newEntry = false, bool $beforeIsKnown = false): bool
     {
+        if ($entryId === self::EPOCH_ENTRY) {
+            return false;
+        }
+        $nested       = $this->entityManager->getConnection()->getTransactionNestingLevel() > 0;
         $taskId       = $taskId === '' ? null : $taskId;
         $beforeTaskId = $beforeTaskId === '' ? null : $beforeTaskId;
         $epoch        = $this->entries?->available() === true ? $this->epoch() : null;
@@ -113,13 +126,13 @@ final readonly class TaskTimeTrackTotals
             if ($candidates === []) {
                 return false;
             }
-            $write = fn (): array => $this->apply($entryId, $candidates, $taskId, max(0, $seconds), $beforeTaskId, max(0, $beforeSeconds), $occurredAt, $newEntry, $epoch);
+            $write = fn (): array => $this->apply($entryId, $candidates, $taskId, max(0, $seconds), $beforeTaskId, max(0, $beforeSeconds), $occurredAt, $newEntry, $beforeIsKnown, $epoch);
             try {
                 $moved = $this->replayingInsertRace($write);
 
                 break;
             } catch (TimeTrackLedgerTasksChanged $changed) {
-                if ($attempt >= self::ATTEMPTS) {
+                if ($nested || $attempt >= self::ATTEMPTS) {
                     throw TransientStorageFailure::fromPrevious($changed);
                 }
                 $also = [...$also, ...$changed->taskIds];
@@ -134,11 +147,10 @@ final readonly class TaskTimeTrackTotals
     }
 
     /**
-     * Since 3.9.1 (audit ZFT-I2): drops the ledger rows of these tasks whose entry TimeTrack's read port no longer returns
-     * — after `TIME_ENTRIES_REMOVED`, which names no entry. A row of an entry the port does not return although it is
-     * still there (an ownerless imported entry) only makes its next import fall back to that event's "before", which an
-     * import always carries. Task rows locked first, then the ledger rows, in one unit. Returns the rows dropped (0
-     * without a read port).
+     * Since 3.9.1 (audit ZFT-I2): drops the ledger rows of these tasks whose entry TimeTrack says is gone — after
+     * `TIME_ENTRIES_REMOVED`, which names no entry. Audit ZFT-v-L1: only an entry TimeTrack's store confirms is gone
+     * ({@see TimeTrackEntryStateReaderInterface::gone()}); one the read port hides (ownerless, anonymised) keeps its row.
+     * Task rows locked first, then the ledger rows, in one unit. Returns the rows dropped (0 without a read port).
      *
      * @param list<string> $taskIds
      *
@@ -159,7 +171,7 @@ final readonly class TaskTimeTrackTotals
                 ->setParameter('ids', $taskIds)
                 ->setLockMode(LockMode::PESSIMISTIC_WRITE)
                 ->getSingleColumnResult();
-            $gone = array_values(array_filter($rows, static fn (string $entryId): bool => !$entries->current($entryId) instanceof TimeTrackEntryState));
+            $gone = array_values(array_filter($rows, $entries->gone(...)));
             foreach (array_chunk($gone, self::CHUNK) as $chunk) {
                 $this->entityManager->createQuery('DELETE FROM ' . TaskTimeTrackCount::class . ' c WHERE c.entryId IN (:ids)')
                     ->setParameter('ids', $chunk)
@@ -253,7 +265,7 @@ final readonly class TaskTimeTrackTotals
      *
      * @return list<string> the tasks whose total moved
      */
-    private function apply(string $entryId, array $candidates, ?string $taskId, int $seconds, ?string $beforeTaskId, int $beforeSeconds, ?DateTimeImmutable $occurredAt, bool $newEntry, ?DateTimeImmutable $epoch): array
+    private function apply(string $entryId, array $candidates, ?string $taskId, int $seconds, ?string $beforeTaskId, int $beforeSeconds, ?DateTimeImmutable $occurredAt, bool $newEntry, bool $beforeIsKnown, ?DateTimeImmutable $epoch): array
     {
         $existing = $this->lockTasks($candidates);
         $row      = $this->lockLedger($entryId);
@@ -265,10 +277,11 @@ final readonly class TaskTimeTrackTotals
         }
         if ($state instanceof TimeTrackEntryState) {
             // Audit ZFT-L1/L2: what the entry counts now, whatever the event; an unknown entry written after the epoch
-            // counted nothing yet (its creation is still to come), one written before it what its event says it counted.
+            // counted nothing yet (its creation is still to come), one written before it what its event says it counted;
+            // an authoritative "before" (an import, audit ZFT-v-L1) is what it counted, whatever the epoch says.
             [$toTask, $toSeconds]     = [$state->taskId, $state->countedSeconds()];
-            $legacy                   = $epoch instanceof DateTimeImmutable && $state->createdAt < $epoch && !$newEntry;
-            [$fromTask, $fromSeconds] = $row !== null ? [$row['taskId'], $row['seconds']] : ($legacy ? [$beforeTaskId, $beforeSeconds] : [null, 0]);
+            $useBefore                = $beforeIsKnown || ($epoch instanceof DateTimeImmutable && $state->createdAt < $epoch && !$newEntry);
+            [$fromTask, $fromSeconds] = $row !== null ? [$row['taskId'], $row['seconds']] : ($useBefore ? [$beforeTaskId, $beforeSeconds] : [null, 0]);
         } else {
             if ($row !== null && ($newEntry || ($occurredAt instanceof DateTimeImmutable && $row['appliedAt'] > $occurredAt))) {
                 // No current state: a change older than the one already applied is ignored (the ledger is newer).

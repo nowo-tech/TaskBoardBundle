@@ -20,4 +20,10 @@ interface TimeTrackEntryStateReaderInterface
      * anonymised, or no port): the caller then falls back to the event's own values.
      */
     public function current(string $entryId): ?TimeTrackEntryState;
+
+    /**
+     * Since 3.9.1 (audit ZFT-v-L1): true only when TimeTrack's store confirms the entry does not exist. An entry the
+     * read port hides (ownerless, anonymised), a store that cannot look one up by id, or no port: false.
+     */
+    public function gone(string $entryId): bool;
 }

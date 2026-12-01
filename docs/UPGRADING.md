@@ -269,6 +269,11 @@ the 3.9.0 behaviour).
   stays wrong until it is recomputed: run `nowo:task-board:time-track:recompute-totals --dry-run`, then without
   `--dry-run`, while no time is being tracked. Since 3.9.1 the command also drops the ledger rows of the tasks it sets and
   moves the epoch to now, so later changes start from the recomputed totals.
+- Two known limits, both rare: (a) right after the upgrade, before the epoch row exists, a void handled before the
+  creation event of an entry written just before it is taken as counted (the 3.9.0 behaviour), once per host; (b) on
+  MySQL / MariaDB `REPEATABLE READ`, a host that calls the listeners inside its own older transaction reads that
+  transaction's snapshot of the entry — only when TimeTrack shares TaskBoard's connection. Either drift lasts until
+  the entry's next event or a recompute.
 - The personal-data export has a new section, `voids_made` (UserKit's `task_board` section lists it as is).
 
 ## To 3.9.0

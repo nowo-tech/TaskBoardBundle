@@ -8,10 +8,13 @@ use DateTimeImmutable;
 use Nowo\TaskBoardBundle\Bridge\TimeTrack\TimeTrackEntryStateReader;
 use Nowo\TaskBoardBundle\Service\TimeTrackEntryState;
 use Nowo\TimeTrackBundle\Dto\TimeEntryView;
+use Nowo\TimeTrackBundle\Entity\TimeEntry;
 use Nowo\TimeTrackBundle\Enum\TimeEntrySource;
 use Nowo\TimeTrackBundle\Query\TimeEntryQueryInterface;
 use Nowo\TimeTrackBundle\Query\TimeEntryRecord;
+use Nowo\TimeTrackBundle\Repository\FindableTimeEntryRepositoryInterface;
 use PHPUnit\Framework\TestCase;
+use stdClass;
 
 use function property_exists;
 
@@ -47,5 +50,21 @@ final class TimeTrackEntryStateReaderTest extends TestCase
 
         self::assertFalse($reader->available());
         self::assertNull($reader->current('e-1'));
+        self::assertFalse($reader->gone('e-1'));
+    }
+
+    /** Audit ZFT-v-L1: gone only when the store confirms it; an entry the read port hides is never gone. */
+    public function testAnEntryIsGoneOnlyWhenTheStoreHasNoRow(): void
+    {
+        $query = $this->createMock(TimeEntryQueryInterface::class);
+        $query->method('find')->willReturn(null);
+        $store = $this->createMock(FindableTimeEntryRepositoryInterface::class);
+        $store->method('findById')->willReturnMap([['deleted', null], ['ownerless', new TimeEntry(null, 'task-1', 'Task', null, new DateTimeImmutable('-2 hours'), new DateTimeImmutable('-1 hour'), 600, TimeEntrySource::Manual)]]);
+
+        $reader = new TimeTrackEntryStateReader($query, $store);
+        self::assertTrue($reader->gone('deleted'));
+        self::assertFalse($reader->gone('ownerless'));
+        // A store that cannot look an entry up by id never says gone.
+        self::assertFalse((new TimeTrackEntryStateReader($query, new stdClass()))->gone('deleted'));
     }
 }

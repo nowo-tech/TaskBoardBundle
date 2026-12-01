@@ -1289,6 +1289,15 @@ removed (their rows are gone).
 | `Service/TaskTimeTrackTotals.php` | Ledger-backed, locked, idempotent task totals from TimeTrack (3.9.0) | FR-TIME-004 |
 | `Service/TaskTimeVoidService.php` | Void / unvoid of manual time entries (3.9.0) | FR-TIME-003 |
 
+## Additions 3.9.1 (TimeTrack totals reconcile with the entry's current state, audits ZFT / ZFT-v)
+
+| Source file | Spec section | Requirement IDs |
+| --- | --- | --- |
+| `Bridge/TimeTrack/TimeTrackEntryStateReader.php` | Entry's current state through TimeTrack's public read port; gone only when its store confirms (3.9.1) | FR-TIME-004 |
+| `Service/TimeTrackEntryState.php` | Value: task, seconds, void mark, creation time of a TimeTrack entry (3.9.1) | FR-TIME-004 |
+| `Service/TimeTrackEntryStateReaderInterface.php` | Port: current state of a TimeTrack entry, confirmed removal (3.9.1) | FR-TIME-004 |
+| `Service/TimeTrackLedgerTasksChanged.php` | Internal: rerun a totals unit with a task it did not lock (3.9.1) | FR-TIME-004 |
+
 ## Coverage summary
 
 | Section | Rows |
