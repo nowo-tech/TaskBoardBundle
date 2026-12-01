@@ -21,6 +21,7 @@ use Nowo\TaskBoardBundle\Sync\Dto\SyncPhase;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncReport;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncStatus;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncValues;
+use Nowo\TaskBoardBundle\Sync\Exception\ProviderErrorCode;
 use Nowo\TaskBoardBundle\Sync\Exception\ProviderException;
 use Nowo\TaskBoardBundle\Sync\File\FetchedFile;
 use Nowo\TaskBoardBundle\Sync\Hook\MapInlineImageRewriter;
@@ -50,6 +51,25 @@ use function var_dump;
  */
 final class SyncValueObjectsTest extends TestCase
 {
+    /** Since 3.12.0: the Jira stand-in for e2e suites checks the credential like the adapter. */
+    public function testTheJiraStub(): void
+    {
+        $stub = InMemoryTaskProvider::jira();
+        self::assertSame(['jira', 'task_board.sync.provider.jira', 'jira'], [$stub->id(), $stub->labelKey(), $stub->importScope(new ProviderCredential('x', 'c'))]);
+        self::assertSame(['*.atlassian.net', 'api.media.atlassian.com'], $stub->capabilities()->attachmentHosts);
+        $basic = static fn (string $secret, string $site = 'https://example.atlassian.net'): ProviderCredential => new ProviderCredential($secret, 'c', ['scheme' => 'basic', 'site' => $site, 'email' => 'user1@example.test']);
+        self::assertSame([], $stub->listContainers($basic('jira_test_token'))->items);
+        foreach ([[new ProviderCredential('jira_test_token', 'c'), ProviderErrorCode::UnsupportedCredential], [$basic('jira_test_token', 'https://evil.test'), ProviderErrorCode::UnsafeUrl], [$basic('wrong'), ProviderErrorCode::AuthFailed]] as [$credential, $code]) {
+            try {
+                $stub->listContainers($credential);
+                self::fail($code->value);
+            } catch (ProviderException $exception) {
+                self::assertSame($code, $exception->errorCode);
+            }
+        }
+        self::assertSame([], InMemoryTaskProvider::jira('other', 10)->listContainers($basic('other'))->items);
+    }
+
     public function testACredentialNeverShowsItsSecret(): void
     {
         $credential = new ProviderCredential('pk_secret_1234', 'conn-1', ['scheme' => 'personal']);
@@ -60,6 +80,15 @@ final class SyncValueObjectsTest extends TestCase
         $dump = ob_get_clean() . print_r($credential, true);
         self::assertStringNotContainsString('pk_secret', $dump);
         self::assertStringContainsString('[redacted]', $dump);
+        // Since 3.12.0: the account e-mail of a Basic (Jira) credential is redacted too; other options stay.
+        $basic = new ProviderCredential('jira_secret', 'conn-2', ['scheme' => 'basic', 'site' => 'https://example.atlassian.net', 'email' => 'user1@example.test']);
+        self::assertSame(['connectionRef' => 'conn-2', 'secret' => '[redacted]', 'options' => ['scheme' => 'basic', 'site' => 'https://example.atlassian.net', 'email' => '[redacted]']], $basic->__debugInfo());
+        ob_start();
+        var_dump($basic);
+        $dump = ob_get_clean() . print_r($basic, true);
+        self::assertStringNotContainsString('user1@example.test', $dump);
+        self::assertStringNotContainsString('jira_secret', $dump);
+        self::assertSame('user1@example.test', $basic->options['email'], 'the adapter still reads it');
 
         try {
             serialize($credential);
