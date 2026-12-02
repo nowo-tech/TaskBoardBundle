@@ -221,6 +221,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the trash refuses the move as stale.
 - **ZHJ-I2**: restoring a task batch none of whose tasks is left on its board is refused (`not_found`, no `RESTORED`).
 - **ZHJ-I3 / ZHJ-I5**: USAGE notes on a restore during a board purge and on a re-import followed by a restore.
+- **ZHR-I2 (all hosts, also with `trash.enabled: false`)**: a task move or a board restructure now locks the source
+  and target board rows (by id) before the task rows, so it waits for a settings save or an erase of the same board and
+  a board deleted meanwhile answers `stale` instead of a foreign-key error.
+- **ZHR-I1**: a refused empty restore still removes its trash entry; no `PURGED` is sent for it (the purge that
+  emptied it already announced its ids).
 
 ### Schema
 

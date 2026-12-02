@@ -281,6 +281,10 @@ mapped (`TaskBoardMetadataListener` leaves them out, as WikiBundle 2.4 does), no
 the reads' trash condition is a no-op (`Trash\TrashedRows`), and every delete stays final. Every new constructor
 argument is optional and appended.
 
+**Moves lock the boards (all hosts).** A task move and a board restructure now lock the source and target board rows
+(ordered by id) before the task rows, also with `trash.enabled: false`: a move waits for a settings save or an erase of
+the same board, and a board deleted meanwhile makes the move `stale` (retry) instead of a foreign-key error.
+
 ### Schema change when you turn the trash on
 
 Run the migration **before** the deploy that sets `trash.enabled: true` (the code then selects the columns).
