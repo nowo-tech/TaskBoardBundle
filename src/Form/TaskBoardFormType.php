@@ -8,12 +8,14 @@ use Nowo\FormKitBundle\Attribute\FormKitConfig;
 use Nowo\FormKitBundle\Form\FormOptionsTrait;
 use Nowo\TaskBoardBundle\Board\BoardScope;
 use Nowo\TaskBoardBundle\Dto\TaskBoardFormData;
+use Nowo\TaskBoardBundle\Support\BoardColumnWidth;
 use Nowo\TaskBoardBundle\TaskBoardBundle;
 use Nowo\TaskBoardBundle\Validation\TaskConstraints;
 use Symfony\Component\Form\AbstractType;
 use Symfony\Component\Form\Extension\Core\Type\ChoiceType;
 use Symfony\Component\Form\Extension\Core\Type\FormType;
 use Symfony\Component\Form\Extension\Core\Type\HiddenType;
+use Symfony\Component\Form\Extension\Core\Type\IntegerType;
 use Symfony\Component\Form\Extension\Core\Type\TextType;
 use Symfony\Component\Form\FormBuilderInterface;
 use Symfony\Component\Form\FormEvent;
@@ -23,6 +25,7 @@ use Symfony\Component\Form\FormTypeInterface;
 use Symfony\Component\Form\FormView;
 use Symfony\Component\OptionsResolver\OptionsResolver;
 use Symfony\Component\Validator\Constraints\NotBlank;
+use Symfony\Component\Validator\Constraints\Range;
 
 use function array_filter;
 use function array_values;
@@ -84,6 +87,27 @@ final class TaskBoardFormType extends AbstractType
         // Since 3.11.0: the board settings form posts the digest of the board it showed (REQ-RUNTIME-003 rule 4).
         if ($options['settings']) {
             $builder->add('baseDigest', HiddenType::class, ['required' => false, 'label' => false]);
+            // Since 3.14.0 (TB-WIDTH): the width of the columns, a preset or a custom width in pixels.
+            $this->addWithDefaults($builder, 'columnWidth', ChoiceType::class, [
+                'label'       => 'task_board.form.board.column_width',
+                'help'        => 'task_board.form.board.column_width_help',
+                'required'    => false,
+                'empty_data'  => null,
+                'placeholder' => 'task_board.form.board.column_width_default',
+                'choices'     => [
+                    'task_board.form.board.column_width_narrow' => BoardColumnWidth::NARROW,
+                    'task_board.form.board.column_width_normal' => BoardColumnWidth::NORMAL,
+                    'task_board.form.board.column_width_wide'   => BoardColumnWidth::WIDE,
+                ],
+            ]);
+            $this->addWithDefaults($builder, 'columnWidthPx', IntegerType::class, [
+                'label'       => 'task_board.form.board.column_width_px',
+                'help'        => 'task_board.form.board.column_width_px_help',
+                'required'    => false,
+                'empty_data'  => null,
+                'constraints' => [new Range(min: BoardColumnWidth::MIN_PX, max: BoardColumnWidth::MAX_PX)],
+                'attr'        => ['min' => BoardColumnWidth::MIN_PX, 'max' => BoardColumnWidth::MAX_PX, 'step' => 1, 'inputmode' => 'numeric'],
+            ]);
         }
 
         // Since 1.11: start from a column set instead of board.default_columns (no field without sets).

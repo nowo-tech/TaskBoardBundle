@@ -55,6 +55,7 @@ use Nowo\TaskBoardBundle\Import\TaskImportSource;
 use Nowo\TaskBoardBundle\Link\TaskObjectBadge;
 use Nowo\TaskBoardBundle\Link\TaskObjectLinkResolver;
 use Nowo\TaskBoardBundle\Link\TaskObjectLinkResolverInterface;
+use Nowo\TaskBoardBundle\Provenance\WriteChannel;
 use Nowo\TaskBoardBundle\Repository\TaskRepositoryInterface;
 use Nowo\TaskBoardBundle\Routing\TaskBoardRouteLoader;
 use Nowo\TaskBoardBundle\Service\TaskChangeRecorder;
@@ -317,6 +318,109 @@ final class ManageTemplatesRenderingTest extends TestCase
         self::assertStringContainsString('<a href="/projects/1/issues/12" class="nowo-task-link__label">BEACON-12 Crash</a>', $html);
         self::assertStringContainsString('nowo-task-link__badge nowo-task-badge--success">Resolved', $html);
         self::assertStringContainsString('<span class="nowo-task-link__label">Order 7</span>', $html);
+    }
+
+    /** Since 3.14.0 (Beacon 2026-12-01): the board prints nothing of the new options by default. */
+    public function testTheBoardIsPlainByDefault(): void
+    {
+        $html = $this->twig()->render('@NowoTaskBoardBundle/manage/board.html.twig', $this->boardContext(['tasks' => [$this->task]]));
+        self::assertStringContainsString('class="nowo-task-board"', $html);
+        self::assertStringNotContainsString('is-viewport-fit', $html);
+        self::assertStringNotContainsString('is-pannable', $html);
+        self::assertStringNotContainsString('role="region"', $html);
+        self::assertStringNotContainsString('data-nowo-task-board-fit-viewport-value', $html);
+        self::assertStringNotContainsString('data-nowo-task-board-pan-value', $html);
+        self::assertStringNotContainsString('--nowo-task-column-width', $html);
+        // Without board.column_resize there is no handle and no storage attribute.
+        self::assertStringNotContainsString('role="separator"', $html);
+        self::assertStringNotContainsString('resizeHandle', $html);
+        self::assertStringNotContainsString('data-nowo-task-board-width', $html);
+    }
+
+    /** Since 3.14.0 (ZHD-I1): `board.column_resize` adds the separator handle (hidden until the script runs). */
+    public function testTheResizeHandleIsOptIn(): void
+    {
+        $html = $this->twig(extra: ['boardColumnResize' => true, 'userKeySecret' => 'k'])->render('@NowoTaskBoardBundle/manage/board.html.twig', $this->boardContext(['tasks' => [$this->task]]));
+        self::assertStringContainsString('role="separator"', $html);
+        self::assertStringContainsString('aria-valuemin="224"', $html);
+        self::assertStringContainsString('aria-valuemax="480"', $html);
+        self::assertStringContainsString('data-nowo-task-board-target="resizeHandle"', $html);
+        // No signed-in person in this render: no storage key.
+        self::assertStringNotContainsString('data-nowo-task-board-width-key-value', $html);
+    }
+
+    /** Since 3.14.0 (TB-FIT, TB-PAN, TB-WIDTH): the options, a scroll region with a name and the board's width. */
+    public function testTheBoardFitsPansAndPrintsItsColumnWidth(): void
+    {
+        $this->board->setColumnWidth('wide');
+        $html = $this->twig(extra: ['boardFitViewport' => true, 'boardPan' => true])->render('@NowoTaskBoardBundle/manage/board.html.twig', $this->boardContext(['tasks' => [$this->task]]));
+        self::assertStringContainsString('class="nowo-task-board is-viewport-fit is-pannable"', $html);
+        self::assertStringContainsString('data-nowo-task-board-fit-viewport-value="true"', $html);
+        self::assertStringContainsString('data-nowo-task-board-pan-value="true" tabindex="0" role="region" aria-label="task_board.board.scroller_label"', $html);
+        self::assertStringContainsString('data-nowo-task-vars="{&quot;--nowo-task-column-width&quot;:&quot;24rem&quot;}"', $html);
+        self::assertStringNotContainsString(' style="', $html);
+    }
+
+    /** Since 3.14.0 (TB-HUMANS): the mark is the user-check icon, its text stays for screen readers and the tooltip. */
+    public function testTheHumansOnlyMarkIsAnIconWithTheTextForScreenReaders(): void
+    {
+        $this->todo->setHumansOnly(true);
+        $html = $this->twig()->render('@NowoTaskBoardBundle/manage/_board_column.html.twig', $this->boardContext([]) + ['column' => $this->todo]);
+        self::assertMatchesRegularExpression('#data-testid="nowo-task-column-humans-only" title="task_board.board.column_humans_only_help"><span class="nowo-task-icon" aria-hidden="true">.*user-check.*</span><span class="nowo-task-sr-only">task_board.board.column_humans_only</span></span>#s', $html);
+    }
+
+    /** Since 3.14.0 (ZHD-L2): without an icon set the mark keeps its visible text. */
+    public function testTheHumansOnlyMarkKeepsItsTextWithoutAnIconSet(): void
+    {
+        $this->todo->setHumansOnly(true);
+        $twig = $this->twig();
+        $twig->addGlobal('nowo_ui_kit_icon_set', 'none');
+        $html = $twig->render('@NowoTaskBoardBundle/manage/_board_column.html.twig', $this->boardContext([]) + ['column' => $this->todo]);
+        self::assertMatchesRegularExpression('#nowo-task-column__humans-only--text" data-testid="nowo-task-column-humans-only" title="task_board.board.column_humans_only_help">task_board.board.column_humans_only</span>#', $html);
+        self::assertStringNotContainsString('nowo-task-sr-only">task_board.board.column_humans_only', $html);
+    }
+
+    /** Since 3.14.0 (TB-VIA-ICON): the channel of a history row or comment is an icon with the name as title and hidden text. */
+    public function testTheViaShowsAChannelIconWithItsNameForScreenReaders(): void
+    {
+        $html = $this->twig()->render('@NowoTaskBoardBundle/manage/_via.html.twig', ['channel' => WriteChannel::Mcp, 'actorLabel' => '<b>Bot</b>', 'testid' => 'via-x']);
+        self::assertMatchesRegularExpression('#^ <span class="nowo-task-activity__via" data-testid="via-x" data-channel="mcp"><span class="nowo-task-activity__channel" title="task_board.history.channel.mcp">.*robot.*<span class="nowo-task-sr-only">task_board.history.channel.mcp</span>\s*</span> · &lt;b&gt;Bot&lt;/b&gt;</span>$#s', $html);
+
+        // Only an actor: the text alone, no channel attribute.
+        $actor = $this->twig()->render('@NowoTaskBoardBundle/manage/_via.html.twig', ['channel' => null, 'actorLabel' => 'Ann', 'testid' => 'via-x']);
+        self::assertStringNotContainsString('data-channel', $actor);
+        self::assertStringContainsString('>Ann</span>', $actor);
+        // Nothing at all without a channel or an actor.
+        self::assertSame('', trim($this->twig()->render('@NowoTaskBoardBundle/manage/_via.html.twig', ['channel' => null, 'actorLabel' => null, 'testid' => 'via-x'])));
+        // A channel alone has no separator.
+        self::assertStringNotContainsString('·', $this->twig()->render('@NowoTaskBoardBundle/manage/_via.html.twig', ['channel' => WriteChannel::Web, 'actorLabel' => null, 'testid' => 'via-x']));
+    }
+
+    public function testTheViaKeepsVisibleTextWithoutAnIconSetAndForAChannelWithoutAnIcon(): void
+    {
+        $none = $this->twig();
+        $none->addGlobal('nowo_ui_kit_icon_set', 'none');
+        $html = $none->render('@NowoTaskBoardBundle/manage/_via.html.twig', ['channel' => WriteChannel::Api, 'actorLabel' => 'Ann', 'testid' => 'via-x']);
+        self::assertMatchesRegularExpression('#data-channel="api">task_board.history.channel.api · Ann</span>#', $html);
+        self::assertStringNotContainsString('nowo-task-activity__channel"', $html);
+
+        $generic = $this->twig(extra: ['channelIcons' => ['web' => 'tabler:browser']])->render('@NowoTaskBoardBundle/manage/_via.html.twig', ['channel' => WriteChannel::Cli, 'actorLabel' => null, 'testid' => 'via-x']);
+        self::assertStringContainsString('nowo-task-activity__channel nowo-task-activity__channel--generic', $generic);
+        self::assertStringContainsString('<span class="nowo-task-activity__channel-text">task_board.history.channel.cli</span>', $generic);
+        self::assertStringNotContainsString('nowo-task-sr-only', $generic);
+
+        // ZHE-L1: svg_inline draws one icon for every name, so the channel stays visible text.
+        $inline = $this->twig();
+        $inline->addGlobal('nowo_ui_kit_icon_set', 'svg_inline');
+        $html = $inline->render('@NowoTaskBoardBundle/manage/_via.html.twig', ['channel' => WriteChannel::Mcp, 'actorLabel' => 'Ann', 'testid' => 'via-x']);
+        self::assertMatchesRegularExpression('#data-channel="mcp">task_board.history.channel.mcp · Ann</span>#', $html);
+        self::assertStringNotContainsString('<svg', $html);
+        self::assertStringNotContainsString('nowo-task-activity__channel"', $html);
+
+        $ux = $this->twig();
+        $ux->addGlobal('nowo_ui_kit_icon_set', 'bootstrap-icons');
+        self::assertStringContainsString('bi-robot', $ux->render('@NowoTaskBoardBundle/manage/_via.html.twig', ['channel' => WriteChannel::Mcp, 'actorLabel' => null, 'testid' => 'x']));
+        self::assertStringContainsString('bi-window', $ux->render('@NowoTaskBoardBundle/manage/_via.html.twig', ['channel' => WriteChannel::Web, 'actorLabel' => null, 'testid' => 'x']));
     }
 
     public function testBoardCardsShowTheSubtaskCounter(): void
@@ -1362,7 +1466,10 @@ final class ManageTemplatesRenderingTest extends TestCase
         }
     }
 
-    private function twig(?TaskObjectLinkResolver $linkResolver = null, ?string $filtersCollapse = null, string $filtersFormClass = ''): Environment
+    /**
+     * @param array<string, mixed> $extra named arguments of the Twig extension (e.g. `boardFitViewport: true`)
+     */
+    private function twig(?TaskObjectLinkResolver $linkResolver = null, ?string $filtersCollapse = null, string $filtersFormClass = '', array $extra = []): Environment
     {
         $config = (new Processor())->processConfiguration(new Configuration(), [['user_class' => TestUser::class]]);
         /** @var array<string, array{path: string, name: string}> $routes */
@@ -1391,7 +1498,7 @@ final class ManageTemplatesRenderingTest extends TestCase
             FormRenderer::class => static fn (): FormRenderer => new FormRenderer($engine),
         ]));
         $twig->addExtension(new FormExtension());
-        $twig->addExtension(new TaskBoardTwigExtension($routes, $linkResolver ?? new TaskObjectLinkResolver(), $filtersCollapse, $filtersFormClass, pages: new TaskBoardPages('layout.html.twig'), urls: new UrlGenerator($collection, new RequestContext())));
+        $twig->addExtension(new TaskBoardTwigExtension($routes, $linkResolver ?? new TaskObjectLinkResolver(), $filtersCollapse, $filtersFormClass, ...$extra, pages: new TaskBoardPages('layout.html.twig'), urls: new UrlGenerator($collection, new RequestContext())));
         $twig->addExtension(new ThemeExtension(new Theme()));
         // Since 2.22.0: the task menus (no user here: the pages print none).
         $twig->addExtension(new TaskMenuTwigExtension());

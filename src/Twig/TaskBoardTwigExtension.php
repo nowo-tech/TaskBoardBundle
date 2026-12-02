@@ -21,11 +21,14 @@ use Nowo\TaskBoardBundle\Member\MemberBadge;
 use Nowo\TaskBoardBundle\Member\MemberBadges;
 use Nowo\TaskBoardBundle\Port\Internal\TaskChangeCauseLabelerInterface;
 use Nowo\TaskBoardBundle\Port\Internal\TaskCommentCauseLabelerInterface;
+use Nowo\TaskBoardBundle\Provenance\WriteChannel;
 use Nowo\TaskBoardBundle\Question\Entity\TaskQuestion;
 use Nowo\TaskBoardBundle\Question\TaskQuestionView;
 use Nowo\TaskBoardBundle\Recurrence\Entity\TaskRecurrence;
 use Nowo\TaskBoardBundle\Recurrence\TaskRecurrenceView;
 use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
+use Nowo\TaskBoardBundle\Support\BoardColumnWidth;
+use Nowo\TaskBoardBundle\Support\ChannelIcons;
 use Nowo\TaskBoardBundle\Support\ColumnIcon;
 use Nowo\TaskBoardBundle\Support\IconNames;
 use Nowo\TaskBoardBundle\Support\SubtaskProgress;
@@ -41,6 +44,7 @@ use Nowo\TaskBoardBundle\Text\ReservedAttributeStripper;
 use Nowo\TaskBoardBundle\Text\TaskTextRendererInterface;
 use Nowo\TaskBoardBundle\Ui\TaskBoardPages;
 use Nowo\TaskBoardBundle\User\TaskBoardUsers;
+use Nowo\TaskBoardBundle\View\TaskBoardColumnWidthPreferenceInterface;
 use Nowo\UiKitBundle\Twig\ThemeExtension;
 use Nowo\UiKitBundle\View\Column;
 use Nowo\UiKitBundle\View\Label;
@@ -61,6 +65,7 @@ use function array_reverse;
 use function array_unshift;
 use function array_values;
 use function count;
+use function hash_hmac;
 use function htmlspecialchars;
 use function in_array;
 use function is_array;
@@ -72,9 +77,11 @@ use function parse_url;
 use function preg_match;
 use function spl_object_id;
 use function sprintf;
+use function str_contains;
 use function str_replace;
 use function strtolower;
 use function strtr;
+use function substr;
 use function trim;
 use function usort;
 
@@ -97,6 +104,7 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
 
     /**
      * @param array<string, array{path?: string, name?: string}> $routes Configured `routes` tree (logical key => path/name)
+     * @param array<string, mixed> $channelIcons `history.channel_icons`: channel value => icon id
      */
     public function __construct(
         private readonly array $routes = [],
@@ -150,6 +158,15 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
         private readonly ?MemberBadges $memberBadges = null,
         // Since 2.23.0 (Beacon spec 242): set with `task_questions.enabled` only.
         private readonly ?TaskQuestionView $questions = null,
+        // Since 3.14.0 (Beacon 2026-12-01): `board.fit_viewport`, `board.pan` and `board.column_width_preference`.
+        private readonly bool $boardFitViewport = false,
+        private readonly bool $boardPan = false,
+        private readonly ?TaskBoardColumnWidthPreferenceInterface $columnWidthPreference = null,
+        private readonly bool $boardColumnResize = false,
+        // Since 3.14.0: `%kernel.secret%`, the key of the opaque person key the browser stores a column width under.
+        private readonly string $userKeySecret = '',
+        // Since 3.14.0 (TB-VIA-ICON): `history.channel_icons`, channel value => icon id.
+        private readonly array $channelIcons = ChannelIcons::DEFAULTS,
         // Since 3.15.0 (Beacon spec 274): `trash.enabled` — Delete board reads Move to trash, and Empty board is offered.
         private readonly bool $trashEnabled = false,
     ) {
@@ -468,6 +485,9 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
             new TwigFunction('nowo_task_board_can_copy', $this->canCopy(...)),
             // Since 3.11.0: the board settings and Delete board actions.
             new TwigFunction('nowo_task_board_can_manage_board', $this->canManageBoard(...)),
+            // Since 3.14.0 (TB-WIDTH).
+            new TwigFunction('nowo_task_board_column_width', $this->columnWidth(...)),
+            new TwigFunction('nowo_task_board_channel_icon', $this->channelIcon(...)),
             new TwigFunction('nowo_task_board_manage_actions', $this->manageActions(...)),
             new TwigFunction('nowo_task_board_recurrence', $this->recurrence(...)),
             new TwigFunction('nowo_task_board_repeats', $this->repeats(...)),
@@ -757,6 +777,47 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
     }
 
     /**
+     * Since 3.14.0 (Beacon 2026-12-01, TB-WIDTH): what the board prints about its columns' width for the current person:
+     * `css`, the CSS length of the board's own setting to print as `--nowo-task-column-width` (null: the stylesheet default),
+     * `user`, the width in pixels the host's preference port stored for this person (null: none; the browser applies it
+     * over the board's), `host` whether that port is set (then the browser fires an event instead of writing local storage)
+     * and `userKey`, an opaque HMAC key of the person for the browser's storage (null without a person). Read per call from
+     * the token: no request state (FrankenPHP worker mode).
+     *
+     * @return array{css: ?string, user: ?int, host: bool, userKey: ?string}
+     */
+    public function columnWidth(TaskBoard $board): array
+    {
+        $user    = $this->tokenStorage?->getToken()?->getUser();
+        $userKey = null;
+        $userPx  = null;
+        if ($user instanceof UserInterface) {
+            $userKey = substr(hash_hmac('sha256', $user->getUserIdentifier(), $this->userKeySecret), 0, 16);
+            $stored  = $this->columnWidthPreference?->columnWidth($user, $board->getId());
+            $userPx  = $stored !== null && BoardColumnWidth::inRange($stored) ? $stored : null;
+        }
+
+        return ['css' => BoardColumnWidth::css($board->getColumnWidth()), 'user' => $userPx, 'host' => $this->columnWidthPreference instanceof TaskBoardColumnWidthPreferenceInterface, 'userKey' => $userKey];
+    }
+
+    /**
+     * Since 3.14.0 (TB-VIA-ICON): the icon of a write channel (`history.channel_icons`): `id` is "<set>:<name>" (a bare name
+     * is a Tabler one) and `known` false when the map has no icon for the channel, so the generic one is used and the
+     * translated text stays visible.
+     *
+     * @return array{id: string, known: bool}
+     */
+    public function channelIcon(WriteChannel $channel): array
+    {
+        $icon = $this->channelIcons[$channel->value] ?? null;
+        if (!is_string($icon) || preg_match(ChannelIcons::ICON_PATTERN, $icon) !== 1) {
+            return ['id' => ChannelIcons::GENERIC, 'known' => false];
+        }
+
+        return ['id' => str_contains($icon, ':') ? $icon : 'tabler:' . $icon, 'known' => true];
+    }
+
+    /**
      * Since 1.19: user text (a plain-text description) through the configured text renderer (Twig nowo_task_board_text).
      */
     public function renderText(?string $text): string
@@ -856,7 +917,7 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
             // Since 2.0.0 (TB-3): templates.task_time_before.
             'nowo_task_board_task_time_before' => $this->taskTimeBefore,
             // Since 2.0.0 (TB-10): the switches of the chrome a host draws itself.
-            'nowo_task_board_ui' => ['page_header' => $this->pageHeader, 'board_toolbar' => $this->boardToolbar, 'panel_toolbar' => $this->panelToolbar],
+            'nowo_task_board_ui' => ['page_header' => $this->pageHeader, 'board_toolbar' => $this->boardToolbar, 'panel_toolbar' => $this->panelToolbar, 'board_fit_viewport' => $this->boardFitViewport, 'board_pan' => $this->boardPan, 'board_column_resize' => $this->boardColumnResize],
             // Since 3.15.0 (spec 274): `trash.enabled`.
             'nowo_task_board_trash_enabled' => $this->trashEnabled,
         ];

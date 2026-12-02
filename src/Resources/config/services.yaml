@@ -471,6 +471,11 @@ services:
             $taskTimeBefore: '%nowo_task_board.templates.task_time_before%'
             $pageHeader: '%nowo_task_board.templates.page_header%'
             $boardToolbar: '%nowo_task_board.board.toolbar%'
+            $boardFitViewport: '%nowo_task_board.board.fit_viewport%'
+            $boardPan: '%nowo_task_board.board.pan%'
+            $boardColumnResize: '%nowo_task_board.board.column_resize%'
+            $channelIcons: '%nowo_task_board.history.channel_icons%'
+            $userKeySecret: '%kernel.secret%'
             $panelToolbar: '%nowo_task_board.task_panel.toolbar%'
 
     # Since 3.8.0: the host sections and tabs of the task page and panel (templates.task_sections, templates.task_tabs,

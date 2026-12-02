@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+- [[3.14.0] - 2026-12-02](#3140---2026-12-02)
 - [[3.13.0] - 2026-12-02](#3130---2026-12-02)
 - [[3.12.0] - 2026-12-01](#3120---2026-12-01)
 - [[3.11.1] - 2026-12-01](#3111---2026-12-01)
@@ -226,6 +227,68 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Only with `trash.enabled`:** `task_board_boards` and `task_board_tasks` gain `trashed_at` and `trash_batch_id`
   (nullable), `task_board_tasks` an index on `trash_batch_id`, and the new table `task_board_trash`. With the trash off
   the columns are not mapped: no migration. See [UPGRADING](UPGRADING.md#to-3150).
+
+## [3.14.0] - 2026-12-02
+
+### Added
+
+- **A board that fits the screen** (Beacon request 2026-12-01, TB-FIT): `board.fit_viewport: true` makes the board take the
+  room left under it in its scroll container (the nearest ancestor with `overflow-y: auto | scroll`, else the document),
+  minus what follows it. The script sets `--nowo-task-board-height` on `.nowo-task-board.is-viewport-fit` (never below
+  `--nowo-task-board-min-height`, `18rem`), again on window resize and on a `ResizeObserver` of the container's content;
+  the columns are flex columns whose header, empty line and *New task* control do not shrink, and whose task list scrolls
+  inside them. Default `false`; the 1.15 `--nowo-task-column-max-height` / `--nowo-task-column-overflow` tokens keep working
+  when it is off.
+- **Drag the board background to pan it** (TB-PAN): `board.pan: true`. A mouse or pen press (primary button) on the
+  background of a board wider than its box pans it after 4 px (`is-panning`: `cursor: grabbing; user-select: none`, pointer
+  capture), and the click that ends a pan is swallowed. Cards, `[draggable="true"]` elements and interactive elements
+  inside the board (`a[href]`, `button`, `input`, `select`, `textarea`, `label`, `summary`, `[contenteditable]`,
+  `[role=button|menu]`, `[tabindex]`) are never pan handles; the page's focusable `<main>` does not count. The board becomes a
+  focusable scroll region (`tabindex="0"`, `role="region"`, `aria-label` from the new key `task_board.board.scroller_label`)
+  the arrow keys scroll, with a visible scrollbar (`--nowo-task-scrollbar`). Touch pans natively; there is no animation.
+  Default `false`.
+- **Column width** (TB-WIDTH): the token `--nowo-task-column-width` (default `280px`, unchanged) sets the width of a column
+  and `--nowo-task-column-grow` (default `0`: columns do not grow) lets them share spare room
+  (`flex: var(--nowo-task-column-grow, 0) 0 <width>`). A board setting `columnWidth` (`TaskBoard::getColumnWidth()`:
+  `narrow` 14rem, `normal` 19rem, `wide` 24rem or 224 to 480 pixels; `null` is the default) is in the board settings dialog
+  (a preset and a custom-pixels field), is part of the settings digest and of `BOARD_UPDATED`'s `changed` list
+  (`column_width`) and is printed as `--nowo-task-column-width` on the board. New nullable column
+  `task_board_boards.column_width VARCHAR(8)` (demo migration `Version20261202100000`). Dragging the right edge of a column
+  header (a 6 px `role="separator"` handle with `aria-valuenow`, `←` / `→` in 16 px steps, double-click resets; **opt-in** with
+  `board.column_resize: true`, default `false`, so a default board prints no handle) resizes every column for that person: saved in the browser's local storage per person and board (every storage failure is ignored), or,
+  with the optional host port `board.column_width_preference` (`TaskBoardColumnWidthPreferenceInterface`), read from the host
+  and reported through the bubbling `nowo-task-board:column-width` event for the host to save (only when the width changed;
+  `width: null` means the person reset it). The storage key uses an HMAC of the person with `kernel.secret`. A column name wraps to two
+  lines before its ellipsis; the icon, the humans-only mark and the count stay on the first line.
+- **Channel icon on every history change** (Beacon 2026-12-02, TB-VIA-ICON): the write channel of a history row and of a
+  comment (`.nowo-task-activity__via`, shared partial `manage/_via.html.twig`) is an icon with `data-channel="<value>"`; the
+  translated channel name (`task_board.history.channel.*`, existing keys, all 7 locales) is its `title` and visually hidden
+  text. New option `history.channel_icons` (default `web: tabler:browser`, `app: tabler:device-desktop`, `api: tabler:api`,
+  `mcp: tabler:robot`, `cli: tabler:terminal-2`; entries you give replace the default of that channel; values are
+  `<set>:<name>` or a bare Tabler name, letters, digits and dashes only). Icons go through the house icon set (ux_icon or the
+  webfont / Bootstrap mapping); with `icon_set: none` the translated text stays visible; a channel with no icon in the map
+  gets a generic icon (`tabler:circle`) and its visible text; no channel renders nothing, as before. Twig function
+  `nowo_task_board_channel_icon()`.
+- New translation keys in all 7 locales: `task_board.board.scroller_label`, `task_board.board.resize_column(_help)`,
+  `task_board.form.board.column_width(_help|_default|_narrow|_normal|_wide|_px|_px_help)`.
+
+### Fixed
+
+- **Channel on `svg_inline` hosts** (audit ZHE-L1): UiKit's `svg_inline` set draws the same icon for every name, so the
+  channel (`manage/_via.html.twig`) is the visible translated text there, as with `icon_set: none`.
+- **Board settings without the width fields** (ZHE-I1): the board settings write the column width only when the request
+  carries `columnWidth` or `columnWidthPx`; a host settings template without them no longer resets the width on save.
+- **Column drag guard** (ZHE-I2): the dead `isResizeHandle(event.target)` check of the column `dragstart` is replaced by
+  `ColumnResize.resizing` (set on `pointerdown`, cleared on `pointerup` and `pointercancel`); `isResizeHandle()` is removed.
+- **Docs** (ZHE-L3, ZHE-I3): the channel line in USAGE, the icons a `ux_icon` host imports (`api`, `browser`,
+  `device-desktop`, `robot`, `terminal-2`), UPGRADING's three options, and that `ux_icon` hosts draw only `tabler:` and
+  `bi:` ids for the channel and column icons. Spec Kit: code inventory rows and FR-BOARD-FIT-001 .. FR-VIA-ICON-001 (ZHE-L2).
+
+### Changed
+
+- **The humans-only mark of a column is the `user-check` icon** (TB-HUMANS), not a text pill: the text stays for screen
+  readers (`nowo-task-sr-only`) and the `title` tooltip, and the mark never shrinks the column name below its content.
+  `user-check` joins the icons a `ux_icon` host imports (`tabler:user-check`, and for the channel icons `tabler:browser`, `tabler:device-desktop`, `tabler:api`, `tabler:robot`, `tabler:terminal-2`, `tabler:circle`); `bootstrap-icons` maps it to `person-check`.
 
 ## [3.13.0] - 2026-12-02
 
@@ -4661,7 +4724,7 @@ First stable release of **TaskBoard Bundle**.
 - Doctrine ORM ^2.15 || ^3.0
 - `nowo-tech/time-track-bundle` ^1.0 (required in 1.0.x; optional from 1.1.0)
 
-[Unreleased]: https://github.com/nowo-tech/TaskBoardBundle/compare/v3.13.0...HEAD
+[Unreleased]: https://github.com/nowo-tech/TaskBoardBundle/compare/v3.14.0...HEAD
 [1.9.0]: https://github.com/nowo-tech/TaskBoardBundle/compare/v1.8.4...v1.9.0
 [1.8.4]: https://github.com/nowo-tech/TaskBoardBundle/compare/v1.8.3...v1.8.4
 [1.8.3]: https://github.com/nowo-tech/TaskBoardBundle/compare/v1.8.2...v1.8.3

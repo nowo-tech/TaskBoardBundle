@@ -60,6 +60,7 @@ use Symfony\Contracts\Translation\TranslatorInterface;
 use Twig\Environment;
 
 use function array_filter;
+use function array_key_exists;
 use function array_slice;
 use function array_values;
 use function count;
@@ -159,8 +160,18 @@ final class TaskBoardSettingsController extends AbstractController
         $data  = new TaskBoardFormData(name: $board->getName(), slug: $board->getSlug(), description: $board->getDescription(), icon: $board->getIcon());
         // The digest of the settings this form shows (REQ-RUNTIME-003 rule 4).
         $data->baseDigest = BoardSettingsDigest::of($board);
-        $form             = $this->settingsForm($board, $data, $request);
+        // Since 3.14.0 (TB-WIDTH): the columns' width is one of the settings.
+        $data->showColumnWidth($board->getColumnWidth());
+        $form = $this->settingsForm($board, $data, $request);
         $form->handleRequest($request);
+        // Audit ZHE-I1: the width is written only when the request carries it (a host settings template without the width
+        // fields, with clearMissing, would otherwise reset it on every save).
+        if ($form->isSubmitted()) {
+            $posted = $request->request->all($form->getName());
+            if (!array_key_exists('columnWidth', $posted) && !array_key_exists('columnWidthPx', $posted)) {
+                $data->withColumnWidth = false;
+            }
+        }
 
         $status = Response::HTTP_OK;
         if ($form->isSubmitted() && $form->isValid()) {

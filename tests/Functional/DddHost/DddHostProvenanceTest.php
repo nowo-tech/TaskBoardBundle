@@ -104,7 +104,9 @@ final class DddHostProvenanceTest extends WebTestCase
         self::assertResponseIsSuccessful();
         self::assertNotSame([], $crawler->filter('[data-testid="nowo-task-member-badge"]')->each(static fn ($node): string => $node->text()));
         self::assertSame(['Agent'], array_values(array_unique($crawler->filter('[data-testid="nowo-task-member-badge"]')->each(static fn ($node): string => $node->text()))));
-        self::assertStringContainsString('via MCP · CI &lt;token&gt;', (string) $this->client->getResponse()->getContent());
+        $content = (string) $this->client->getResponse()->getContent();
+        self::assertStringContainsString('data-channel="mcp"', $content);
+        self::assertStringContainsString('· CI &lt;token&gt;', $content);
 
         $reassigner = $container->get(TaskSyncPeopleReassigner::class);
         self::assertInstanceOf(TaskSyncPeopleReassigner::class, $reassigner);

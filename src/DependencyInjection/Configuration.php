@@ -12,6 +12,7 @@ use Nowo\TaskBoardBundle\Section\TaskHostSections;
 use Nowo\TaskBoardBundle\Section\TaskSection;
 use Nowo\TaskBoardBundle\Section\TaskSectionPosition;
 use Nowo\TaskBoardBundle\Section\TaskTab;
+use Nowo\TaskBoardBundle\Support\ChannelIcons;
 use Nowo\TaskBoardBundle\Support\ColumnIcon;
 use Nowo\TaskBoardBundle\Sync\Field\SyncFieldType;
 use Nowo\TaskBoardBundle\Sync\File\HostAllowlist;
@@ -40,6 +41,8 @@ use function str_contains;
 use function str_starts_with;
 use function strlen;
 use function substr;
+
+use const ARRAY_FILTER_USE_BOTH;
 
 /**
  * Configuration tree for TaskBoardBundle.
@@ -1464,6 +1467,11 @@ final class Configuration implements ConfigurationInterface
                     ->defaultNull()
                     ->info('Since 1.24: service id of a Nowo\\TaskBoardBundle\\View\\TaskBoardDefaultViewPolicyInterface (the view a board opens in for a user: board, list, gantt or, with calendar.enabled, calendar). The plain board route redirects to that route; ?view=board, XHR and links from the same board keep the board view. null = always the board view.')
                 ->end()
+                // Since 3.14.0 (Beacon 2026-12-01).
+                ->booleanNode('fit_viewport')->defaultFalse()->info('Since 3.14.0: true = the board measures the room left under it in its scroll container and takes that height (--nowo-task-board-height, at least --nowo-task-board-min-height, 18rem): the columns scroll inside themselves instead of the page. The 1.15 column tokens keep working when it is off.')->end()
+                ->booleanNode('pan')->defaultFalse()->info('Since 3.14.0: true = dragging the board background with a mouse or pen pans it sideways (after 4 px; cards, links, buttons and fields inside the board are not pan handles), and the board is a focusable scroll region that the arrow keys scroll.')->end()
+                ->booleanNode('column_resize')->defaultFalse()->info('Since 3.14.0: true = each column header has a resize handle (drag its right edge, or focus it and press the arrow keys) that sets the width of every column for that person, kept in local storage or through board.column_width_preference. Off: no handle.')->end()
+                ->scalarNode('column_width_preference')->defaultNull()->info('Since 3.14.0: service id of a Nowo\\TaskBoardBundle\\View\\TaskBoardColumnWidthPreferenceInterface: the column width a person chose on a board by dragging a column edge. null = the browser\'s local storage, per person and board.')->end()
                 ->booleanNode('toolbar')->defaultTrue()->info('Since 2.0.0: false leaves the strip above the board out. The column-set dialogs stay; a host button opens them with data-nowo-task-board-open.')->end()
                 // Since 1.30.0 (spec 211).
                 ->booleanNode('icon')->defaultFalse()->info('Since 1.30.0: true = the New board form asks for an icon, one emoji of at most 16 bytes. An icon a board already has always shows.')->end()
@@ -1707,6 +1715,17 @@ final class Configuration implements ConfigurationInterface
                     ->addDefaultsIfNotSet()
                     ->info('Since 2.3.0 (spec 216).')
                     ->children()
+                        ->arrayNode('channel_icons')
+                            ->info('Since 3.14.0 (Beacon 2026-12-02): the icon of each write channel (web, app, api, mcp, cli) shown before the actor in the history and the comments, as "<set>:<name>" (tabler:robot) or a bare Tabler name; the translated channel is its title and hidden text. Entries you give replace the default of that channel; a channel without an entry gets a generic icon and its visible text. With icon_set: none the translated channel stays visible text.')
+                            ->useAttributeAsKey('channel')
+                            ->defaultValue(ChannelIcons::DEFAULTS)
+                            ->normalizeKeys(false)
+                            ->validate()
+                                ->ifTrue(static fn (mixed $map): bool => !is_array($map) || array_filter($map, static fn (mixed $icon, mixed $channel): bool => !is_string($channel) || preg_match(ChannelIcons::CHANNEL_PATTERN, $channel) !== 1 || !is_string($icon) || preg_match(ChannelIcons::ICON_PATTERN, $icon) !== 1, ARRAY_FILTER_USE_BOTH) !== [])
+                                ->thenInvalid('history.channel_icons maps a channel (lower-case letters, digits, _; at most 16) to an icon name of letters, digits and dashes, with an optional "set:" prefix, e.g. tabler:robot: %s')
+                            ->end()
+                            ->scalarPrototype()->end()
+                        ->end()
                         ->scalarNode('cause_labeler')->defaultNull()->info('Service id of a Nowo\\TaskBoardBundle\\History\\TaskChangeCauseTextInterface: how the history shows why a change happened (TaskChangeContext). null = the cause is not shown.')->end()
                     ->end()
                 ->end()
