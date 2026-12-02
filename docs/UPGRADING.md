@@ -7,6 +7,9 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 - [To 3.14.0](#to-3140)
   - [Schema change: the column width](#schema-change-the-column-width)
   - [Board that fits the screen, pan, column width, humans-only icon](#board-that-fits-the-screen-pan-column-width-humans-only-icon)
+- [To 3.13.0](#to-3130)
+  - [Log time and the period lock (every host)](#log-time-and-the-period-lock-every-host)
+  - [Log time into a host store (optional)](#log-time-into-a-host-store-optional)
 - [To 3.12.0](#to-3120)
   - [Jira Cloud provider (Beacon spec 195 T012)](#jira-cloud-provider-beacon-spec-195-t012)
 - [To 3.11.1](#to-3111)
@@ -336,10 +339,55 @@ nowo_task_board:
 - **The humans-only mark** of a column header is an icon now (with `icon_set: none` it stays a visible text pill): `ux_icon` hosts import `tabler:user-check`
   (`php bin/console ux:icons:import tabler:user-check`). CSS that styled `.nowo-task-column__humans-only` as a text pill
   (border, padding, `white-space: nowrap`) no longer finds text: the element holds the icon and a `nowo-task-sr-only` text.
+- **Channel icons** (TB-VIA-ICON, `history.channel_icons`, on by default): the channel of a history row and a comment is an
+  icon now (the text stays for screen readers, `data-channel` is new). `ux_icon` hosts import the icons once:
+  `php bin/console ux:icons:import tabler:browser tabler:device-desktop tabler:api tabler:robot tabler:terminal-2 tabler:circle`
+  (add the ones you map yourself). CSS or tests that matched the visible "via MCP" text of `.nowo-task-activity__via`
+  should read the `title`, the hidden text or `data-channel`; with `icon_set: none` the text is still visible. Override an
+  icon with `history.channel_icons: {mcp: 'tabler:sparkles'}`; a value outside letters, digits, dashes and an optional
+  `set:` prefix is refused when the container is built.
 - **`TaskBoardFormData`** gains `withColumnWidth`, `columnWidth` and `columnWidthPx`; a caller of
   `TaskBoardSettingsEditorInterface::update()` from before 3.14 leaves `withColumnWidth` false and the board's width is not
   touched. `BoardSettingsDigest::ofValues()` takes an optional fifth argument; the digest of a board without a width is the
   one of 3.13.
+
+## To 3.13.0
+
+```bash
+composer update nowo-tech/task-board-bundle
+```
+
+No schema change, no BC break.
+
+### Log time and the period lock (every host)
+
+- **`TaskTimeLogger::log()` now refuses a locked or submitted period** (`TaskTimePeriodLockInterface`, TimeTrack's
+  timesheets when it is installed) with `Exception\TaskTimeLogRefusedException` (`period_locked`). Without a lock port
+  (no TimeTrack) nothing changes. A host that calls `TaskTimeLoggerInterface::log()` itself catches the exception (the
+  task page shows `task_board.time.error.period_locked`; the Task API answers 409 `TIME_004`).
+- **Ownerless entries (TT-6)**: with TimeTrack >= 2.8 the lock of a user without an id is TimeTrack's own rule
+  (`PeriodLockGuard::isOwnerlessBlocked()`): no longer locked in a scope without timesheets (the host's policy implements
+  `TimesheetScopeActivityInterface`) unless a submitted or locked timesheet of the scope covers the day. Older TimeTrack:
+  unchanged (locked).
+
+### Log time into a host store (optional)
+
+- Implement `Service\TaskTimeHostStoreInterface` (framework-free: `TaskSnapshot`, the host user, scalars) and set
+  `nowo_task_board.time_entries.host_store` to its service id. The store applies its own rules and refuses with a
+  `TaskTimeLogRefusedException` code; `rows()` returns the `TaskTimeHostRow`s the viewer may see.
+- A store over TimeTrack must create the entry with the TaskBoard task's id as its TimeTrack `taskId` and dispatch
+  TimeTrack's `TIME_ENTRY_CREATED` (TimeTrack's `ManualEntryService` does): the task total follows through TaskBoard's
+  ledger, never counted twice.
+- Older entries in `task_board_task_time_entries` stay listed and keep their void / billable rules.
+- The page, `ManualTaskApiTimeEntries` and `TaskCommandsInterface::logTime()` write into the store. A host that calls
+  `TaskTimeLogger` or `TaskTimeLoggerInterface::log()` itself still writes a bundle row: switch those calls to
+  `TaskCommandsInterface::logTime()`.
+- **`TASK_TIME_LOGGED`**: with a store, `TaskTimeLoggedEvent::$entryId` is the **host's** entry id (not a
+  `task_board_task_time_entries` id). A listener that loads the bundle's entry by that id finds none: check the source
+  before reading it.
+- A host row's `voidUrl` / `billableUrl` are GET routes of the host that answer its dialog; only path-absolute or
+  same-origin http(s) URLs are rendered.
+- Translations: `task_board.time.locked` and `task_board.time.error.<code>` (override them in your catalogue if needed).
 
 ## To 3.12.0
 

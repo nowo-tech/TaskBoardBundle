@@ -55,6 +55,7 @@ use Nowo\TaskBoardBundle\Import\TaskImportSource;
 use Nowo\TaskBoardBundle\Link\TaskObjectBadge;
 use Nowo\TaskBoardBundle\Link\TaskObjectLinkResolver;
 use Nowo\TaskBoardBundle\Link\TaskObjectLinkResolverInterface;
+use Nowo\TaskBoardBundle\Provenance\WriteChannel;
 use Nowo\TaskBoardBundle\Repository\TaskRepositoryInterface;
 use Nowo\TaskBoardBundle\Routing\TaskBoardRouteLoader;
 use Nowo\TaskBoardBundle\Service\TaskChangeRecorder;
@@ -377,6 +378,41 @@ final class ManageTemplatesRenderingTest extends TestCase
         $html = $twig->render('@NowoTaskBoardBundle/manage/_board_column.html.twig', $this->boardContext([]) + ['column' => $this->todo]);
         self::assertMatchesRegularExpression('#nowo-task-column__humans-only--text" data-testid="nowo-task-column-humans-only" title="task_board.board.column_humans_only_help">task_board.board.column_humans_only</span>#', $html);
         self::assertStringNotContainsString('nowo-task-sr-only">task_board.board.column_humans_only', $html);
+    }
+
+    /** Since 3.14.0 (TB-VIA-ICON): the channel of a history row or comment is an icon with the name as title and hidden text. */
+    public function testTheViaShowsAChannelIconWithItsNameForScreenReaders(): void
+    {
+        $html = $this->twig()->render('@NowoTaskBoardBundle/manage/_via.html.twig', ['channel' => WriteChannel::Mcp, 'actorLabel' => '<b>Bot</b>', 'testid' => 'via-x']);
+        self::assertMatchesRegularExpression('#^ <span class="nowo-task-activity__via" data-testid="via-x" data-channel="mcp"><span class="nowo-task-activity__channel" title="task_board.history.channel.mcp">.*robot.*<span class="nowo-task-sr-only">task_board.history.channel.mcp</span>\s*</span> · &lt;b&gt;Bot&lt;/b&gt;</span>$#s', $html);
+
+        // Only an actor: the text alone, no channel attribute.
+        $actor = $this->twig()->render('@NowoTaskBoardBundle/manage/_via.html.twig', ['channel' => null, 'actorLabel' => 'Ann', 'testid' => 'via-x']);
+        self::assertStringNotContainsString('data-channel', $actor);
+        self::assertStringContainsString('>Ann</span>', $actor);
+        // Nothing at all without a channel or an actor.
+        self::assertSame('', trim($this->twig()->render('@NowoTaskBoardBundle/manage/_via.html.twig', ['channel' => null, 'actorLabel' => null, 'testid' => 'via-x'])));
+        // A channel alone has no separator.
+        self::assertStringNotContainsString('·', $this->twig()->render('@NowoTaskBoardBundle/manage/_via.html.twig', ['channel' => WriteChannel::Web, 'actorLabel' => null, 'testid' => 'via-x']));
+    }
+
+    public function testTheViaKeepsVisibleTextWithoutAnIconSetAndForAChannelWithoutAnIcon(): void
+    {
+        $none = $this->twig();
+        $none->addGlobal('nowo_ui_kit_icon_set', 'none');
+        $html = $none->render('@NowoTaskBoardBundle/manage/_via.html.twig', ['channel' => WriteChannel::Api, 'actorLabel' => 'Ann', 'testid' => 'via-x']);
+        self::assertMatchesRegularExpression('#data-channel="api">task_board.history.channel.api · Ann</span>#', $html);
+        self::assertStringNotContainsString('nowo-task-activity__channel"', $html);
+
+        $generic = $this->twig(extra: ['channelIcons' => ['web' => 'tabler:browser']])->render('@NowoTaskBoardBundle/manage/_via.html.twig', ['channel' => WriteChannel::Cli, 'actorLabel' => null, 'testid' => 'via-x']);
+        self::assertStringContainsString('nowo-task-activity__channel nowo-task-activity__channel--generic', $generic);
+        self::assertStringContainsString('<span class="nowo-task-activity__channel-text">task_board.history.channel.cli</span>', $generic);
+        self::assertStringNotContainsString('nowo-task-sr-only', $generic);
+
+        $ux = $this->twig();
+        $ux->addGlobal('nowo_ui_kit_icon_set', 'bootstrap-icons');
+        self::assertStringContainsString('bi-robot', $ux->render('@NowoTaskBoardBundle/manage/_via.html.twig', ['channel' => WriteChannel::Mcp, 'actorLabel' => null, 'testid' => 'x']));
+        self::assertStringContainsString('bi-window', $ux->render('@NowoTaskBoardBundle/manage/_via.html.twig', ['channel' => WriteChannel::Web, 'actorLabel' => null, 'testid' => 'x']));
     }
 
     public function testBoardCardsShowTheSubtaskCounter(): void

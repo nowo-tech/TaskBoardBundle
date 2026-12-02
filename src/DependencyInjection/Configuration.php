@@ -12,6 +12,7 @@ use Nowo\TaskBoardBundle\Section\TaskHostSections;
 use Nowo\TaskBoardBundle\Section\TaskSection;
 use Nowo\TaskBoardBundle\Section\TaskSectionPosition;
 use Nowo\TaskBoardBundle\Section\TaskTab;
+use Nowo\TaskBoardBundle\Support\ChannelIcons;
 use Nowo\TaskBoardBundle\Support\ColumnIcon;
 use Nowo\TaskBoardBundle\Sync\Field\SyncFieldType;
 use Nowo\TaskBoardBundle\Sync\File\HostAllowlist;
@@ -40,6 +41,8 @@ use function str_contains;
 use function str_starts_with;
 use function strlen;
 use function substr;
+
+use const ARRAY_FILTER_USE_BOTH;
 
 /**
  * Configuration tree for TaskBoardBundle.
@@ -1679,6 +1682,17 @@ final class Configuration implements ConfigurationInterface
                     ->addDefaultsIfNotSet()
                     ->info('Since 2.3.0 (spec 216).')
                     ->children()
+                        ->arrayNode('channel_icons')
+                            ->info('Since 3.14.0 (Beacon 2026-12-02): the icon of each write channel (web, app, api, mcp, cli) shown before the actor in the history and the comments, as "<set>:<name>" (tabler:robot) or a bare Tabler name; the translated channel is its title and hidden text. Entries you give replace the default of that channel; a channel without an entry gets a generic icon and its visible text. With icon_set: none the translated channel stays visible text.')
+                            ->useAttributeAsKey('channel')
+                            ->defaultValue(ChannelIcons::DEFAULTS)
+                            ->normalizeKeys(false)
+                            ->validate()
+                                ->ifTrue(static fn (mixed $map): bool => !is_array($map) || array_filter($map, static fn (mixed $icon, mixed $channel): bool => !is_string($channel) || preg_match(ChannelIcons::CHANNEL_PATTERN, $channel) !== 1 || !is_string($icon) || preg_match(ChannelIcons::ICON_PATTERN, $icon) !== 1, ARRAY_FILTER_USE_BOTH) !== [])
+                                ->thenInvalid('history.channel_icons maps a channel (lower-case letters, digits, _; at most 16) to an icon name of letters, digits and dashes, with an optional "set:" prefix, e.g. tabler:robot: %s')
+                            ->end()
+                            ->scalarPrototype()->end()
+                        ->end()
                         ->scalarNode('cause_labeler')->defaultNull()->info('Service id of a Nowo\\TaskBoardBundle\\History\\TaskChangeCauseTextInterface: how the history shows why a change happened (TaskChangeContext). null = the cause is not shown.')->end()
                     ->end()
                 ->end()
@@ -1702,7 +1716,7 @@ final class Configuration implements ConfigurationInterface
     }
 
     /**
-     * Adds the `task_questions` to `restructure` settings.
+     * Adds the `task_questions` to `restructure` settings (since 3.13.0 also `time_entries`).
      */
     private function addTaskQuestionsToRestructureSections(ArrayNodeDefinition $rootNode): void
     {
@@ -1733,6 +1747,13 @@ final class Configuration implements ConfigurationInterface
                         ->booleanNode('enabled')->defaultFalse()->end()
                         ->integerNode('max_subtasks')->defaultValue(200)->min(0)->max(10000)->info('The most subtasks a move or a duplicate carries; above it the action is refused with the count.')->end()
                         ->scalarNode('targets')->defaultNull()->info('Service id of a Nowo\\TaskBoardBundle\\Move\\TaskBoardTargetIdsInterface: the boards offered as a target (any other answers 404). null = the active boards of the task\'s tenant the user may edit.')->end()
+                    ->end()
+                ->end()
+                ->arrayNode('time_entries')
+                    ->addDefaultsIfNotSet()
+                    ->info('Since 3.13.0 (Beacon spec 273, TB-1): where the task page\'s Log time (and the Task API\'s ManualTaskApiTimeEntries) writes.')
+                    ->children()
+                        ->scalarNode('host_store')->defaultNull()->info('Service id of a Nowo\\TaskBoardBundle\\Service\\TaskTimeHostStoreInterface: Log time writes into the host\'s store (no task_board_task_time_entries row), the Time section lists its rows beside the bundle\'s. null = the bundle\'s own manual entries (TaskTimeLogger).')->end()
                     ->end()
                 ->end()
                 ->arrayNode('restructure')

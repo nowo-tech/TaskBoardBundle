@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\TaskBoardBundle\Service;
 
 use DateTimeImmutable;
+use Doctrine\ORM\EntityManagerInterface;
 use Nowo\TaskBoardBundle\Doctrine\TaskBoardEntityManager;
 use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Entity\TaskTimeEntry;
@@ -12,6 +13,7 @@ use Nowo\TaskBoardBundle\Enum\TaskChangeType;
 use Nowo\TaskBoardBundle\Event\TaskBoardEvents;
 use Nowo\TaskBoardBundle\Event\TaskTimeLoggedEvent;
 use Nowo\TaskBoardBundle\Event\TaskTimeRemovedEvent;
+use Nowo\TaskBoardBundle\Exception\TaskTimeLogRefusedException;
 use Nowo\TaskBoardBundle\Repository\TaskRepositoryInterface;
 use Nowo\TaskBoardBundle\Repository\TaskTimeEntryRepositoryInterface;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
@@ -23,6 +25,9 @@ use function trim;
  * time ({@see Task::getLoggedMinutes()}) beside the TimeTrack timers. Each change is recorded in the task's history.
  * Since 2.11.0 (DDD audit G3): after each saved change it dispatches {@see TaskBoardEvents::TASK_TIME_LOGGED} /
  * {@see TaskBoardEvents::TASK_TIME_REMOVED} (ids only), through {@see TaskEventDeferral}.
+ * Since 3.13.0 (Beacon spec 273, TB-1) {@see self::log()} asks {@see TaskTimePeriodLockInterface} for the entry's user and
+ * day, as the void and billable services do, and refuses a locked or submitted period ({@see TaskTimeLogRefusedException}
+ * `period_locked`); the check and the save run in one transaction of the bundle's entity manager when it is wired.
  */
 final readonly class TaskTimeLogger implements TaskTimeLoggerInterface
 {
@@ -37,24 +42,44 @@ final readonly class TaskTimeLogger implements TaskTimeLoggerInterface
         // Since 3.0.0 (audit ZAS-1 / ZAS-2): TaskBoard rows the application's manager holds are read again by id at
         // each write entry (none: a service built by hand works on the rows it is given, as in 2.x).
         private ?TaskBoardEntityManager $rows = null,
+        // Since 3.13.0 (TB-1): the period lock of the new entry's day (none: nothing is locked, as before).
+        private TaskTimePeriodLockInterface $periodLock = new NoTaskTimePeriodLock(),
+        // Since 3.13.0: the lock check and the save in one transaction (null: one after the other).
+        private ?EntityManagerInterface $entityManager = null,
     ) {
     }
 
     /**
      * Logs a manual entry. Since 2.12.0 `$billable` sets its flag; null asks {@see TaskTimeBillableDefaultProviderInterface}
-     * (unset when it has no default).
+     * (unset when it has no default). Since 3.13.0 refused in a locked or submitted period.
+     *
+     * @throws TaskTimeLogRefusedException `period_locked`
      */
     public function log(Task $task, object $user, int $minutes, DateTimeImmutable $date, ?string $note = null, ?bool $billable = null): TaskTimeEntry
     {
-        $task  = $this->own($task);
-        $note  = $note !== null && trim($note) !== '' ? trim($note) : null;
-        $entry = new TaskTimeEntry($task, $user, $minutes, $date, $note);
-        $entry->markBillable($billable ?? $this->billableDefaults->defaultFor($user, $task->getId(), $task->getBoard()->getId()));
+        $task    = $this->own($task);
+        $note    = $note !== null && trim($note) !== '' ? trim($note) : null;
+        $default = $billable ?? $this->billableDefaults->defaultFor($user, $task->getId(), $task->getBoard()->getId());
+        // @igor-ignore - The closure runs at once (inside wrapInTransaction() or directly) and is never stored.
+        $write = function () use ($task, $user, $minutes, $date, $note, $default): ?TaskTimeEntry {
+            // Inside the transaction: the lock port reads the guarding timesheets with a locking read when it can. A
+            // refusal is returned, not thrown, so the entity manager is not closed by a rollback.
+            if ($this->periodLock->isLocked($user, $task->getId(), $task->getBoard()->getId(), $date)) {
+                return null;
+            }
+            $entry = new TaskTimeEntry($task, $user, $minutes, $date, $note);
+            $entry->markBillable($default);
+            // @igor-ignore - Request data: the row the caller passed, or TaskBoard's own copy of it (own(), audit ZAS-1); not service state.
+            $task->addTimeEntry($entry);
+            $this->changeRecorder->record($task, $user, TaskChangeType::TimeLogged, null, (string) $minutes, $date->format('Y-m-d'));
+            $this->taskRepository->save($task);
 
-        // @igor-ignore - Request data: the row the caller passed, or TaskBoard's own copy of it (own(), audit ZAS-1); not service state.
-        $task->addTimeEntry($entry);
-        $this->changeRecorder->record($task, $user, TaskChangeType::TimeLogged, null, (string) $minutes, $date->format('Y-m-d'));
-        $this->taskRepository->save($task);
+            return $entry;
+        };
+        $entry = $this->entityManager instanceof EntityManagerInterface ? $this->entityManager->wrapInTransaction($write) : $write();
+        if (!$entry instanceof TaskTimeEntry) {
+            throw new TaskTimeLogRefusedException(TaskTimeLogRefusedException::PERIOD_LOCKED);
+        }
         $this->dispatchSaved(TaskTimeLoggedEvent::of($task, $entry, $user, $this->changeRecorder->currentCause()), TaskBoardEvents::TASK_TIME_LOGGED);
 
         return $entry;

@@ -191,13 +191,17 @@ use Nowo\TaskBoardBundle\Security\TaskBoardTeamMembershipResolverInterface;
 use Nowo\TaskBoardBundle\Service\OrderedRowLockInterface;
 use Nowo\TaskBoardBundle\Service\TaskBoardCreator;
 use Nowo\TaskBoardBundle\Service\TaskBoardDeleteContinuationInterface;
+use Nowo\TaskBoardBundle\Service\TaskCommands;
 use Nowo\TaskBoardBundle\Service\TaskEventDeferral;
 use Nowo\TaskBoardBundle\Service\TaskLinkAttacher;
 use Nowo\TaskBoardBundle\Service\TaskTimeBillableDefaultProviderInterface;
 use Nowo\TaskBoardBundle\Service\TaskTimeBillableService;
+use Nowo\TaskBoardBundle\Service\TaskTimeHostLogger;
+use Nowo\TaskBoardBundle\Service\TaskTimeLogger;
 use Nowo\TaskBoardBundle\Service\TaskTimePeriodLockInterface;
 use Nowo\TaskBoardBundle\Service\TaskTimeTrackTotals;
 use Nowo\TaskBoardBundle\Service\TaskTimeVoidService;
+use Nowo\TaskBoardBundle\Support\ChannelIcons;
 use Nowo\TaskBoardBundle\Support\ColumnIcon;
 use Nowo\TaskBoardBundle\Sync\Field\SyncCustomFieldWriter;
 use Nowo\TaskBoardBundle\Sync\File\OutboundUrlGuardAdapter;
@@ -493,6 +497,8 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
         $this->registerTaskTemplates($container, $loader, $config, $emName);
         $this->registerTaskQuestions($container, $loader, $config, $emName);
         $this->registerMultiBoard($container, $loader, $config, $emName);
+        // Since 3.14.0 (TB-VIA-ICON): the icon of each write channel; the entries given replace the default of that channel.
+        $container->setParameter('nowo_task_board.history.channel_icons', array_replace(ChannelIcons::DEFAULTS, $config['history']['channel_icons']));
         // Since 2.3.0 (spec 216): the host's label of a history row's cause.
         if (is_string($config['history']['cause_labeler']) && $config['history']['cause_labeler'] !== '') {
             $container->getDefinition(TaskBoardTwigExtension::class)->setArgument('$causeLabeler', $this->portReference($container, 'change_cause_labeler', $config['history']['cause_labeler']));
@@ -504,6 +510,7 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
         $this->registerBoardCreation($container, $config['board']);
         $this->registerHostHooks($container, $config);
         $this->registerApi($container, $loader, $config, $emName);
+        $this->registerTimeHostStore($container, $config);
         $this->registerClientApi($container, $config, $emName);
         $this->registerChangePublisher($container, $config);
         $this->registerPersonalData($container, $config, $emName);
@@ -939,6 +946,34 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
     }
 
     /**
+     * Since 3.13.0 (Beacon spec 273, TB-1): `time_entries.host_store`. With a store, {@see TaskTimeHostLogger} is registered
+     * over it and handed to the task page's controller and to `ManualTaskApiTimeEntries` (when the API is on): *Log time*
+     * then writes into the host's store and the Time section lists its rows. Without one nothing is registered and both
+     * keep {@see TaskTimeLogger}.
+     *
+     * @param array<string, mixed> $config
+     */
+    private function registerTimeHostStore(ContainerBuilder $container, array $config): void
+    {
+        /** @var array{host_store: ?string} $time */
+        $time  = $config['time_entries'];
+        $store = $time['host_store'];
+        if (!is_string($store) || $store === '') {
+            return;
+        }
+        $container->register(TaskTimeHostLogger::class, TaskTimeHostLogger::class)
+            ->setAutowired(true)
+            ->setArgument('$store', new Reference($store))
+            ->setArgument('$eventDispatcher', new Reference(TaskEventDeferral::class));
+        $container->getDefinition(TaskBoardManageController::class)->setArgument('$timeHostLogger', new Reference(TaskTimeHostLogger::class));
+        // Audit ZHA-L3: the application command port (TaskCommandsInterface::logTime()) writes into the store too.
+        $container->getDefinition(TaskCommands::class)->setArgument('$hostTime', new Reference(TaskTimeHostLogger::class));
+        if ($container->hasDefinition(ManualTaskApiTimeEntries::class)) {
+            $container->getDefinition(ManualTaskApiTimeEntries::class)->setArgument('$hostLogger', new Reference(TaskTimeHostLogger::class));
+        }
+    }
+
+    /**
      * Since 2.3.0 (spec 217): `move.*`. The copier, the planner and the mover are services either way (a host or a worker may
      * call them); with `enabled: false` there is no route and no panel action, so nothing changes for a host.
      *
@@ -961,6 +996,8 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
         $container->getDefinition(TaskTimeBillableService::class)->setArgument('$entityManager', $manager);
         // Since 3.9.0: the void's period-lock check and its conditional UPDATE in one transaction of the bundle's manager.
         $container->getDefinition(TaskTimeVoidService::class)->setArgument('$entityManager', $manager);
+        // Since 3.13.0 (TB-1): Log time's period-lock check and its save in one transaction of the bundle's manager.
+        $container->getDefinition(TaskTimeLogger::class)->setArgument('$entityManager', $manager);
         $container->getDefinition(TaskCopier::class)
             ->setArgument('$entityManager', $manager)
             ->setArgument('$maxSubtasks', $move['max_subtasks'])

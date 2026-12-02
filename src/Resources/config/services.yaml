@@ -22,6 +22,9 @@ services:
             - '../../Api/'
             - '../../Exception/'
             - '../../ValueObject/'
+            # Since 3.13.0 (TB-1): a value, and the host-store logger the extension registers only with time_entries.host_store.
+            - '../../Service/TaskTimeHostRow.php'
+            - '../../Service/TaskTimeHostLogger.php'
             # Since 2.29.0: read models of the id-based host ports (values, not services).
             - '../../View/BoardPage.php'
             - '../../View/BoardView.php'
@@ -469,6 +472,7 @@ services:
             $boardFitViewport: '%nowo_task_board.board.fit_viewport%'
             $boardPan: '%nowo_task_board.board.pan%'
             $boardColumnResize: '%nowo_task_board.board.column_resize%'
+            $channelIcons: '%nowo_task_board.history.channel_icons%'
             $userKeySecret: '%kernel.secret%'
             $panelToolbar: '%nowo_task_board.task_panel.toolbar%'
 

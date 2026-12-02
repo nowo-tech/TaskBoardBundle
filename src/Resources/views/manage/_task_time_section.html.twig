@@ -6,7 +6,10 @@
     (false: no time logger), timeEntryRemoveForm, taskRouteExtra; since 2.12.0 billableTimeEntryIds and
     timeEntryBillableForm (the billable switch of each entry). Since 3.9.0 (owner D-20261129-21) entries are voided, never
     removed: voidableTimeEntryIds (Void / Restore, each a dialog asking the reason); a voided entry stays listed, marked
-    "Voided" with who, when and why, and counts in no total. removableTimeEntryIds is always empty.
+    "Voided" with who, when and why, and counts in no total. removableTimeEntryIds is always empty. Since 3.13.0 (Beacon
+    spec 273, TB-1) timeItems (null without time_entries.host_store): the rows to list, each {host: bool, entry} — the
+    bundle's TaskTimeEntry, or the host store's TaskTimeHostRow (its void / billable links open the host's dialogs; none
+    while locked).
 #}
 {% set deviation = deviation|default(nowo_task_board_deviation(task)) %}
 {#- Since 2.31.0 the page gets timeLogging (the time logger is wired) and the Log time dialog loads on demand (since 3.0.0
@@ -84,7 +87,11 @@
     {% endif %}
 
     <ul class="nowo-task-rows nowo-task-time-entries" aria-labelledby="nowo-task-time-title-{{ task.id }}">
-        {% for entry in task.timeEntries %}
+        {% for item in timeItems ?? task.timeEntries|map(e => {host: false, entry: e}) %}
+            {% set entry = item.entry %}
+            {% if item.host %}
+                {{ include('@NowoTaskBoardBundle/manage/_task_time_host_row.html.twig', {row: entry}) }}
+            {% else %}
             <li class="nowo-task-rows__item nowo-task-time-entries__item{{ entry.voided ? ' nowo-task-time-entries__item--voided' : '' }}" data-time-entry-id="{{ entry.id }}"{% if entry.voided %} data-voided="1"{% endif %}>
                 <time datetime="{{ entry.loggedAt|date('Y-m-d') }}" class="nowo-task-time-entries__date">{{ entry.loggedAt|date('Y-m-d') }}</time>
                 {% if entry.voided %}
@@ -122,6 +129,7 @@
                     <a href="{{ _voidSrc }}" class="{{ nowo_ui_class('btn_sm', 'NowoTaskBoardBundle') }} {{ nowo_ui_class('btn_secondary', 'NowoTaskBoardBundle') }} nowo-task-time-entries__{{ entry.voided ? 'unvoid' : 'void' }}" data-testid="nowo-task-time-{{ entry.voided ? 'unvoid' : 'void' }}" {{ nowo_ui_html_attrs(nowo_ui_remote_form_opener(taskDialogId|default('nowo-task-board-task-dialog-' ~ task.id), _voidLabel, false, _voidSrc)|merge({'aria-haspopup': 'dialog'})) }}>{{ _voidLabel }}</a>
                 {% endif %}
             </li>
+            {% endif %}
         {% else %}
             <li class="nowo-task-rows__item nowo-task-detail__empty">{{ 'task_board.time.no_entries'|trans({}, 'NowoTaskBoardBundle') }}</li>
         {% endfor %}

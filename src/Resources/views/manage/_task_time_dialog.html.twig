@@ -5,6 +5,8 @@
         {% set _body %}
             {# Since 1.26 (dialog rule v2): the actions in the footer, outside the scrolling form. #}
             {{ form_start(timeEntryForm, {method: 'POST', attr: {id: 'nowo-task-time-form-' ~ task.id, class: 'nowo-task-dialog__body'}}) }}
+                {# Since 3.13.0 (TB-1): a refusal of Log time (task_board.time.error.<code>) as the form's own error. #}
+                {{ form_errors(timeEntryForm) }}
                 <div class="nowo-task-dialog__grid">
                     <div class="nowo-task-field">{{ form_row(timeEntryForm.minutes, dialog_fragment|default(false) ? {attr: timeEntryForm.minutes.vars.attr|merge({autofocus: 'autofocus'})} : {}) }}</div>
                     <div class="nowo-task-field">{{ form_row(timeEntryForm.loggedAt) }}</div>

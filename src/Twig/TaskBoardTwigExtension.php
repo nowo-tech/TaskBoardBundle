@@ -21,12 +21,14 @@ use Nowo\TaskBoardBundle\Member\MemberBadge;
 use Nowo\TaskBoardBundle\Member\MemberBadges;
 use Nowo\TaskBoardBundle\Port\Internal\TaskChangeCauseLabelerInterface;
 use Nowo\TaskBoardBundle\Port\Internal\TaskCommentCauseLabelerInterface;
+use Nowo\TaskBoardBundle\Provenance\WriteChannel;
 use Nowo\TaskBoardBundle\Question\Entity\TaskQuestion;
 use Nowo\TaskBoardBundle\Question\TaskQuestionView;
 use Nowo\TaskBoardBundle\Recurrence\Entity\TaskRecurrence;
 use Nowo\TaskBoardBundle\Recurrence\TaskRecurrenceView;
 use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
 use Nowo\TaskBoardBundle\Support\BoardColumnWidth;
+use Nowo\TaskBoardBundle\Support\ChannelIcons;
 use Nowo\TaskBoardBundle\Support\ColumnIcon;
 use Nowo\TaskBoardBundle\Support\IconNames;
 use Nowo\TaskBoardBundle\Support\SubtaskProgress;
@@ -75,6 +77,7 @@ use function parse_url;
 use function preg_match;
 use function spl_object_id;
 use function sprintf;
+use function str_contains;
 use function str_replace;
 use function strtolower;
 use function strtr;
@@ -101,6 +104,7 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
 
     /**
      * @param array<string, array{path?: string, name?: string}> $routes Configured `routes` tree (logical key => path/name)
+     * @param array<string, mixed> $channelIcons `history.channel_icons`: channel value => icon id
      */
     public function __construct(
         private readonly array $routes = [],
@@ -161,6 +165,8 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
         private readonly bool $boardColumnResize = false,
         // Since 3.14.0: `%kernel.secret%`, the key of the opaque person key the browser stores a column width under.
         private readonly string $userKeySecret = '',
+        // Since 3.14.0 (TB-VIA-ICON): `history.channel_icons`, channel value => icon id.
+        private readonly array $channelIcons = ChannelIcons::DEFAULTS,
     ) {
     }
 
@@ -472,6 +478,7 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
             new TwigFunction('nowo_task_board_can_manage_board', $this->canManageBoard(...)),
             // Since 3.14.0 (TB-WIDTH).
             new TwigFunction('nowo_task_board_column_width', $this->columnWidth(...)),
+            new TwigFunction('nowo_task_board_channel_icon', $this->channelIcon(...)),
             new TwigFunction('nowo_task_board_manage_actions', $this->manageActions(...)),
             new TwigFunction('nowo_task_board_recurrence', $this->recurrence(...)),
             new TwigFunction('nowo_task_board_repeats', $this->repeats(...)),
@@ -781,6 +788,23 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
         }
 
         return ['css' => BoardColumnWidth::css($board->getColumnWidth()), 'user' => $userPx, 'host' => $this->columnWidthPreference instanceof TaskBoardColumnWidthPreferenceInterface, 'userKey' => $userKey];
+    }
+
+    /**
+     * Since 3.14.0 (TB-VIA-ICON): the icon of a write channel (`history.channel_icons`): `id` is "<set>:<name>" (a bare name
+     * is a Tabler one) and `known` false when the map has no icon for the channel, so the generic one is used and the
+     * translated text stays visible.
+     *
+     * @return array{id: string, known: bool}
+     */
+    public function channelIcon(WriteChannel $channel): array
+    {
+        $icon = $this->channelIcons[$channel->value] ?? null;
+        if (!is_string($icon) || preg_match(ChannelIcons::ICON_PATTERN, $icon) !== 1) {
+            return ['id' => ChannelIcons::GENERIC, 'known' => false];
+        }
+
+        return ['id' => str_contains($icon, ':') ? $icon : 'tabler:' . $icon, 'known' => true];
     }
 
     /**

@@ -43,6 +43,18 @@
     overflow-y: auto;
 }
 
+/* Since 3.14.0 (TB-VIA-ICON): the write channel of a history row or comment is an icon; the text is its name. */
+.nowo-task-activity__channel {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    vertical-align: middle;
+}
+
+.nowo-task-activity__channel--generic .nowo-task-activity__channel-text {
+    white-space: nowrap;
+}
+
 /* Since 3.14.0 (TB-PAN): board.pan. Drag the background to pan; a visible scrollbar; no animation. */
 .nowo-task-board.is-pannable {
     cursor: grab;

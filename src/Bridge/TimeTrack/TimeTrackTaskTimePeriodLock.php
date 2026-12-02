@@ -12,6 +12,10 @@ use Nowo\TimeTrackBundle\Repository\TimesheetRepositoryInterface;
 use Nowo\TimeTrackBundle\Timesheet\PeriodLockGuard;
 use Nowo\TimeTrackBundle\Timesheet\TimesheetScopePolicyInterface;
 use Nowo\TimeTrackBundle\Timesheet\TimesheetScopeProviderInterface;
+use ReflectionMethod;
+use Throwable;
+
+use function method_exists;
 
 /**
  * Since 2.12.0 (TimeTrackBundle >= 1.13): a manual entry follows TimeTrack's period lock — locked when a timesheet of its
@@ -20,8 +24,13 @@ use Nowo\TimeTrackBundle\Timesheet\TimesheetScopeProviderInterface;
  * zone (audit MV-B-L1). The timesheets are read with a locking read when the store has one
  * ({@see LockingGuardTimesheetRepositoryInterface}, as for a move): call it inside the write's transaction (audit
  * MV-B-L2). The scope is the task's TimeTrack scope; without one every scope of the user counts (fail-safe, as TimeTrack
- * does for an unassigned entry). A user without an id is treated as locked. Timesheets off, or TimeTrackBundle installed
- * but not enabled: nothing is locked.
+ * does for an unassigned entry). Timesheets off, or TimeTrackBundle installed but not enabled: nothing is locked.
+ *
+ * A user without an id (an ownerless entry): since 3.13.0 (Beacon spec 273, TT-6; audit ZHA-L1) TaskBoard does not
+ * decide it itself: it asks TimeTrack's own rule, `PeriodLockGuard::isOwnerlessBlocked(?string $scopeKey,
+ * DateTimeInterface $startedAt)` (TimeTrack >= 2.8: blocked where the scope keeps timesheets, or where a submitted or
+ * locked timesheet of the scope covers the instant), with the task's scope and the entry's day. A TimeTrack without that
+ * method (or with another signature), or any failure while asking, stays locked (fail closed, as before 3.13.0).
  */
 final readonly class TimeTrackTaskTimePeriodLock implements TaskTimePeriodLockInterface
 {
@@ -40,7 +49,11 @@ final readonly class TimeTrackTaskTimePeriodLock implements TaskTimePeriodLockIn
         }
         $userId = ActorId::of($user);
         if ($userId === null) {
-            return true;
+            try {
+                return self::ownerlessBlocked($this->guard, TimeTrackScopeKeys::forTask($this->scopes, $user, $taskId, $boardId), $loggedAt);
+            } catch (Throwable) {
+                return true;
+            }
         }
         $scopeKey = TimeTrackScopeKeys::forTask($this->scopes, $user, $taskId, $boardId);
         $day      = $loggedAt->format('Y-m-d');
@@ -54,5 +67,24 @@ final readonly class TimeTrackTaskTimePeriodLock implements TaskTimePeriodLockIn
         }
 
         return false;
+    }
+
+    /**
+     * Since 3.13.0 (audit ZHA-L1): TimeTrack's ownerless rule when the guard has it with TimeTrack 2.8's signature
+     * (`isOwnerlessBlocked(?string $scopeKey, DateTimeInterface $startedAt)`, both required); else blocked (fail closed).
+     *
+     * @internal public for the tests (the guard is final; a TimeTrack 2.8 guard is not installable before its release)
+     */
+    public static function ownerlessBlocked(object $guard, ?string $scopeKey, DateTimeImmutable $startedAt): bool
+    {
+        if (!method_exists($guard, 'isOwnerlessBlocked')) {
+            return true;
+        }
+        $method = new ReflectionMethod($guard, 'isOwnerlessBlocked');
+        if ($method->getNumberOfParameters() !== 2 || $method->getNumberOfRequiredParameters() !== 2) {
+            return true;
+        }
+
+        return $guard->isOwnerlessBlocked($scopeKey, $startedAt) !== false;
     }
 }
