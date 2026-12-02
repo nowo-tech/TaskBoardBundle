@@ -1388,7 +1388,14 @@ default 30; `trash.retention_resolver` per tenant) are purged by `nowo:task-boar
   the top level; a restore brings back only the tasks still on the batch's board. A re-import does not match a task in
   the trash on the same board: it creates the row again (a subtask of the file hangs on the new live parent). A task in
   the trash on *another* board of the tenant still counts as imported there (the row is skipped, as for a live one)
-  until it is purged.
+  until it is purged. Restoring the old batch after such a re-import leaves two tasks with the same external id: the next
+  re-import updates only one of them (the first it finds); delete or merge the other by hand.
+- A restore while a whole board is being purged brings the board back with what the purge had not erased yet: the
+  slices already erased stay erased.
+- A move (task move or board restructure) locks the source and target boards first: a board that went to the trash
+  meanwhile, or a task or subtask of the tree that did, refuses the move as *changed since* (`stale`); the user retries.
+  Moving tasks to the trash flags only the rows on the batch's board, and a restore that finds none of the batch's tasks
+  left is refused as *no longer in the trash* (no `RESTORED`).
 
 ### Trash: Standard Symfony host
 

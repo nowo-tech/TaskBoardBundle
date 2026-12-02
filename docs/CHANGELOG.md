@@ -211,6 +211,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **ZHF-I**: USAGE / UPGRADING say that `RESTORE_CHECK` runs before the locks, and that a whole-board purge drops the
   board's other batches without their own `PURGED`.
 
+### Pre-tag audit ZHJ (verdict SHIP, Lows folded)
+
+- **ZHJ-L1**: a task or subtask moved to the trash between a move's plan and the move makes the move stale (its trash
+  state and the task's board are in the move snapshot; the restructure refuses a root in the trash).
+- **ZHJ-L2**: moving tasks to the trash reads the tree under the board's lock and flags only rows on that board.
+- **ZHJ-L3**: a move (task move or board restructure) locks the source and target board rows first, by id; a board in
+  the trash refuses the move as stale.
+- **ZHJ-I2**: restoring a task batch none of whose tasks is left on its board is refused (`not_found`, no `RESTORED`).
+- **ZHJ-I3 / ZHJ-I5**: USAGE notes on a restore during a board purge and on a re-import followed by a restore.
+
 ### Schema
 
 - **Only with `trash.enabled`:** `task_board_boards` and `task_board_tasks` gain `trashed_at` and `trash_batch_id`

@@ -1375,6 +1375,7 @@ removed (their rows are gone).
 | `Event/TaskBoardTrashPurgedEvent.php` | PURGED event per slice, task and document ids (3.15.0) | FR-TRASH-001 |
 | `Event/TaskBoardTrashRestoreCheckEvent.php` | RESTORE_CHECK: a host refuses a restore (3.15.0) | FR-TRASH-001 |
 | `Exception/TaskBoardTrashException.php` | Trash / restore refusals (3.15.0) | FR-TRASH-001 |
+| `Move/MoveBoardLock.php` | Board-first write locks of a move's source and target boards, live only (3.15.0, audit ZHJ-L3) | FR-TRASH-001 |
 | `Resources/config/doctrine-xml/trash/TaskBoardTrashEntry.orm.xml` | XML mapping of the trash batches (3.15.0) | FR-TRASH-001 |
 | `Resources/views/manage/_board_trash_row.html.twig` | A batch row of the trash page (3.15.0) | FR-TRASH-001 |
 | `Resources/views/manage/_trash_link.html.twig` | Link from the board index to the trash page (3.15.0) | FR-TRASH-001 |

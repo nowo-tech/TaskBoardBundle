@@ -46,6 +46,7 @@ use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 use Throwable;
 
 use function array_chunk;
+use function array_diff;
 use function array_fill_keys;
 use function array_filter;
 use function array_keys;
@@ -176,17 +177,25 @@ final readonly class TaskBoardTrash implements TaskBoardTrashInterface
                 throw TaskBoardTrashException::alreadyTrashed();
             }
         }
-        $ids = $this->withLiveSubtasks(array_map(static fn (Task $task): string => $task->getId(), $tasks));
-        $this->refuseLinkedTasks($ids);
+        $rootIds = array_map(static fn (Task $task): string => $task->getId(), $tasks);
+        $checked = $this->withLiveSubtasks($rootIds, $board);
+        $this->refuseLinkedTasks($checked);
         $now     = $this->now();
         $batchId = $this->newBatchId();
         $root    = $tasks[0];
+        $ids     = [];
 
-        $entry = $this->unit(function () use ($board, $actor, $channel, $now, $batchId, $ids, $root): TaskBoardTrashEntry {
+        $entry = $this->unit(function () use ($board, $actor, $channel, $now, $batchId, $rootIds, $checked, $root, &$ids): TaskBoardTrashEntry {
             $this->lockBoard($board, true);
+            // Since 3.15.0 (audit ZHJ-L2): the tree as it is under the board's lock (a move locks the board too), on this
+            // board only; a subtask that joined it meanwhile is checked for provider links as well.
+            $ids = $this->withLiveSubtasks($rootIds, $board);
+            if (array_diff($ids, $checked) !== []) {
+                $this->refuseLinkedTasks($ids);
+            }
             $count = 0;
             foreach (array_chunk($ids, self::CHUNK) as $chunk) {
-                $count += $this->flagTasks($this->entityManager->createQueryBuilder()->update(Task::class, 't')->where('t.id IN (:ids)')->setParameter('ids', $chunk), $now, $batchId);
+                $count += $this->flagTasks($this->entityManager->createQueryBuilder()->update(Task::class, 't')->where('t.id IN (:ids)')->andWhere('t.board = :board')->setParameter('ids', $chunk)->setParameter('board', $board->getId()), $now, $batchId);
             }
             // Another request trashed (or erased) them meanwhile.
             if ($count === 0) {
@@ -215,7 +224,7 @@ final readonly class TaskBoardTrash implements TaskBoardTrashInterface
             throw TaskBoardTrashException::refused((string) $check->getRefusal());
         }
 
-        $this->unit(function () use ($entry, $board, $batchId): void {
+        $restored = $this->unit(function () use ($entry, $board, $batchId): int {
             // Audit ZHF-L-1: the tasks of a batch come back only to a live board (it may have gone to the trash meanwhile).
             $this->lockBoard($board, $entry->getKind() !== TaskBoardTrashEntry::KIND_BOARD, TaskBoardTrashException::boardTrashed(...));
             // The claim: a second restore (or a purge) of the same batch finds nothing to delete.
@@ -244,7 +253,7 @@ final readonly class TaskBoardTrash implements TaskBoardTrashInterface
             $this->landColumnless($board, $batchId);
             $this->liftOrphans($board, $batchId);
             // Audit ZHF-M-1: bounded by the entry's board — a task of the batch on another board stays where it is.
-            $this->entityManager->createQueryBuilder()
+            return (int) $this->entityManager->createQueryBuilder()
                 ->update(Task::class, 't')
                 ->set('t.trashedAt', ':none')
                 ->set('t.trashBatchId', ':none')
@@ -257,6 +266,14 @@ final readonly class TaskBoardTrash implements TaskBoardTrashInterface
                 ->execute();
         });
         $this->syncLoaded(null, null, $batchId, null, null);
+        if ($restored === 0 && $entry->getKind() !== TaskBoardTrashEntry::KIND_BOARD) {
+            // Audit ZHJ-I2: the batch's tasks are gone (purged after the last slice, or no longer on its board): the empty
+            // row is removed, and nothing is announced as restored.
+            $this->entityManager->detach($entry);
+            $this->logger->info('TaskBoard trash restore found nothing', ['bundle' => 'nowo_task_board', 'board_id' => $board->getId(), 'batch_id' => $batchId]);
+
+            throw TaskBoardTrashException::notFound();
+        }
         if ($entry->getKind() === TaskBoardTrashEntry::KIND_BOARD) {
             $this->sync($board, null, null);
         }
@@ -601,13 +618,14 @@ final readonly class TaskBoardTrash implements TaskBoardTrashInterface
     }
 
     /**
-     * The tasks with every live subtask, level by level (a task met again is not taken twice, so a loop in the data ends).
+     * The tasks with every live subtask on `$board` (since 3.15.0, audit ZHJ-L2), level by level (a task met again is not
+     * taken twice, so a loop in the data ends).
      *
      * @param list<string> $ids
      *
      * @return list<string>
      */
-    private function withLiveSubtasks(array $ids): array
+    private function withLiveSubtasks(array $ids, TaskBoard $board): array
     {
         $seen  = array_fill_keys($ids, true);
         $level = $ids;
@@ -620,7 +638,9 @@ final readonly class TaskBoardTrash implements TaskBoardTrashInterface
                     ->from(Task::class, 't')
                     ->where('IDENTITY(t.parent) IN (:parents)')
                     ->andWhere('t.trashedAt IS NULL')
+                    ->andWhere('t.board = :board')
                     ->setParameter('parents', $chunk)
+                    ->setParameter('board', $board->getId())
                     ->getQuery()
                     ->getArrayResult();
                 foreach ($rows as $row) {

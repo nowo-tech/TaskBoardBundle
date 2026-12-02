@@ -89,6 +89,11 @@ final readonly class TaskMover implements TaskMoverInterface
         try {
             // Audit IC-L2r: every task row of the tree, level by level, before the re-read. A concurrent write that refers to
             // any of them (a dependency, a member, a subtask) then waits for this commit instead of slipping in after the check.
+            // Since 3.15.0 (audit ZHJ-L3): the source and target board rows first (by id, as the trash takes them): a board
+            // moved to the trash meanwhile refuses the move.
+            if (!MoveBoardLock::lockLive($this->entityManager, [$plan->sourceBoard->getId(), $target->getId()])) {
+                throw new TaskCopyRefusedException('stale');
+            }
             $this->lockTree($task);
             if ($this->planner->snapshot($task) !== $plan->snapshot) {
                 throw new TaskCopyRefusedException('stale');
