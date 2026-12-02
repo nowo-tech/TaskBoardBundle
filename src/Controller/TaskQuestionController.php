@@ -23,6 +23,7 @@ use Nowo\TaskBoardBundle\Question\TaskQuestionView;
 use Nowo\TaskBoardBundle\Repository\TaskRepositoryInterface;
 use Nowo\TaskBoardBundle\Security\TaskBoardAccessCheckerInterface;
 use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
+use Nowo\TaskBoardBundle\Support\TaskDrawerStay;
 use Nowo\TaskBoardBundle\Tenancy\TaskBoardTenantContext;
 use Nowo\TaskBoardBundle\Ui\TaskBoardPages;
 use Nowo\UiKitBundle\Dialog\RemoteDialogResponder;
@@ -87,6 +88,8 @@ final class TaskQuestionController extends AbstractController
         private readonly LoggerInterface $logger = new NullLogger(),
         // Since 2.31.0 (owner rule 2026-11-23): the on-demand answer, withdraw and publish dialogs.
         private readonly ?RemoteDialogResponder $remoteDialog = null,
+        // Since 3.16.0 (TB-DRAWER-STAY): `web_ui.drawer_stay`.
+        private readonly bool $drawerStay = false,
     ) {
     }
 
@@ -288,19 +291,21 @@ final class TaskQuestionController extends AbstractController
     private function back(Request $request, Task $task): Response
     {
         $target = $this->targetPath($request);
+        // Since 3.16.0 (TB-DRAWER-STAY): sent from the task panel, the page behind is told the task and its section.
+        $page = $target !== null && TaskDrawerStay::routeExtra($request, $this->drawerStay) !== [] ? TaskDrawerStay::target($target, $task->getId(), TaskDrawerStay::SECTION_QUESTIONS) : $target;
         if ($this->remoteDialog()->isDialog($request)) {
             // Since 2.31.0: from the on-demand dialog, 204 + X-Nowo-Redirect to the same page (the flash survives). No
             // #fragment: the dialog navigates there, and a URL that differs from the page only by its fragment would
             // scroll instead of loading the answered question.
-            return $this->remoteDialog()->redirect($target ?? $this->generateUrl($this->routes['task']['name'] ?? 'nowo_task_board_task', ['taskId' => $task->getId()]), request: $request);
+            return $this->remoteDialog()->redirect($page ?? $this->generateUrl($this->routes['task']['name'] ?? 'nowo_task_board_task', ['taskId' => $task->getId()]), request: $request);
         }
         if ($request->isXmlHttpRequest() || $request->headers->has('Turbo-Frame')) {
             // A drawer's fetch follows the redirect and gets the panel again.
-            return $this->redirectToRoute($this->routes['task_panel']['name'] ?? 'nowo_task_board_task_panel', ['taskId' => $task->getId()] + ($target !== null ? ['_target_path' => $target] : []));
+            return $this->redirectToRoute($this->routes['task_panel']['name'] ?? 'nowo_task_board_task_panel', ['taskId' => $task->getId()] + ($target !== null ? ['_target_path' => $target] : []) + TaskDrawerStay::routeExtra($request, $this->drawerStay));
         }
 
-        return $target !== null
-            ? $this->redirect($target . '#nowo-task-questions')
+        return $page !== null
+            ? $this->redirect($page . '#nowo-task-questions')
             : $this->redirectToRoute($this->routes['task']['name'] ?? 'nowo_task_board_task', ['taskId' => $task->getId(), '_fragment' => 'nowo-task-questions']);
     }
 
@@ -335,7 +340,7 @@ final class TaskQuestionController extends AbstractController
         $target   = $this->targetPath($request);
         $version  = $request->query->get('version');
         $version  = is_string($version) && preg_match('/^\d{1,9}$/D', $version) === 1 ? (int) $version : null;
-        $form     = $submitted ?? $this->view->dialogForm($action, $question, $target === null ? [] : ['_target_path' => $target], $version) ?? throw $this->createAccessDeniedException('Question access denied.');
+        $form     = $submitted ?? $this->view->dialogForm($action, $question, ($target === null ? [] : ['_target_path' => $target]) + TaskDrawerStay::routeExtra($request, $this->drawerStay), $version) ?? throw $this->createAccessDeniedException('Question access denied.');
         $user     = $this->requireUser();
         $vars     = ['task' => $task, 'question' => $question, 'question_action' => $action, 'form' => $form->createView(), 'publishLabel' => $action === TaskQuestionView::ACTION_PUBLISH ? $this->manager->publishLabel($user, $question) : null];
         $template = '@NowoTaskBoardBundle/manage/_task_question_dialog.html.twig';

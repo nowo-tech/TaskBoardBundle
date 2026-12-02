@@ -11,7 +11,7 @@
 {% block nowo_ui_scripts %}
     {{ parent() }}
     <script src="{{ asset('js/nowo-ui-tree.js', 'nowo_ui_kit') }}" defer></script>
-    {% if nowo_task_board_numbers_enabled() %}<script src="{{ asset('js/nowo-ui-clipboard.js', 'nowo_ui_kit') }}" defer></script>{% endif %}<script src="{{ asset('js/task-board.js', 'nowo_task_board') }}" defer></script>
+    {% if nowo_task_board_numbers_enabled() %}<script src="{{ asset('js/nowo-ui-clipboard.js', 'nowo_ui_kit') }}" defer></script>{% endif %}<script src="{{ asset('js/task-board.js', 'nowo_task_board') }}" defer{% if nowo_task_board_ui.drawer_stay|default(false) %} data-nowo-task-drawer-stay{% endif %}></script>
 {% endblock %}
 
 {% block nowo_ui_document_title %}{{ board.name }} — {{ 'task_board.gantt.title'|trans({}, 'NowoTaskBoardBundle') }}{% endblock %}
@@ -49,9 +49,13 @@
     {% set _slots = timeline.slots|default([]) %}
     {% set _weekdays = 'task_board.gantt.weekday_initials'|trans({}, 'NowoTaskBoardBundle')|split(',') %}
     {% set _months = 'task_board.gantt.month_names'|trans({}, 'NowoTaskBoardBundle')|split(',') %}
+    {#- Since 3.16.0 (TB-GANTT-FOLD, web_ui.tree_fold): parents fold their subtasks (client side, per person and board). -#}
+    {% set _fold = nowo_task_board_ui.tree_fold|default(false) %}
+    {% set _items = timeline.items|default([]) %}
     <div
         class="nowo-task-gantt nowo-task-gantt--{{ _scale }}"
-        data-controller="nowo-task-board-gantt"
+        data-controller="nowo-task-board-gantt{{ _fold ? ' nowo-task-board-tree-fold' : '' }}"
+        {% if _fold %}{{ include('@NowoTaskBoardBundle/manage/_tree_fold_attrs.html.twig', {board: board}) }}{% endif %}
         data-nowo-task-board-gantt-links-value="{{ timeline.links|map(l => {from: l.fromId, to: l.toId})|json_encode|e('html_attr') }}"
         data-nowo-task-board-gantt-day-count-value="{{ _slots|length }}"
         data-nowo-task-board-gantt-board-value="{{ board.id }}"
@@ -81,6 +85,7 @@
                 <li><span class="nowo-task-gantt__legend-spent" aria-hidden="true"></span>{{ 'task_board.gantt.legend_spent'|trans({}, 'NowoTaskBoardBundle') }}</li>
                 <li><span class="nowo-task-gantt__legend-overrun" aria-hidden="true"></span>{{ 'task_board.gantt.legend_overrun'|trans({}, 'NowoTaskBoardBundle') }}</li>
             </ul>
+            {% if _fold %}{{ include('@NowoTaskBoardBundle/manage/_tree_fold_toolbar.html.twig', {depth: _items|reduce((carry, i) => max(carry, i.depth), 0)}) }}{% endif %}
         </div>
         {% if timeline.clamped|default(false) %}
             <p class="nowo-task-gantt__notice" role="note">{{ ('task_board.gantt.clamped_' ~ _scale)|trans({'%count%': _slots|length}, 'NowoTaskBoardBundle') }}</p>
@@ -128,7 +133,8 @@
                     {% endfor %}
                 </div>
 
-                {% for item in timeline.items %}
+                {% for item in _items %}
+                    {% set _next = _items[loop.index0 + 1] ?? null %}
                     {% set _when = item.startDate ~ (item.startTime ? ' ' ~ item.startTime : '') ~ ' → ' ~ item.endDate ~ (item.endTime ? ' ' ~ item.endTime : '') %}
                     {% set _time = item.estimatedMinutes is not null and item.estimatedMinutes > 0
                         ? 'task_board.gantt.bar_time'|trans({'%estimate%': item.estimatedMinutes|nowo_task_board_duration, '%spent%': item.loggedMinutes|nowo_task_board_duration, '%percent%': item.spentPercent}, 'NowoTaskBoardBundle')
@@ -138,13 +144,15 @@
                         data-depth="{{ item.depth }}"
                         data-nowo-task-vars="{{ {'--nowo-task-depth': item.depth}|json_encode }}"
                         data-task-id="{{ item.id }}"
+                        {% if _fold %}id="nowo-task-gantt-label-{{ item.id }}" data-nowo-task-board-tree-fold-target="row" data-tree-parent="{{ item.parentId ?? '' }}"{% endif %}
                     >
+                        {% if _fold %}{{ include('@NowoTaskBoardBundle/manage/_tree_toggle.html.twig', {taskId: item.id, title: item.title, parent: _next is not null and _next.depth > item.depth}) }}{% endif %}
                         <a href="{{ path(nowo_task_board_route('task'), {taskId: item.id}) }}" class="nowo-task-gantt__title" title="{{ item.title }}">{{ item.title }}</a>
                         {% if item.columnName %}
                             <span class="nowo-task-gantt__status" title="{{ item.columnName }}">{{ item.columnName }}</span>
                         {% endif %}
                     </div>
-                    <div class="nowo-task-gantt__track-row" data-nowo-task-board-gantt-target="row" data-task-id="{{ item.id }}">
+                    <div class="nowo-task-gantt__track-row" data-nowo-task-board-gantt-target="row" data-task-id="{{ item.id }}"{% if _fold %} id="nowo-task-gantt-track-{{ item.id }}" data-nowo-task-board-tree-fold-target="row" data-tree-parent="{{ item.parentId ?? '' }}"{% endif %}>
                         {% for slot in _slots %}
                             <div class="nowo-task-gantt__cell{% if slot.today %} is-today{% endif %}{% if slot.weekend %} is-weekend{% endif %}{% if slot.periodStart %} is-week-start{% endif %}"></div>
                         {% endfor %}

@@ -19,7 +19,7 @@
 {% if subtaskDeviation|default(null) %}
     {% set _rows = _rows|merge([{label: 'task_board.time.subtasks_sum'|trans({}, 'NowoTaskBoardBundle'), value: subtaskDeviation, own: false}]) %}
 {% endif %}
-<section class="nowo-task-section nowo-task-detail nowo-task-detail__timesheet">
+<section class="nowo-task-section nowo-task-detail nowo-task-detail__timesheet" data-nowo-task-section="time">
     <header class="nowo-task-section__header nowo-task-detail__section-header">
         <h2 class="nowo-task-section__title" id="nowo-task-time-title-{{ task.id }}">
             {{ include('@NowoTaskBoardBundle/manage/_icon.html.twig', {name: 'hourglass'}) }}{{ 'task_board.time.section'|trans({}, 'NowoTaskBoardBundle') }}

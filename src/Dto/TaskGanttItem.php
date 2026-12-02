@@ -40,6 +40,9 @@ final readonly class TaskGanttItem
         public ?string $endTime = null,
         // Since 2.1.0 (spec 214, FR-009): shown in the bar's tooltip.
         public ?int $number = null,
+        // Since 3.16.0 (TB-GANTT-FOLD): the parent's id when the parent is a row of the same timeline (null for a root,
+        // and for a subtask drawn at root level because its parent is not part of the timeline).
+        public ?string $parentId = null,
     ) {
     }
 }

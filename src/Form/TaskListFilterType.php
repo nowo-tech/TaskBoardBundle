@@ -98,7 +98,44 @@ final class TaskListFilterType extends AbstractType
                     'data-' . self::STIMULUS . '-target' => 'column',
                     'data-action'                        => 'change->' . self::STIMULUS . '#filter',
                 ],
-            ])
+            ]);
+        // Since 3.16.0 (TB-SYNC-CREATOR, sync.creator.on_list): who created the task — a host user (`user:<id>`) or a
+        // provider person (`person:<id>`); and the optional Created by column (a display option, not a filter).
+        /** @var array<string, string>|null $creators */
+        $creators = $options['creators'];
+        if ($creators !== null) {
+            $builder
+                ->add('createdBy', ChoiceType::class, [
+                    'mapped'                    => false,
+                    'required'                  => false,
+                    'label'                     => 'task_board.list.filter_created_by',
+                    'label_attr'                => ['class' => 'nowo-task-sr-only'],
+                    'placeholder'               => 'task_board.list.filter_any_creator',
+                    'choices'                   => array_keys($creators),
+                    'choice_label'              => static fn (string $token): string => $creators[$token],
+                    'choice_value'              => static fn (?string $token): string => (string) $token,
+                    'choice_translation_domain' => false,
+                    'attr'                      => [
+                        'class'                              => 'form-select',
+                        'data-' . self::STIMULUS . '-target' => 'createdBy',
+                        'data-action'                        => 'change->' . self::STIMULUS . '#filter',
+                    ],
+                ])
+                ->add('creatorColumn', CheckboxType::class, [
+                    'mapped'     => false,
+                    'required'   => false,
+                    'label'      => 'task_board.list.show_creator_column',
+                    'label_attr' => ['class' => 'nowo-task-check__label'],
+                    'row_attr'   => ['class' => 'nowo-task-check'],
+                    'attr'       => [
+                        'data-' . self::STIMULUS . '-target' => 'creatorColumn',
+                        'data-action'                        => 'change->' . self::STIMULUS . '#toggleCreatorColumn',
+                        'data-nowo-task-filter-ignore'       => '',
+                    ],
+                ]);
+        }
+
+        $builder
             // Since 1.15: the order of the rows inside each group (a display option, not a filter).
             ->add('sort', ChoiceType::class, [
                 'mapped'      => false,
@@ -159,6 +196,8 @@ final class TaskListFilterType extends AbstractType
             'task_numbers' => false,
             // Since 2.23.0 (Beacon spec 242): the "Waiting for answer" filter.
             'questions' => false,
+            // Since 3.16.0 (TB-SYNC-CREATOR): token => label of the Created by filter; null = no filter and no column.
+            'creators' => null,
             // Since 1.13.1 no inline handler (strict CSP): the list filter controller stops the submit.
             'attr' => ['data-action' => 'submit->' . self::STIMULUS . '#prevent'],
         ]);
@@ -166,6 +205,7 @@ final class TaskListFilterType extends AbstractType
         $resolver->setAllowedTypes('column_names', 'string[]');
         $resolver->setAllowedTypes('task_numbers', 'bool');
         $resolver->setAllowedTypes('questions', 'bool');
+        $resolver->setAllowedTypes('creators', ['null', 'string[]']);
     }
 
     #[Override]

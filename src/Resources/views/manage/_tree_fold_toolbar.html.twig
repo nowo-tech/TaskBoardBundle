@@ -1,0 +1,15 @@
+{#
+    Since 3.16.0 (TB-GANTT-FOLD, web_ui.tree_fold): Fold all, Unfold all and Fold to level N of the Gantt and the List
+    (levels: 1 = the top-level tasks only … depth + 1). Variables: depth (the deepest subtask level of the rows, 0 = no
+    subtask among them: nothing is rendered). The buttons act on the rows of the tree fold controller around them.
+#}
+{% if depth|default(0) > 0 %}
+    <div class="nowo-task-tree__toolbar" role="group" aria-label="{{ 'task_board.tree.toolbar'|trans({}, 'NowoTaskBoardBundle') }}" data-testid="nowo-task-tree-toolbar">
+        <button type="button" class="{{ nowo_ui_class('btn_sm', 'NowoTaskBoardBundle') }} {{ nowo_ui_class('btn_secondary', 'NowoTaskBoardBundle') }}" data-action="nowo-task-board-tree-fold#foldAll" data-testid="nowo-task-tree-fold-all">{{ 'task_board.tree.fold_all'|trans({}, 'NowoTaskBoardBundle') }}</button>
+        <button type="button" class="{{ nowo_ui_class('btn_sm', 'NowoTaskBoardBundle') }} {{ nowo_ui_class('btn_secondary', 'NowoTaskBoardBundle') }}" data-action="nowo-task-board-tree-fold#unfoldAll" data-testid="nowo-task-tree-unfold-all">{{ 'task_board.tree.unfold_all'|trans({}, 'NowoTaskBoardBundle') }}</button>
+        <span class="nowo-task-tree__levels-label">{{ 'task_board.tree.levels'|trans({}, 'NowoTaskBoardBundle') }}</span>
+        {% for level in 1..min(depth, 8) %}
+            <button type="button" class="{{ nowo_ui_class('btn_sm', 'NowoTaskBoardBundle') }} {{ nowo_ui_class('btn_secondary', 'NowoTaskBoardBundle') }} nowo-task-tree__level" data-action="nowo-task-board-tree-fold#foldToLevel" data-level="{{ level }}" aria-label="{{ 'task_board.tree.fold_to_level'|trans({'%level%': level}, 'NowoTaskBoardBundle') }}" data-testid="nowo-task-tree-level">{{ level }}</button>
+        {% endfor %}
+    </div>
+{% endif %}

@@ -403,6 +403,12 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
         $container->setParameter('nowo_task_board.web_ui.layout_template', $config['web_ui']['layout_template']);
         // Since 2.22.0: null follows UiKit's theme.context_menus.
         $container->setParameter('nowo_task_board.web_ui.context_menus', $config['web_ui']['context_menus']);
+        // Since 3.16.0 (TB-GANTT-FOLD, TB-DRAWER-STAY).
+        $container->setParameter('nowo_task_board.web_ui.tree_fold', (bool) $config['web_ui']['tree_fold']);
+        $container->setParameter('nowo_task_board.web_ui.drawer_stay', (bool) $config['web_ui']['drawer_stay']);
+        // Since 3.16.0 (TB-SYNC-CREATOR): read by the Twig extension even without sync.enabled (then nothing is shown).
+        $container->setParameter('nowo_task_board.sync.creator.on_cards', (bool) $config['sync']['creator']['on_cards']);
+        $container->setParameter('nowo_task_board.sync.creator.on_list', (bool) $config['sync']['creator']['on_list']);
         $container->setParameter('nowo_task_board.templates.page_header', $config['templates']['page_header']);
         $container->setParameter('nowo_task_board.board.toolbar', $config['board']['toolbar']);
         // Since 3.14.0 (Beacon 2026-12-01): the board fits the screen, pans by dragging, remembers a dragged column width.
@@ -1444,6 +1450,10 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
         $container->getDefinition(TaskBoardTwigExtension::class)
             ->setArgument('$syncPeople', new Reference(SyncPeopleViewProvider::class))
             ->setArgument('$syncFields', new Reference(SyncFieldViewProvider::class));
+        // Since 3.16.0 (TB-SYNC-CREATOR): the list's Created by filter reads the remote creators.
+        if ((bool) $sync['creator']['on_list']) {
+            $container->getDefinition(TaskBoardManageController::class)->setArgument('$syncPeople', new Reference(SyncPeopleViewProvider::class));
+        }
     }
 
     /**

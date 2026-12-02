@@ -1,12 +1,15 @@
 {#
     Since 2.0.0: the cells of one task of the list view, in a row of the kit's `table` partial. Variables: task, commentCounts; since 2.23.0 openQuestions; since 2.19.0 customFields, customValues;
-    since 2.22.0 taskMenu (Menu\TaskMenu or null: the last cell holds the row's menu), taskMenuFormReady, taskContextMenu.
+    since 2.22.0 taskMenu (Menu\TaskMenu or null: the last cell holds the row's menu), taskMenuFormReady, taskContextMenu;
+    since 3.16.0 treeFold / treeParent (the fold toggle of a row whose subtasks are rows of its group) and creatorOnList /
+    creators (the Created by cell: the remote creators who are no member here, by task id).
     The row's attributes (filter, sort, totals, panel) come from nowo_task_board_list_table().
 #}
 {% set _cell = nowo_ui_class('table_cell', 'NowoTaskBoardBundle') %}
 {% set _deviation = nowo_task_board_deviation(task) %}
 {% if nowo_task_board_numbers_enabled() %}<td class="{{ _cell }} nowo-task-list__num"><span class="nowo-task-number">{{ nowo_task_board_number(task) }}</span></td>{% endif %}<td class="{{ _cell }}">
     <span class="nowo-task-list__title">
+        {% if treeFold|default(false) %}{{ include('@NowoTaskBoardBundle/manage/_tree_toggle.html.twig', {taskId: task.id, title: task.title, parent: treeParent|default(false)}) }}{% endif %}
         <span class="nowo-task-list__status-dot" aria-hidden="true"></span>
         <a href="{{ path(nowo_task_board_route('task'), {taskId: task.id, from: 'list'}) }}">{{ task.title }}</a>
         {#- Since 2.23.0 (Beacon spec 242): open questions on the task (openQuestions of the list page, one query). -#}
@@ -38,6 +41,8 @@
     <span class="nowo-task-priority nowo-task-priority--{{ task.priority.value }}">{{ include('@NowoTaskBoardBundle/manage/_icon.html.twig', {name: 'flag'}) }}{{ ('task_board.priority.' ~ task.priority.value)|trans({}, 'NowoTaskBoardBundle') }}</span>
 </td>
 <td class="{{ _cell }}">{{ include('@NowoTaskBoardBundle/manage/_task_tags.html.twig', {tags: task.tags}) }}</td>
+{#- Since 3.16.0 (TB-SYNC-CREATOR): who created the task — the remote person who is no member here, else the host user. -#}
+{% if creatorOnList|default(false) %}<td class="{{ _cell }} nowo-task-list__creator-col" data-testid="nowo-task-list-creator">{{ include('@NowoTaskBoardBundle/manage/_task_creator.html.twig', {task: task, creator: (creators|default({}))[task.id] ?? null, fallback: true}, with_context: false) }}</td>{% endif %}
 {# Since 2.19.0 (Beacon spec 234, FR-028): one cell per custom field of the board (customFields, customValues). #}
 {% for field in customFields|default([]) %}<td class="{{ _cell }} nowo-task-list__custom-field" data-custom-field="{{ field.id }}">{% set _value = (customValues|default({}))[task.id][field.id] ?? null %}{% if _value is not null and _value != '' %}{{ _value }}{% else %}<span class="nowo-task-list__none">—</span>{% endif %}</td>{% endfor %}
 <td class="{{ _cell }} nowo-task-list__time-col nowo-task-list__num">{{ _deviation.hasEstimate ? _deviation.estimatedMinutes|nowo_task_board_duration : '—' }}</td>

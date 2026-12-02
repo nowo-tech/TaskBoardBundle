@@ -26,6 +26,24 @@ final class TaskGanttBuilderTreeTest extends TestCase
         self::assertSame(0, $timeline->items[0]->depth);
     }
 
+    /** Since 3.16.0 (TB-GANTT-FOLD): a row names its parent only when the parent is a row of the timeline. */
+    public function testEachItemNamesItsParentRow(): void
+    {
+        $board    = new TaskBoard('Demo', 'demo', new stdClass());
+        $epic     = new Task($board, 'Epic', new stdClass());
+        $story    = new Task($board, 'Story', new stdClass(), parent: $epic);
+        $subtask  = new Task($board, 'Subtask', new stdClass(), parent: $story);
+        $outside  = new Task($board, 'Outside parent', new stdClass());
+        $orphan   = new Task($board, 'Orphan', new stdClass(), parent: $outside);
+        $timeline = (new TaskGanttBuilder())->build([$epic, $story, $subtask, $orphan]);
+
+        $parents = [];
+        foreach ($timeline->items as $item) {
+            $parents[$item->title] = $item->parentId;
+        }
+        self::assertSame(['Epic' => null, 'Story' => $epic->getId(), 'Subtask' => $story->getId(), 'Orphan' => null], $parents);
+    }
+
     public function testRangeIsPaddedByTwoDaysOnEachSide(): void
     {
         $task = new Task(new TaskBoard('Demo', 'demo', new stdClass()), 'Today', new stdClass());

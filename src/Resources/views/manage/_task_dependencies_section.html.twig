@@ -11,7 +11,7 @@
 {#- Since 3.15.0 (spec 274): a task in the trash is not listed on the other side. -#}
 {% set _rows = task.outgoingDependencies|filter(d => not d.targetTask.trashed)|map(d => {dependency: d, other: d.targetTask, relation: d.dependencyType.relation(false)})
     |merge(task.incomingDependencies|filter(d => not d.sourceTask.trashed)|map(d => {dependency: d, other: d.sourceTask, relation: d.dependencyType.relation(true)})) %}
-<details class="nowo-task-section nowo-task-detail__relation nowo-task-detail__dependencies">
+<details class="nowo-task-section nowo-task-detail__relation nowo-task-detail__dependencies" data-nowo-task-section="dependencies">
     <summary class="nowo-task-section__header nowo-task-detail__relation-summary" data-controller="disclosure-icon">
         {{ include('@NowoTaskBoardBundle/manage/_disclosure.html.twig') }}
         <span class="nowo-task-section__title" id="nowo-task-dependencies-title-{{ task.id }}">

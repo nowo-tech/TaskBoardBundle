@@ -1,6 +1,7 @@
 import { Controller } from '@hotwired/stimulus';
 import { scaleRedirect, scaleToRemember } from './gantt-scale';
 import { readMap, writeEntry } from './storage';
+import { FOLDED_CLASS, FOLD_EVENT, buildTree, routeLinks } from './tree-fold';
 
 const SCALE_KEY = 'nowo-task-board.gantt-scale';
 
@@ -8,7 +9,8 @@ type GanttLink = { from: string; to: string };
 
 /**
  * Draws dependency arrows over the Gantt chart. Since 1.15 it also remembers the scale per board (a visit without
- * `?scale=` opens the saved one) and opens with now in view in every scale.
+ * `?scale=` opens the saved one) and opens with now in view in every scale. Since 3.16.0 (TB-GANTT-FOLD) a line whose
+ * end is folded away attaches to the nearest visible ancestor (dashed, drawn once), redrawn at every fold.
  */
 export default class GanttController extends Controller<HTMLElement> {
     static targets = ['grid', 'svg', 'row', 'bar', 'today'];
@@ -57,6 +59,7 @@ export default class GanttController extends Controller<HTMLElement> {
         }
         this.drawLinks();
         window.addEventListener('resize', this.onResize);
+        this.element.addEventListener(FOLD_EVENT, this.onResize);
         this.scrollToToday();
     }
 
@@ -72,6 +75,7 @@ export default class GanttController extends Controller<HTMLElement> {
 
     disconnect(): void {
         window.removeEventListener('resize', this.onResize);
+        this.element.removeEventListener(FOLD_EVENT, this.onResize);
     }
 
     /** Since 1.15: a click on a scale saves it before the page changes. */
@@ -92,10 +96,13 @@ export default class GanttController extends Controller<HTMLElement> {
             svg.removeChild(svg.firstChild);
         }
 
-        const links = this.linksValue;
-        if (links.length === 0) {
+        if (this.linksValue.length === 0) {
             return;
         }
+        // Since 3.16.0: the ends on folded rows move up to their nearest visible ancestor.
+        const tree = buildTree(this.rowTargets.map((row) => ({ id: row.dataset.taskId ?? '', parentId: row.dataset.treeParent || null })));
+        const hidden = new Set(this.rowTargets.filter((row) => row.classList.contains(FOLDED_CLASS)).map((row) => row.dataset.taskId ?? ''));
+        const links = routeLinks(this.linksValue, tree.parentOf, hidden);
 
         const gridRect = this.gridTarget.getBoundingClientRect();
         const corner = this.gridTarget.querySelector('.nowo-task-gantt__corner');
@@ -135,7 +142,7 @@ export default class GanttController extends Controller<HTMLElement> {
                 'd',
                 `M ${x1} ${y1} C ${midX} ${y1}, ${midX} ${y2}, ${x2} ${y2}`,
             );
-            path.setAttribute('class', 'nowo-task-gantt__link-path');
+            path.setAttribute('class', link.rolled ? 'nowo-task-gantt__link-path nowo-task-gantt__link-path--rolled' : 'nowo-task-gantt__link-path');
             svg.appendChild(path);
 
             const arrow = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');

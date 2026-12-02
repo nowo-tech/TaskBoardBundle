@@ -135,10 +135,12 @@ use Nowo\TaskBoardBundle\Service\TaskTimeVoidService;
 use Nowo\TaskBoardBundle\Support\ColumnIcon;
 use Nowo\TaskBoardBundle\Support\TaskContentDigest;
 use Nowo\TaskBoardBundle\Support\TaskDeviation;
+use Nowo\TaskBoardBundle\Support\TaskDrawerStay;
 use Nowo\TaskBoardBundle\Support\TaskNavigator;
 use Nowo\TaskBoardBundle\Support\TaskTree;
 use Nowo\TaskBoardBundle\Support\UserIdResolver;
 use Nowo\TaskBoardBundle\Support\UserLabel;
+use Nowo\TaskBoardBundle\Sync\View\SyncPeopleViewProvider;
 use Nowo\TaskBoardBundle\Template\Entity\TaskTemplate;
 use Nowo\TaskBoardBundle\Template\TaskTemplateManager;
 use Nowo\TaskBoardBundle\Tenancy\TaskBoardTenant;
@@ -376,6 +378,10 @@ final class TaskBoardManageController extends AbstractController
         // the "In the trash" page (still a 404) instead of the plain 404.
         private readonly ?TaskBoardTrash $trash = null,
         private readonly bool $showTrashedPage = false,
+        // Since 3.16.0 (TB-DRAWER-STAY): `web_ui.drawer_stay` — a dialog write sent from the task panel keeps the panel.
+        private readonly bool $drawerStay = false,
+        // Since 3.16.0 (TB-SYNC-CREATOR): set with `sync.enabled` and `sync.creator.on_list` only — the list's Created by.
+        private readonly ?SyncPeopleViewProvider $syncPeople = null,
     ) {
     }
 
@@ -1228,7 +1234,7 @@ final class TaskBoardManageController extends AbstractController
         if ($file === null) {
             $this->addFlash('error', 'task_board.flash.import_file_required');
 
-            return $this->afterTaskWrite($request, $task, $user);
+            return $this->afterTaskWrite($request, $task, $user, TaskDrawerStay::SECTION_SUBTASKS);
         }
 
         $result = $this->importOrchestrator->import(
@@ -1254,7 +1260,7 @@ final class TaskBoardManageController extends AbstractController
             ], 'NowoTaskBoardBundle'));
         }
 
-        return $this->afterTaskWrite($request, $task, $user);
+        return $this->afterTaskWrite($request, $task, $user, TaskDrawerStay::SECTION_SUBTASKS);
     }
 
     #[Route('/tools/task-board/board/{boardId}/list', name: 'nowo_task_board_list', methods: ['GET'])]
@@ -1285,6 +1291,8 @@ final class TaskBoardManageController extends AbstractController
         $priorityNames = array_map(strval(...), array_keys($priorities));
         $columnNames   = array_map(strval(...), array_keys($columns));
         $this->primeAvatars($tasks);
+        // Since 3.16.0 (TB-SYNC-CREATOR): the remote creators of the page in one query, and the Created by options.
+        $creators = $this->syncPeople?->creatorChoices($tasks);
         // Since 1.23: the archived tasks of the board; since 2.31.0 one CSRF-only Restore form for all of them (each row's
         // button posts it with its own formaction), no form per row (owner rule 2026-11-23).
         $archived = $this->taskRepository instanceof ArchiveAwareTaskRepositoryInterface ? $this->taskRepository->findArchivedByBoard($board, $this->maxTasks) : [];
@@ -1302,6 +1310,8 @@ final class TaskBoardManageController extends AbstractController
                 'task_numbers' => $this->taskNumbers instanceof TaskNumberLedger,
                 // Since 2.23.0 (Beacon spec 242).
                 'questions' => $this->questionView instanceof TaskQuestionView,
+                // Since 3.16.0 (TB-SYNC-CREATOR): the Created by filter and column (null: neither).
+                'creators' => $creators,
             ])->createView(),
             'dashboardRoute'  => $this->dashboardRoute,
             'panelTargetPath' => $this->currentRequestUri(),
@@ -1950,7 +1960,7 @@ final class TaskBoardManageController extends AbstractController
             $this->addFlash('success', 'task_board.flash.link_added');
         }
 
-        return $this->afterTaskWrite($request, $task, $user);
+        return $this->afterTaskWrite($request, $task, $user, TaskDrawerStay::SECTION_LINKS);
     }
 
     #[Route('/tools/task-board/task/{taskId}/link/{linkId}', name: 'nowo_task_board_task_link_update', methods: ['GET', 'POST'])]
@@ -1979,7 +1989,7 @@ final class TaskBoardManageController extends AbstractController
             }
         }
 
-        return $this->afterTaskWrite($request, $task, $user);
+        return $this->afterTaskWrite($request, $task, $user, TaskDrawerStay::SECTION_LINKS);
     }
 
     #[Route('/tools/task-board/task/{taskId}/link/{linkId}/remove', name: 'nowo_task_board_task_link_remove', methods: ['POST'])]
@@ -1995,7 +2005,7 @@ final class TaskBoardManageController extends AbstractController
             $this->addFlash('success', 'task_board.flash.link_removed');
         }
 
-        return $this->afterTaskWrite($request, $task, $user);
+        return $this->afterTaskWrite($request, $task, $user, TaskDrawerStay::SECTION_LINKS);
     }
 
     #[Route('/tools/task-board/task/{taskId}/member', name: 'nowo_task_board_task_member', methods: ['GET', 'POST'])]
@@ -2031,7 +2041,7 @@ final class TaskBoardManageController extends AbstractController
             }
         }
 
-        return $this->afterTaskWrite($request, $task, $user);
+        return $this->afterTaskWrite($request, $task, $user, TaskDrawerStay::SECTION_PEOPLE);
     }
 
     #[Route('/tools/task-board/task/{taskId}/member/{memberId}/remove', name: 'nowo_task_board_task_member_remove', methods: ['POST'])]
@@ -2046,7 +2056,7 @@ final class TaskBoardManageController extends AbstractController
             $this->addFlash('success', 'task_board.flash.member_removed');
         }
 
-        return $this->afterTaskWrite($request, $task, $user);
+        return $this->afterTaskWrite($request, $task, $user, TaskDrawerStay::SECTION_PEOPLE);
     }
 
     #[Route('/tools/task-board/task/{taskId}/priority', name: 'nowo_task_board_task_priority', methods: ['GET', 'POST'])]
@@ -2066,14 +2076,14 @@ final class TaskBoardManageController extends AbstractController
 
         $priority = $form->isValid() ? TaskPriority::tryFrom((string) $form->get('priority')->getData()) : null;
         if (!$priority instanceof TaskPriority) {
-            return $this->afterTaskWrite($request, $task, $user);
+            return $this->afterTaskWrite($request, $task, $user, TaskDrawerStay::SECTION_PRIORITY);
         }
 
         $this->taskManager->updatePriority($task, $priority, $user);
         $this->logWrite('task_priority', ['task_id' => $taskId, 'priority' => $priority->value]);
         $this->addFlash('success', 'task_board.flash.task_updated');
 
-        return $this->afterTaskWrite($request, $task, $user);
+        return $this->afterTaskWrite($request, $task, $user, TaskDrawerStay::SECTION_PRIORITY);
     }
 
     #[Route('/tools/task-board/task/{taskId}/subtask', name: 'nowo_task_board_task_subtask', methods: ['POST'])]
@@ -2113,7 +2123,7 @@ final class TaskBoardManageController extends AbstractController
             $this->flashFormErrors($form);
         }
 
-        return $this->afterTaskWrite($request, $task, $user);
+        return $this->afterTaskWrite($request, $task, $user, TaskDrawerStay::SECTION_SUBTASKS);
     }
 
     /**
@@ -2133,7 +2143,7 @@ final class TaskBoardManageController extends AbstractController
         }
         $form->handleRequest($request);
         if (!$form->isSubmitted()) {
-            return $this->afterTaskWrite($request, $task, $user);
+            return $this->afterTaskWrite($request, $task, $user, TaskDrawerStay::SECTION_DEPENDENCIES);
         }
 
         $this->denyOnRootErrors($form);
@@ -2153,7 +2163,7 @@ final class TaskBoardManageController extends AbstractController
             return $this->dependencyRefused($request, $task, $user, $form, 'task_board.flash.dependency_' . $exception->reason);
         }
 
-        return $this->afterTaskWrite($request, $task, $user);
+        return $this->afterTaskWrite($request, $task, $user, TaskDrawerStay::SECTION_DEPENDENCIES);
     }
 
     /**
@@ -2173,7 +2183,7 @@ final class TaskBoardManageController extends AbstractController
             $this->addFlash('success', 'task_board.flash.dependency_removed');
         }
 
-        return $this->afterTaskWrite($request, $task, $user);
+        return $this->afterTaskWrite($request, $task, $user, TaskDrawerStay::SECTION_DEPENDENCIES);
     }
 
     /**
@@ -2219,7 +2229,7 @@ final class TaskBoardManageController extends AbstractController
                     }
                     $this->addFlash('error', $message);
 
-                    return $this->afterTaskWrite($request, $task, $user);
+                    return $this->afterTaskWrite($request, $task, $user, TaskDrawerStay::SECTION_TIME);
                 }
                 $this->logWrite('task_time', ['task_id' => $taskId, 'entry_id' => $entryId]);
                 $this->addFlash('success', 'task_board.flash.time_logged');
@@ -2228,7 +2238,7 @@ final class TaskBoardManageController extends AbstractController
             }
         }
 
-        return $this->afterTaskWrite($request, $task, $user);
+        return $this->afterTaskWrite($request, $task, $user, TaskDrawerStay::SECTION_TIME);
     }
 
     /**
@@ -2317,7 +2327,7 @@ final class TaskBoardManageController extends AbstractController
         if (!$form->isValid()) {
             $this->addFlash('error', 'task_board.flash.time_void_reason_required');
 
-            return $this->afterTaskWrite($request, $task, $user);
+            return $this->afterTaskWrite($request, $task, $user, TaskDrawerStay::SECTION_TIME);
         }
 
         try {
@@ -2327,12 +2337,12 @@ final class TaskBoardManageController extends AbstractController
             // Checked above: only the period lock (or a reason the form let through) can refuse it here.
             $this->addFlash('error', $e->errorCode === TaskTimeVoidRefusedException::PERIOD_LOCKED ? 'task_board.flash.time_void_locked' : 'task_board.flash.time_void_reason_required');
 
-            return $this->afterTaskWrite($request, $task, $user);
+            return $this->afterTaskWrite($request, $task, $user, TaskDrawerStay::SECTION_TIME);
         }
         $this->logWrite($void ? 'task_time_void' : 'task_time_unvoid', ['task_id' => $taskId, 'entry_id' => $entryId]);
         $this->addFlash('success', $void ? 'task_board.flash.time_voided' : 'task_board.flash.time_unvoided');
 
-        return $this->afterTaskWrite($request, $task, $user);
+        return $this->afterTaskWrite($request, $task, $user, TaskDrawerStay::SECTION_TIME);
     }
 
     /**
@@ -2382,12 +2392,12 @@ final class TaskBoardManageController extends AbstractController
             }
             $this->addFlash('error', 'task_board.flash.time_billable_locked');
 
-            return $this->afterTaskWrite($request, $task, $user);
+            return $this->afterTaskWrite($request, $task, $user, TaskDrawerStay::SECTION_TIME);
         }
         $this->logWrite('task_time_billable', ['task_id' => $taskId, 'entry_id' => $entryId]);
         $this->addFlash('success', 'task_board.flash.time_billable_changed');
 
-        return $this->afterTaskWrite($request, $task, $user);
+        return $this->afterTaskWrite($request, $task, $user, TaskDrawerStay::SECTION_TIME);
     }
 
     /** Since 2.12.0: the host's default `billable` of a new manual entry on the task (null = none). */
@@ -2897,7 +2907,7 @@ final class TaskBoardManageController extends AbstractController
 
         $response = $this->render(
             $this->templates['task_panel'] ?? '@NowoTaskBoardBundle/manage/task_panel.html.twig',
-            ['panel' => true, 'panelTargetPath' => $target] + $this->taskViewData($task, $user, $taskForm ?? $this->createTaskEditForm($task), ['_target_path' => $target]),
+            ['panel' => true, 'panelTargetPath' => $target] + $this->taskViewData($task, $user, $taskForm ?? $this->createTaskEditForm($task), ['_target_path' => $target] + ($this->drawerStay ? [TaskDrawerStay::PARAM => '1'] : [])),
         );
 
         return $response->setStatusCode($status);
@@ -2905,24 +2915,40 @@ final class TaskBoardManageController extends AbstractController
 
     /**
      * Where a task write goes next (since 1.11): the refreshed panel fragment for a fetch, else the local
-     * `_target_path` it carries, else the task page.
+     * `_target_path` it carries, else the task page. Since 3.16.0 (TB-DRAWER-STAY) `$section` is the panel section the
+     * write changed: a write sent from the panel (`_drawer=1`, `web_ui.drawer_stay`) adds the task and that section to the
+     * page it goes back to ({@see TaskDrawerStay::target()}).
      */
-    private function afterTaskWrite(Request $request, Task $task, UserInterface $user): Response
+    private function afterTaskWrite(Request $request, Task $task, UserInterface $user, ?string $section = null): Response
     {
         // Since 2.31.0: a write sent from the on-demand dialog (it also says XMLHttpRequest) answers 204 + X-Nowo-Redirect:
         // the dialog closes and the page goes to the same place a form post would (the flash survives).
         if ($this->isRemoteDialogRequest($request)) {
-            return $this->remoteDialog()->redirect($this->safeTargetPath($request) ?? $this->generateUrl($this->routes['task']['name'], ['taskId' => $task->getId()]), request: $request);
+            return $this->remoteDialog()->redirect($this->drawerTarget($request, $task, $section) ?? $this->generateUrl($this->routes['task']['name'], ['taskId' => $task->getId()]), request: $request);
         }
         if ($this->isPanelRequest($request)) {
             return $this->renderTaskPanel($request, $task, $user);
         }
 
-        $target = $this->safeTargetPath($request);
+        $target = $this->drawerTarget($request, $task, $section);
 
         return $target !== null
             ? $this->redirect($target)
             : $this->redirectToRoute($this->routes['task']['name'], ['taskId' => $task->getId()]);
+    }
+
+    /**
+     * Since 3.16.0 (TB-DRAWER-STAY): the local `_target_path`, with `nowo_task` / `nowo_task_section` added when the write
+     * came from the task panel and `web_ui.drawer_stay` is on; null without a (safe) target.
+     */
+    private function drawerTarget(Request $request, Task $task, ?string $section): ?string
+    {
+        $target = $this->safeTargetPath($request);
+        if ($target === null || $section === null || TaskDrawerStay::routeExtra($request, $this->drawerStay) === []) {
+            return $target;
+        }
+
+        return TaskDrawerStay::target($target, $task->getId(), $section);
     }
 
     /**
@@ -2966,7 +2992,8 @@ final class TaskBoardManageController extends AbstractController
     {
         $target = $this->safeTargetPath($request);
 
-        return $target === null ? [] : ['_target_path' => $target];
+        // Since 3.16.0 (TB-DRAWER-STAY): a dialog opened from the panel keeps saying so.
+        return ($target === null ? [] : ['_target_path' => $target]) + TaskDrawerStay::routeExtra($request, $this->drawerStay);
     }
 
     /**
@@ -3052,7 +3079,7 @@ final class TaskBoardManageController extends AbstractController
         if (!$this->isRemoteDialogRequest($request)) {
             $this->addFlash('error', $message);
 
-            return $this->afterTaskWrite($request, $task, $user);
+            return $this->afterTaskWrite($request, $task, $user, TaskDrawerStay::SECTION_DEPENDENCIES);
         }
         $form->get('taskId')->addError(new FormError($this->translator->trans($message, [], TaskBoardPages::DOMAIN)));
 

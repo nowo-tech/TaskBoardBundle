@@ -1,0 +1,24 @@
+{#
+    Since 3.16.0 (TB-GANTT-FOLD, web_ui.tree_fold): the fold toggle of a task row in the Gantt and the List. Variables:
+    taskId, title, parent (bool: the task has subtasks among the rows). A parent gets a button (aria-expanded; the
+    tree fold controller sets aria-controls to its subtask rows and keeps the state per person and board) and the
+    count of the subtasks it hides while folded; any other row a spacer of the same width, so the titles line up and
+    nothing moves when a row folds.
+#}
+{% if parent|default(false) %}
+    <button
+        type="button"
+        class="nowo-task-tree__toggle"
+        aria-expanded="true"
+        aria-label="{{ 'task_board.tree.toggle'|trans({'%title%': title}, 'NowoTaskBoardBundle') }}"
+        title="{{ 'task_board.tree.toggle'|trans({'%title%': title}, 'NowoTaskBoardBundle') }}"
+        data-controller="disclosure-icon"
+        data-nowo-task-board-tree-fold-target="toggle"
+        data-action="nowo-task-board-tree-fold#toggle"
+        data-tree-id="{{ taskId }}"
+        data-testid="nowo-task-tree-toggle"
+    >{{ include('@NowoTaskBoardBundle/manage/_disclosure.html.twig') }}</button>
+    <span class="nowo-task-tree__count" data-nowo-task-board-tree-fold-target="count" data-tree-id="{{ taskId }}" hidden></span>
+{% else %}
+    <span class="nowo-task-tree__spacer" aria-hidden="true"></span>
+{% endif %}

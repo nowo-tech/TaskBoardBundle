@@ -25,6 +25,8 @@ import FilterFoldController from './filter-fold-controller';
 import CalendarController from './calendar-controller';
 import QuickAddController from './quick-add-controller';
 import DeleteConfirmController from './delete-confirm-controller';
+import TreeFoldController from './tree-fold-controller';
+import { installDrawerStay } from './drawer-stay';
 import { installFormConfirm } from './ask-confirm';
 import { installBoardOpeners } from './board-openers';
 import { installColumnCollapse } from './column-collapse';
@@ -72,6 +74,8 @@ application.register('nowo-task-board-select-anchor', SelectAnchorController);
 // Since 3.11.0 (Beacon 2026-12-01): the quick add of a column (one task per line) and Delete board's typed name.
 application.register('nowo-task-board-quick-add', QuickAddController);
 application.register('nowo-task-board-delete-confirm', DeleteConfirmController);
+// Since 3.16.0 (TB-GANTT-FOLD, web_ui.tree_fold): subtasks fold in the Gantt and the List.
+application.register('nowo-task-board-tree-fold', TreeFoldController);
 
 // Since 2.0.0: forms with data-confirm ask through the kit's dialog.
 installFormConfirm(document);
@@ -83,6 +87,8 @@ installColumnCollapse(document);
 installSharedMenus(document);
 // Since 2.23.0 (Beacon spec 242): links to the ask form of a task's questions open it.
 installQuestionAsk(document);
+// Since 3.16.0 (TB-DRAWER-STAY, web_ui.drawer_stay): a dialog saved from the task panel keeps the panel open.
+installDrawerStay(document);
 
 // Since 1.11: CSS custom properties from data-nowo-task-vars (no inline style), also inside panels loaded later.
 if (document.readyState === 'loading') {

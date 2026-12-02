@@ -13,6 +13,7 @@ use Nowo\TaskBoardBundle\EventListener\TaskBoardRequestBoundarySubscriber;
 use Nowo\TaskBoardBundle\Port\Internal\SyncPersonResolverInterface;
 use Nowo\TaskBoardBundle\Port\Ports;
 use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
+use Nowo\TaskBoardBundle\Support\ActorId;
 use Nowo\TaskBoardBundle\Support\UserLabel;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncComment;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncItem;
@@ -24,10 +25,14 @@ use SortDirection;
 use Symfony\Contracts\Service\ResetInterface;
 use Symfony\Contracts\Translation\TranslatorInterface;
 
+use function array_chunk;
+use function array_keys;
 use function array_map;
 use function explode;
 use function is_array;
 use function is_string;
+use function iterator_to_array;
+use function spl_object_id;
 use function str_starts_with;
 use function strlen;
 use function substr;
@@ -41,8 +46,14 @@ use function substr;
  */
 final class SyncPeopleViewProvider implements ResetInterface
 {
+    /** Since 3.16.0: the most tasks one creator query reads (an IN list every database accepts). */
+    public const BATCH = 500;
+
     /** @var array<string, false|TaskSyncItem> */
     private array $items = [];
+
+    /** @var array<string, array{0: bool, 1: bool}> Since 3.16.0: per user and board (the access decisions of a page's cards). */
+    private array $views = [];
 
     public function __construct(
         private readonly EntityManagerInterface $entityManager,
@@ -62,6 +73,83 @@ final class SyncPeopleViewProvider implements ResetInterface
         $person = $this->item($task)?->getCreatorPerson();
 
         return $person instanceof TaskSyncPerson ? $this->view($person, $task) : null;
+    }
+
+    /**
+     * Since 3.16.0 (TB-SYNC-CREATOR): reads the sync items of `$tasks` and their creator people (and directories) in one
+     * query per {@see self::BATCH} tasks, so the {@see self::creatorOf()} / {@see self::externalCreatorsOf()} calls of a
+     * page's cards and rows read memory. Tasks already read are skipped.
+     *
+     * @param iterable<Task> $tasks
+     */
+    public function preloadCreators(iterable $tasks): void
+    {
+        $ids = [];
+        foreach ($tasks as $task) {
+            if (!isset($this->items[$task->getId()])) {
+                $ids[$task->getId()] = $task;
+            }
+        }
+        foreach (array_chunk(array_map(strval(...), array_keys($ids)), self::BATCH) as $chunk) {
+            /** @var list<TaskSyncItem> $rows */
+            $rows = $this->entityManager->createQueryBuilder()
+                ->select('i', 'p', 'd')->from(TaskSyncItem::class, 'i')
+                ->leftJoin('i.creatorPerson', 'p')->leftJoin('p.directory', 'd')
+                ->where('i.task IN (:tasks) OR i.detachedTask IN (:tasks)')->setParameter('tasks', $chunk)
+                ->orderBy('i.remoteUpdatedAt', SortDirection::Descending)
+                ->getQuery()->getResult();
+            // Most recent first: the first item of a task wins, as in item().
+            foreach ($rows as $row) {
+                foreach ([$row->getTask(), $row->getDetachedTask()] as $owner) {
+                    $key = $owner?->getId();
+                    if ($key !== null && isset($ids[$key]) && !isset($this->items[$key])) {
+                        $this->items[$key] = $row;
+                    }
+                }
+            }
+            foreach ($chunk as $id) {
+                $this->items[$id] ??= false;
+            }
+        }
+    }
+
+    /**
+     * Since 3.16.0 (TB-SYNC-CREATOR): the remote creators of `$tasks` who are no member here — external, unmatched, or
+     * mapped to someone who cannot view the board (`SyncPersonView::$external`), by task id; tasks whose creator is a
+     * member (or unknown, or that the sync did not create) are left out. Batched ({@see self::preloadCreators()}).
+     *
+     * @param iterable<Task> $tasks
+     *
+     * @return array<string, SyncPersonView>
+     */
+    public function externalCreatorsOf(iterable $tasks): array
+    {
+        $tasks = is_array($tasks) ? $tasks : iterator_to_array($tasks, false);
+        $this->preloadCreators($tasks);
+        $creators = [];
+        foreach ($tasks as $task) {
+            $view = $this->creatorOf($task);
+            if ($view instanceof SyncPersonView && $view->external) {
+                $creators[$task->getId()] = $view;
+            }
+        }
+
+        return $creators;
+    }
+
+    /**
+     * Since 3.16.0 (TB-SYNC-CREATOR): the options of the list's *Created by* filter for `$tasks`, token => label
+     * ({@see TaskCreatorChoices::choices()}). Batched.
+     *
+     * @param iterable<Task> $tasks
+     *
+     * @return array<string, string>
+     */
+    public function creatorChoices(iterable $tasks): array
+    {
+        $tasks = is_array($tasks) ? $tasks : iterator_to_array($tasks, false);
+
+        return TaskCreatorChoices::choices($tasks, $this->externalCreatorsOf($tasks), $this->translator, $this->users);
     }
 
     /** The remote author of an imported comment; null for a local comment or a 1.23 one with the prefix line. */
@@ -195,6 +283,7 @@ final class SyncPeopleViewProvider implements ResetInterface
     public function reset(): void
     {
         $this->items = [];
+        $this->views = [];
     }
 
     private function item(Task $task): ?TaskSyncItem
@@ -214,22 +303,44 @@ final class SyncPeopleViewProvider implements ResetInterface
     {
         $provider = $person->getDirectory()->getProvider();
         $user     = $person->getMappedUser();
-        $access   = $user === null ? null : $this->accessChecker->canViewBoard($user, $task->getBoard());
+        $access   = null;
         // Since 1.28.0: attribution to a host user the board does not give access to: their label, nothing else.
-        $attribution = $user !== null && !$person->isAnonymised() && $this->resolver instanceof SyncPersonResolverInterface && Ports::isAttributionOnly($this->resolver, $task->getBoard(), $user);
+        $attribution = false;
+        if ($user !== null) {
+            [$access, $attributionOnly] = $this->accessOf($user, $task);
+            $attribution                = $attributionOnly && !$person->isAnonymised();
+        }
         if ($attribution) {
             $access = false;
         }
 
         return new SyncPersonView(
             personId: $person->getId(),
-            name: $attribution ? UserLabel::of($user) : $this->name($person),
+            name: $attribution && $user !== null ? UserLabel::of($user) : $this->name($person),
             provider: $provider,
             external: $access !== true,
             anonymised: $person->isAnonymised(),
             boardAccess: $access,
             attributionOnly: $attribution,
         );
+    }
+
+    /**
+     * Since 3.16.0: whether a host user may view the task's board, and whether they are shown for attribution only —
+     * decided once per user and board for a page of cards (memoised per request, cleared with the items).
+     *
+     * @return array{0: bool, 1: bool}
+     */
+    private function accessOf(object $user, Task $task): array
+    {
+        $board = $task->getBoard();
+
+        $key = $user::class . "\0" . (ActorId::of($user) ?? '#' . spl_object_id($user)) . "\0" . $board->getId();
+
+        return $this->views[$key] ??= [
+            $this->accessChecker->canViewBoard($user, $board),
+            $this->resolver instanceof SyncPersonResolverInterface && Ports::isAttributionOnly($this->resolver, $board, $user),
+        ];
     }
 
     /** The display name; an anonymised person is "Former <provider> user #n" (translated). */

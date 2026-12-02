@@ -14,6 +14,9 @@ use function array_key_exists;
 use function array_values;
 use function count;
 use function sprintf;
+use function str_starts_with;
+use function strlen;
+use function substr;
 
 /**
  * Since 2.29.0 (DDD-host checklist B7, REQ-ARCH-001 rule 3): what a task query of {@see TaskBoardQueryInterface} looks
@@ -29,6 +32,9 @@ final readonly class TaskCriteria
     public const MAX_LIMIT = 500;
 
     public const DEFAULT_LIMIT = 50;
+
+    /** Since 3.16.0 (TB-SYNC-CREATOR): the prefix of a provider person's creator token (`person:<id>`). */
+    public const PERSON_PREFIX = 'person:';
 
     /**
      * @param list<string> $tenantKeys
@@ -134,10 +140,25 @@ final readonly class TaskCriteria
         return $this->copy(['columnId' => $columnId === '' ? null : $columnId]);
     }
 
-    /** Only tasks created by exactly this user id (null: anyone). */
+    /**
+     * Only tasks created by exactly this user id (null: anyone). Since 3.16.0 (TB-SYNC-CREATOR) also a provider person,
+     * `person:<id>` ({@see self::PERSON_PREFIX}): the tasks a sync imported whose remote creator is that directory
+     * person (none without `sync.enabled`).
+     */
     public function createdBy(?string $userId): self
     {
         return $this->copy(['creatorId' => $userId === '' ? null : $userId]);
+    }
+
+    /** Since 3.16.0: the person id of a `person:<id>` creator token, else null (a user id, or no creator filter). */
+    public function creatorPersonId(): ?string
+    {
+        if ($this->creatorId === null || !str_starts_with($this->creatorId, self::PERSON_PREFIX)) {
+            return null;
+        }
+        $id = substr($this->creatorId, strlen(self::PERSON_PREFIX));
+
+        return $id === '' ? null : $id;
     }
 
     /** Only tasks without a parent (subtasks left out). */

@@ -1,0 +1,22 @@
+{#
+    Since 3.16.0 (TB-SYNC-CREATOR): who created a task, on a card (sync.creator.on_cards) or a list row
+    (sync.creator.on_list). Variables: task; creator (Sync\View\SyncPersonView of a remote creator who is no member here,
+    or null); fallback (true: without such a creator, the task's host creator, else "—"; false: nothing). The remote
+    person reads "<name> · <provider>" with the *no access to this board* badge of the task page; a forgotten person is
+    already "Former <provider> user #n". Never an e-mail of a provider person, never an avatar.
+#}
+{% if creator %}
+    <span class="nowo-task-creator nowo-task-creator--remote" data-sync-creator data-testid="nowo-task-creator">
+        <span class="nowo-task-sr-only">{{ 'task_board.list.created_by'|trans({}, 'NowoTaskBoardBundle') }}: </span>
+        <span class="nowo-task-creator__name">{{ creator.name }}</span>
+        <span class="nowo-task-creator__provider"> · {{ ('task_board.sync.provider.' ~ creator.provider)|trans({}, 'NowoTaskBoardBundle') }}</span>
+        {% if creator.boardAccess is same as(false) %}<span class="{{ nowo_ui_class('badge_neutral', 'NowoTaskBoardBundle') }} nowo-task-badge">{{ 'task_board.sync.people.no_board_access'|trans({}, 'NowoTaskBoardBundle') }}</span>{% endif %}
+    </span>
+{% elseif fallback|default(false) %}
+    {% if task.creator %}
+        {% import '@NowoTaskBoardBundle/manage/_task_member_label.html.twig' as memberUi %}
+        <span class="nowo-task-creator" data-testid="nowo-task-creator">{{ memberUi.member_label(task.creator) }}</span>
+    {% else %}
+        <span class="nowo-task-list__none">—</span>
+    {% endif %}
+{% endif %}

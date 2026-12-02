@@ -1,0 +1,8 @@
+{#
+    Since 3.16.0 (TB-GANTT-FOLD, web_ui.tree_fold): the values of the tree fold controller on a Gantt or a List — the
+    board, the opaque key of the person (the state is kept per person and board; empty without one) and the text of
+    the hidden-subtasks count. Variables: board.
+#}
+data-nowo-task-board-tree-fold-board-value="{{ board.id }}"
+data-nowo-task-board-tree-fold-user-value="{{ nowo_task_board_user_key() ?? '' }}"
+data-nowo-task-board-tree-fold-hidden-label-value="{{ 'task_board.tree.hidden_count'|trans({}, 'NowoTaskBoardBundle') }}"
