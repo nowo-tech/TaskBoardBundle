@@ -117,9 +117,6 @@ final class SyncPeopleConfigTest extends TestCase
         self::assertArrayNotHasKey('$syncPeople', $container->getDefinition(TaskBoardTwigExtension::class)->getArguments());
     }
 
-    /**
-     * @param array<string, mixed> $sync
-     */
     /** Since 3.16.0 (TB-SYNC-CREATOR): the list's Created by reads the remote creators only with sync.creator.on_list. */
     public function testTheCreatorOptionsWireTheListAndTheTwigSwitches(): void
     {
@@ -128,7 +125,7 @@ final class SyncPeopleConfigTest extends TestCase
         self::assertFalse($off->getParameter('nowo_task_board.sync.creator.on_cards'));
         self::assertFalse($off->getParameter('nowo_task_board.sync.creator.on_list'));
 
-        $on = $this->load(['creator' => ['on_cards' => true, 'on_list' => true]]);
+        $on        = $this->load(['creator' => ['on_cards' => true, 'on_list' => true]]);
         $reference = $on->getDefinition(TaskBoardManageController::class)->getArgument('$syncPeople');
         self::assertInstanceOf(Reference::class, $reference);
         self::assertSame(SyncPeopleViewProvider::class, (string) $reference);
@@ -138,6 +135,9 @@ final class SyncPeopleConfigTest extends TestCase
         self::assertFalse($on->getParameter('nowo_task_board.web_ui.drawer_stay'));
     }
 
+    /**
+     * @param array<string, mixed> $sync
+     */
     private function load(array $sync): ContainerBuilder
     {
         $container = new ContainerBuilder();
