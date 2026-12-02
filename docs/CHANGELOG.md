@@ -188,14 +188,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Every read leaves trashed rows out** (boards and tasks with `trashed_at` set): board lists and switcher, the board,
   list, Gantt and calendar views, search (header search, SearchKit, the list search), task numbers, dependencies and links
   seen from the other side, folders, the Task API v2 and client API reads, the multi-board list and its export,
-  questions, recurrence, the TimeTrack task pickers and the AuditKit timeline. With nothing in the trash (the default) the
-  results are the same. Repository `findById()` answers null for a trashed row.
+  questions, recurrence, the TimeTrack task pickers and the AuditKit timeline (`Trash\TrashedRows`). Without
+  `trash.enabled` the condition is a no-op and the results are the same. Repository `findById()` answers null for a
+  trashed row.
 
 ### Schema
 
-- **Every host:** `task_board_boards` and `task_board_tasks` gain `trashed_at` and `trash_batch_id` (nullable), and
-  `task_board_tasks` an index on `trash_batch_id`; with `trash.enabled` the new table `task_board_trash`. See
-  [UPGRADING](UPGRADING.md#to-3150).
+- **Only with `trash.enabled`:** `task_board_boards` and `task_board_tasks` gain `trashed_at` and `trash_batch_id`
+  (nullable), `task_board_tasks` an index on `trash_batch_id`, and the new table `task_board_trash`. With the trash off
+  the columns are not mapped: no migration. See [UPGRADING](UPGRADING.md#to-3150).
 
 ## [3.12.0] - 2026-12-01
 

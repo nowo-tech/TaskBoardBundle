@@ -16,6 +16,7 @@ use Nowo\TaskBoardBundle\Enum\TaskMemberRole;
 use Nowo\TaskBoardBundle\Enum\TaskPriority;
 use Nowo\TaskBoardBundle\Support\Like;
 use Nowo\TaskBoardBundle\Support\UserLabel;
+use Nowo\TaskBoardBundle\Trash\TrashedRows;
 use Nowo\TaskBoardBundle\User\TaskBoardUsers;
 use Nowo\TaskBoardBundle\ValueObject\TaskBoardUserRef;
 use SortDirection;
@@ -84,7 +85,7 @@ final readonly class DoctrineMultiBoardTaskQuery
             ->from(TaskBoard::class, 'b')
             ->where('b.id IN (:ids)')
             ->andWhere('b.archivedAt IS NULL')
-            ->andWhere('b.trashedAt IS NULL')
+            ->andWhere(TrashedRows::live($this->entityManager, 'b'))
             ->setParameter('ids', $ids)
             ->getQuery()
             ->getResult();
@@ -328,8 +329,8 @@ final readonly class DoctrineMultiBoardTaskQuery
             ->andWhere('t.archivedAt IS NULL')
             ->andWhere('b.archivedAt IS NULL')
             // Since 3.15.0 (spec 274): never a task (nor a board) in the trash.
-            ->andWhere('t.trashedAt IS NULL')
-            ->andWhere('b.trashedAt IS NULL')
+            ->andWhere(TrashedRows::live($this->entityManager, 't'))
+            ->andWhere(TrashedRows::live($this->entityManager, 'b'))
             ->setParameter('boards', $boardIds);
 
         if ($withStatus && $filter->status === MultiBoardTaskFilter::STATUS_OPEN) {

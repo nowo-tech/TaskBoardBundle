@@ -16,6 +16,7 @@ use Nowo\TaskBoardBundle\Support\ActorId;
 use Nowo\TaskBoardBundle\Support\ExactKey;
 use Nowo\TaskBoardBundle\Tenancy\TaskBoardTenant;
 use Nowo\TaskBoardBundle\Tenancy\TaskBoardTenantContext;
+use Nowo\TaskBoardBundle\Trash\TrashedRows;
 use Nowo\TaskBoardBundle\User\TaskBoardUsers;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
@@ -259,7 +260,7 @@ final readonly class SearchBoardScope
             ->from(TaskBoard::class, 'b')
             ->where('b.archivedAt IS NULL')
             // Since 3.15.0 (spec 274): never a board in the trash.
-            ->andWhere('b.trashedAt IS NULL');
+            ->andWhere(TrashedRows::live($this->entityManager, 'b'));
         if ($tenancy) {
             $qb->andWhere('b.tenantKey IS NOT NULL');
         }

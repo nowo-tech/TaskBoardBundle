@@ -14,6 +14,7 @@ use Nowo\TaskBoardBundle\Exception\TaskNumberScopeInUseException;
 use Nowo\TaskBoardBundle\Number\Entity\TaskNumberCounter;
 use Nowo\TaskBoardBundle\Number\Entity\TaskNumberEntry;
 use Nowo\TaskBoardBundle\Support\ExactKey;
+use Nowo\TaskBoardBundle\Trash\TrashedRows;
 
 use function array_chunk;
 use function array_filter;
@@ -66,7 +67,7 @@ final readonly class TaskNumberLedger
                 ->where('e.scopeKey IN (:scopes)')
                 ->andWhere('e.number = :number')
                 // Since 3.15.0 (spec 274): a task in the trash is not found by its number.
-                ->andWhere('t.trashedAt IS NULL')
+                ->andWhere(TrashedRows::live($this->entityManager, 't'))
                 ->setParameter('scopes', $chunk)
                 ->setParameter('number', $number)
                 ->getQuery()

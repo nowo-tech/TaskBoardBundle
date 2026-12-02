@@ -938,7 +938,7 @@ See [USAGE](USAGE.md#trash-restore-and-delete-for-good-since-315) and [UPGRADING
 
 | Key | Default | What it does |
 | --- | --- | --- |
-| `trash.enabled` | `false` | Delete moves to the trash (web, Task API, operations): the table `task_board_trash` (mapping group `trash`), `Trash\TaskBoardTrashInterface`, *Empty board*, the routes below, `nowo:task-board:trash:purge` and the API's trash routes |
+| `trash.enabled` | `false` | Delete moves to the trash (web, Task API, operations): the trash columns of boards and tasks (unmapped without it), the table `task_board_trash` (mapping group `trash`), `Trash\TaskBoardTrashInterface`, *Empty board*, the routes below, `nowo:task-board:trash:purge` and the API's trash routes |
 | `trash.retention_days` | `30` | 1 – 3650: days a batch stays before the retention purge |
 | `trash.retention_resolver` | `null` | Service id of a `Trash\TaskBoardTrashRetentionInterface` (days per tenant, asked on every run). null: `retention_days` |
 | `trash.purge_permission` | `null` | Service id of a `Trash\TaskBoardTrashPurgePermissionInterface` (who may *Delete for good*, after the manage decision). null: every manager |

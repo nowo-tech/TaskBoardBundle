@@ -893,6 +893,8 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
             return;
         }
         $container->setParameter('nowo_task_board.trash.page', (bool) $trash['page']);
+        // The trash columns of boards and tasks are mapped only now (TaskBoardMetadataListener).
+        $container->getDefinition(TaskBoardMetadataListener::class)->setArgument('$trashEnabled', true);
         $container->setParameter('nowo_task_board.trash.show_trashed_page', (bool) $trash['show_trashed_page']);
         $manager = new Reference(sprintf('doctrine.orm.%s_entity_manager', $emName));
         $container->register(ConfiguredTaskBoardTrashRetention::class, ConfiguredTaskBoardTrashRetention::class)->setArgument('$days', (int) $trash['retention_days']);

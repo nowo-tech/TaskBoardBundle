@@ -22,6 +22,7 @@ use Nowo\TaskBoardBundle\Support\ActorId;
 use Nowo\TaskBoardBundle\Support\ExactKey;
 use Nowo\TaskBoardBundle\Support\Like;
 use Nowo\TaskBoardBundle\Support\UserLabel;
+use Nowo\TaskBoardBundle\Trash\TrashedRows;
 use Nowo\TaskBoardBundle\User\TaskBoardUsers;
 use Nowo\TaskBoardBundle\ValueObject\TaskBoardUserRef;
 use SortDirection;
@@ -84,7 +85,7 @@ final readonly class DoctrineOrmTaskRepository implements TaskRepositoryInterfac
             ->from(Task::class, 't')
             ->where('t.board = :board')
             ->andWhere('t.archivedAt IS NULL')
-            ->andWhere('t.trashedAt IS NULL')
+            ->andWhere(TrashedRows::live($this->entityManager, 't'))
             ->setParameter('board', $board)
             ->orderBy('t.position', SortDirection::Ascending);
 
@@ -105,7 +106,7 @@ final readonly class DoctrineOrmTaskRepository implements TaskRepositoryInterfac
             ->from(Task::class, 't')
             ->where('t.board = :board')
             ->andWhere('t.archivedAt IS NULL')
-            ->andWhere('t.trashedAt IS NULL')
+            ->andWhere(TrashedRows::live($this->entityManager, 't'))
             ->setParameter('board', $board)
             ->orderBy('t.position', SortDirection::Ascending)
             ->addOrderBy('t.id', SortDirection::Ascending)
@@ -140,7 +141,7 @@ final readonly class DoctrineOrmTaskRepository implements TaskRepositoryInterfac
             ->from(Task::class, 't')
             ->where('t.board = :board')
             ->andWhere('t.archivedAt IS NULL')
-            ->andWhere('t.trashedAt IS NULL')
+            ->andWhere(TrashedRows::live($this->entityManager, 't'))
             ->setParameter('board', $board);
 
         if (!$includeCompleted) {
@@ -159,7 +160,7 @@ final readonly class DoctrineOrmTaskRepository implements TaskRepositoryInterfac
             ->leftJoin('t.column', 'col')
             ->leftJoin('t.parent', 'parent')
             ->where('t.id = :id')
-            ->andWhere('t.trashedAt IS NULL')
+            ->andWhere(TrashedRows::live($this->entityManager, 't'))
             ->setParameter('id', $id)
             ->getQuery()
             ->getOneOrNullResult();
@@ -202,7 +203,7 @@ final readonly class DoctrineOrmTaskRepository implements TaskRepositoryInterfac
             ->from(Task::class, 't')
             ->andWhere('t.completedAt IS NULL')
             ->andWhere('t.archivedAt IS NULL')
-            ->andWhere('t.trashedAt IS NULL')
+            ->andWhere(TrashedRows::live($this->entityManager, 't'))
             ->orderBy('t.createdAt', SortDirection::Descending)
             ->setMaxResults(max(1, $limit))
             ->setFirstResult(max(0, $offset));
@@ -259,7 +260,7 @@ final readonly class DoctrineOrmTaskRepository implements TaskRepositoryInterfac
             ->from(Task::class, 't')
             // Since 1.25: a subquery instead of `SELECT DISTINCT t` (PostgreSQL cannot compare the json columns).
             ->where('t.id IN (SELECT IDENTITY(link.task) FROM ' . TaskLink::class . ' link WHERE link.linkType = :linkType AND link.objectType = :objectType AND link.objectId = :objectId)')
-            ->andWhere('t.trashedAt IS NULL')
+            ->andWhere(TrashedRows::live($this->entityManager, 't'))
             ->setParameter('linkType', TaskLinkType::HostObject)
             ->setParameter('objectType', $objectType)
             ->setParameter('objectId', $objectId)
@@ -293,7 +294,7 @@ final readonly class DoctrineOrmTaskRepository implements TaskRepositoryInterfac
             ->from(Task::class, 't')
             ->where('t.board = :board')
             ->andWhere('t.archivedAt IS NOT NULL')
-            ->andWhere('t.trashedAt IS NULL')
+            ->andWhere(TrashedRows::live($this->entityManager, 't'))
             ->setParameter('board', $board)
             ->orderBy('t.archivedAt', SortDirection::Descending)
             ->addOrderBy('t.id', SortDirection::Ascending)
@@ -382,7 +383,7 @@ final readonly class DoctrineOrmTaskRepository implements TaskRepositoryInterfac
         $members = $builder
             ->where('t.board = :board')
             ->andWhere('t.archivedAt IS NULL')
-            ->andWhere('t.trashedAt IS NULL')
+            ->andWhere(TrashedRows::live($this->entityManager, 't'))
             ->andWhere('m.memberRole = :role')
             ->setParameter('board', $board)
             ->setParameter('role', TaskMemberRole::Assignee)
@@ -412,7 +413,7 @@ final readonly class DoctrineOrmTaskRepository implements TaskRepositoryInterfac
             ->from(Task::class, 't')
             ->where('t.board = :board')
             ->andWhere('t.archivedAt IS NULL')
-            ->andWhere('t.trashedAt IS NULL')
+            ->andWhere(TrashedRows::live($this->entityManager, 't'))
             ->setParameter('board', $board);
 
         if (!$filter->completed) {

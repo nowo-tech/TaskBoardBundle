@@ -21,6 +21,7 @@ use Nowo\TaskBoardBundle\Search\Header\TaskReference;
 use Nowo\TaskBoardBundle\Search\Header\TaskSearchExtras;
 use Nowo\TaskBoardBundle\Search\Header\TaskTextMatch;
 use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
+use Nowo\TaskBoardBundle\Trash\TrashedRows;
 use SortDirection;
 
 use function array_filter;
@@ -93,7 +94,7 @@ final class TaskSearchDefinition extends TaskBoardSearchDefinition
             // Since 2.26.0: the column of each row (its status badge) in the same query.
             ->leftJoin('t.column', 'searchColumn')
             ->where('t.archivedAt IS NULL')
-            ->andWhere('t.trashedAt IS NULL')
+            ->andWhere(TrashedRows::live($this->entityManager, 't'))
             ->orderBy('t.updatedAt', SortDirection::Descending)
             ->addOrderBy('t.id', SortDirection::Ascending);
         $viewer = $this->viewer($query);

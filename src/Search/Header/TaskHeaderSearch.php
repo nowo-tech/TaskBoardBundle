@@ -9,6 +9,7 @@ use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
 use Nowo\TaskBoardBundle\Event\SearchScopeEvent;
 use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
+use Nowo\TaskBoardBundle\Trash\TrashedRows;
 use SortDirection;
 
 use function array_map;
@@ -67,7 +68,7 @@ final readonly class TaskHeaderSearch
             ->leftJoin('t.column', 'searchColumn')
             ->where('IDENTITY(t.board) IN (:boards)')
             ->andWhere('t.archivedAt IS NULL')
-            ->andWhere('t.trashedAt IS NULL')
+            ->andWhere(TrashedRows::live($this->entityManager, 't'))
             ->setParameter('boards', $boards->ids())
             ->orderBy('t.updatedAt', SortDirection::Descending)
             ->addOrderBy('t.id', SortDirection::Ascending)

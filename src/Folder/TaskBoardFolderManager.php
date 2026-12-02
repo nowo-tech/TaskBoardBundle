@@ -26,6 +26,7 @@ use Nowo\TaskBoardBundle\Support\ColumnTypes;
 use Nowo\TaskBoardBundle\Sync\Status\StatusColumns;
 use Nowo\TaskBoardBundle\Transition\AllowAllColumnTransitionPolicy;
 use Nowo\TaskBoardBundle\Transition\ColumnTransitionPolicyInterface;
+use Nowo\TaskBoardBundle\Trash\TrashedRows;
 use Nowo\TaskBoardBundle\ValueObject\BoardColumnSnapshot;
 use Nowo\TaskBoardBundle\ValueObject\ColumnTransition;
 use Nowo\TaskBoardBundle\ValueObject\ColumnTransitionVia;
@@ -114,7 +115,7 @@ final readonly class TaskBoardFolderManager
         if (!$archived) {
             $query->andWhere('b.archivedAt IS NULL');
         }
-        $query->andWhere('b.trashedAt IS NULL');
+        $query->andWhere(TrashedRows::live($this->entityManager, 'b'));
         /** @var list<TaskBoard> $boards */
         $boards = $query->getQuery()->getResult();
         $boards = array_values(array_filter($boards, static fn (TaskBoard $board): bool => $board->getFolderId() === $folder->getId() && $board->getTenantKey() === $folder->getTenantKey()));

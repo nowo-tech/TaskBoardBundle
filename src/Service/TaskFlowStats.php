@@ -13,6 +13,7 @@ use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Entity\TaskChangeHistory;
 use Nowo\TaskBoardBundle\Enum\TaskChangeType;
 use Nowo\TaskBoardBundle\Support\ExactKey;
+use Nowo\TaskBoardBundle\Trash\TrashedRows;
 use Nowo\TaskBoardBundle\View\TaskColumnEntry;
 use Nowo\TaskBoardBundle\View\TaskCompletionSample;
 use Nowo\TaskBoardBundle\View\TaskFlowDay;
@@ -87,7 +88,7 @@ final readonly class TaskFlowStats implements TaskFlowStatsInterface
             ->from(Task::class, 't')
             ->join('t.board', 'b')
             ->where('b.tenantKey IN (:keys)')
-            ->andWhere('t.trashedAt IS NULL')
+            ->andWhere(TrashedRows::live($this->entityManager, 't'))
             ->andWhere('t.completedAt >= :from')
             ->andWhere('t.completedAt < :to')
             ->setParameter('keys', $keys)
@@ -128,7 +129,7 @@ final readonly class TaskFlowStats implements TaskFlowStatsInterface
                 ->join('h.task', 't')
                 ->join('t.board', 'b')
                 ->where('b.tenantKey IN (:keys)')
-                ->andWhere('t.trashedAt IS NULL')
+                ->andWhere(TrashedRows::live($this->entityManager, 't'))
                 ->andWhere('h.changeType = :column')
                 ->andWhere('h.newValue = :name')
                 ->andWhere('h.createdAt < :to')
@@ -182,7 +183,7 @@ final readonly class TaskFlowStats implements TaskFlowStatsInterface
                 ->from(Task::class, 't')
                 ->join('t.board', 'b')
                 ->where('b.tenantKey IN (:keys)')
-                ->andWhere('t.trashedAt IS NULL')
+                ->andWhere(TrashedRows::live($this->entityManager, 't'))
                 ->andWhere('t.' . $field . ' >= :from')
                 ->andWhere('t.' . $field . ' < :to')
                 ->setParameter('keys', $keys)

@@ -20,6 +20,7 @@ use Nowo\TaskBoardBundle\Recurrence\Entity\TaskRecurrence;
 use Nowo\TaskBoardBundle\Service\TaskEventDeferral;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncItem;
 use Nowo\TaskBoardBundle\Sync\People\SyncUser;
+use Nowo\TaskBoardBundle\Trash\TrashedRows;
 use Nowo\TaskBoardBundle\User\TaskBoardUsers;
 use Psr\Clock\ClockInterface;
 use SortDirection;
@@ -251,7 +252,7 @@ final readonly class TaskRecurrenceManager
             ->select('r', 'b')->from(TaskRecurrence::class, 'r')->join('r.board', 'b')
             ->where('r.status = :active')->andWhere('r.nextDate IS NOT NULL')->andWhere('r.nextDate <= :horizon')->andWhere('b.archivedAt IS NULL')
             // Since 3.15.0 (spec 274): no occurrence on a board in the trash.
-            ->andWhere('b.trashedAt IS NULL')
+            ->andWhere(TrashedRows::live($this->entityManager, 'b'))
             ->setParameter('active', TaskRecurrence::STATUS_ACTIVE)
             ->setParameter('horizon', $today->modify('+' . self::MAX_LEAD_DAYS . ' days'), 'date_immutable')
             ->orderBy('r.nextDate')->setMaxResults($limit)

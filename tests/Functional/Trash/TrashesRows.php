@@ -20,6 +20,12 @@ use function random_bytes;
  */
 trait TrashesRows
 {
+    /** The trash columns are mapped only with `trash.enabled`. */
+    protected static function trashColumns(): bool
+    {
+        return true;
+    }
+
     protected function trashTask(Task $task): void
     {
         $this->trashed(Task::class, 't.id = :id', $task->getId());

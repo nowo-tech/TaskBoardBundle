@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\TaskBoardBundle\Tests\Functional\Trash;
 
 use DateTimeImmutable;
+use Doctrine\DBAL\Schema\Column;
 use Nowo\TaskBoardBundle\Controller\TaskBoardSettingsController;
 use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
@@ -21,6 +22,7 @@ use Nowo\TaskBoardBundle\Tests\Functional\FunctionalTestCase;
 use Nowo\TaskBoardBundle\Tests\Functional\Sync\SyncFunctionalTestCase;
 use Nowo\TaskBoardBundle\Trash\Entity\TaskBoardTrashEntry;
 use Nowo\TaskBoardBundle\Trash\TaskBoardTrash;
+use Nowo\TaskBoardBundle\Trash\TrashedRows;
 use Nowo\TaskBoardBundle\ValueObject\UserRef;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 
@@ -323,6 +325,13 @@ final class TrashWebTest extends FunctionalTestCase
         self::ensureKernelShutdown();
         $this->setUp();
         self::assertFalse(self::getContainer()->has(TaskBoardTrash::class));
+        // No schema change without the trash: the columns are not mapped and the reads' condition is a no-op.
+        self::assertFalse($this->em->getClassMetadata(Task::class)->hasField('trashedAt'));
+        self::assertFalse($this->em->getClassMetadata(TaskBoard::class)->hasField('trashBatchId'));
+        self::assertSame('1 = 1', TrashedRows::live($this->em, 't'));
+        $columns = array_map(static fn (Column $column): string => $column->getName(), $this->em->getConnection()->createSchemaManager()->listTableColumns('task_board_tasks'));
+        self::assertNotContains('trashed_at', $columns);
+        self::assertArrayNotHasKey('task_board_tasks_trash_batch_idx', $this->em->getClassMetadata(Task::class)->table['indexes'] ?? []);
         $board = $this->board('Plain');
         $this->login($this->owner);
         $crawler = $this->client->request('GET', self::BASE . '/board/' . $board->getId() . '?view=board');

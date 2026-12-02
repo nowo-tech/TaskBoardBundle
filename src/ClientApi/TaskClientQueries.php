@@ -16,6 +16,7 @@ use Nowo\TaskBoardBundle\Entity\TaskComment;
 use Nowo\TaskBoardBundle\Entity\TaskMember;
 use Nowo\TaskBoardBundle\Enum\TaskMemberRole;
 use Nowo\TaskBoardBundle\Enum\TaskPriority;
+use Nowo\TaskBoardBundle\Trash\TrashedRows;
 use Nowo\TaskBoardBundle\User\TaskBoardUsers;
 
 use function array_keys;
@@ -80,7 +81,7 @@ final readonly class TaskClientQueries
             ->from(Task::class, 't')
             ->where('t.board IN (:boards)')
             ->andWhere('t.archivedAt IS NULL')
-            ->andWhere('t.trashedAt IS NULL')
+            ->andWhere(TrashedRows::live($this->entityManager, 't'))
             ->andWhere('t.completedAt IS NULL')
             ->andWhere('EXISTS (SELECT mine.id FROM ' . TaskMember::class . ' mine WHERE mine.task = t AND mine.memberRole IN (:roles) AND mine.user = :me)')
             ->setParameter('boards', $boardIds)
@@ -109,7 +110,7 @@ final readonly class TaskClientQueries
             ->leftJoin('t.column', 'col')
             ->where('t.board = :board')->setParameter('board', $boardId)
             ->andWhere('t.archivedAt IS NULL')
-            ->andWhere('t.trashedAt IS NULL');
+            ->andWhere(TrashedRows::live($this->entityManager, 't'));
         $parent = $filter['parent'] ?? null;
         if (is_string($parent)) {
             $builder->andWhere('t.parent = :parent')->setParameter('parent', $parent);
@@ -167,7 +168,7 @@ final readonly class TaskClientQueries
             ->from(Task::class, 't')
             ->where('t.board = :board')->setParameter('board', $boardId)
             ->andWhere('t.archivedAt IS NULL')
-            ->andWhere('t.trashedAt IS NULL')
+            ->andWhere(TrashedRows::live($this->entityManager, 't'))
             ->andWhere('t.completedAt IS NULL')
             ->orderBy('t.id', 'ASC')
             ->getQuery()->setMaxResults($limit)->getArrayResult();
@@ -214,7 +215,7 @@ final readonly class TaskClientQueries
             ->where('t.board = :board')->setParameter('board', $boardId)
             ->andWhere('t.column = :column')->setParameter('column', $columnId)
             ->andWhere('t.archivedAt IS NULL')
-            ->andWhere('t.trashedAt IS NULL')
+            ->andWhere(TrashedRows::live($this->entityManager, 't'))
             ->andWhere('t.id <> :except')->setParameter('except', $except)
             ->orderBy('t.position', 'ASC')->addOrderBy('t.id', 'ASC');
         if ($parentId === null) {
@@ -247,7 +248,7 @@ final readonly class TaskClientQueries
             ->from(Task::class, 't')
             ->where('t.board IN (:boards)')->setParameter('boards', $boardIds)
             // Since 3.15.0 (spec 274): a task in the trash is gone, as a deleted one (no tombstones).
-            ->andWhere('t.trashedAt IS NULL')
+            ->andWhere(TrashedRows::live($this->entityManager, 't'))
             ->orderBy('t.updatedAt', 'ASC')->addOrderBy('t.id', 'ASC');
         if ($after !== null) {
             $builder->andWhere('t.updatedAt > :at OR (t.updatedAt = :at AND t.id > :id)')

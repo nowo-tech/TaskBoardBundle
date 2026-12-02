@@ -5,7 +5,7 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 ## Table of contents
 
 - [To 3.15.0](#to-3150)
-  - [Schema change for every host: trash columns](#schema-change-for-every-host-trash-columns)
+  - [Schema change when you turn the trash on](#schema-change-when-you-turn-the-trash-on)
   - [Turning the trash on (opt-in)](#turning-the-trash-on-opt-in)
   - [Beacon adoption (spec 274)](#beacon-adoption-spec-274)
 - [To 3.12.0](#to-3120)
@@ -269,28 +269,30 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 
 ## To 3.15.0
 
-No BC break: `trash.enabled` is `false` by default — no table mapping, route, service or output change, and every delete
-stays final. Every new constructor argument is optional and appended. What changes for every host is the schema, and that
-every read of the bundle now leaves out rows whose `trashed_at` is set (none, until the trash is on).
+No BC break and **no schema change while `trash.enabled` is `false`** (the default): the trash columns are not even
+mapped (`TaskBoardMetadataListener` leaves them out, as WikiBundle 2.4 does), no table, route or service is registered,
+the reads' trash condition is a no-op (`Trash\TrashedRows`), and every delete stays final. Every new constructor
+argument is optional and appended.
 
-### Schema change for every host: trash columns
+### Schema change when you turn the trash on
 
-Run the migration **before** the deploy (the new code selects the columns). `doctrine:migrations:diff` writes the same
-(replace the table names if you set `table_prefix`); the XML mapping (`database.mapping: xml`) maps them too. The demo
-ships it as `demo/symfony8/migrations/Version20261202120000.php`.
+Run the migration **before** the deploy that sets `trash.enabled: true` (the code then selects the columns).
+`doctrine:migrations:diff` writes the same once the option is on (replace the table names if you set `table_prefix`);
+the XML mapping (`database.mapping: xml`) maps them too. The demo (trash on) ships it as
+`demo/symfony8/migrations/Version20261202120000.php`.
 
 ```sql
--- MySQL 8 / 9 and MariaDB (every host)
+-- MySQL 8 / 9 and MariaDB
 ALTER TABLE task_board_boards ADD trashed_at DATETIME DEFAULT NULL, ADD trash_batch_id VARCHAR(36) DEFAULT NULL;
 ALTER TABLE task_board_tasks ADD trashed_at DATETIME DEFAULT NULL, ADD trash_batch_id VARCHAR(36) DEFAULT NULL;
 CREATE INDEX task_board_tasks_trash_batch_idx ON task_board_tasks (trash_batch_id);
--- PostgreSQL (every host)
+-- PostgreSQL
 ALTER TABLE task_board_boards ADD trashed_at TIMESTAMP(0) WITHOUT TIME ZONE DEFAULT NULL;
 ALTER TABLE task_board_boards ADD trash_batch_id VARCHAR(36) DEFAULT NULL;
 ALTER TABLE task_board_tasks ADD trashed_at TIMESTAMP(0) WITHOUT TIME ZONE DEFAULT NULL;
 ALTER TABLE task_board_tasks ADD trash_batch_id VARCHAR(36) DEFAULT NULL;
 CREATE INDEX task_board_tasks_trash_batch_idx ON task_board_tasks (trash_batch_id);
--- SQLite (every host)
+-- SQLite
 ALTER TABLE task_board_boards ADD COLUMN trashed_at DATETIME DEFAULT NULL;
 ALTER TABLE task_board_boards ADD COLUMN trash_batch_id VARCHAR(36) DEFAULT NULL;
 ALTER TABLE task_board_tasks ADD COLUMN trashed_at DATETIME DEFAULT NULL;
@@ -298,7 +300,7 @@ ALTER TABLE task_board_tasks ADD COLUMN trash_batch_id VARCHAR(36) DEFAULT NULL;
 CREATE INDEX task_board_tasks_trash_batch_idx ON task_board_tasks (trash_batch_id);
 ```
 
-With `trash.enabled`, the batches table too (the keys compare byte for byte, REQ-SEC-006):
+And the batches table (the keys compare byte for byte, REQ-SEC-006):
 
 ```sql
 -- MySQL 8 / 9 (MariaDB: COLLATE `utf8mb4_nopad_bin`)
@@ -344,7 +346,8 @@ What changes then:
   files.
 - Personal data: `boards` / `tasks_created` rows carry `trashed_at`, and a `trash` section lists the person's batches. Call
   `TaskBoardTrash::forgetActor($user)` with your other erasure helpers before deleting an account.
-- Turning it off again keeps trashed rows hidden (every read leaves them out); turn it on to restore or purge them.
+- Turning it off again unmaps the columns: rows still in the trash would show up again. Empty the trash (restore or
+  purge) before turning it off, or keep it on.
 
 ### Beacon adoption (spec 274)
 

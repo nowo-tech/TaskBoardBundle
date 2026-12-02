@@ -9,6 +9,7 @@ use Doctrine\Persistence\ManagerRegistry;
 use Nowo\TaskBoardBundle\Doctrine\RecoveringFlusher;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
 use Nowo\TaskBoardBundle\Support\ExactKey;
+use Nowo\TaskBoardBundle\Trash\TrashedRows;
 use SortDirection;
 
 use function array_filter;
@@ -52,7 +53,7 @@ final readonly class DoctrineOrmTaskBoardRepository implements TaskBoardReposito
             ->select('b')
             ->from(TaskBoard::class, 'b')
             ->where('b.archivedAt IS NULL')
-            ->andWhere('b.trashedAt IS NULL')
+            ->andWhere(TrashedRows::live($this->entityManager, 'b'))
             ->orderBy('b.name', SortDirection::Ascending)
             ->getQuery()
             ->getResult();
@@ -75,7 +76,7 @@ final readonly class DoctrineOrmTaskBoardRepository implements TaskBoardReposito
             ->select('b')
             ->from(TaskBoard::class, 'b')
             ->where('b.archivedAt IS NULL')
-            ->andWhere('b.trashedAt IS NULL')
+            ->andWhere(TrashedRows::live($this->entityManager, 'b'))
             ->andWhere('b.tenantKey = :tenantKey')
             ->setParameter('tenantKey', $tenantKey)
             ->orderBy('b.name', SortDirection::Ascending)
@@ -100,7 +101,7 @@ final readonly class DoctrineOrmTaskBoardRepository implements TaskBoardReposito
             ->select('b.id AS id', 'b.tenantKey AS tenantKey')
             ->from(TaskBoard::class, 'b')
             ->where('b.archivedAt IS NULL')
-            ->andWhere('b.trashedAt IS NULL')
+            ->andWhere(TrashedRows::live($this->entityManager, 'b'))
             ->andWhere('b.tenantKey = :tenantKey')
             ->setParameter('tenantKey', $tenantKey)
             ->orderBy('b.createdAt', SortDirection::Ascending)

@@ -69,7 +69,7 @@ final readonly class DoctrineTaskTextSearch implements TaskTextSearchInterface
             ->from($tasks->getTableName(), 't')
             ->where($board . ' IN (:boards)')
             // Since 3.15.0 (spec 274): a task in the trash never matches.
-            ->andWhere('t.' . $tasks->getColumnName('trashedAt') . ' IS NULL')
+            ->andWhere($tasks->hasField('trashedAt') ? 't.' . $tasks->getColumnName('trashedAt') . ' IS NULL' : '1 = 1')
             ->setParameter('boards', $query->boardIds, ArrayParameterType::STRING)
             ->orderBy('t.' . $id)
             ->setMaxResults($query->limit + 1);
