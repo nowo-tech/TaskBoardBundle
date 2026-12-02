@@ -120,11 +120,9 @@ final readonly class TaskBoardQuery implements TaskBoardQueryInterface
         if ($criteria->isEmpty()) {
             return new TaskPage([], 0, $criteria->offset, $criteria->limit);
         }
-        $builder = $this->taskScope($criteria)->select('t', 'b');
-        if ($this->isPersonFilter($criteria)) {
-            // Since 3.16.0 (ZHU-I3): a task with several sync rows of that person is one row of the page, not several.
-            $builder->distinct();
-        }
+        // Since 3.16.0 (ZHU-I3): a person filter is a sub-query here, so a task with several sync rows of that person is
+        // one row of the page (no DISTINCT: PostgreSQL has no equality for the task's JSON columns).
+        $builder = $this->taskScope($criteria, false)->select('t', 'b');
         match ($criteria->sort) {
             // @igor-ignore - A query builder created in this call; nothing is kept on the service.
             TaskSort::CreatedDesc => $builder->orderBy('t.createdAt', 'DESC')->addOrderBy('t.id', 'DESC'),
@@ -319,7 +317,11 @@ final readonly class TaskBoardQuery implements TaskBoardQueryInterface
         return $builder;
     }
 
-    private function taskScope(TaskCriteria $criteria): QueryBuilder
+    /**
+     * @param bool $joinPerson since 3.16.0: a person filter joins the sync rows (the count groups by their creator), or
+     *                         reads them in a sub-query (one row per task, for a page)
+     */
+    private function taskScope(TaskCriteria $criteria, bool $joinPerson = true): QueryBuilder
     {
         $builder = $this->entityManager->createQueryBuilder()
             ->from(Task::class, 't')
@@ -355,9 +357,12 @@ final readonly class TaskBoardQuery implements TaskBoardQueryInterface
             $personId = $criteria->creatorPersonId();
             if ($personId === null || $this->entityManager->getMetadataFactory()->isTransient(TaskSyncItem::class)) {
                 $builder->andWhere('1 = 0');
-            } else {
+            } elseif ($joinPerson) {
                 $builder->join(TaskSyncItem::class, 'si', 'WITH', 'si.task = t')
                     ->andWhere('IDENTITY(si.creatorPerson) = :creatorPerson')->setParameter('creatorPerson', $personId);
+            } else {
+                $builder->andWhere('t.id IN (SELECT IDENTITY(sp.task) FROM ' . TaskSyncItem::class . ' sp WHERE IDENTITY(sp.creatorPerson) = :creatorPerson)')
+                    ->setParameter('creatorPerson', $personId);
             }
         } elseif ($criteria->creatorId !== null) {
             $builder->andWhere($this->users->identity('t.creator') . ' = :creator')->setParameter('creator', $criteria->creatorId);
