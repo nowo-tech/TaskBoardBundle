@@ -24,7 +24,15 @@
     {{ include('@NowoTaskBoardBundle/manage/_board_row.html.twig', {board: row, tenantLabels: _tenant_labels}) }}
 {% endblock %}
 
+{% block nowo_ui_list_filters %}
+    {#- Since 3.15.0 (spec 274): Undo after a board went to the trash. -#}
+    {% if nowo_task_board_trash_enabled|default(false) %}{{ include('@NowoTaskBoardBundle/manage/_trash_undo.html.twig') }}{% endif %}
+    {{ parent() }}
+{% endblock %}
+
 {% block nowo_ui_list_after %}
+    {#- Since 3.15.0 (spec 274): the way to the trash page (trash.enabled and trash.page). -#}
+    {% if nowo_task_board_trash_enabled|default(false) %}{{ include('@NowoTaskBoardBundle/manage/_trash_link.html.twig') }}{% endif %}
     {# Without JavaScript the dialog cannot open: the same form under the list. #}
     {% if canCreateBoard|default(false) and boardFormFallback is defined and boardFormFallback %}
         <noscript>

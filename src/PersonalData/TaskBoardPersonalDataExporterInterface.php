@@ -16,7 +16,8 @@ interface TaskBoardPersonalDataExporterInterface
 {
     /**
      * The sections of {@see TaskBoardPersonalDataExporter::SECTIONS} for the user (every key always present; an empty
-     * list when there is nothing or the feature is off).
+     * list when there is nothing or the feature is off). Since 3.15.0, with `trash.enabled`, also `trash` (the batches the
+     * person moved to the trash), and `boards` / `tasks_created` rows carry `trashed_at`.
      *
      * @return array<string, list<array<string, mixed>>>
      */

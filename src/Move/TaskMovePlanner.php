@@ -21,6 +21,7 @@ use Nowo\TaskBoardBundle\Support\UserLabel;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncFieldValue;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncItem;
 use Nowo\TaskBoardBundle\Sync\People\SyncUser;
+use Nowo\TaskBoardBundle\Trash\TrashedRows;
 use Nowo\TaskBoardBundle\Tree\TaskTreeLimits;
 use Nowo\TaskBoardBundle\Tree\TaskTreeRefusedException;
 
@@ -192,33 +193,43 @@ final readonly class TaskMovePlanner
     }
 
     /**
-     * Audit IC-L2: the facts of the tree as the database holds them now — its tasks with their completion and archive state,
+     * Audit IC-L2: the facts of the tree as the database holds them now — its tasks with their completion and archive state
+     * (since 3.15.0, audit ZHJ-L1, their trash state and the task's board too),
      * every dependency touching them and every member — read with queries, not from loaded collections. The mover compares
      * it again inside its transaction, so a write made since the plan refuses the move instead of slipping through it.
      */
     public function snapshot(Task $task): string
     {
         $rows   = [];
+        $trash  = TrashedRows::mapped($this->entityManager);
         $ids    = [$task->getId()];
         $level  = $ids;
         $seen   = [$task->getId() => true];
         $levels = 0;
         while ($level !== []) {
-            /** @var list<array{id: string, c: mixed, a: mixed}> $children */
-            $children = $this->entityManager->createQueryBuilder()
+            $builder = $this->entityManager->createQueryBuilder()
                 ->select('t.id AS id', 't.completedAt AS c', 't.archivedAt AS a')->from(Task::class, 't')
-                ->where('IDENTITY(t.parent) IN (:ids)')->setParameter('ids', $level)
-                ->getQuery()->getArrayResult();
+                ->where('IDENTITY(t.parent) IN (:ids)')->setParameter('ids', $level);
+            if ($trash) {
+                $builder->addSelect('t.trashedAt AS x');
+            }
+            /** @var list<array{id: string, c: mixed, a: mixed, x?: mixed}> $children */
+            $children = $builder->getQuery()->getArrayResult();
             // Since 2.20.0 (audit PX-M2): bounded, and a loop in the data fails closed.
             $level = self::nextLevel(array_map(static fn (array $child): string => (string) $child['id'], $children), $seen, ++$levels);
             foreach ($children as $child) {
-                $rows[] = [(string) $child['id'], $child['c'] !== null, $child['a'] !== null];
+                // Since 3.15.0 (audit ZHJ-L1): a subtask that went to the trash since the plan changes the snapshot.
+                $rows[] = [(string) $child['id'], $child['c'] !== null, $child['a'] !== null, ($child['x'] ?? null) !== null];
             }
             $ids = [...$ids, ...$level];
         }
         $self = $this->entityManager->createQueryBuilder()
-            ->select('t.completedAt AS c', 't.archivedAt AS a', 'IDENTITY(t.parent) AS p')->from(Task::class, 't')
-            ->where('t.id = :id')->setParameter('id', $task->getId())->getQuery()->getArrayResult()[0] ?? [];
+            ->select('t.completedAt AS c', 't.archivedAt AS a', 'IDENTITY(t.parent) AS p', 'IDENTITY(t.board) AS b')->from(Task::class, 't')
+            ->where('t.id = :id')->setParameter('id', $task->getId());
+        if ($trash) {
+            $self->addSelect('t.trashedAt AS x');
+        }
+        $self = $self->getQuery()->getArrayResult()[0] ?? [];
         $deps = $this->entityManager->createQueryBuilder()
             ->select('d.id AS id')->from(TaskDependency::class, 'd')
             ->where('IDENTITY(d.sourceTask) IN (:ids) OR IDENTITY(d.targetTask) IN (:ids)')->setParameter('ids', $ids)
@@ -231,7 +242,8 @@ final readonly class TaskMovePlanner
         sort($deps);
         sort($members);
 
-        return hash('sha256', json_encode([$rows, ($self['c'] ?? null) !== null, ($self['a'] ?? null) !== null, $self['p'] ?? null, $deps, $members], JSON_THROW_ON_ERROR));
+        // Since 3.15.0 (audit ZHJ-L1): the task's own trash state and board as well.
+        return hash('sha256', json_encode([$rows, ($self['c'] ?? null) !== null, ($self['a'] ?? null) !== null, $self['p'] ?? null, $deps, $members, ($self['x'] ?? null) !== null, $self['b'] ?? null], JSON_THROW_ON_ERROR));
     }
 
     /**
@@ -316,7 +328,9 @@ final readonly class TaskMovePlanner
     }
 
     /**
-     * The task and every descendant (archived ones included: the whole tree moves), the task first.
+     * The task and every descendant (archived ones included: the whole tree moves), the task first. Since 3.15.0 (audit
+     * ZHF-M-1) without the subtasks in the trash (nor what hangs under them): a move lifts them first
+     * ({@see self::liftTrashedSubtasks()}), and a copy, a recurrence, the previews, limits and quotas never count them.
      *
      * @return list<Task>
      */
@@ -331,6 +345,10 @@ final readonly class TaskMovePlanner
             [$node, $depth] = array_pop($stack);
             $tree[]         = $node;
             foreach ($node->getSubtasks() as $child) {
+                if ($child->isTrashed()) {
+                    // Since 3.15.0 (audit ZHF-M-1): a subtask in the trash is not part of the tree (it stays behind).
+                    continue;
+                }
                 if (isset($seen[spl_object_id($child)])) {
                     throw new TaskCopyRefusedException('tree_loop');
                 }
@@ -343,6 +361,23 @@ final readonly class TaskMovePlanner
         }
 
         return $tree;
+    }
+
+    /**
+     * Since 3.15.0 (audit ZHF-M-1): inside a move's transaction, the subtasks in the trash of the moving tree go to the top
+     * level where they are (their board), so they never follow the tree to another board; a restore keeps them there.
+     *
+     * @param list<Task> $tree
+     */
+    public static function liftTrashedSubtasks(array $tree): void
+    {
+        foreach ($tree as $node) {
+            foreach ($node->getSubtasks()->toArray() as $child) {
+                if ($child->isTrashed()) {
+                    $child->setParent(null);
+                }
+            }
+        }
     }
 
     /**

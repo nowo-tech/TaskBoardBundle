@@ -167,6 +167,8 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
         private readonly string $userKeySecret = '',
         // Since 3.14.0 (TB-VIA-ICON): `history.channel_icons`, channel value => icon id.
         private readonly array $channelIcons = ChannelIcons::DEFAULTS,
+        // Since 3.15.0 (Beacon spec 274): `trash.enabled` — Delete board reads Move to trash, and Empty board is offered.
+        private readonly bool $trashEnabled = false,
     ) {
     }
 
@@ -303,10 +305,17 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
         $settings = $this->urls->generate($this->routeName('board_settings'), $query);
         $delete   = $this->urls->generate($this->routeName('board_delete'), $query);
 
-        return [
+        $actions = [
             ['href' => $settings, 'label' => TaskBoardPages::label('task_board.board_settings.action'), 'icon' => 'pencil', 'attributes' => ThemeExtension::remoteFormOpener(TaskBoardSettingsController::SETTINGS_DIALOG, null, false, $settings) + ['aria-haspopup' => 'dialog', 'data-testid' => 'nowo-task-board-settings']],
-            ['href' => $delete, 'label' => TaskBoardPages::label('task_board.board_delete.action'), 'icon' => 'trash', 'variant' => 'danger', 'attributes' => ThemeExtension::remoteFormOpener(TaskBoardSettingsController::DELETE_DIALOG, null, false, $delete) + ['aria-haspopup' => 'dialog', 'data-testid' => 'nowo-task-board-delete']],
+            ['href' => $delete, 'label' => TaskBoardPages::label($this->trashEnabled ? 'task_board.board_trash_move.action' : 'task_board.board_delete.action'), 'icon' => 'trash', 'variant' => 'danger', 'attributes' => ThemeExtension::remoteFormOpener(TaskBoardSettingsController::DELETE_DIALOG, null, false, $delete) + ['aria-haspopup' => 'dialog', 'data-testid' => 'nowo-task-board-delete']],
         ];
+        if ($this->trashEnabled && isset($this->routes['board_empty'])) {
+            // Since 3.15.0 (spec 274): Empty board, in the same dialog shell as Delete board.
+            $empty     = $this->urls->generate($this->routeName('board_empty'), $query);
+            $actions[] = ['href' => $empty, 'label' => TaskBoardPages::label('task_board.board_empty.action'), 'icon' => 'trash', 'variant' => 'danger', 'attributes' => ThemeExtension::remoteFormOpener(TaskBoardSettingsController::DELETE_DIALOG, null, false, $empty) + ['aria-haspopup' => 'dialog', 'data-testid' => 'nowo-task-board-empty']];
+        }
+
+        return $actions;
     }
 
     /**
@@ -539,7 +548,8 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
         }
         while ($stack !== []) {
             [$task, $depth, $parentIndex] = array_pop($stack);
-            if (isset($seen[spl_object_id($task)])) {
+            // Since 3.15.0 (spec 274): a subtask in the trash is not shown (nor counted).
+            if (isset($seen[spl_object_id($task)]) || $task->isTrashed()) {
                 continue;
             }
             $seen[spl_object_id($task)] = true;
@@ -908,6 +918,8 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
             'nowo_task_board_task_time_before' => $this->taskTimeBefore,
             // Since 2.0.0 (TB-10): the switches of the chrome a host draws itself.
             'nowo_task_board_ui' => ['page_header' => $this->pageHeader, 'board_toolbar' => $this->boardToolbar, 'panel_toolbar' => $this->panelToolbar, 'board_fit_viewport' => $this->boardFitViewport, 'board_pan' => $this->boardPan, 'board_column_resize' => $this->boardColumnResize],
+            // Since 3.15.0 (spec 274): `trash.enabled`.
+            'nowo_task_board_trash_enabled' => $this->trashEnabled,
         ];
     }
 }

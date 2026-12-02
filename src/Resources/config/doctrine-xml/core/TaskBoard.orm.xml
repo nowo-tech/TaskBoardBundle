@@ -14,6 +14,8 @@
         <field name="createdAt" type="datetime_immutable" column="created_at"/>
         <field name="updatedAt" type="datetime_immutable" column="updated_at"/>
         <field name="archivedAt" type="datetime_immutable" column="archived_at" nullable="true"/>
+        <field name="trashedAt" type="datetime_immutable" column="trashed_at" nullable="true"/>
+        <field name="trashBatchId" type="string" column="trash_batch_id" length="36" nullable="true"/>
         <field name="tenantKey" type="string" column="tenant_key" length="191" nullable="true"/>
         <field name="creatorName" type="string" column="creator_name" length="180" nullable="true"/>
         <field name="icon" type="string" length="16" nullable="true"/>

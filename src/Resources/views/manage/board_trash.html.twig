@@ -1,0 +1,27 @@
+{#
+    Since 3.15.0 (Beacon spec 274, web_ui.templates.board_trash): the trash of the current tenant on the UiKit list
+    scaffold — each batch with Restore (a CSRF-only form) and, for who may, Delete for good (the dialog with the name typed).
+    Variables: page (ListPage; rows: {entry, purgeOn, canPurge}), pageNumber, olderUrl, newerUrl, trashPath.
+    Every value is escaped.
+#}
+{% extends '@NowoUiKitBundle/page/list.html.twig' %}
+
+{% block nowo_ui_styles %}
+    {{ parent() }}
+    <link rel="stylesheet" href="{{ asset('css/task-board.css', 'nowo_task_board') }}">
+{% endblock %}
+
+{% block nowo_ui_list_row %}
+    {{ include('@NowoTaskBoardBundle/manage/_board_trash_row.html.twig', {row: row, trashPath: trashPath}, with_context: false) }}
+{% endblock %}
+
+{% block nowo_ui_content %}
+    {{ parent() }}
+    {% if olderUrl or newerUrl %}
+        <nav class="nowo-task-board-trash__pages" aria-label="{{ 'task_board.trash.pages'|trans({}, 'NowoTaskBoardBundle') }}">
+            {% if newerUrl %}<a href="{{ newerUrl }}" data-testid="nowo-task-board-trash-newer">{{ 'task_board.trash.newer'|trans({}, 'NowoTaskBoardBundle') }}</a>{% endif %}
+            {% if olderUrl %}<a href="{{ olderUrl }}" data-testid="nowo-task-board-trash-older">{{ 'task_board.trash.older'|trans({}, 'NowoTaskBoardBundle') }}</a>{% endif %}
+        </nav>
+    {% endif %}
+    {{ include('@NowoTaskBoardBundle/manage/_board_manage_dialogs.html.twig') }}
+{% endblock %}

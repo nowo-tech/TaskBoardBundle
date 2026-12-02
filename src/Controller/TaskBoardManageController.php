@@ -143,6 +143,9 @@ use Nowo\TaskBoardBundle\Template\Entity\TaskTemplate;
 use Nowo\TaskBoardBundle\Template\TaskTemplateManager;
 use Nowo\TaskBoardBundle\Tenancy\TaskBoardTenant;
 use Nowo\TaskBoardBundle\Tenancy\TaskBoardTenantContext;
+use Nowo\TaskBoardBundle\Trash\Entity\TaskBoardTrashEntry;
+use Nowo\TaskBoardBundle\Trash\TaskBoardTrash;
+use Nowo\TaskBoardBundle\Trash\TaskBoardTrashedException;
 use Nowo\TaskBoardBundle\Tree\TaskTreeRefusedException;
 use Nowo\TaskBoardBundle\Twig\TaskBoardTwigExtension;
 use Nowo\TaskBoardBundle\Ui\TaskBoardPages;
@@ -369,6 +372,10 @@ final class TaskBoardManageController extends AbstractController
         private readonly ?TaskTimeVoidService $timeVoid = null,
         // Since 3.13.0 (Beacon spec 273, TB-1): `time_entries.host_store` — Log time writes into the host's store.
         private readonly ?TaskTimeHostLogger $timeHostLogger = null,
+        // Since 3.15.0 (Beacon spec 274): with `trash.enabled` and `trash.show_trashed_page`, a trashed board or task answers
+        // the "In the trash" page (still a 404) instead of the plain 404.
+        private readonly ?TaskBoardTrash $trash = null,
+        private readonly bool $showTrashedPage = false,
     ) {
     }
 
@@ -3592,12 +3599,34 @@ final class TaskBoardManageController extends AbstractController
     }
 
     /**
+     * Since 3.15.0 (Beacon spec 274, `trash.show_trashed_page`): a board or task in the trash that the person could see
+     * answers {@see TaskBoardTrashedException} (a 404 the trash's page listener renders as "In the trash", with Restore for
+     * whoever may manage the board); otherwise nothing happens and the caller's plain 404 follows.
+     */
+    private function refuseTrashed(TaskBoard|Task|null $row, UserInterface $user): void
+    {
+        if ($row === null || !$this->trash instanceof TaskBoardTrash) {
+            return;
+        }
+        $board = $row instanceof Task ? $row->getBoard() : $row;
+        $entry = $this->trash->entryOf($row);
+        if (!$entry instanceof TaskBoardTrashEntry || $this->tenantContext?->owns($board, $user) === false || !$this->resourceAccessChecker->canViewBoard($user, $board)) {
+            return;
+        }
+
+        throw new TaskBoardTrashedException($entry, $row instanceof Task ? $row->getTitle() : $board->getName(), $this->resourceAccessChecker->canManageBoard($user, $board));
+    }
+
+    /**
      * Loads a board and enforces per-board access (creator, team member, manage role or listener grant); $forWrite
      * also rejects boards a listener marked read-only (403).
      */
     private function findBoard(string $boardId, UserInterface $user, bool $forWrite = false): TaskBoard
     {
         $board = $this->boardRepository->findById($boardId);
+        if (!$board instanceof TaskBoard && $this->showTrashedPage) {
+            $this->refuseTrashed($this->trash?->trashedBoard($boardId), $user);
+        }
         // A board of another tenant is not found (tenancy).
         if (!$board instanceof TaskBoard || $this->tenantContext?->owns($board, $user) === false) {
             throw new NotFoundHttpException('Board not found.');
@@ -3659,6 +3688,9 @@ final class TaskBoardManageController extends AbstractController
         $task = $detail && $this->taskRepository instanceof BoundedTaskRepositoryInterface
             ? $this->taskRepository->findForDetail($taskId)
             : $this->taskRepository->findById($taskId);
+        if (!$task instanceof Task && $this->showTrashedPage) {
+            $this->refuseTrashed($this->trash?->trashedTask($taskId), $user);
+        }
         // A task of another tenant's board is not found (tenancy).
         if (!$task instanceof Task || $this->tenantContext?->owns($task->getBoard(), $user) === false) {
             throw new NotFoundHttpException('Task not found.');

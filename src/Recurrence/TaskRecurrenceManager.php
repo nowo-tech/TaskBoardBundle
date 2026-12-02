@@ -20,6 +20,7 @@ use Nowo\TaskBoardBundle\Recurrence\Entity\TaskRecurrence;
 use Nowo\TaskBoardBundle\Service\TaskEventDeferral;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncItem;
 use Nowo\TaskBoardBundle\Sync\People\SyncUser;
+use Nowo\TaskBoardBundle\Trash\TrashedRows;
 use Nowo\TaskBoardBundle\User\TaskBoardUsers;
 use Psr\Clock\ClockInterface;
 use SortDirection;
@@ -250,12 +251,15 @@ final readonly class TaskRecurrenceManager
         $candidates = $this->entityManager->createQueryBuilder()
             ->select('r', 'b')->from(TaskRecurrence::class, 'r')->join('r.board', 'b')
             ->where('r.status = :active')->andWhere('r.nextDate IS NOT NULL')->andWhere('r.nextDate <= :horizon')->andWhere('b.archivedAt IS NULL')
+            // Since 3.15.0 (spec 274): no occurrence on a board in the trash.
+            ->andWhere(TrashedRows::live($this->entityManager, 'b'))
             ->setParameter('active', TaskRecurrence::STATUS_ACTIVE)
             ->setParameter('horizon', $today->modify('+' . self::MAX_LEAD_DAYS . ' days'), 'date_immutable')
             ->orderBy('r.nextDate')->setMaxResults($limit)
             ->getQuery()->getResult();
 
-        return array_values(array_filter($candidates, fn (TaskRecurrence $series): bool => $this->dueKey($series, $today) !== null));
+        // Since 3.15.0 (spec 274): nor from a task in the trash (the series waits for its restore).
+        return array_values(array_filter($candidates, fn (TaskRecurrence $series): bool => $series->getLatestTask()?->isTrashed() !== true && $this->dueKey($series, $today) !== null));
     }
 
     /**
@@ -325,6 +329,11 @@ final readonly class TaskRecurrenceManager
             $series->setStatus(TaskRecurrence::STATUS_ENDED);
             $this->entityManager->flush();
 
+            return null;
+        }
+        // Since 3.15.0 (spec 274): nothing is copied from a task (or board) in the trash; the series stays as it is, so a
+        // restore picks it up again.
+        if ($source->isTrashed() || $source->getBoard()->isTrashed()) {
             return null;
         }
         [$date, $missed] = $this->dateOf($series, $key);

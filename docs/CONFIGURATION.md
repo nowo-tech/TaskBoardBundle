@@ -42,6 +42,7 @@
 - [Assets](#assets)
 - [Move and duplicate (since 2.3)](#move-and-duplicate-since-23)
 - [Recurring tasks (since 2.3)](#recurring-tasks-since-23)
+- [Trash (since 3.15)](#trash-since-315)
 - [Task templates (since 2.16)](#task-templates-since-216)
 - [Questions on tasks (since 2.23)](#questions-on-tasks-since-223)
 - [Task numbers and calendar (since 2.1)](#task-numbers-and-calendar-since-21)
@@ -167,7 +168,7 @@ reads them through an internal `ControllerAttributeRouteLoader` and applies this
 - **Names and paths stay configuration** (`routes.<key>.name`, `routes.<key>.path`, `route_prefix`, `multi_board.path`,
   `api.prefix`). The attributes hold the defaults only; hosts that rename or move routes keep doing it here.
 - **Feature switches** (`sync`, `task_numbers`, `calendar`, `move`, `recurrence`, `task_questions`, `multi_board`, `api`,
-  `task_templates`) still decide which routes exist.
+  `task_templates`, `trash`) still decide which routes exist.
 - **Tenancy copies every manage route** once per `tenancy.tenant_paths` entry (`<name_prefix><name>`, `{tenantSlug}` in
   the path, a slug requirement per entry), as before.
 - **Routes stay opt-in (REQ-SF-004 rule 7).** The controller services are not autoconfigured (they are tagged
@@ -947,6 +948,25 @@ pnpm install && pnpm run build
 | `routes.task_recurrence` | `/tools/task-board/task/{taskId}/recurrence` | GET, POST |
 | `routes.task_recurrence_action` | `/tools/task-board/task/{taskId}/recurrence/{action}` | POST; `pause`, `resume`, `stop`, `skip`, `unskip` |
 | `web_ui.templates.task_recurrence` | `@NowoTaskBoardBundle/manage/task_recurrence.html.twig` | The Repeat page |
+
+## Trash (since 3.15)
+
+Beacon spec 274. Opt-in: with `enabled: false` nothing is mapped, registered or rendered, and every delete is final.
+See [USAGE](USAGE.md#trash-restore-and-delete-for-good-since-315) and [UPGRADING "To 3.15.0"](UPGRADING.md#to-3150).
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `trash.enabled` | `false` | Delete moves to the trash (web, Task API, operations): the trash columns of boards and tasks (unmapped without it), the table `task_board_trash` (mapping group `trash`), `Trash\TaskBoardTrashInterface`, *Empty board*, the routes below, `nowo:task-board:trash:purge` and the API's trash routes |
+| `trash.retention_days` | `30` | 1 – 3650: days a batch stays before the retention purge |
+| `trash.retention_resolver` | `null` | Service id of a `Trash\TaskBoardTrashRetentionInterface` (days per tenant, asked on every run). null: `retention_days` |
+| `trash.purge_permission` | `null` | Service id of a `Trash\TaskBoardTrashPurgePermissionInterface` (who may *Delete for good*, after the manage decision). null: every manager |
+| `trash.page` | `true` | The bundle's trash page and its link on the index; false: the host's own page (`entries()`) |
+| `trash.show_trashed_page` | `false` | A trashed board or task URL answers the *In the trash* page (status 404) instead of the plain 404 |
+| `routes.board_empty` | `/tools/task-board/board/{boardId}/empty` | GET, POST |
+| `routes.board_trash` | `/tools/task-board/trash` | GET (with `trash.page`) |
+| `routes.board_trash_restore` | `/tools/task-board/trash/{batchId}/restore` | POST |
+| `routes.board_trash_purge` | `/tools/task-board/trash/{batchId}/purge` | GET, POST |
+| `web_ui.templates.board_empty` / `board_trash` / `board_trashed` | `@NowoTaskBoardBundle/manage/board_empty.html.twig` / `board_trash.html.twig` / `board_trashed.html.twig` | The pages |
 
 ## Task templates (since 2.16)
 

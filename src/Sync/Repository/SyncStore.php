@@ -16,6 +16,7 @@ use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncComment;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncItem;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncMember;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncRun;
+use Nowo\TaskBoardBundle\Trash\TrashedRows;
 use SortDirection;
 
 use function array_chunk;
@@ -196,6 +197,8 @@ final readonly class SyncStore
             ->select('IDENTITY(t.column) AS column', 'COUNT(t.id) AS n')
             ->from(Task::class, 't')
             ->where('t.board = :board')->andWhere('t.archivedAt IS NULL')
+            // Since 3.15.0 (spec 274): a task in the trash is not counted.
+            ->andWhere(TrashedRows::live($this->entityManager, 't'))
             ->setParameter('board', $board)
             ->groupBy('t.column')
             ->getQuery()

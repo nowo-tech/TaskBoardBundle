@@ -18,6 +18,7 @@ use Nowo\TaskBoardBundle\Entity\TaskBoard;
 use Nowo\TaskBoardBundle\Enum\ColumnType;
 use Nowo\TaskBoardBundle\Event\TaskBoardQuotaCheckEvent;
 use Nowo\TaskBoardBundle\Exception\ColumnTransitionRefusedException;
+use Nowo\TaskBoardBundle\Exception\TaskBoardTrashException;
 use Nowo\TaskBoardBundle\Exception\TaskReopenRefusedException;
 use Nowo\TaskBoardBundle\Folder\TaskBoardRestructureRefusedException;
 use Nowo\TaskBoardBundle\Security\TaskBoardAccessCheckerInterface;
@@ -28,6 +29,8 @@ use Nowo\TaskBoardBundle\Service\TaskBoardEditor;
 use Nowo\TaskBoardBundle\Service\TaskBoardEraser;
 use Nowo\TaskBoardBundle\Support\ColumnTypes;
 use Nowo\TaskBoardBundle\Transition\HumansOnlyColumnTransitionPolicy;
+use Nowo\TaskBoardBundle\Trash\Entity\TaskBoardTrashEntry;
+use Nowo\TaskBoardBundle\Trash\TaskBoardTrash;
 use Nowo\TaskBoardBundle\Tree\TaskTreeRefusedException;
 use Nowo\TaskBoardBundle\Validation\TaskConstraints;
 use Nowo\TaskBoardBundle\ValueObject\ColumnTransitionVia;
@@ -80,6 +83,8 @@ final readonly class TaskApiBoardOperations
         private array $columnIconIds = [],
         // Since 3.10.0 (Beacon 2026-12-01, `api.machine_may_tighten_humans_only`): api / mcp may raise a gate, never lower it.
         private bool $machineMayTightenHumansOnly = true,
+        // Since 3.15.0 (Beacon spec 274): with `trash.enabled`, DELETE moves the board to the trash.
+        private ?TaskBoardTrash $trash = null,
     ) {
     }
 
@@ -140,10 +145,41 @@ final readonly class TaskApiBoardOperations
         if ($this->queries->hasConnection($board->getId())) {
             throw new TaskApiRefusal(409, 'LIST_002', 'The board follows a provider: unlink it first');
         }
+        if ($this->trash instanceof TaskBoardTrash) {
+            // Since 3.15.0: delete is "move to trash" everywhere (owner, spec 274).
+            $this->moveToTrash($principal, $board, false);
+
+            return true;
+        }
         $done = $this->eraser->deleteBoard($board, $principal->user, $this->eraseBatchSize)->done;
         $this->audit->written($principal, $done ? 'board.delete' : 'board.delete_progress', $board, null);
 
         return $done;
+    }
+
+    /**
+     * Since 3.15.0 (Beacon spec 274, `trash.enabled`): the board and its tasks to the trash (what `DELETE /v2/list/{id}`
+     * does then). A board linked to a provider is refused (`LIST_002`).
+     *
+     * @throws TaskApiRefusal
+     */
+    public function trashBoard(TaskApiPrincipal $principal, string $boardId): TaskBoardTrashEntry
+    {
+        $this->audit->requireListener();
+
+        return $this->moveToTrash($principal, $this->guard->board($principal, $boardId, TaskApiCapability::ManageBoards), false);
+    }
+
+    /**
+     * Since 3.15.0 (spec 274): `POST /v2/list/{id}/empty` — every task of the board to the trash; the board stays.
+     *
+     * @throws TaskApiRefusal
+     */
+    public function emptyBoard(TaskApiPrincipal $principal, string $boardId): TaskBoardTrashEntry
+    {
+        $this->audit->requireListener();
+
+        return $this->moveToTrash($principal, $this->guard->board($principal, $boardId, TaskApiCapability::ManageBoards), true);
     }
 
     /**
@@ -278,6 +314,27 @@ final readonly class TaskApiBoardOperations
     /**
      * Since 2.16.0 (audit PC-M1): a caller the bundled *humans only* policy refuses (`api`, `mcp`).
      */
+    /**
+     * @throws TaskApiRefusal
+     */
+    private function moveToTrash(TaskApiPrincipal $principal, TaskBoard $board, bool $tasksOnly): TaskBoardTrashEntry
+    {
+        $trash = $this->trash ?? throw TaskApiRefusal::notFound();
+        if ($this->queries->hasConnection($board->getId())) {
+            throw new TaskApiRefusal(409, 'LIST_002', 'The board follows a provider: unlink it first');
+        }
+        try {
+            $entry = $tasksOnly
+                ? $trash->trashBoardTasks($board, $principal->user, TaskApiTrashOperations::channel($principal))
+                : $trash->trashBoard($board, $principal->user, TaskApiTrashOperations::channel($principal));
+        } catch (TaskBoardTrashException $refused) {
+            throw TaskApiTrashOperations::refused($refused);
+        }
+        $this->audit->written($principal, $tasksOnly ? 'board.empty' : 'board.trash', $board, null, ['batch' => $entry->getId()]);
+
+        return $entry;
+    }
+
     private function machine(TaskApiPrincipal $principal): bool
     {
         return in_array($principal->channel, HumansOnlyColumnTransitionPolicy::MACHINE_CHANNELS, true);

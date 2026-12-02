@@ -4,11 +4,21 @@
     provider, or a host refused it), only why. Then the board's name to type again. Variables: board, deleteForm,
     taskCount, warnings, refusal.
 #}
+{#
+    Since 3.15.0 (spec 274): `mode` — `delete` (default), `trash` (Move to trash: no name to type), `empty` (Empty board) or
+    `purge` (Delete for good of a trash batch: `entry`); `retentionDays` with trash and empty.
+#}
 {% set _b = 'NowoTaskBoardBundle' %}
+{% set _mode = mode|default('delete') %}
 {% if refusal %}
     <p class="{{ nowo_ui_class('flash_warning', _b) }}" role="alert" data-testid="nowo-task-board-delete-refused">{{ refusal }}</p>
 {% else %}
-    <p data-testid="nowo-task-board-delete-summary">{{ 'task_board.board_delete.summary'|trans({'%name%': board.name, '%count%': taskCount}, _b) }}</p>
+    <p data-testid="nowo-task-board-delete-summary">{{ {
+        delete: 'task_board.board_delete.summary',
+        trash: 'task_board.board_trash_move.summary',
+        empty: 'task_board.board_empty.summary',
+        purge: 'task_board.trash.purge_summary',
+    }[_mode]|trans({'%name%': _mode == 'purge' ? entry.title : board.name, '%count%': taskCount, '%days%': retentionDays|default(0)}, _b) }}</p>
     <p class="{{ nowo_ui_class('muted', _b) }}">{{ 'task_board.board_delete.time_kept'|trans({}, _b) }}</p>
     {% if warnings is not empty %}
         <ul class="{{ nowo_ui_class('flash_warning', _b) }} nowo-task-board-delete__warnings" data-testid="nowo-task-board-delete-warnings">
@@ -16,6 +26,6 @@
         </ul>
     {% endif %}
     {{ form_errors(deleteForm) }}
-    {{ form_row(deleteForm.confirmName) }}
+    {% if deleteForm.confirmName is defined %}{{ form_row(deleteForm.confirmName) }}{% endif %}
     {{ form_rest(deleteForm) }}
 {% endif %}

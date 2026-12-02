@@ -15,6 +15,10 @@ nowo_task_board:
     task_questions:
         enabled: true
         recipient_resolver: App\TaskBoard\DemoQuestionRecipients
+    # Since 3.15.0 (Beacon spec 274): Delete moves to the trash (Restore, Empty board, the trash page; 30 days).
+    trash:
+        enabled: true
+        show_trashed_page: true
     # Since 1.23: provider connections. The demo replaces ClickUp by an in-memory provider (see config/services.yaml).
     sync:
         enabled: true

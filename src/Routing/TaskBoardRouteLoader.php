@@ -10,6 +10,7 @@ use Nowo\TaskBoardBundle\Api\Controller\TaskApiManagementController;
 use Nowo\TaskBoardBundle\Api\Controller\TaskApiQuestionController;
 use Nowo\TaskBoardBundle\Api\Controller\TaskApiReadController;
 use Nowo\TaskBoardBundle\Api\Controller\TaskApiTemplateController;
+use Nowo\TaskBoardBundle\Api\Controller\TaskApiTrashController;
 use Nowo\TaskBoardBundle\Api\Controller\TaskApiWriteController;
 use Nowo\TaskBoardBundle\Api\Security\TaskApiRequestListener;
 use Nowo\TaskBoardBundle\ClientApi\Controller\TaskClientApiController;
@@ -82,6 +83,8 @@ final class TaskBoardRouteLoader extends Loader
         TaskCustomFieldController::class,
         // Since 3.11.0.
         TaskBoardSettingsController::class,
+        // Since 3.15.0 (spec 274).
+        TaskApiTrashController::class,
     ];
 
     /**
@@ -164,6 +167,13 @@ final class TaskBoardRouteLoader extends Loader
         'my_questions'      => TaskApiQuestionController::class . '::myQuestions',
     ];
 
+    /** Since 3.15.0 (Beacon spec 274): with `trash.enabled` only. No purge: the API never deletes for good. */
+    private const API_TRASH_ROUTES = [
+        'board_empty'   => TaskApiTrashController::class . '::emptyBoard',
+        'trash'         => TaskApiTrashController::class . '::trash',
+        'trash_restore' => TaskApiTrashController::class . '::restore',
+    ];
+
     /** Since 2.16.0 (Beacon spec 234, FR-061): with `task_templates.enabled` only. */
     private const API_TEMPLATE_ROUTES = [
         'task_templates' => TaskApiTemplateController::class . '::templates',
@@ -206,6 +216,10 @@ final class TaskBoardRouteLoader extends Loader
         private readonly bool $customFieldsEnabled = false,
         // Since 3.4.0 (client API v1): `<client_api.prefix>/v1` when the client API is on; null: no client route.
         private readonly ?string $clientApiPrefix = null,
+        // Since 3.15.0 (Beacon spec 274): Empty board, restore and delete for good exist only with `trash.enabled`; the
+        // trash page also needs `trash.page`; the API's trash routes need `api.enabled` too.
+        private readonly bool $trashEnabled = false,
+        private readonly bool $trashPage = true,
     ) {
         parent::__construct();
         $this->attributeLoader = new ControllerAttributeRouteLoader();
@@ -268,6 +282,14 @@ final class TaskBoardRouteLoader extends Loader
         // Since 3.11.0: the board settings and Delete board dialogs.
         $this->addRoute($collection, $attributes, 'board_settings', TaskBoardSettingsController::class . '::settings');
         $this->addRoute($collection, $attributes, 'board_delete', TaskBoardSettingsController::class . '::delete');
+        if ($this->trashEnabled) {
+            $this->addRoute($collection, $attributes, 'board_empty', TaskBoardSettingsController::class . '::emptyBoard');
+            if ($this->trashPage) {
+                $this->addRoute($collection, $attributes, 'board_trash', TaskBoardSettingsController::class . '::trash');
+            }
+            $this->addRoute($collection, $attributes, 'board_trash_restore', TaskBoardSettingsController::class . '::restore');
+            $this->addRoute($collection, $attributes, 'board_trash_purge', TaskBoardSettingsController::class . '::purge');
+        }
         if ($this->customFieldsEnabled) {
             // Since 3.3.0: the board's Custom fields page.
             foreach (['board_fields' => 'fields', 'board_field_new' => 'create', 'board_field_edit' => 'edit', 'board_field_delete' => 'delete', 'board_field_reimport' => 'reimport'] as $key => $action) {
@@ -422,7 +444,7 @@ final class TaskBoardRouteLoader extends Loader
             return;
         }
 
-        $routes = self::API_ROUTES + ($this->templatesEnabled ? self::API_TEMPLATE_ROUTES : []) + ($this->questionsEnabled ? self::API_QUESTION_ROUTES : []);
+        $routes = self::API_ROUTES + ($this->templatesEnabled ? self::API_TEMPLATE_ROUTES : []) + ($this->questionsEnabled ? self::API_QUESTION_ROUTES : []) + ($this->trashEnabled ? self::API_TRASH_ROUTES : []);
         foreach ($routes as $name => $controller) {
             $attribute = $attributes[$controller] ?? throw new LogicException(sprintf('No #[Route] attribute on "%s".', $controller));
             $collection->add('nowo_task_board_api_' . $name, $this->fromAttribute($attributes, $controller, $this->apiPrefix . $attribute->getPath()));

@@ -21,6 +21,7 @@ use Nowo\TaskBoardBundle\Event\TaskBoardQuotaCheckEvent;
 use Nowo\TaskBoardBundle\Exception\ColumnTransitionRefusedException;
 use Nowo\TaskBoardBundle\Exception\TaskCopyRefusedException;
 use Nowo\TaskBoardBundle\Field\TaskCustomFieldManager;
+use Nowo\TaskBoardBundle\Move\MoveBoardLock;
 use Nowo\TaskBoardBundle\Move\TaskMovePlanner;
 use Nowo\TaskBoardBundle\Move\TaskMover;
 use Nowo\TaskBoardBundle\Port\Snapshots;
@@ -37,12 +38,15 @@ use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncItem;
 use Nowo\TaskBoardBundle\Sync\Status\StatusColumns;
 use Nowo\TaskBoardBundle\Transition\AllowAllColumnTransitionPolicy;
 use Nowo\TaskBoardBundle\Transition\ColumnTransitionPolicyInterface;
+use Nowo\TaskBoardBundle\Trash\TrashedRows;
 use Nowo\TaskBoardBundle\ValueObject\ColumnTransition;
 use Nowo\TaskBoardBundle\ValueObject\ColumnTransitionVia;
 use SortDirection;
 use Throwable;
 
 use function array_fill_keys;
+use function array_filter;
+use function array_keys;
 use function array_map;
 use function array_values;
 use function count;
@@ -50,6 +54,7 @@ use function in_array;
 use function is_string;
 use function max;
 use function sort;
+use function strval;
 
 /**
  * Since 2.19.0 (Beacon spec 234, FR-031 / FR-045): {@see TaskBoardRestructureInterface} — folders through
@@ -199,7 +204,9 @@ final readonly class TaskBoardRestructurer implements TaskBoardRestructureInterf
         try {
             // Audit PW-L2: the trees were read before the lock; a subtask another request added (or moved) meanwhile would
             // be left behind on the source board under a moved parent. Nothing has changed yet: refuse, the caller retries.
-            if ($this->lock($moving) !== $this->treeIds($moving)) {
+            // Since 3.15.0 (audit ZHJ-L3): the source and target board rows first (by id, as the trash takes them): a board
+            // moved to the trash meanwhile refuses the move.
+            if (!MoveBoardLock::lockLive($this->entityManager, array_map(strval(...), array_keys($sources))) || $this->lock($moving) !== $this->treeIds($moving)) {
                 throw new TaskBoardRestructureRefusedException(TaskBoardRestructureRefusedException::STALE);
             }
             $applying = true;
@@ -246,6 +253,8 @@ final readonly class TaskBoardRestructurer implements TaskBoardRestructureInterf
             }
             $ids    = array_map(static fn (Task $node): string => $node->getId(), $tree);
             $source = $root->getBoard();
+            // Since 3.15.0 (audit ZHF-M-1): its subtasks in the trash stay on the source board, at the top level.
+            TaskMovePlanner::liftTrashedSubtasks($tree);
             $root->setParent(null);
             foreach ($tree as $node) {
                 foreach ($node->getMembers() as $member) {
@@ -497,15 +506,21 @@ final readonly class TaskBoardRestructurer implements TaskBoardRestructureInterf
     {
         $level = array_map(static fn (Task $task): string => $task->getId(), $roots);
         /** @var list<string> $locked */
-        $locked = $this->entityManager->createQueryBuilder()->select('t.id')->from(Task::class, 't')->where('t.id IN (:ids)')->setParameter('ids', $level)->orderBy('t.id', SortDirection::Ascending)
+        // Since 3.15.0 (audit ZHJ-L1): a root that went to the trash since it was read is missing here, so the move is stale.
+        $locked = $this->entityManager->createQueryBuilder()->select('t.id')->from(Task::class, 't')->where('t.id IN (:ids)')->andWhere(TrashedRows::live($this->entityManager, 't'))->setParameter('ids', $level)->orderBy('t.id', SortDirection::Ascending)
             ->getQuery()->setLockMode(LockMode::PESSIMISTIC_WRITE)->getSingleColumnResult();
         // Since 2.20.0 (audit PX-M2): bounded, and a loop in the data fails closed.
         $seen   = array_fill_keys($level, true);
         $levels = 0;
         while ($level !== []) {
-            /** @var list<string> $ids */
-            $ids = $this->entityManager->createQueryBuilder()->select('t.id')->from(Task::class, 't')->where('IDENTITY(t.parent) IN (:ids)')->setParameter('ids', $level)->orderBy('t.id', SortDirection::Ascending)
-                ->getQuery()->setLockMode(LockMode::PESSIMISTIC_WRITE)->getSingleColumnResult();
+            $builder = $this->entityManager->createQueryBuilder()->select('t.id AS id')->from(Task::class, 't')->where('IDENTITY(t.parent) IN (:ids)')->setParameter('ids', $level)->orderBy('t.id', SortDirection::Ascending);
+            if (TrashedRows::mapped($this->entityManager)) {
+                $builder->addSelect('t.trashedAt AS trashed');
+            }
+            /** @var list<array{id: string, trashed?: mixed}> $children */
+            $children = $builder->getQuery()->setLockMode(LockMode::PESSIMISTIC_WRITE)->getArrayResult();
+            // Since 3.15.0 (audit ZHF-M-1): a subtask in the trash is locked (the move lifts it) but not part of the tree.
+            $ids    = array_values(array_map(static fn (array $child): string => (string) $child['id'], array_filter($children, static fn (array $child): bool => ($child['trashed'] ?? null) === null)));
             $level  = TaskMovePlanner::nextLevel($ids, $seen, ++$levels);
             $locked = [...$locked, ...$level];
         }

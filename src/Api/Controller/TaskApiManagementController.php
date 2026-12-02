@@ -8,6 +8,7 @@ use LogicException;
 use Nowo\TaskBoardBundle\Api\Operation\TaskApiBoardOperations;
 use Nowo\TaskBoardBundle\Api\Operation\TaskApiFolderOperations;
 use Nowo\TaskBoardBundle\Api\Operation\TaskApiReadOperations;
+use Nowo\TaskBoardBundle\Api\Operation\TaskApiTrashOperations;
 use Nowo\TaskBoardBundle\Api\Security\TaskApiActors;
 use Nowo\TaskBoardBundle\Api\Security\TaskApiIdempotencyListener;
 use Nowo\TaskBoardBundle\Api\Security\TaskApiRequestListener;
@@ -40,6 +41,8 @@ final readonly class TaskApiManagementController
         private ?TaskApiFolderOperations $folders = null,
         // Since 2.22.0 (Beacon spec 241 T020): write-unit replay safety; null in a hand-built controller.
         private ?TaskApiActors $actors = null,
+        // Since 3.15.0 (Beacon spec 274): with `trash.enabled`, DELETE answers the trash batch.
+        private ?TaskApiTrashOperations $trash = null,
     ) {
     }
 
@@ -119,6 +122,12 @@ final readonly class TaskApiManagementController
     public function deleteBoard(Request $request, string $listId): JsonResponse
     {
         $input = $this->input($request);
+        if ($this->trash instanceof TaskApiTrashOperations) {
+            // Since 3.15.0: moved to the trash at once (200); the answer names the batch to restore.
+            $entry = $this->boards->trashBoard($this->principal($request), $listId);
+
+            return $this->answer(['trashed' => true, 'batch_id' => $entry->getId(), 'purge_on' => $this->trash->purgeOn($entry)], $input);
+        }
         if ($this->boards->deleteBoard($this->principal($request), $listId)) {
             return $this->answer([], $input);
         }

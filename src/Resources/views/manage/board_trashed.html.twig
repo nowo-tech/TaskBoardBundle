@@ -1,0 +1,26 @@
+{% extends '@NowoUiKitBundle/page/form.html.twig' %}
+{#
+    Since 3.15.0 (Beacon spec 274, web_ui.templates.board_trashed, with trash.show_trashed_page): a board or task in the
+    trash, opened at its address — answered with status 404. Restore for whoever may manage the board (a CSRF-only form).
+    Variables: page (FormPage, no form), entry (TaskBoardTrashEntry), name, canRestore, purgeOn.
+#}
+
+{% block nowo_ui_styles %}
+    {{ parent() }}
+    <link rel="stylesheet" href="{{ asset('css/task-board.css', 'nowo_task_board') }}">
+{% endblock %}
+
+{% block nowo_ui_page_header %}{% if nowo_task_board_ui.page_header %}{{ parent() }}{% endif %}{% endblock %}
+
+{% block nowo_ui_form_body %}
+    {% set _b = 'NowoTaskBoardBundle' %}
+    <p data-testid="nowo-task-board-trashed">{{ 'task_board.trash.trashed_summary'|trans({'%name%': name, '%date%': purgeOn|date('Y-m-d')}, _b) }}</p>
+    {% set _restore = canRestore ? nowo_task_board_trash_restore_form(entry) : null %}
+    {% if _restore %}
+        {{ form_start(_restore, {attr: {'data-testid': 'nowo-task-board-trashed-restore-form'}}) }}
+            <button type="submit" class="{{ nowo_ui_class('btn_primary', _b) }}" data-testid="nowo-task-board-trashed-restore">
+                {{- include('@NowoTaskBoardBundle/manage/_icon.html.twig', {name: 'history'}) -}}<span>{{ 'task_board.trash.restore'|trans({}, _b) }}</span>
+            </button>
+        {{ form_end(_restore) }}
+    {% endif %}
+{% endblock %}

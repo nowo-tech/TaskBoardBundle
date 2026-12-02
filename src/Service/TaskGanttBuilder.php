@@ -18,9 +18,11 @@ use Psr\Clock\ClockInterface;
 use Symfony\Component\Clock\NativeClock;
 
 use function abs;
+use function array_filter;
 use function array_map;
 use function array_pop;
 use function array_reverse;
+use function array_values;
 use function count;
 use function intdiv;
 use function max;
@@ -55,7 +57,9 @@ final readonly class TaskGanttBuilder
     public function build(array $tasks, GanttScale $scale = GanttScale::Days, WeekStart $weekStart = WeekStart::Monday, ?DateTimeImmutable $now = null): TaskGanttTimeline
     {
         $now ??= $this->clock->now();
-        $flat = $this->flatten($tasks);
+        // Since 3.15.0 (spec 274): a task in the trash is not drawn, nor a link to one.
+        $tasks = array_values(array_filter($tasks, static fn (Task $task): bool => !$task->isTrashed()));
+        $flat  = $this->flatten($tasks);
         if ($flat === []) {
             // No task, or (only with corrupted, cyclic parent data) no root to draw.
             return $this->timeline([], [], $scale, $weekStart, $now, $now, $now, false);
@@ -431,6 +435,9 @@ final readonly class TaskGanttBuilder
 
         foreach ($tasks as $task) {
             foreach ($task->getOutgoingDependencies() as $dependency) {
+                if ($dependency->getTargetTask()->isTrashed()) {
+                    continue;
+                }
                 $type = $dependency->getDependencyType();
 
                 if ($type === TaskDependencyType::Blocks) {

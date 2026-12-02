@@ -20,7 +20,8 @@ use function trim;
 
 /**
  * Since 3.11.0 (Beacon 2026-12-01): the *Delete board* confirmation — the board's name typed again (`confirmName`, compared
- * after trimming, case and accents as written) and the CSRF token `task_board_board_delete`. Option `board_name`: the name
+ * after trimming, case and accents as written) and the CSRF token `task_board_board_delete`. Since 3.15.0 (spec 274) also
+ * *Empty board* and *Delete for good* (their own `csrf_token_id`), and *Move to trash* with `confirm_name: false`. Option `board_name`: the name
  * to type; `mismatch_message`: the error shown when it differs (translated by the caller).
  *
  * @extends AbstractType<array{confirmName: ?string}>
@@ -39,6 +40,10 @@ final class TaskBoardDeleteFormType extends AbstractType
     #[Override]
     public function buildForm(FormBuilderInterface $builder, array $options): void
     {
+        if ($options['confirm_name'] === false) {
+            // Since 3.15.0 (spec 274): *Move to trash* asks no name (it can be undone); CSRF only.
+            return;
+        }
         $expected = (string) $options['board_name'];
         $message  = (string) $options['mismatch_message'];
         $builder->add('confirmName', TextType::class, [
@@ -70,7 +75,10 @@ final class TaskBoardDeleteFormType extends AbstractType
             'csrf_protection'    => true,
             'csrf_token_id'      => self::CSRF_TOKEN_ID,
             'mismatch_message'   => 'Type the board name exactly as it is shown to delete it.',
+            // Since 3.15.0 (spec 274): false = no name to type (Move to trash).
+            'confirm_name' => true,
         ]);
+        $resolver->setAllowedTypes('confirm_name', 'bool');
         $resolver->setRequired('board_name');
         $resolver->setAllowedTypes('board_name', 'string');
         $resolver->setAllowedTypes('mismatch_message', 'string');

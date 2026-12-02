@@ -31,6 +31,7 @@ use Nowo\TaskBoardBundle\Exception\TaskChangedException;
 use Nowo\TaskBoardBundle\Exception\TaskReopenRefusedException;
 use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
 use Nowo\TaskBoardBundle\Sync\Hook\LimitRefusal;
+use Nowo\TaskBoardBundle\Trash\TaskBoardTrashInterface;
 use Nowo\TaskBoardBundle\User\TaskBoardUserLocator;
 use Nowo\TaskBoardBundle\User\TaskBoardUsers;
 use Nowo\TaskBoardBundle\Validation\TaskConstraints;
@@ -99,6 +100,8 @@ final readonly class TaskCommands implements TaskCommandsInterface
         ?ValidatorInterface $validator = null,
         // Since 3.13.0 (audit ZHA-L3): `time_entries.host_store` — logTime() writes into the host's store.
         private ?TaskTimeHostLogger $hostTime = null,
+        // Since 3.15.0 (Beacon spec 274): with `trash.enabled`, deleteTask() moves the task to the trash.
+        private ?TaskBoardTrashInterface $trash = null,
     ) {
         $this->validator = $validator ?? Validation::createValidator();
     }
@@ -212,6 +215,11 @@ final readonly class TaskCommands implements TaskCommandsInterface
         $task = $this->reachableTask($user, $taskId);
         if (!$this->resources->canManageBoard($user, $task->getBoard())) {
             throw new TaskBoardAccessDeniedException();
+        }
+
+        if ($this->trash instanceof TaskBoardTrashInterface) {
+            // Since 3.15.0: to the trash (its own transaction); the count of the batch, subtasks included.
+            return $this->trash->trashTasks([$task], $user)->getTaskCount();
         }
 
         return $this->unit(fn (): int => $this->eraser->eraseTask($task, $user));

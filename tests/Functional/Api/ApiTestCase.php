@@ -33,7 +33,7 @@ abstract class ApiTestCase extends FunctionalTestCase
 
     protected static function createKernel(array $options = []): KernelInterface
     {
-        return new ApiKernel(static::$api, static::$hostConfig, static::$withFirewall);
+        return new ApiKernel(static::$api, static::$hostConfig + (static::trashColumns() ? ['trash' => ['enabled' => true]] : []), static::$withFirewall);
     }
 
     protected function setUp(): void

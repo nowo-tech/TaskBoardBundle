@@ -1,0 +1,33 @@
+{#
+    Since 3.15.0 (Beacon spec 274): the cells of one batch of the trash page. Variables: row ({entry, purgeOn, canPurge}),
+    trashPath (where Restore and Delete for good come back to).
+#}
+{% set _b = 'NowoTaskBoardBundle' %}
+{% set _entry = row.entry %}
+{% set _restore = nowo_task_board_trash_restore_form(_entry, trashPath) %}
+<td class="{{ nowo_ui_class('table_cell', _b) }}" data-testid="nowo-task-board-trash-name">{{ _entry.title }}{% if _entry.kind != 'board' %} <span class="{{ nowo_ui_class('muted', _b) }}">· {{ nowo_task_board_label(_entry.board) }}</span>{% endif %}</td>
+<td class="{{ nowo_ui_class('table_cell', _b) }}">{{ ('task_board.trash.kind.' ~ _entry.kind)|trans({}, _b) }}</td>
+<td class="{{ nowo_ui_class('table_cell', _b) }}">{{ _entry.taskCount }}</td>
+<td class="{{ nowo_ui_class('table_cell', _b) }}"><time datetime="{{ _entry.trashedAt|date('c') }}">{{ _entry.trashedAt|date('Y-m-d H:i') }}</time></td>
+<td class="{{ nowo_ui_class('table_cell', _b) }}"><time datetime="{{ row.purgeOn|date('c') }}">{{ row.purgeOn|date('Y-m-d') }}</time></td>
+<td class="{{ nowo_ui_class('table_cell', _b) }}">
+    {% if _restore %}
+        {{ form_start(_restore, {attr: {class: 'nowo-task-board-trash__restore', 'data-testid': 'nowo-task-board-trash-restore-form'}}) }}
+            <button type="submit" class="{{ nowo_ui_class('btn_secondary', _b) }} {{ nowo_ui_class('btn_sm', _b) }}" data-testid="nowo-task-board-trash-restore" aria-label="{{ 'task_board.trash.restore_named'|trans({'%name%': _entry.title}, _b) }}">
+                {{- include('@NowoTaskBoardBundle/manage/_icon.html.twig', {name: 'history'}) -}}<span>{{ 'task_board.trash.restore'|trans({}, _b) }}</span>
+            </button>
+        {{ form_end(_restore) }}
+    {% endif %}
+    {% if row.canPurge %}
+        {% set _purge = path(nowo_task_board_route('board_trash_purge'), {batchId: _entry.id, _target_path: trashPath}) %}
+        <a href="{{ _purge }}" class="{{ nowo_ui_class('btn_danger', _b) }} {{ nowo_ui_class('btn_sm', _b) }}"
+            {{ nowo_ui_html_attrs(nowo_ui_remote_form_opener(constant('Nowo\\TaskBoardBundle\\Controller\\TaskBoardSettingsController::DELETE_DIALOG'), null, false, _purge)|merge({
+                'aria-haspopup': 'dialog',
+                'aria-label': 'task_board.trash.purge_named'|trans({'%name%': _entry.title}, _b),
+                'data-nowo-ui-dialog-title': 'task_board.trash.purge_title'|trans({'%name%': _entry.title}, _b),
+                'data-testid': 'nowo-task-board-trash-purge',
+            })) }}>
+            {{- include('@NowoTaskBoardBundle/manage/_icon.html.twig', {name: 'trash'}) -}}<span>{{ 'task_board.trash.purge'|trans({}, _b) }}</span>
+        </a>
+    {% endif %}
+</td>

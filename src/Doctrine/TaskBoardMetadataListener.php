@@ -39,6 +39,7 @@ use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncItem;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncPerson;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncRun;
 use Nowo\TaskBoardBundle\Template\Entity\TaskTemplate;
+use Nowo\TaskBoardBundle\Trash\Entity\TaskBoardTrashEntry;
 use Nowo\TaskBoardBundle\User\TaskBoardUsers;
 use Nowo\TaskBoardBundle\ValueObject\TaskBoardUserRef;
 use Psr\Log\LoggerInterface;
@@ -81,6 +82,8 @@ final readonly class TaskBoardMetadataListener
         // Since 3.9.0 (audit ZFT-L4, REQ-SEC-006): who voided a manual entry, and the TimeTrack ledger's ids.
         TaskTimeEntry::class      => ['voidedById'],
         TaskTimeTrackCount::class => ['entryId', 'taskId'],
+        // Since 3.15.0 (spec 274): a trash batch's tenant and actor, mapped only with `trash.enabled`.
+        TaskBoardTrashEntry::class => ['tenantKey', 'trashedById'],
     ];
 
     public function __construct(
@@ -93,6 +96,10 @@ final readonly class TaskBoardMetadataListener
         private string $userReference = TaskBoardUsers::ENTITY,
         // Since 2.15.1 (REQ-SEC-006 item 8): warns about a `server_version` without its patch number.
         private ?LoggerInterface $logger = null,
+        // Since 3.15.0 (Beacon spec 274): false (`trash.enabled: false`) leaves the trash columns of boards and tasks
+        // unmapped — no schema change for a host that keeps the trash off; the reads' condition is then a no-op
+        // (Trash\TrashedRows).
+        private bool $trashEnabled = false,
     ) {
     }
 
@@ -100,6 +107,10 @@ final readonly class TaskBoardMetadataListener
     {
         $metadata = $args->getClassMetadata();
         $class    = $metadata->getName();
+
+        if (!$this->trashEnabled && ($class === Task::class || $class === TaskBoard::class)) {
+            $this->unmapTrash($metadata);
+        }
 
         match ($class) {
             Task::class       => $metadata->setPrimaryTable(array_merge($metadata->table, ['name' => $this->tasksTableName])),
@@ -209,5 +220,21 @@ final readonly class TaskBoardMetadataListener
         $newMapping['fieldName'] = $mapping->fieldName;
         unset($metadata->associationMappings[$fieldName]);
         $metadata->mapManyToOne($newMapping);
+    }
+
+    /**
+     * Since 3.15.0: drops `trashedAt` / `trashBatchId` and the index on the batch id from the mapping (no column in the
+     * schema, never read or written; the entity keeps its null defaults).
+     *
+     * @param ClassMetadata<object> $metadata
+     */
+    private function unmapTrash(ClassMetadata $metadata): void
+    {
+        foreach (['trashedAt', 'trashBatchId'] as $field) {
+            if (isset($metadata->fieldMappings[$field])) {
+                unset($metadata->fieldNames[$metadata->fieldMappings[$field]->columnName], $metadata->fieldMappings[$field]);
+            }
+        }
+        unset($metadata->table['indexes']['task_board_tasks_trash_batch_idx']);
     }
 }

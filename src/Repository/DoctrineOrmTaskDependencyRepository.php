@@ -51,7 +51,8 @@ final readonly class DoctrineOrmTaskDependencyRepository implements TaskDependen
         $dependents = [];
         foreach ($dependencies as $dependency) {
             $other = $dependency->getTargetTask()->getId() === $task->getId() ? $dependency->getSourceTask() : $dependency->getTargetTask();
-            if ($other->getId() !== $task->getId() && $other->getBoard()->getTenantKey() === $tenant) {
+            // Since 3.15.0 (spec 274): a dependent in the trash is not listed.
+            if ($other->getId() !== $task->getId() && !$other->isTrashed() && $other->getBoard()->getTenantKey() === $tenant) {
                 $dependents[$other->getId()] = $other;
             }
         }

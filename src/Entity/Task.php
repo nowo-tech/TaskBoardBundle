@@ -19,6 +19,8 @@ use Nowo\TaskBoardBundle\Service\TaskTimeLogger;
 use Nowo\TaskBoardBundle\Support\Text;
 use Nowo\TaskBoardBundle\Support\UserLabel;
 use Nowo\TaskBoardBundle\Sync\People\TaskSyncPeopleReassigner;
+use Nowo\TaskBoardBundle\Trash\TaskBoardTrash;
+use Nowo\TaskBoardBundle\Trash\TaskBoardTrashInterface;
 use Nowo\TaskBoardBundle\ValueObject\Uuid;
 use SortDirection;
 
@@ -34,6 +36,8 @@ use function strtolower;
 #[ORM\Index(name: 'task_board_tasks_number_idx', columns: ['number'])]
 // Since 3.4.0 (client API v1, `GET changes`): a board's tasks by last change.
 #[ORM\Index(name: 'task_board_tasks_board_updated_idx', columns: ['board_id', 'updated_at'])]
+// Since 3.15.0 (spec 274): the tasks of one trash batch (restore and purge).
+#[ORM\Index(name: 'task_board_tasks_trash_batch_idx', columns: ['trash_batch_id'])]
 #[ORM\HasLifecycleCallbacks]
 class Task
 {
@@ -94,6 +98,17 @@ class Task
     /** Since 1.23: when the task was archived (hidden from the board, the list and the Gantt); null = active. */
     #[ORM\Column(name: 'archived_at', type: 'datetime_immutable', nullable: true)]
     private ?DateTimeImmutable $archivedAt = null;
+
+    /**
+     * Since 3.15.0 (spec 274): when the task went to the trash ({@see TaskBoardTrashInterface}); null: a live task. Independent
+     * of {@see self::$archivedAt}: an archived task stays archived after a restore. Every read of the bundle skips it.
+     */
+    #[ORM\Column(name: 'trashed_at', type: 'datetime_immutable', nullable: true)]
+    private ?DateTimeImmutable $trashedAt = null;
+
+    /** Since 3.15.0 (spec 274): the trash batch the task went with (`task_board_trash.id`); null: a live task. */
+    #[ORM\Column(name: 'trash_batch_id', type: 'string', length: 36, nullable: true)]
+    private ?string $trashBatchId = null;
 
     /** Since 1.23: {@see self::ARCHIVE_REASON_USER} or {@see self::ARCHIVE_REASON_REMOTE}. */
     #[ORM\Column(name: 'archive_reason', type: 'string', length: 16, nullable: true)]
@@ -652,6 +667,37 @@ class Task
     public function getArchiveReason(): ?string
     {
         return $this->archiveReason;
+    }
+
+    /** Since 3.15.0 (spec 274): when the task went to the trash; null: a live task. */
+    public function getTrashedAt(): ?DateTimeImmutable
+    {
+        return $this->trashedAt;
+    }
+
+    /** Since 3.15.0 (spec 274): the trash batch the task went with; null: a live task. */
+    public function getTrashBatchId(): ?string
+    {
+        return $this->trashBatchId;
+    }
+
+    public function isTrashed(): bool
+    {
+        return $this->trashedAt instanceof DateTimeImmutable;
+    }
+
+    /**
+     * Since 3.15.0 (spec 274): the in-memory copy of a row the trash changed with a set-based UPDATE (the database already
+     * holds the values; {@see TaskBoardTrash} keeps the unit of work's original data in step).
+     *
+     * @internal
+     */
+    public function syncTrashState(?DateTimeImmutable $trashedAt, ?string $batchId): void
+    {
+        // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
+        $this->trashedAt = $trashedAt;
+        // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
+        $this->trashBatchId = $batchId;
     }
 
     /** @return Collection<int, Task> */

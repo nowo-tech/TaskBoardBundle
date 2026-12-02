@@ -316,8 +316,9 @@ final readonly class TaskQuestionManager
         }
         $question = $this->entityManager->find(TaskQuestion::class, $questionId);
 
-        // REQ-SEC-006: the id read back is compared exactly (a case-insensitive collation could match a look-alike).
-        return $question instanceof TaskQuestion && $question->getId() === $questionId ? $question : null;
+        // REQ-SEC-006: the id read back is compared exactly (a case-insensitive collation could match a look-alike). Since
+        // 3.15.0 (spec 274): a question of a task in the trash is not found.
+        return $question instanceof TaskQuestion && $question->getId() === $questionId && !$question->getTask()->isTrashed() ? $question : null;
     }
 
     /**

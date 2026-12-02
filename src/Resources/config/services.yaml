@@ -20,6 +20,8 @@ services:
             - '../../Validation/'
             # Since 2.2.0 (spec 213): loaded only with `api.enabled` (services_api.yaml).
             - '../../Api/'
+            # Since 3.15.0 (spec 274): registered only with `trash.enabled` (TaskBoardExtension::registerTrash()).
+            - '../../Trash/'
             - '../../Exception/'
             - '../../ValueObject/'
             # Since 3.13.0 (TB-1): a value, and the host-store logger the extension registers only with time_entries.host_store.

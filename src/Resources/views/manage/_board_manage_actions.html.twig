@@ -8,15 +8,23 @@
 {% if _actions is not empty %}
     <div class="nowo-task-board-list__manage" role="group" aria-label="{{ 'task_board.board_manage.group'|trans({'%name%': board.name}, 'NowoTaskBoardBundle') }}">
         {% for _action in _actions %}
-            {% set _edit = loop.first %}
-            <a href="{{ _action.href }}" class="{{ nowo_ui_class(_edit ? 'btn_secondary' : 'btn_danger', 'NowoTaskBoardBundle') }} {{ nowo_ui_class('btn_sm', 'NowoTaskBoardBundle') }}"
+            {# Since 3.15.0 (spec 274): Edit, Delete (Move to trash with trash.enabled), then Empty board. #}
+            {% set _kind = loop.index0 == 0 ? 'edit' : (loop.index0 == 1 ? 'delete' : 'empty') %}
+            {% set _texts = {
+                edit: ['task_board.board_manage.edit_named', 'task_board.board_settings.title', 'nowo-task-board-row-settings', 'task_board.board_manage.edit'],
+                delete: nowo_task_board_trash_enabled
+                    ? ['task_board.board_manage.trash_named', 'task_board.board_trash_move.title', 'nowo-task-board-row-delete', 'task_board.board_manage.trash']
+                    : ['task_board.board_manage.delete_named', 'task_board.board_delete.title', 'nowo-task-board-row-delete', 'task_board.board_manage.delete'],
+                empty: ['task_board.board_manage.empty_named', 'task_board.board_empty.title', 'nowo-task-board-row-empty', 'task_board.board_manage.empty'],
+            }[_kind] %}
+            <a href="{{ _action.href }}" class="{{ nowo_ui_class(_kind == 'edit' ? 'btn_secondary' : 'btn_danger', 'NowoTaskBoardBundle') }} {{ nowo_ui_class('btn_sm', 'NowoTaskBoardBundle') }}"
                 {{ nowo_ui_html_attrs(_action.attributes|merge({
-                    'aria-label': (_edit ? 'task_board.board_manage.edit_named' : 'task_board.board_manage.delete_named')|trans({'%name%': board.name}, 'NowoTaskBoardBundle'),
-                    'data-nowo-ui-dialog-title': (_edit ? 'task_board.board_settings.title' : 'task_board.board_delete.title')|trans({'%name%': board.name}, 'NowoTaskBoardBundle'),
-                    'data-testid': _edit ? 'nowo-task-board-row-settings' : 'nowo-task-board-row-delete',
+                    'aria-label': _texts[0]|trans({'%name%': board.name}, 'NowoTaskBoardBundle'),
+                    'data-nowo-ui-dialog-title': _texts[1]|trans({'%name%': board.name}, 'NowoTaskBoardBundle'),
+                    'data-testid': _texts[2],
                 })) }}>
                 {{- include('@NowoTaskBoardBundle/manage/_icon.html.twig', {name: _action.icon}) -}}
-                <span>{{ (_edit ? 'task_board.board_manage.edit' : 'task_board.board_manage.delete')|trans({}, 'NowoTaskBoardBundle') }}</span>
+                <span>{{ _texts[3]|trans({}, 'NowoTaskBoardBundle') }}</span>
             </a>
         {% endfor %}
     </div>

@@ -37,7 +37,14 @@ abstract class FunctionalTestCase extends WebTestCase
      */
     protected static function createKernel(array $options = []): KernelInterface
     {
-        return new FunctionalKernel(static::$taskBoardConfig);
+        // Since 3.15.0: a test that puts rows in the trash needs the trash columns, mapped only with trash.enabled.
+        return new FunctionalKernel(static::$taskBoardConfig + (static::trashColumns() ? ['trash' => ['enabled' => true]] : []));
+    }
+
+    /** Since 3.15.0: true when the test writes the trash columns itself (Trash\TrashesRows). */
+    protected static function trashColumns(): bool
+    {
+        return false;
     }
 
     protected function setUp(): void

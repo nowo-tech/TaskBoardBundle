@@ -15,7 +15,8 @@ use Nowo\TaskBoardBundle\Entity\TaskLink;
 interface ArchiveAwareTaskRepositoryInterface
 {
     /**
-     * Every task of the board, archived and completed ones included, by position.
+     * Every task of the board, archived and completed ones included, by position. Since 3.15.0 (audit ZHF-L-3) without
+     * the tasks in the trash: a re-import creates such a row again instead of updating it.
      *
      * @return list<Task>
      */

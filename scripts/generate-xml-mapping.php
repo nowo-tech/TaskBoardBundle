@@ -23,6 +23,7 @@ $groups = [
     'number'     => ['dir' => $root . '/src/Number/Entity', 'namespace' => 'Nowo\\TaskBoardBundle\\Number\\Entity'],
     'template'   => ['dir' => $root . '/src/Template/Entity', 'namespace' => 'Nowo\\TaskBoardBundle\\Template\\Entity'],
     'question'   => ['dir' => $root . '/src/Question/Entity', 'namespace' => 'Nowo\\TaskBoardBundle\\Question\\Entity'],
+    'trash'      => ['dir' => $root . '/src/Trash/Entity', 'namespace' => 'Nowo\\TaskBoardBundle\\Trash\\Entity'],
 ];
 
 /** @return list<object> */

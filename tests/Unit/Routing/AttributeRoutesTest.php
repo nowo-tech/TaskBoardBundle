@@ -46,6 +46,7 @@ final class AttributeRoutesTest extends TestCase
             questionsEnabled: true,
             importPlansEnabled: true,
             customFieldsEnabled: true,
+            trashEnabled: true,
         );
 
         $declared = [];
@@ -83,6 +84,7 @@ final class AttributeRoutesTest extends TestCase
             'multi_board'    => ['enabled' => true],
             'task_templates' => ['enabled' => true],
             'task_questions' => ['enabled' => true],
+            'trash'          => ['enabled' => true],
         ]], $container);
 
         $controllers = [];

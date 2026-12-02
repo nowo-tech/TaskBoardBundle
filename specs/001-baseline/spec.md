@@ -306,6 +306,19 @@ the board.
 
 ### Additions 3.4.0
 
+- **FR-TRASH-001** (3.15.0, Beacon spec 274 block A, `trash.enabled`): *Delete* moves boards, a board's tasks (*Empty
+  board*) and tasks with their live subtasks to the trash as one batch (`TaskBoardTrashInterface`, table
+  `task_board_trash`) on the web, the Task API and the operations; every read leaves trashed rows out; restore (first
+  column / top level fall-backs, `RESTORE_CHECK`), purge through the eraser in signed slices (time detached, never deleted;
+  people only, `trash.purge_permission`), retention per tenant (`trash.retention_resolver`,
+  `nowo:task-board:trash:purge`), `TRASHED` / `RESTORED` / `PURGED` events, the trash page and the *In the trash* page.
+  Concurrency (audit ZHF): each purge slice re-reads the batch row FOR UPDATE under the board lock (a batch restored or
+  purged meanwhile stops the purge, no `PURGED`), the whole-board cursor is signed for its batch, a task batch is
+  restored only onto a live board and only on the batch's board, a move leaves trashed subtasks on the source board, a
+  re-import never matches a task in the trash. Audit ZHJ: a move or restructure locks the source and target board rows
+  by id before the task rows (also without the trash) and is stale when a task, subtask or board went to the trash since
+  its plan; moving tasks to the trash reads the tree under the board lock and flags only that board's rows; a restore
+  that finds nothing on its board is refused.
 - **FR-BOARD-MANAGE-001** (3.11.0, Beacon request 2026-12-01): *Edit board* (`board_settings`: name, icon,
   description, slug under Advanced; `TaskBoardSettingsEditor` on the write-locked row with the dialog's
   `BoardSettingsDigest`, 409 when changed meanwhile, a tenant's taken slug 422) and *Delete board* (`board_delete`: the

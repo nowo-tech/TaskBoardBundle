@@ -198,6 +198,8 @@ final class FunctionalKernel extends Kernel
         }
         // Since 3.9.0: scripted statement failures (ScriptedSqlFault::failNext()), inert until a test scripts one.
         $container->services()->set('app.scripted_sql_fault', ScriptedSqlFault::class)->tag('doctrine.middleware');
+        // Since 3.15.0 (spec 274): a purge permission that allows nobody.
+        $container->services()->set('app.trash_purge_never', NeverTrashPurge::class);
         $container->extension('doctrine', [
             'dbal' => ['url' => self::databaseUrl()],
             'orm'  => [

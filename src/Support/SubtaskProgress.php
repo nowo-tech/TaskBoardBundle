@@ -37,7 +37,8 @@ final readonly class SubtaskProgress
         $stack = $task->getSubtasks()->toArray();
         while ($stack !== []) {
             $subtask = array_pop($stack);
-            if (isset($seen[spl_object_id($subtask)])) {
+            // Since 3.15.0 (spec 274): a subtask in the trash does not count.
+            if (isset($seen[spl_object_id($subtask)]) || $subtask->isTrashed()) {
                 continue;
             }
             $seen[spl_object_id($subtask)] = true;

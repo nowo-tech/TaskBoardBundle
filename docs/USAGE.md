@@ -44,6 +44,9 @@
 - [Edit and delete boards (since 3.11)](#edit-and-delete-boards-since-311)
   - [Standard Symfony host](#board-management-standard-symfony-host)
   - [DDD / hexagonal host](#board-management-ddd--hexagonal-host)
+- [Trash: restore and delete for good (since 3.15)](#trash-restore-and-delete-for-good-since-315)
+  - [Trash: Standard Symfony host](#trash-standard-symfony-host)
+  - [Trash: DDD / hexagonal host](#trash-ddd--hexagonal-host)
 - [Columns, column sets and the task panel (since 1.11)](#columns-column-sets-and-the-task-panel-since-111)
   - [Column icon, rename, colour, delete](#column-icon-rename-colour-delete)
   - [Column sets](#column-sets)
@@ -1333,6 +1336,103 @@ a textarea: one task per line, in order, in that column (at most 50 lines of at 
 with the number of lines). Enter adds, Shift+Enter starts another line (IME-safe), and the box of the same column has
 the focus again when the page comes back. The add task dialog (`_add_task_modal.html.twig`) chooses the column and,
 since 3.11, a parent among the board's active tasks (`taskForm.parentId`).
+
+## Trash: restore and delete for good (since 3.15)
+
+Beacon spec 274 block A. Off by default (`trash.enabled: false`: every delete is final, as before). With it on,
+*Delete* moves to the trash everywhere — the board's *Delete board* (now *Move to trash*, no name to type), the task
+menu's *Delete* (the next page offers *Undo*), the Task API's `DELETE` of a list or a task, and the operations
+(`TaskApiBoardOperations::deleteBoard()`, `TaskApiTaskOperations::deleteTask()`, `TaskCommands::deleteTask()`). A board,
+the tasks of a board (*Empty board*) or tasks with their live subtasks go as one **batch**
+(`Trash\Entity\TaskBoardTrashEntry`, table `task_board_trash`); columns, comments, documents, dependencies, links,
+custom values, history and members stay on the rows and follow them. Every read of the bundle leaves trashed rows out
+(a trashed board or task URL is a `404`, or the *In the trash* page with `trash.show_trashed_page`).
+
+| Route (`routes.*`) | Path | What |
+|--------------------|------|------|
+| `board_empty` | `/tools/task-board/board/{boardId}/empty` (GET, POST) | *Empty board*: every live task to the trash, the board and its columns stay; the board's name typed (CSRF `task_board_board_empty`). In the board's header and rows. |
+| `board_trash` | `/tools/task-board/trash` (GET) | The trash of the current tenant (`trash.page`, default on; `templates.board_trash`): the batches the person may manage, newest first, 50 a page, with *Restore* and *Delete for good*. Linked from the board index. |
+| `board_trash_restore` | `/tools/task-board/trash/{batchId}/restore` (POST, CSRF `task_board_trash`) | Restores a batch; back to `_target_path`, else the board. A refusal (the host's `RESTORE_CHECK`, the board in the trash) is a flash. |
+| `board_trash_purge` | `/tools/task-board/trash/{batchId}/purge` (GET, POST) | *Delete for good*: the name typed (CSRF `task_board_trash_purge`), the purge permission; one slice of the eraser per request (tracked time kept, detached), the flash says how many tasks remain. |
+
+**Rules.** Whoever may manage the board (`canManageBoard()`) may trash and restore; *Delete for good* needs the purge
+permission too (`trash.purge_permission`, default: the managers) and is **never** in the Task API or the operations. A
+board or task that follows a provider is refused. A restore puts a task whose column is gone in the first column and
+one whose parent is not live at the top level; an archived task stays archived; a board's slug stays taken while it is
+in the trash, and task numbers are never reused. Batches older than their tenant's retention (`trash.retention_days`,
+default 30; `trash.retention_resolver` per tenant) are purged by `nowo:task-board:trash:purge` (cron) or
+`purgeExpired()` (a Messenger handler).
+
+**Hooks.**
+
+| Hook | Use |
+|------|-----|
+| `TaskBoardEvents::TRASHED`, `RESTORED` (`TaskBoardTrashEvent`) | The audit trail: the batch entry, the actor, the channel (`web`, `api`, `mcp`) |
+| `TaskBoardEvents::RESTORE_CHECK` (`TaskBoardTrashRestoreCheckEvent`) | `refuse($reason)`: a plan limit; nothing restored |
+| `TaskBoardEvents::PURGED` (`TaskBoardTrashPurgedEvent`) | Per slice: the erased `taskIds` and `documentIds` (drop your files), `done`, `boardDeleted` |
+| `trash.retention_resolver` | `TaskBoardTrashRetentionInterface::retentionDays($tenantKey)`: days per project / organisation |
+| `trash.purge_permission` | `TaskBoardTrashPurgePermissionInterface::canPurge($actor, $entry)` |
+| `templates.board_empty`, `templates.board_trash`, `templates.board_trashed` | The full pages |
+
+**Points to know (audit ZHF).**
+
+- `RESTORE_CHECK` runs **before** the restore takes its locks: a plan-limit listener counts what is live at that moment,
+  so two restores at once can both pass. A host that must hold a hard limit re-checks after `RESTORED` (or takes its own
+  lock, e.g. on the project row, in the listener and keeps it to the end of the request's transaction).
+- Purging a **whole board** erases every task on it, also tasks of other batches of that board (trashed one by one
+  earlier): those batches go without a `PURGED` of their own — their task and document ids are in the board's `PURGED`
+  slices (and each task has its `TASK_ERASED`).
+- A purge re-reads its batch under the board's lock at every slice: a batch restored (or purged) meanwhile stops the
+  purge with no further deletion and no `PURGED`.
+- A move (to another board, or a board restructure) leaves the moving tree's subtasks in the trash where they are, at
+  the top level; a restore brings back only the tasks still on the batch's board. A re-import does not match a task in
+  the trash on the same board: it creates the row again (a subtask of the file hangs on the new live parent). A task in
+  the trash on *another* board of the tenant still counts as imported there (the row is skipped, as for a live one)
+  until it is purged. Restoring the old batch after such a re-import leaves two tasks with the same external id: the next
+  re-import updates only one of them (the first it finds); delete or merge the other by hand.
+- A restore while a whole board is being purged brings the board back with what the purge had not erased yet: the
+  slices already erased stay erased.
+- A move (task move or board restructure) locks the source and target boards first: a board that went to the trash
+  meanwhile, or a task or subtask of the tree that did, refuses the move as *changed since* (`stale`); the user retries.
+  Moving tasks to the trash flags only the rows on the batch's board, and a restore that finds none of the batch's tasks
+  left is refused as *no longer in the trash* (no `RESTORED`).
+
+### Trash: Standard Symfony host
+
+```php
+use Nowo\TaskBoardBundle\Event\TaskBoardEvents;
+use Nowo\TaskBoardBundle\Event\TaskBoardTrashRestoreCheckEvent;
+use Nowo\TaskBoardBundle\Trash\TaskBoardTrashRetentionInterface;
+use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
+
+final class ProjectTrashRules implements TaskBoardTrashRetentionInterface
+{
+    public function retentionDays(string $tenantKey): int
+    {
+        return $this->projects->trashDays($tenantKey) ?? 30; // asked on every purge run, never kept
+    }
+
+    #[AsEventListener(event: TaskBoardEvents::RESTORE_CHECK)]
+    public function planLimit(TaskBoardTrashRestoreCheckEvent $event): void
+    {
+        if (!$this->plans->allowsMoreTasks($event->entry->getTenantKey(), $event->entry->getTaskCount())) {
+            $event->refuse('Your plan allows no more tasks.');
+        }
+    }
+}
+```
+
+```yaml
+nowo_task_board:
+    trash: { enabled: true, retention_resolver: App\TaskBoard\ProjectTrashRules }
+```
+
+### Trash: DDD / hexagonal host
+
+Depend on `Trash\TaskBoardTrashInterface`: `trashBoard()`, `trashBoardTasks()`, `trashTasks()`, `restore()`, `purge()`
+(people only), `purgeExpired()` and `entries([$tenantKey, …])` — exactly those tenant keys (`''` for the boards outside
+any tenant), for your common trash page; then set `trash.page: false`. Every method checks the manage decision itself;
+your application layer still checks the tenant and CSRF.
 
 ## Columns, column sets and the task panel (since 1.11)
 

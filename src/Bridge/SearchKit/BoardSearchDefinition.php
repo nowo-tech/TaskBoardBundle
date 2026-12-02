@@ -14,6 +14,7 @@ use Nowo\TaskBoardBundle\Event\SearchScopeEvent;
 use Nowo\TaskBoardBundle\Search\Header\SearchBoardScope;
 use Nowo\TaskBoardBundle\Search\Header\SearchText;
 use Nowo\TaskBoardBundle\Search\Header\SearchViewer;
+use Nowo\TaskBoardBundle\Trash\TrashedRows;
 use SortDirection;
 
 use function array_filter;
@@ -70,6 +71,7 @@ final class BoardSearchDefinition extends TaskBoardSearchDefinition
             ->select('b')
             ->from(TaskBoard::class, 'b')
             ->where('b.archivedAt IS NULL')
+            ->andWhere(TrashedRows::live($this->entityManager, 'b'))
             ->orderBy('b.updatedAt', SortDirection::Descending)
             ->addOrderBy('b.id', SortDirection::Ascending);
         $viewer = $this->viewer($query);

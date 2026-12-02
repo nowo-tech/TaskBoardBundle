@@ -262,7 +262,7 @@ final readonly class TaskCopier
             if ($depth >= TaskTreeLimits::SAFETY_CAP) {
                 throw new TaskCopyRefusedException('too_deep', ['%max%' => TaskTreeLimits::SAFETY_CAP]);
             }
-            $kids = $options->subtasks ? array_filter($task->getSubtasks()->toArray(), static fn (Task $child): bool => !$child->isArchived()) : [];
+            $kids = $options->subtasks ? array_filter($task->getSubtasks()->toArray(), static fn (Task $child): bool => !$child->isArchived() && !$child->isTrashed()) : [];
             usort($kids, static fn (Task $a, Task $b): int => $b->getPosition() <=> $a->getPosition());
             foreach ($kids as $child) {
                 if ($actor !== null && $this->access instanceof TaskBoardResourceAccessChecker && !$this->access->canViewTask($actor, $child)) {

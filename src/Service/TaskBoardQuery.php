@@ -15,6 +15,7 @@ use Nowo\TaskBoardBundle\Entity\TaskBoard;
 use Nowo\TaskBoardBundle\Enum\TaskSort;
 use Nowo\TaskBoardBundle\Support\ActorId;
 use Nowo\TaskBoardBundle\Support\ExactKey;
+use Nowo\TaskBoardBundle\Trash\TrashedRows;
 use Nowo\TaskBoardBundle\User\TaskBoardUsers;
 use Nowo\TaskBoardBundle\ValueObject\TaskBoardUserRef;
 use Nowo\TaskBoardBundle\View\BoardPage;
@@ -89,7 +90,7 @@ final readonly class TaskBoardQuery implements TaskBoardQueryInterface
     {
         $board = $boardId === '' ? null : $this->entityManager->find(TaskBoard::class, $boardId);
 
-        return $board instanceof TaskBoard && $board->getId() === $boardId ? Views::board($board) : null;
+        return $board instanceof TaskBoard && $board->getId() === $boardId && !$board->isTrashed() ? Views::board($board) : null;
     }
 
     public function countActiveBoards(array $tenantKeys): array
@@ -176,7 +177,7 @@ final readonly class TaskBoardQuery implements TaskBoardQueryInterface
     {
         $task = $taskId === '' ? null : $this->entityManager->find(Task::class, $taskId);
 
-        return $task instanceof Task && $task->getId() === $taskId ? Views::task($task) : null;
+        return $task instanceof Task && $task->getId() === $taskId && !$task->isTrashed() ? Views::task($task) : null;
     }
 
     public function findTasksByIds(array $taskIds): array
@@ -194,6 +195,7 @@ final readonly class TaskBoardQuery implements TaskBoardQueryInterface
             ->from(Task::class, 't')
             ->join('t.board', 'b')
             ->where('t.id IN (:ids)')
+            ->andWhere(TrashedRows::live($this->entityManager, 't'))
             ->setParameter('ids', $ids)
             ->getQuery()
             ->getResult();
@@ -223,6 +225,7 @@ final readonly class TaskBoardQuery implements TaskBoardQueryInterface
             ->select('b.tenantKey AS tenantKey', 'COUNT(t.id) AS n')
             ->andWhere('t.completedAt IS NULL')
             ->andWhere('t.archivedAt IS NULL')
+            ->andWhere(TrashedRows::live($this->entityManager, 't'))
             // Per board, not per key: a folding collation would merge ACME's group into acme's.
             ->groupBy('b.id')
             ->addGroupBy('b.tenantKey')
@@ -246,6 +249,7 @@ final readonly class TaskBoardQuery implements TaskBoardQueryInterface
                 ->join(Task::class, 't', 'WITH', 't.board = b')
                 ->select('t.id AS id', 't.tags AS tags', 'b.tenantKey AS tenantKey')
                 ->andWhere('t.archivedAt IS NULL')
+                ->andWhere(TrashedRows::live($this->entityManager, 't'))
                 ->orderBy('t.id', 'ASC')
                 ->setMaxResults($this->batchSize);
             if ($openOnly) {
@@ -288,6 +292,8 @@ final readonly class TaskBoardQuery implements TaskBoardQueryInterface
         $builder = $this->entityManager->createQueryBuilder()
             ->from(TaskBoard::class, 'b')
             ->where('b.tenantKey IN (:keys)')
+            // Since 3.15.0 (spec 274): never a board in the trash.
+            ->andWhere(TrashedRows::live($this->entityManager, 'b'))
             ->setParameter('keys', $keys);
         if ($archived === false) {
             $builder->andWhere('b.archivedAt IS NULL');
@@ -308,6 +314,8 @@ final readonly class TaskBoardQuery implements TaskBoardQueryInterface
         } else {
             $builder->where('b.id IN (:boards)')->setParameter('boards', $criteria->boardIds);
         }
+        // Since 3.15.0 (spec 274): never a task in the trash (a board in the trash has all its tasks there too).
+        $builder->andWhere(TrashedRows::live($this->entityManager, 't'));
         if ($criteria->completed !== null) {
             $builder->andWhere($criteria->completed ? 't.completedAt IS NOT NULL' : 't.completedAt IS NULL');
         }

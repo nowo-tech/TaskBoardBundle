@@ -19,7 +19,7 @@
     {#- Since 3.8.0: the task's tab row (templates.task_tabs) on the page only, when a host tab is visible. -#}
     {% if not panel|default(false) %}{% block nowo_task_tabs %}{{ include('@NowoTaskBoardBundle/manage/_task_tabs.html.twig', {task: task, current: 'task'}, with_context: false) }}{% endblock %}{% endif %}
 
-    {% set subtaskTotal = subtaskTotal|default(task.subtasks|length) %}
+    {% set subtaskTotal = subtaskTotal|default(task.subtasks|filter(s => not s.trashed)|length) %}
     {% set subtaskDone = subtaskDone|default(0) %}
 
     {# REQ-TWIG-005: CSRF-only form; the status / column buttons post into it through form="nowo-task-advance-form". #}

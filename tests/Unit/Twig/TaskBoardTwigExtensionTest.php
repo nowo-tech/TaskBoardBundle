@@ -29,6 +29,7 @@ final class TaskBoardTwigExtensionTest extends TestCase
             'nowo_task_board_sync_badge_style'          => 'badge',
             'nowo_task_board_task_time_before'          => null,
             'nowo_task_board_ui'                        => ['page_header' => true, 'board_toolbar' => true, 'panel_toolbar' => true, 'board_fit_viewport' => false, 'board_pan' => false, 'board_column_resize' => false],
+            'nowo_task_board_trash_enabled'             => false,
         ], $extension->getGlobals());
     }
 
@@ -44,6 +45,7 @@ final class TaskBoardTwigExtensionTest extends TestCase
             'nowo_task_board_sync_badge_style'          => 'badge',
             'nowo_task_board_task_time_before'          => null,
             'nowo_task_board_ui'                        => ['page_header' => true, 'board_toolbar' => true, 'panel_toolbar' => true, 'board_fit_viewport' => false, 'board_pan' => false, 'board_column_resize' => false],
+            'nowo_task_board_trash_enabled'             => false,
         ], $extension->getGlobals());
     }
 

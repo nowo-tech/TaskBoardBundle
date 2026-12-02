@@ -34,7 +34,10 @@ final readonly class TaskTree
     {
         $byId = [];
         foreach ($tasks as $task) {
-            $byId[$task->getId()] = $task;
+            // Since 3.15.0 (spec 274): a task in the trash is left out (a caller may pass a loaded collection).
+            if (!$task->isTrashed()) {
+                $byId[$task->getId()] = $task;
+            }
         }
 
         $children = [];

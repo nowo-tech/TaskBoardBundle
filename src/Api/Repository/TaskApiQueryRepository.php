@@ -28,6 +28,7 @@ use Nowo\TaskBoardBundle\Support\ExactKey;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskBoardConnection;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncField;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncFieldValue;
+use Nowo\TaskBoardBundle\Trash\TrashedRows;
 use Nowo\TaskBoardBundle\User\TaskBoardUsers;
 use Nowo\TaskBoardBundle\ValueObject\TaskBoardUserRef;
 use SortDirection;
@@ -133,6 +134,7 @@ final readonly class TaskApiQueryRepository
             ->from(Task::class, 't')
             ->where('t.board IN (:boards)')
             ->andWhere('t.archivedAt IS NULL')
+            ->andWhere(TrashedRows::live($this->entityManager, 't'))
             ->setParameter('boards', $boardIds)
             ->groupBy('t.board');
         $this->onlyOwn($qb, $owner);
@@ -174,6 +176,7 @@ final readonly class TaskApiQueryRepository
             ->from(TaskBoard::class, 'b')
             ->leftJoin('b.columns', 'c')
             ->where('b.archivedAt IS NULL')
+            ->andWhere(TrashedRows::live($this->entityManager, 'b'))
             ->orderBy('b.name', SortDirection::Ascending)
             ->addOrderBy('b.id', SortDirection::Ascending)
             ->addOrderBy('c.position', SortDirection::Ascending);
@@ -211,6 +214,7 @@ final readonly class TaskApiQueryRepository
             ->from(Task::class, 't')
             ->where('t.board IN (:boards)')
             ->andWhere('t.archivedAt IS NULL')
+            ->andWhere(TrashedRows::live($this->entityManager, 't'))
             ->setParameter('boards', $boardIds)
             ->getQuery()
             ->getArrayResult();
@@ -252,6 +256,9 @@ final readonly class TaskApiQueryRepository
         /** @var list<TaskDependency> $dependencies */
         $dependencies = $builder
             ->where('d.sourceTask IN (:tasks) OR d.targetTask IN (:tasks)')
+            // Since 3.15.0 (spec 274): a relation to a task in the trash is not shown.
+            ->andWhere(TrashedRows::live($this->entityManager, 's'))
+            ->andWhere(TrashedRows::live($this->entityManager, 'e'))
             ->setParameter('tasks', $taskIds)
             ->getQuery()
             ->getResult();
@@ -280,6 +287,7 @@ final readonly class TaskApiQueryRepository
         $result = $subtasks
             ->where('t.parent IN (:parents)')
             ->andWhere('t.archivedAt IS NULL')
+            ->andWhere(TrashedRows::live($this->entityManager, 't'))
             ->setParameter('parents', $taskIds)
             ->orderBy('t.position', SortDirection::Ascending)
             ->addOrderBy('t.id', SortDirection::Ascending)
@@ -451,6 +459,7 @@ final readonly class TaskApiQueryRepository
         /** @var list<Task> $tasks */
         $tasks = $builder
             ->where('t.id IN (:ids)')
+            ->andWhere(TrashedRows::live($this->entityManager, 't'))
             ->setParameter('ids', $ids)
             ->getQuery()
             ->getResult();
@@ -478,6 +487,7 @@ final readonly class TaskApiQueryRepository
         $qb = $this->entityManager->createQueryBuilder()
             ->from(Task::class, 't')
             ->where('t.board IN (:boards)')
+            ->andWhere(TrashedRows::live($this->entityManager, 't'))
             ->setParameter('boards', $boardIds);
         $qb->andWhere($filter->archived ? 't.archivedAt IS NOT NULL' : 't.archivedAt IS NULL');
         if (!$filter->subtasks) {

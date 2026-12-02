@@ -153,6 +153,86 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Trash for boards and tasks** (Beacon spec 274 block A, request TB-TRASH 2026-12-02), opt-in with `trash.enabled`
+  (default `false`: nothing is registered and every delete stays final, as before). *Delete* becomes *Move to trash*
+  everywhere — the *Delete board* dialog (no name to type any more), the task menu (*Undo* on the next page), the Task
+  API's `DELETE /v2/list/{id}` and `DELETE /v2/task/{id}` (the answer adds `trashed`, `batch_id`, `purge_on`), the
+  operations a host exposes (`TaskApiBoardOperations::deleteBoard()` / `trashBoard()` / `emptyBoard()`,
+  `TaskApiTaskOperations::deleteTask()` / `trash()`, `TaskCommands::deleteTask()`):
+  - `Trash\TaskBoardTrashInterface` (`TaskBoardTrash`): `trashBoard()`, `trashBoardTasks()` (*Empty board*),
+    `trashTasks()` (each with its live subtasks, one batch), `restore()`, `purge()`, `purgeExpired()`, `entries()`. Same
+    access contract as the eraser (`canManageBoard()` first; provider-linked boards and tasks refused). A trash and a
+    restore are one transaction of set-based UPDATEs bounded by the board or the batch, under the board row's lock (the
+    house lost-savepoint pattern; a lock conflict is a `TransientStorageFailure`). A restore puts a task whose column is
+    gone in the first column and one whose parent is not live at the top level; an archived task stays archived.
+  - The purge goes through `TaskBoardEraser` in signed slices (new `@internal` `purgeTrashed()`): **tracked time is
+    detached, never deleted**. `EraseProgress` gains `taskIds` / `documentIds` (empty for every other erase).
+  - Retention: `trash.retention_days` (30, 1 – 3650) and `trash.retention_resolver`
+    (`TaskBoardTrashRetentionInterface::retentionDays(string $tenantKey)`, asked once per tenant on every run, never
+    kept); `nowo:task-board:trash:purge [--dry-run] [--max-batches=N]`.
+  - Who may *Delete for good*: `trash.purge_permission` (`TaskBoardTrashPurgePermissionInterface`; default: every manager
+    of the board). Never in the Task API or the operations.
+  - Events `TaskBoardEvents::TRASHED`, `RESTORE_CHECK` (a host refuses a restore, e.g. a plan limit), `RESTORED`, `PURGED`
+    (per slice, with the erased task and document ids).
+  - Pages: *Empty board* (route `board_empty`, the board's name typed), the trash page (route `board_trash`,
+    `templates.board_trash`; hide it with `trash.page: false`), *Restore* (`board_trash_restore`) and *Delete for good*
+    (`board_trash_purge`, the name typed), and with `trash.show_trashed_page` an *In the trash* page (still a 404) for a
+    trashed board or task URL.
+  - Task API: `POST /v2/list/{id}/empty`, `GET /v2/trash?space_id=…`, `POST /v2/trash/{batch_id}/restore` (`TRASH_000` –
+    `TRASH_004`); `TaskApiTrashOperations::{list, restore}` for a host's in-process callers.
+  - Personal data: with the trash, `boards` and `tasks_created` rows carry `trashed_at` and the export adds a `trash`
+    section; `TaskBoardTrash::forgetActor()` clears the actor id of a person's batches.
+
+### Changed
+
+- **Every read leaves trashed rows out** (boards and tasks with `trashed_at` set): board lists and switcher, the board,
+  list, Gantt and calendar views, search (header search, SearchKit, the list search), task numbers, dependencies and links
+  seen from the other side, folders, the Task API v2 and client API reads, the multi-board list and its export,
+  questions, recurrence, the TimeTrack task pickers and the AuditKit timeline (`Trash\TrashedRows`). Without
+  `trash.enabled` the condition is a no-op and the results are the same. Repository `findById()` answers null for a
+  trashed row.
+
+### Pre-tag audit ZHF (verdict NO-SHIP, fixed)
+
+- **ZHF-H-1** (purge vs restore race): every purge slice re-reads the batch's trash row FOR UPDATE under the board row's
+  lock and, for a whole board, checks the board is still in the trash with that batch; a batch restored (or purged)
+  meanwhile ends the purge with no deletion and no `PURGED` (`EraseProgress::$aborted`); a task batch is announced
+  `done` only when its row was still there to delete. The whole-board cursor is signed for its batch (a cursor of a
+  restored and re-trashed board resumes nothing).
+- **ZHF-M-1**: a move or a board restructure no longer carries subtasks in the trash: they stay on the source board at
+  the top level (`TaskMovePlanner::liftTrashedSubtasks()`), and the previews, limits and quotas leave them out; a
+  restore is bounded by the batch's board.
+- **ZHF-L-1**: the tasks of a batch are restored only onto a live board (locked); a task of a board in the trash is not
+  found by `findById()` / `TaskBoardIdAccessChecker` either.
+- **ZHF-L-2**: *Delete for good* and *Restore* of a batch gone meanwhile, or hit by a lock conflict, answer with a flash
+  (`task_board.trash.busy` in the 7 locales) instead of an error page.
+- **ZHF-L-3**: a re-import does not match a task in the trash: it creates the row again.
+- **ZHF-I**: USAGE / UPGRADING say that `RESTORE_CHECK` runs before the locks, and that a whole-board purge drops the
+  board's other batches without their own `PURGED`.
+
+### Pre-tag audit ZHJ (verdict SHIP, Lows folded)
+
+- **ZHJ-L1**: a task or subtask moved to the trash between a move's plan and the move makes the move stale (its trash
+  state and the task's board are in the move snapshot; the restructure refuses a root in the trash).
+- **ZHJ-L2**: moving tasks to the trash reads the tree under the board's lock and flags only rows on that board.
+- **ZHJ-L3**: a move (task move or board restructure) locks the source and target board rows first, by id; a board in
+  the trash refuses the move as stale.
+- **ZHJ-I2**: restoring a task batch none of whose tasks is left on its board is refused (`not_found`, no `RESTORED`).
+- **ZHJ-I3 / ZHJ-I5**: USAGE notes on a restore during a board purge and on a re-import followed by a restore.
+- **ZHR-I2 (all hosts, also with `trash.enabled: false`)**: a task move or a board restructure now locks the source
+  and target board rows (by id) before the task rows, so it waits for a settings save or an erase of the same board and
+  a board deleted meanwhile answers `stale` instead of a foreign-key error.
+- **ZHR-I1**: a refused empty restore still removes its trash entry; no `PURGED` is sent for it (the purge that
+  emptied it already announced its ids).
+
+### Schema
+
+- **Only with `trash.enabled`:** `task_board_boards` and `task_board_tasks` gain `trashed_at` and `trash_batch_id`
+  (nullable), `task_board_tasks` an index on `trash_batch_id`, and the new table `task_board_trash`. With the trash off
+  the columns are not mapped: no migration. See [UPGRADING](UPGRADING.md#to-3150).
+
 ## [3.14.0] - 2026-12-02
 
 ### Added
