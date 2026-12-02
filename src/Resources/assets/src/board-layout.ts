@@ -281,11 +281,6 @@ export interface ColumnResizeOptions {
     storage?: Storage | null;
 }
 
-/** Whether `target` is (inside) a column's resize handle, so a column drag must not start from it. */
-export function isResizeHandle(target: EventTarget | null): boolean {
-    return target instanceof Element && target.closest('.nowo-task-board__column-resize') !== null;
-}
-
 /**
  * Drag (or arrow keys) on the separator at the right edge of a column header: every column of the board gets the width.
  * The width is a user-level override (`--nowo-task-column-width-user`) of the board's setting; a double click clears it.
@@ -302,6 +297,14 @@ export class ColumnResize {
     private widthAtDown: number | null = null;
 
     private dragging: HTMLElement | null = null;
+
+    /**
+     * Whether a handle press is in progress (set on pointerdown, cleared on pointerup and pointercancel). The board's
+     * column `dragstart` checks it: the press never starts a column drag (the dragstart target is the header, not the handle).
+     */
+    get resizing(): boolean {
+        return this.dragging !== null;
+    }
 
     /** The width this instance last set; null while the board's own width is in force. */
     private width: number | null = null;

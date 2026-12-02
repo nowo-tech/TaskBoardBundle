@@ -51,6 +51,7 @@ use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 use Symfony\Contracts\Translation\TranslatorInterface;
 use Twig\Environment;
 
+use function array_key_exists;
 use function implode;
 use function is_object;
 use function is_string;
@@ -126,6 +127,14 @@ final class TaskBoardSettingsController extends AbstractController
         $data->showColumnWidth($board->getColumnWidth());
         $form = $this->settingsForm($board, $data, $request);
         $form->handleRequest($request);
+        // Audit ZHE-I1: the width is written only when the request carries it (a host settings template without the width
+        // fields, with clearMissing, would otherwise reset it on every save).
+        if ($form->isSubmitted()) {
+            $posted = $request->request->all($form->getName());
+            if (!array_key_exists('columnWidth', $posted) && !array_key_exists('columnWidthPx', $posted)) {
+                $data->withColumnWidth = false;
+            }
+        }
 
         $status = Response::HTTP_OK;
         if ($form->isSubmitted() && $form->isValid()) {

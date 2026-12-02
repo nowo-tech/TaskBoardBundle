@@ -1,5 +1,5 @@
 import { Controller } from '@hotwired/stimulus';
-import { BoardPan, ColumnResize, FitViewport, isResizeHandle } from './board-layout';
+import { BoardPan, ColumnResize, FitViewport } from './board-layout';
 
 /**
  * Kanban board: drag tasks between columns, reorder columns, POST changes to the server.
@@ -42,6 +42,8 @@ export default class BoardController extends Controller<HTMLElement> {
     declare readonly userWidthValue: number;
 
     private layout: { detach(): void }[] = [];
+
+    private columnResize: ColumnResize | null = null;
 
     private draggedTask: HTMLElement | null = null;
 
@@ -101,6 +103,7 @@ export default class BoardController extends Controller<HTMLElement> {
         if (this.resizeHandleTargets.length > 0) {
             const resize = new ColumnResize(this.element, this.resizeHandleTargets, { storageKey: this.widthKeyValue, host: this.widthHostValue, userWidth: this.userWidthValue });
             resize.attach();
+            this.columnResize = resize;
             this.layout.push(resize);
         }
     }
@@ -125,8 +128,9 @@ export default class BoardController extends Controller<HTMLElement> {
     };
 
     private onColumnDragStart = (event: Event): void => {
-        // The resize handle sits in the draggable header: a press on it never starts a column drag.
-        if (isResizeHandle(event.target)) {
+        // The resize handle sits in the draggable header (the dragstart target is the header, never the handle): while a
+        // press on the handle is in progress (ColumnResize.resizing) no column drag starts.
+        if (this.columnResize?.resizing) {
             event.preventDefault();
 
             return;

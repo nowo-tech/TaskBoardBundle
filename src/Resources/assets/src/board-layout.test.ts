@@ -12,7 +12,6 @@ import {
     WIDTH_EVENT,
     clampWidth,
     isPanTarget,
-    isResizeHandle,
     measureRoom,
     readStoredWidth,
     scrollContainer,
@@ -745,10 +744,16 @@ describe('ColumnResize host mode, cancel and the handle (3.14.0, ZHD-M2, ZHD-M3)
         expect(handles[1]!.tabIndex).toBe(-1);
     });
 
-    it('knows the resize handle, so a column drag never starts from it', () => {
-        expect(isResizeHandle(document.getElementById('h1'))).toBe(true);
-        expect(isResizeHandle(document.getElementById('header'))).toBe(false);
-        expect(isResizeHandle(null)).toBe(false);
-        expect(isResizeHandle(document)).toBe(false);
+    it('reports a press in progress (resizing) from pointerdown to pointerup or pointercancel, so no column drag starts', () => {
+        const resize = make();
+        expect(resize.resizing).toBe(false);
+        handles[0]!.dispatchEvent(new PointerEvent('pointerdown', { button: 0, clientX: 100, bubbles: true, cancelable: true }));
+        expect(resize.resizing).toBe(true);
+        handles[0]!.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+        expect(resize.resizing).toBe(false);
+        handles[0]!.dispatchEvent(new PointerEvent('pointerdown', { button: 0, clientX: 100, bubbles: true, cancelable: true }));
+        expect(resize.resizing).toBe(true);
+        handles[0]!.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true }));
+        expect(resize.resizing).toBe(false);
     });
 });

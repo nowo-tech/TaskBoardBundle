@@ -275,8 +275,9 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 composer update nowo-tech/task-board-bundle
 ```
 
-Both new options default to `false` and the column width default is unchanged (`280px`, no growing), so a board looks and
-behaves as before — except the humans-only mark, which is an icon now. The bundle ships its built assets; clear the cache.
+The three new options (`board.fit_viewport`, `board.pan`, `board.column_resize`) default to `false` and the column width
+default is unchanged (`280px`, no growing), so a board looks and behaves as before — except the humans-only mark, which
+is an icon now, and the channel icons of the history and the comments (`history.channel_icons`), which are **on by default**. The bundle ships its built assets; clear the cache.
 
 ### Schema change: the column width
 
@@ -345,7 +346,9 @@ nowo_task_board:
   (add the ones you map yourself). CSS or tests that matched the visible "via MCP" text of `.nowo-task-activity__via`
   should read the `title`, the hidden text or `data-channel`; with `icon_set: none` the text is still visible. Override an
   icon with `history.channel_icons: {mcp: 'tabler:sparkles'}`; a value outside letters, digits, dashes and an optional
-  `set:` prefix is refused when the container is built.
+  `set:` prefix is refused when the container is built. On `ux_icon` hosts only `tabler:` and `bi:` ids (or a bare Tabler
+  name) can be drawn, for the channel icons and the column icons alike: the configuration accepts another prefix (e.g.
+  `lucide:`) but rendering it fails. With `svg_inline` (one generic icon for every name) the channel stays visible text.
 - **`TaskBoardFormData`** gains `withColumnWidth`, `columnWidth` and `columnWidthPx`; a caller of
   `TaskBoardSettingsEditorInterface::update()` from before 3.14 leaves `withColumnWidth` false and the board's width is not
   touched. `BoardSettingsDigest::ofValues()` takes an optional fifth argument; the digest of a board without a width is the

@@ -409,6 +409,14 @@ final class ManageTemplatesRenderingTest extends TestCase
         self::assertStringContainsString('<span class="nowo-task-activity__channel-text">task_board.history.channel.cli</span>', $generic);
         self::assertStringNotContainsString('nowo-task-sr-only', $generic);
 
+        // ZHE-L1: svg_inline draws one icon for every name, so the channel stays visible text.
+        $inline = $this->twig();
+        $inline->addGlobal('nowo_ui_kit_icon_set', 'svg_inline');
+        $html = $inline->render('@NowoTaskBoardBundle/manage/_via.html.twig', ['channel' => WriteChannel::Mcp, 'actorLabel' => 'Ann', 'testid' => 'via-x']);
+        self::assertMatchesRegularExpression('#data-channel="mcp">task_board.history.channel.mcp · Ann</span>#', $html);
+        self::assertStringNotContainsString('<svg', $html);
+        self::assertStringNotContainsString('nowo-task-activity__channel"', $html);
+
         $ux = $this->twig();
         $ux->addGlobal('nowo_ui_kit_icon_set', 'bootstrap-icons');
         self::assertStringContainsString('bi-robot', $ux->render('@NowoTaskBoardBundle/manage/_via.html.twig', ['channel' => WriteChannel::Mcp, 'actorLabel' => null, 'testid' => 'x']));

@@ -1529,10 +1529,10 @@ A dark theme redefines them under its own selector (e.g. `[data-theme="dark"]`).
 
 The icons go through UiKit's `components/_icon.html.twig` with `nowo_ui_kit_icon_set` — no icon webfont is needed:
 with `ux_icon` the bundle asks for `tabler:<name>`; with the Tabler webfont `ti ti-<name>`. A host on `ux_icon` imports
-the icons once (`php bin/console ux:icons:import tabler:<name> …`): arrow-left, arrow-right, arrows-sort, building, calendar,
+the icons once (`php bin/console ux:icons:import tabler:<name> …`): arrow-left, arrow-right, api, arrows-sort, browser, building, calendar,
 calendar-event, chart-bar, check, chevron-down, chevron-up, corner-left-up, chevron-left, chevron-right, circle, circle-check, circle-dot, clock, clock-play, hourglass,
-columns, device-floppy, download, external-link, flag, folder, git-branch, grip-vertical, history, layout-columns, layout-grid, layout-kanban,
-help, link, arrows-move, copy, repeat, list, list-tree, message-circle, notes, palette, pencil, plug, plug-connected, plus, refresh, subtask, tags, trash, unlink, upload, user-check, user-minus, user-plus,
+columns, device-desktop, device-floppy, download, external-link, flag, folder, git-branch, grip-vertical, history, layout-columns, layout-grid, layout-kanban,
+help, link, arrows-move, copy, repeat, list, list-tree, message-circle, notes, palette, pencil, plug, plug-connected, plus, refresh, robot, subtask, tags, terminal-2, trash, unlink, upload, user-check, user-minus, user-plus,
 users, x. With `icon_set: bootstrap-icons` (since 2.9.0) the bundle prints the Bootstrap Icons 1.13 name of each of these
 (and of the default `board.column_icons`) where Tabler's name does not exist there, e.g. `device-floppy` → `floppy`,
 `circle-check` → `check-circle`, `layout-kanban` → `kanban` (`Support\IconNames::BOOTSTRAP`); a host page still loads
@@ -2286,8 +2286,9 @@ describe the latest one.
 - Called inside the write, possibly several times per request: keep it cheap, without queries and without state across
   requests (FrankenPHP worker mode, kernel not reset).
 
-The history and the comments show `via API · <label>` next to the actor (translations
-`task_board.history.channel.*`). The Task API answers carry `created_by`, `updated_by`, `channel` and `token_name` on
+Since 3.14.0 the history and the comments show the channel as an icon (`history.channel_icons`; its name is the `title` and
+hidden text, visible text with `icon_set: none` or `svg_inline`) and then the actor's label, e.g. `<icon> · <label>`
+(translations `task_board.history.channel.*`). The Task API answers carry `created_by`, `updated_by`, `channel` and `token_name` on
 tasks and comments ([API](API.md#provenance-fields-since-218)).
 
 **Declared channel and correlation id (since 3.7.0, Beacon spec 235 FR-004).** When the host's provider answers

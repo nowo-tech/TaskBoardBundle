@@ -3,7 +3,7 @@
     row and a comment (`.nowo-task-activity__via`). Variables: channel (a Provenance\WriteChannel or null), actorLabel (the
     host's label, escaped here, or null), testid.
     The channel is an icon (`history.channel_icons`, through UiKit's icon set; `data-channel` carries the value) whose
-    accessible name is the translated channel: the `title` and a visually hidden text. With `icon_set: none` the translated
+    accessible name is the translated channel: the `title` and a visually hidden text. With `icon_set: none` or `svg_inline` (a set that cannot draw an arbitrary name) the translated
     text stays visible; a channel the map has no icon for gets a generic icon and its visible text. Without a channel
     and without an actor label nothing is rendered (unchanged).
 #}
@@ -13,7 +13,8 @@
     {%- if channel -%}
         {%- set _name = ('task_board.history.channel.' ~ channel.value)|trans({}, 'NowoTaskBoardBundle') -%}
         {%- set _icon = nowo_task_board_channel_icon(channel) -%}
-        {%- if _set == 'none' -%}
+        {#- ZHE-L1: svg_inline draws one icon whatever the name (the eye), so it cannot tell the channels apart: the text stays visible. -#}
+        {%- if _set == 'none' or _set == 'svg_inline' -%}
             {{ _name }}
         {%- else -%}
             <span class="nowo-task-activity__channel{{ _icon.known ? '' : ' nowo-task-activity__channel--generic' }}" title="{{ _name }}">

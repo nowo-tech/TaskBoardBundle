@@ -194,6 +194,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - New translation keys in all 7 locales: `task_board.board.scroller_label`, `task_board.board.resize_column(_help)`,
   `task_board.form.board.column_width(_help|_default|_narrow|_normal|_wide|_px|_px_help)`.
 
+### Fixed
+
+- **Channel on `svg_inline` hosts** (audit ZHE-L1): UiKit's `svg_inline` set draws the same icon for every name, so the
+  channel (`manage/_via.html.twig`) is the visible translated text there, as with `icon_set: none`.
+- **Board settings without the width fields** (ZHE-I1): the board settings write the column width only when the request
+  carries `columnWidth` or `columnWidthPx`; a host settings template without them no longer resets the width on save.
+- **Column drag guard** (ZHE-I2): the dead `isResizeHandle(event.target)` check of the column `dragstart` is replaced by
+  `ColumnResize.resizing` (set on `pointerdown`, cleared on `pointerup` and `pointercancel`); `isResizeHandle()` is removed.
+- **Docs** (ZHE-L3, ZHE-I3): the channel line in USAGE, the icons a `ux_icon` host imports (`api`, `browser`,
+  `device-desktop`, `robot`, `terminal-2`), UPGRADING's three options, and that `ux_icon` hosts draw only `tabler:` and
+  `bi:` ids for the channel and column icons. Spec Kit: code inventory rows and FR-BOARD-FIT-001 .. FR-VIA-ICON-001 (ZHE-L2).
+
 ### Changed
 
 - **The humans-only mark of a column is the `user-check` icon** (TB-HUMANS), not a text pill: the text stays for screen
