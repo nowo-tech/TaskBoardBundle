@@ -68,12 +68,12 @@ use function array_values;
 use function count;
 use function hash_hmac;
 use function htmlspecialchars;
-use function implode;
 use function in_array;
 use function is_array;
 use function is_string;
 use function iterator_to_array;
 use function json_decode;
+use function json_encode;
 use function max;
 use function mb_strlen;
 use function parse_url;
@@ -90,6 +90,9 @@ use function usort;
 
 use const ENT_QUOTES;
 use const ENT_SUBSTITUTE;
+use const JSON_THROW_ON_ERROR;
+use const JSON_UNESCAPED_SLASHES;
+use const JSON_UNESCAPED_UNICODE;
 use const PHP_URL_SCHEME;
 
 /**
@@ -390,13 +393,14 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
     }
 
     /**
-     * Since 3.16.0 (TB-SYNC-CREATOR): the Created by tokens of a list row (`user:<id>`, `person:<id>`), space separated.
+     * Since 3.16.0 (TB-SYNC-CREATOR): the Created by tokens of a list row (`user:<id>`, `person:<id>`) as a JSON
+     * array (ZHU-L3: an id may hold any character, a space included, so the tokens are never joined by a separator).
      *
      * @param array<string, SyncPersonView> $external
      */
     public function creatorTokens(Task $task, array $external = []): string
     {
-        return implode(' ', TaskCreatorChoices::tokens($task, $external[$task->getId()] ?? null));
+        return json_encode(TaskCreatorChoices::tokens($task, $external[$task->getId()] ?? null), JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
     }
 
     /** Since 1.25: the remote author of an imported comment (null without sync or for a local comment). */

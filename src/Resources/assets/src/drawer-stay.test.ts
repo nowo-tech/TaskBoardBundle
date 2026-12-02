@@ -4,6 +4,7 @@ import {
     REOPEN_EVENT,
     SAVED_EVENT,
     announceReopen,
+    drawerStayEnabled,
     drawerNavigation,
     installDrawerStay,
     openSection,
@@ -172,7 +173,7 @@ describe('drawer stay: the page', () => {
     });
 
     it('announces a task to reopen with its panel URL, and cleans the URL', () => {
-        document.body.innerHTML = '<div data-task-id="t0" data-task-panel-url="/p0"></div><div data-task-id="t1" data-task-panel-url="/p1"></div>';
+        document.body.innerHTML = '<script data-nowo-task-drawer-stay></script><div data-task-id="t0" data-task-panel-url="/p0"></div><div data-task-id="t1" data-task-panel-url="/p1"></div>';
         window.history.replaceState(null, '', '/l?nowo_task=t1&nowo_task_section=links');
         const reopen = vi.fn();
         document.addEventListener(REOPEN_EVENT, reopen);
@@ -194,8 +195,28 @@ describe('drawer stay: the page', () => {
         document.removeEventListener(REOPEN_EVENT, reopen);
     });
 
+    it('leaves the page alone with the option off (ZHU-L1: no marker, 3.15 behaviour)', () => {
+        document.body.innerHTML = '<div data-task-id="t1" data-task-panel-url="/p1"></div>';
+        expect(drawerStayEnabled(document)).toBe(false);
+        window.history.replaceState(null, '', '/l?nowo_task=t1&nowo_task_section=links');
+        const reopen = vi.fn();
+        document.addEventListener(REOPEN_EVENT, reopen);
+        uninstall = installDrawerStay(document, answer(''));
+        expect(window.location.search).toBe('?nowo_task=t1&nowo_task_section=links');
+        expect(reopen).not.toHaveBeenCalled();
+        document.removeEventListener(REOPEN_EVENT, reopen);
+
+        // A panel rendered without the option is never kept: the dialog goes on as in 3.15.
+        mount(panelHtml('t1', SECTIONS_HTML, 'data-nowo-task-panel-url="/p1"'));
+        (document.getElementById('dependency-open') as HTMLElement).click();
+        const event = new CustomEvent(SAVED_EVENT, { bubbles: true, cancelable: true, detail: { redirect: null, status: 204 } });
+        (document.getElementById('task-dialog') as HTMLElement).dispatchEvent(event);
+        expect(event.defaultPrevented).toBe(false);
+    });
+
     it('does nothing for a document without a window', () => {
         const doc = document.implementation.createHTMLDocument('x');
+        doc.body.innerHTML = '<script data-nowo-task-drawer-stay></script>';
         expect(() => announceReopen(doc)).not.toThrow();
     });
 });

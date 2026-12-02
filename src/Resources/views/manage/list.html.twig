@@ -14,7 +14,7 @@
     {#- Since 2.22.0: Copy link of the task menu; the context menu runtime when web_ui.context_menus forces it on. -#}
     <script src="{{ asset('js/nowo-ui-clipboard.js', 'nowo_ui_kit') }}" defer></script>
     {% if nowo_task_board_context_menus() %}<script src="{{ asset('js/nowo-ui-context-menu.js', 'nowo_ui_kit') }}" defer></script>{% endif %}
-    <script src="{{ asset('js/task-board.js', 'nowo_task_board') }}" defer></script>
+    <script src="{{ asset('js/task-board.js', 'nowo_task_board') }}" defer{% if nowo_task_board_ui.drawer_stay|default(false) %} data-nowo-task-drawer-stay{% endif %}></script>
 {% endblock %}
 
 {% block nowo_ui_document_title %}{{ board.name }} — {{ 'task_board.list.title'|trans({}, 'NowoTaskBoardBundle') }}{% endblock %}

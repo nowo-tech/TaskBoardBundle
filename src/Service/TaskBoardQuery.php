@@ -121,6 +121,10 @@ final readonly class TaskBoardQuery implements TaskBoardQueryInterface
             return new TaskPage([], 0, $criteria->offset, $criteria->limit);
         }
         $builder = $this->taskScope($criteria)->select('t', 'b');
+        if ($this->isPersonFilter($criteria)) {
+            // Since 3.16.0 (ZHU-I3): a task with several sync rows of that person is one row of the page, not several.
+            $builder->distinct();
+        }
         match ($criteria->sort) {
             // @igor-ignore - A query builder created in this call; nothing is kept on the service.
             TaskSort::CreatedDesc => $builder->orderBy('t.createdAt', 'DESC')->addOrderBy('t.id', 'DESC'),

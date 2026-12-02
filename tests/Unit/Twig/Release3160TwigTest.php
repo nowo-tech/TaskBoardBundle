@@ -74,8 +74,8 @@ final class Release3160TwigTest extends TestCase
         $task  = new Task($board, 'A', new TestUser('u7', 'seven@example.com'));
         $view  = new SyncPersonView('p1', 'Grace', 'clickup', true, false);
 
-        self::assertSame('user:u7', (new TaskBoardTwigExtension())->creatorTokens($task));
-        self::assertSame('user:u7 person:p1', (new TaskBoardTwigExtension())->creatorTokens($task, [$task->getId() => $view]));
+        self::assertSame('["user:u7"]', (new TaskBoardTwigExtension())->creatorTokens($task));
+        self::assertSame('["user:u7","person:p1"]', (new TaskBoardTwigExtension())->creatorTokens($task, [$task->getId() => $view]));
     }
 
     public function testTheListRowsCarryTheirParentWithTheFold(): void

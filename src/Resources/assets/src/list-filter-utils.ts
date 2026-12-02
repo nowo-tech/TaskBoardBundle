@@ -42,8 +42,8 @@ export function matchesListFilter(
 }
 
 /**
- * Since 3.16.0 (TB-SYNC-CREATOR): the *Created by* filter. A row lists its creators as space-separated tokens
- * (`user:<id>`, `person:<id>`); it matches the selected token exactly (byte for byte, never folded), or any row when
+ * Since 3.16.0 (TB-SYNC-CREATOR): the *Created by* filter. A row lists its creators as a JSON array of tokens
+ * (`user:<id>`, `person:<id>`; never split on a separator, an id may hold a space); it matches the selected token exactly (byte for byte, never folded), or any row when
  * nothing is selected.
  *
  * @param selected - The selected token (empty = anyone)
@@ -51,5 +51,14 @@ export function matchesListFilter(
  * @returns True when the row was created by the selected user or person
  */
 export function matchesCreatedBy(selected: string, tokens: string | undefined): boolean {
-    return selected === '' || (tokens ?? '').split(' ').includes(selected);
+    if (selected === '') {
+        return true;
+    }
+    try {
+        const list: unknown = JSON.parse(tokens ?? '[]');
+
+        return Array.isArray(list) && list.some((token) => token === selected);
+    } catch {
+        return false;
+    }
 }

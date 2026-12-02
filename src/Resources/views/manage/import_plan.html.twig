@@ -15,7 +15,7 @@
 
 {% block nowo_ui_scripts %}
     {{ parent() }}
-    <script src="{{ asset('js/task-board.js', 'nowo_task_board') }}" defer></script>
+    <script src="{{ asset('js/task-board.js', 'nowo_task_board') }}" defer{% if nowo_task_board_ui.drawer_stay|default(false) %} data-nowo-task-drawer-stay{% endif %}></script>
 {% endblock %}
 
 {% block nowo_ui_show_sections %}

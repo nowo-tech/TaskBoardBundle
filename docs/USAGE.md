@@ -1570,6 +1570,16 @@ to the place the dialog names (which closed a host's drawer and lost the task): 
   address and dispatches `nowo-task-board:drawer-reopen` on `document` (`detail.taskId`, `detail.section`,
   `detail.panelUrl` = the `data-task-panel-url` of the task's card or row on the page): open the drawer again there.
 - A save that goes elsewhere (another task, another page) is followed as before.
+- The two parameters are appended to the target's own query, which is kept byte for byte (earlier `nowo_task` /
+  `nowo_task_section` pairs are dropped); an unsafe `_target_path` (`//host`, a backslash, an absolute URL, a `..`
+  segment) falls back to the task page as without the option.
+- Off means off: `task-board.js` only reads `nowo_task` from the address (and only cleans it) on a page that carries a
+  `data-nowo-task-drawer-stay` marker. The bundle's pages put it on their `task-board.js` script tag when the option is
+  on; a host page that loads `task-board.js` itself and wants the reopen event adds the same attribute to its tag
+  (`{% if nowo_task_board_ui.drawer_stay %}data-nowo-task-drawer-stay{% endif %}`).
+- Flashes: a panel loaded with `_drawer=1` shows, and so consumes, the session's pending success and error flash
+  messages (the write's own, but also any other one still pending), so the page behind no longer shows them on its
+  next load. A host that keeps other flashes for its page reads them before the drawer loads, or keeps the option off.
 
 ```js
 document.addEventListener('nowo-task-board:drawer-reopen', ({detail}) => {

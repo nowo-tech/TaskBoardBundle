@@ -6,10 +6,13 @@ namespace Nowo\TaskBoardBundle\Support;
 
 use Symfony\Component\HttpFoundation\Request;
 
-use function http_build_query;
+use function explode;
+use function implode;
 use function in_array;
-use function parse_str;
+use function rawurldecode;
+use function rawurlencode;
 use function strpos;
+use function strstr;
 use function substr;
 
 /**
@@ -65,7 +68,7 @@ final class TaskDrawerStay
 
     /**
      * `$target` (a local path, already checked) with the task and its section added to its query, any earlier values
-     * of those two replaced; the `#fragment` stays last. Unchanged for an unknown section.
+     * of those two removed and every other pair of the host's query kept byte for byte; the `#fragment` stays last. Unchanged for an unknown section.
      */
     public static function target(string $target, string $taskId, string $section): string
     {
@@ -75,15 +78,20 @@ final class TaskDrawerStay
         $hash     = strpos($target, '#');
         $fragment = $hash === false ? '' : substr($target, $hash);
         $target   = $hash === false ? $target : substr($target, 0, $hash);
-        $query    = [];
+        $pairs    = [];
         $mark     = strpos($target, '?');
         if ($mark !== false) {
-            parse_str(substr($target, $mark + 1), $query);
+            foreach (explode('&', substr($target, $mark + 1)) as $pair) {
+                $name = rawurldecode((string) strstr($pair . '=', '=', true));
+                if ($pair !== '' && $name !== self::TASK_PARAM && $name !== self::SECTION_PARAM) {
+                    $pairs[] = $pair;
+                }
+            }
             $target = substr($target, 0, $mark);
         }
-        $query[self::TASK_PARAM]    = $taskId;
-        $query[self::SECTION_PARAM] = $section;
+        $pairs[] = self::TASK_PARAM . '=' . rawurlencode($taskId);
+        $pairs[] = self::SECTION_PARAM . '=' . rawurlencode($section);
 
-        return $target . '?' . http_build_query($query) . $fragment;
+        return $target . '?' . implode('&', $pairs) . $fragment;
     }
 }

@@ -181,7 +181,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     forgotten person reads *Former <provider> user #n*; never an e-mail, never an avatar (`manage/_task_creator.html.twig`);
   - the List gains a *Created by* column (shown when the viewer ticks *Show creator*, remembered per board) and a
     *Created by* filter: the host users who created the listed tasks and the provider people who did, as `user:<id>` /
-    `person:<id>` values matched byte for byte (`data-created-by` on each row);
+    `person:<id>` values matched byte for byte (`data-created-by` on each row, a JSON array, so an id that holds a
+    space never splits);
   - one query per page for the sync items, their creator people and directories
     (`SyncPeopleViewProvider::preloadCreators()`, `externalCreatorsOf()`, `creatorChoices()`; batches of 500), and one
     access decision per person and board, both memoised per request and cleared at every boundary and on
@@ -198,7 +199,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`data-nowo-task-section`) and moves the focus to its heading, then dispatches `nowo-task-board:drawer-refreshed`.
   The write answers the page behind with `nowo_task=<id>&nowo_task_section=<section>` added (`Support\TaskDrawerStay`),
   so a page that loads (a native post, no JavaScript, a failed refresh) announces `nowo-task-board:drawer-reopen` for
-  the host's drawer. The refreshed panel shows the write's flash. A 422 still answers in the dialog.
+  the host's drawer (only on a page marked `data-nowo-task-drawer-stay`: the bundle's script tag carries it with the
+  option on, so with it off the address is never touched). The two parameters are appended to the target's own query,
+  kept byte for byte. The refreshed panel shows the write's flash (and consumes the other pending success / error
+  flashes). A 422 still answers in the dialog.
 
 ## [3.15.0] - 2026-12-02
 

@@ -20,8 +20,11 @@ use Symfony\Contracts\Translation\TranslatorInterface;
 
 use function array_keys;
 use function array_map;
+use function json_decode;
 use function sort;
 use function strtoupper;
+
+use const JSON_THROW_ON_ERROR;
 
 /**
  * Since 3.16.0 (TB-SYNC-CREATOR, Beacon spec 208 FR-010): the remote creator who is no member here on the board cards
@@ -130,10 +133,10 @@ final class SyncCreatorOnCardsTest extends PeopleFunctionalTestCase
         self::assertCount(1, $select->filter('option[value="person:' . $people['unmatched']->getId() . '"]'));
         self::assertCount(1, $crawler->filter('input[name="creatorColumn"][data-nowo-task-filter-ignore]'));
         $row = $crawler->filter('tr[data-task-id="' . $tasks['unmatched']->getId() . '"]');
-        self::assertSame('user:' . $this->owner->getId() . ' person:' . $people['unmatched']->getId(), $row->attr('data-created-by'));
+        self::assertSame(['user:' . $this->owner->getId(), 'person:' . $people['unmatched']->getId()], json_decode((string) $row->attr('data-created-by'), true, 2, JSON_THROW_ON_ERROR));
         self::assertStringContainsString('User 2', $row->filter('.nowo-task-list__creator-col')->text());
         $memberRow = $crawler->filter('tr[data-task-id="' . $tasks['member']->getId() . '"]');
-        self::assertSame('user:' . $this->owner->getId(), $memberRow->attr('data-created-by'));
+        self::assertSame(['user:' . $this->owner->getId()], json_decode((string) $memberRow->attr('data-created-by'), true, 2, JSON_THROW_ON_ERROR));
         self::assertStringContainsString((string) $this->owner, $memberRow->filter('.nowo-task-list__creator-col')->text());
         self::assertGreaterThan(0, $crawler->filter('th.nowo-task-list__creator-col')->count());
     }
@@ -173,6 +176,24 @@ final class SyncCreatorOnCardsTest extends PeopleFunctionalTestCase
         }
         // A user id still filters by the host creator.
         self::assertSame(6, $query->countTasks($criteria->createdBy((string) $this->owner->getId())));
+    }
+
+    /** ZHU-I3: a task with two sync rows of the same person is one row of the page, and the next page is empty. */
+    public function testATaskWithTwoSyncRowsOfThePersonIsListedOnce(): void
+    {
+        [$tasks, $people] = $this->scenario();
+        $board            = $tasks['local']->getBoard();
+        $connection       = $this->em->getRepository(TaskSyncItem::class)->findOneBy(['task' => $tasks['unmatched']])?->getConnection();
+        self::assertNotNull($connection);
+        $this->item($connection, $tasks['unmatched'], 'r-unmatched-again')->setCreatorPerson($people['unmatched']);
+        $this->em->flush();
+        $query = self::getContainer()->get(TaskBoardQueryInterface::class);
+        self::assertInstanceOf(TaskBoardQueryInterface::class, $query);
+        $criteria = TaskCriteria::forBoards([$board->getId()])->createdBy('person:' . $people['unmatched']->getId());
+
+        self::assertSame([$tasks['unmatched']->getId()], array_map(static fn (TaskView $view): string => $view->id, $query->findTasks($criteria->page(0, 1))->items));
+        self::assertSame([], $query->findTasks($criteria->page(1, 1))->items);
+        self::assertSame(1, $query->countTasks($criteria));
     }
 
     private function views(): SyncPeopleViewProvider

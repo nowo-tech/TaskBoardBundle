@@ -156,8 +156,19 @@ export function withoutDrawerParams(href: string): string | null {
     return `${url.pathname}${url.search}${url.hash}`;
 }
 
-/** On a page loaded with `nowo_task`: announces the task (and its panel URL on the page, if any) and cleans the URL. */
+/**
+ * Whether the server turned the option on for this page: a `data-nowo-task-drawer-stay` marker (the bundle's
+ * `task-board.js` script tag, a panel, or any element a host layout renders). Without it nothing here changes the page.
+ */
+export function drawerStayEnabled(doc: Document = document): boolean {
+    return doc.querySelector('[data-nowo-task-drawer-stay]') !== null;
+}
+
+/** On a page loaded with `nowo_task` (and the option on): announces the task (and its panel URL on the page, if any) and cleans the URL. */
 export function announceReopen(doc: Document = document): void {
+    if (!drawerStayEnabled(doc)) {
+        return;
+    }
     const href = doc.defaultView?.location.href ?? '';
     const clean = href === '' ? null : withoutDrawerParams(href);
     if (clean === null) {
@@ -174,7 +185,8 @@ export function announceReopen(doc: Document = document): void {
 
 /**
  * Installs the listeners on a document (once, from task-board.ts): the section an opener sits in, and the saves to keep
- * in the panel. Returns the function that removes them.
+ * in the panel. Returns the function that removes them. With the option off (no marker on the page or the panel) the
+ * listeners never act: a save keeps only a panel marked `data-nowo-task-drawer-stay`, and the URL is left as it is.
  */
 export function installDrawerStay(doc: Document = document, fetcher: typeof fetch = fetch): () => void {
     let lastPanel: HTMLElement | null = null;

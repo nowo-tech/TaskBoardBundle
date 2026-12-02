@@ -297,7 +297,11 @@ the 3.15 pages; every new constructor argument is optional and appended (`TaskBo
   with `nowo_task` / `nowo_task_section` added to its query. A host drawer that listens to UiKit's
   `nowo-ui:remote-form:saved` itself should let the bundle's listener act first (it cancels the event when it keeps
   the panel). A host page may open its drawer again on `nowo-task-board:drawer-reopen` (`detail.taskId`,
-  `detail.section`, `detail.panelUrl`); the bundle removes the two parameters from the URL.
+  `detail.section`, `detail.panelUrl`); the bundle removes the two parameters from the URL. That happens only on a
+  page marked `data-nowo-task-drawer-stay`: the bundle's pages mark their `task-board.js` script tag with the option on;
+  a host layout that loads `task-board.js` itself adds the attribute to its tag. A panel loaded with `_drawer=1` shows
+  (and consumes) the pending success / error flashes.
+- **`sync.creator.on_list`**: a list row's `data-created-by` is a JSON array of `user:<id>` / `person:<id>` tokens.
 
 ### Beacon adoption (TB-GANTT-FOLD, TB-SYNC-CREATOR, TB-DRAWER-STAY)
 

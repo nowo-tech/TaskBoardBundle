@@ -21,7 +21,7 @@
     <script src="{{ asset('js/nowo-ui-sortable.js', 'nowo_ui_kit') }}" defer></script>
     <script src="{{ asset('js/nowo-ui-toast.js', 'nowo_ui_kit') }}" defer></script>
     {% if nowo_task_board_numbers_enabled() %}<script src="{{ asset('js/nowo-ui-clipboard.js', 'nowo_ui_kit') }}" defer></script>{% endif %}
-    <script src="{{ asset('js/task-board.js', 'nowo_task_board') }}" defer></script>
+    <script src="{{ asset('js/task-board.js', 'nowo_task_board') }}" defer{% if nowo_task_board_ui.drawer_stay|default(false) %} data-nowo-task-drawer-stay{% endif %}></script>
 {% endblock %}
 
 {% block nowo_ui_document_title %}{{ board.name }} — {{ 'task_board.calendar.title'|trans({}, 'NowoTaskBoardBundle') }}{% endblock %}

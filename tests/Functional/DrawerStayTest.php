@@ -179,6 +179,28 @@ final class DrawerStayTest extends FunctionalTestCase
         self::assertSame(self::BASE . '/task/' . $task->getId(), $this->client->getResponse()->headers->get('X-Nowo-Redirect'));
     }
 
+    /** ZHU-I2: an unsafe `_target_path` with the marker falls back to the task page, never to the target. */
+    #[DataProvider('unsafeTargets')]
+    public function testAnUnsafeTargetFallsBackToTheTaskPage(string $target): void
+    {
+        $task = $this->crowdedTask();
+        $this->login($this->owner);
+
+        $this->dialogPost('/task/' . $task->getId() . '/priority?_drawer=1&_target_path=' . rawurlencode($target), ['priority' => 'high', '_token' => PredictableCsrfTokenManager::value('task_board_task_priority')]);
+        self::assertSame(self::BASE . '/task/' . $task->getId(), $this->client->getResponse()->headers->get('X-Nowo-Redirect'));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function unsafeTargets(): iterable
+    {
+        yield 'protocol-relative' => ['//evil.test/x'];
+        yield 'backslash' => ['/\\evil.test/x'];
+        yield 'absolute' => ['https://evil.test/x'];
+        yield 'parent segment' => ['/../evil'];
+    }
+
     public function testOffByDefaultTheMarkerChangesNothing(): void
     {
         self::$webUi = [];

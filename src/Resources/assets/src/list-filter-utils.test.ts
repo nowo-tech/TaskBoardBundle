@@ -27,15 +27,23 @@ describe('matchesListFilter over estimate (1.15)', () => {
 });
 
 describe('matchesCreatedBy (3.16.0)', () => {
+    it('never splits an id on a space (ZHU-L3) and ignores a malformed attribute', () => {
+        expect(matchesCreatedBy('user:a b', '["user:a b"]')).toBe(true);
+        expect(matchesCreatedBy('user:a', '["user:a b"]')).toBe(false);
+        expect(matchesCreatedBy('b', '["user:a b"]')).toBe(false);
+        expect(matchesCreatedBy('user:1', 'user:1')).toBe(false);
+        expect(matchesCreatedBy('user:1', '{"user:1":1}')).toBe(false);
+    });
+
     it('matches any row without a selection', () => {
         expect(matchesCreatedBy('', undefined)).toBe(true);
         expect(matchesCreatedBy('', 'user:1')).toBe(true);
     });
 
     it('matches a token of the row exactly, never a look-alike', () => {
-        expect(matchesCreatedBy('person:abc', 'user:1 person:abc')).toBe(true);
-        expect(matchesCreatedBy('user:1', 'user:1 person:abc')).toBe(true);
-        expect(matchesCreatedBy('person:ABC', 'user:1 person:abc')).toBe(false);
+        expect(matchesCreatedBy('person:abc', '["user:1","person:abc"]')).toBe(true);
+        expect(matchesCreatedBy('user:1', '["user:1","person:abc"]')).toBe(true);
+        expect(matchesCreatedBy('person:ABC', '["user:1","person:abc"]')).toBe(false);
         expect(matchesCreatedBy('user:1', 'user:10')).toBe(false);
         expect(matchesCreatedBy('user:1', undefined)).toBe(false);
     });

@@ -32,6 +32,9 @@ final class TaskDrawerStayTest extends TestCase
         // Earlier values are replaced, not repeated.
         self::assertSame('/l?nowo_task=t2&nowo_task_section=people', TaskDrawerStay::target('/l?nowo_task=t1&nowo_task_section=time', 't2', 'people'));
         self::assertSame('/l', TaskDrawerStay::target('/l', 't1', 'evil'));
+        // ZHU-L2: the host's own query is kept byte for byte (no `.` / space → `_` rewrite), only earlier task pairs go.
+        self::assertSame('/l?filter.x=1&a%20b=2&nowo_task=t1&nowo_task_section=time', TaskDrawerStay::target('/l?filter.x=1&a%20b=2', 't1', 'time'));
+        self::assertSame('/l?a=1&flag&nowo_task=t%2F2&nowo_task_section=people#h', TaskDrawerStay::target('/l?nowo%5Ftask=x&a=1&&flag&nowo_task_section&nowo_task=t1#h', 't/2', 'people'));
         foreach (TaskDrawerStay::SECTIONS as $section) {
             self::assertStringEndsWith('nowo_task_section=' . $section, TaskDrawerStay::target('/l', 't1', $section));
         }
