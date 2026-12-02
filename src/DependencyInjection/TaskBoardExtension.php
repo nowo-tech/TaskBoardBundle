@@ -191,6 +191,7 @@ use Nowo\TaskBoardBundle\Security\TaskBoardTeamMembershipResolverInterface;
 use Nowo\TaskBoardBundle\Service\OrderedRowLockInterface;
 use Nowo\TaskBoardBundle\Service\TaskBoardCreator;
 use Nowo\TaskBoardBundle\Service\TaskBoardDeleteContinuationInterface;
+use Nowo\TaskBoardBundle\Service\TaskCommands;
 use Nowo\TaskBoardBundle\Service\TaskEventDeferral;
 use Nowo\TaskBoardBundle\Service\TaskLinkAttacher;
 use Nowo\TaskBoardBundle\Service\TaskTimeBillableDefaultProviderInterface;
@@ -952,6 +953,8 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
             ->setArgument('$store', new Reference($store))
             ->setArgument('$eventDispatcher', new Reference(TaskEventDeferral::class));
         $container->getDefinition(TaskBoardManageController::class)->setArgument('$timeHostLogger', new Reference(TaskTimeHostLogger::class));
+        // Audit ZHA-L3: the application command port (TaskCommandsInterface::logTime()) writes into the store too.
+        $container->getDefinition(TaskCommands::class)->setArgument('$hostTime', new Reference(TaskTimeHostLogger::class));
         if ($container->hasDefinition(ManualTaskApiTimeEntries::class)) {
             $container->getDefinition(ManualTaskApiTimeEntries::class)->setArgument('$hostLogger', new Reference(TaskTimeHostLogger::class));
         }

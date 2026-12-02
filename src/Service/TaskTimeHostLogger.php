@@ -17,8 +17,15 @@ use Nowo\TaskBoardBundle\Support\ActorId;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 
 use function array_filter;
+use function array_map;
 use function array_slice;
 use function array_values;
+use function in_array;
+use function preg_match;
+use function str_starts_with;
+use function strlen;
+use function strncasecmp;
+use function substr;
 use function trim;
 
 /**
@@ -31,6 +38,10 @@ use function trim;
  * recorded in the task's history (`time_logged`, as the bundle's own entries) and dispatches `TASK_TIME_LOGGED` with the
  * host's entry id after the save ({@see TaskEventDeferral}). The task's total is not touched: the host's store counts it
  * (TimeTrack's entry events reach TaskBoard's ledger), so it is never counted twice. Stateless (REQ-RUNTIME-003).
+ *
+ * Ordering (audit ZHA-I2): the host's store writes (and commits) its entry first; the history row is saved afterwards in
+ * the bundle's own unit of work. A failure after the store's commit leaves the host's entry without the history row and
+ * the event (the time itself is kept and counted); a refusal writes nothing.
  */
 final readonly class TaskTimeHostLogger
 {
@@ -76,15 +87,51 @@ final readonly class TaskTimeHostLogger
     }
 
     /**
-     * The host's entries of the task the viewer may see (at most {@see self::ROWS_LIMIT}).
+     * The host's entries of the task the viewer may see (at most {@see self::ROWS_LIMIT}). `$origin`: the request's
+     * `scheme://host[:port]`, the only absolute origin a row's links may point at (audit ZHA-L4).
      *
      * @return list<TaskTimeHostRow>
      */
-    public function rows(Task $task, object $viewer): array
+    public function rows(Task $task, object $viewer, ?string $origin = null): array
     {
         $rows = $this->store->rows(Snapshots::task($task), $viewer, self::ROWS_LIMIT);
 
         // Only rows, and a store that answers more than it was asked for is cut (never trusted to page itself).
-        return array_slice(array_values(array_filter($rows, static fn (mixed $row): bool => $row instanceof TaskTimeHostRow)), 0, self::ROWS_LIMIT);
+        $rows = array_slice(array_values(array_filter($rows, static fn (mixed $row): bool => $row instanceof TaskTimeHostRow)), 0, self::ROWS_LIMIT);
+
+        // Audit ZHA-L4: the action links stay only when they are local (path-absolute or same-origin http(s)).
+        return array_map(fn (TaskTimeHostRow $row): TaskTimeHostRow => $this->safeLinks($row, $origin), $rows);
+    }
+
+    /**
+     * Since 3.13.0 (audit ZHA-L4): a link the page may render — a path-absolute URL (`/…`, never `//…` or `/\…`) or an
+     * http(s) URL of `$origin` (the request's scheme and host); anything else (another host, `javascript:`, a relative
+     * path) is null, so the row shows no action.
+     */
+    public static function safeUrl(?string $url, ?string $origin): ?string
+    {
+        if ($url === null || $url === '' || preg_match('/[\x00-\x20\x7f\\\\]/', $url) === 1) {
+            return null;
+        }
+        if (str_starts_with($url, '/') && !str_starts_with($url, '//')) {
+            return $url;
+        }
+        if ($origin === null || preg_match('#^https?://#i', $url) !== 1) {
+            return null;
+        }
+        $length = strlen($origin);
+
+        return strncasecmp($url, $origin, $length) === 0 && in_array(substr($url, $length, 1), ['', '/', '?', '#'], true) ? $url : null;
+    }
+
+    private function safeLinks(TaskTimeHostRow $row, ?string $origin): TaskTimeHostRow
+    {
+        $void     = self::safeUrl($row->voidUrl, $origin);
+        $billable = self::safeUrl($row->billableUrl, $origin);
+        if ($void === $row->voidUrl && $billable === $row->billableUrl) {
+            return $row;
+        }
+
+        return new TaskTimeHostRow($row->id, $row->userLabel, $row->day, $row->minutes, $row->note, $row->billable, $row->voided, $row->locked, $void, $billable);
     }
 }

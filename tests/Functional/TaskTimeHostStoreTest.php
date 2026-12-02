@@ -12,11 +12,13 @@ use Nowo\TaskBoardBundle\Enum\TaskChangeType;
 use Nowo\TaskBoardBundle\Event\TaskBoardEvents;
 use Nowo\TaskBoardBundle\Event\TaskTimeLoggedEvent;
 use Nowo\TaskBoardBundle\Exception\TaskTimeLogRefusedException;
+use Nowo\TaskBoardBundle\Service\TaskCommandsInterface;
 use Nowo\TaskBoardBundle\Service\TaskTimeHostLogger;
 use Nowo\TaskBoardBundle\Service\TaskTimeHostRow;
 use Nowo\TaskBoardBundle\Tests\Functional\App\PredictableCsrfTokenManager;
 use Nowo\TaskBoardBundle\Tests\Functional\App\ScriptedTimeBillable;
 use Nowo\TaskBoardBundle\Tests\Functional\App\ScriptedTimeHostStore;
+use Nowo\TaskBoardBundle\ValueObject\UserRef;
 
 use function array_map;
 
@@ -99,7 +101,7 @@ final class TaskTimeHostStoreTest extends FunctionalTestCase
         ScriptedTimeHostStore::$rows = [
             new TaskTimeHostRow('h-new', 'Ana', new DateTimeImmutable('2026-11-05'), 45, 'Host entry', true, false, false, '/host/void/h-new', '/host/billable/h-new'),
             new TaskTimeHostRow('h-locked', 'Ana', new DateTimeImmutable('2026-11-01'), 15, null, null, false, true, '/host/void/h-locked', '/host/billable/h-locked'),
-            new TaskTimeHostRow('h-voided', 'Ana', new DateTimeImmutable('2026-11-03'), 20, '', false, true, false, '/host/unvoid/h-voided', null),
+            new TaskTimeHostRow('h-voided', 'Ana', new DateTimeImmutable('2026-11-03'), 20, '', false, true, false, '/host/unvoid/h-voided', '//evil.example/billable'),
         ];
         $this->login($this->owner);
 
@@ -153,6 +155,24 @@ final class TaskTimeHostStoreTest extends FunctionalTestCase
         self::assertSame([], $this->events);
         self::assertSame(0, $this->em->getRepository(TaskTimeEntry::class)->count([]));
         self::assertContains('time_log_overlap', array_map(static fn (array $record): mixed => $record['context']['reason'] ?? null, $this->logger()->records));
+    }
+
+    /** Audit ZHA-L3: the application command port logs into the host store too (no bundle row). */
+    public function testTheCommandPortLogsIntoTheHostStore(): void
+    {
+        $task     = $this->task($this->board(), 'Work');
+        $commands = self::getContainer()->get(TaskCommandsInterface::class);
+        self::assertInstanceOf(TaskCommandsInterface::class, $commands);
+
+        $id = $commands->logTime(UserRef::ofId((string) $this->owner->getId()), $task->getId(), 20, new DateTimeImmutable('2026-11-06'), 'From the port');
+        self::assertSame('host-1', $id);
+        self::assertSame([20, '2026-11-06 00:00', 'From the port'], [ScriptedTimeHostStore::$logged[0]['minutes'], ScriptedTimeHostStore::$logged[0]['day'], ScriptedTimeHostStore::$logged[0]['note']]);
+        self::assertSame(0, $this->em->getRepository(TaskTimeEntry::class)->count([]));
+        self::assertCount(1, $this->events);
+
+        ScriptedTimeHostStore::$refuse = TaskTimeLogRefusedException::FUTURE;
+        $this->expectException(TaskTimeLogRefusedException::class);
+        $commands->logTime(UserRef::ofId((string) $this->owner->getId()), $task->getId(), 20, new DateTimeImmutable('2026-11-06'));
     }
 
     public function testADialogLogAnswersTheDialogRedirect(): void

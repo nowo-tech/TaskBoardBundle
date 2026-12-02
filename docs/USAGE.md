@@ -427,7 +427,7 @@ interface TaskTimeHostStoreInterface
 
 | | Without a store (default) | With `time_entries.host_store` |
 |---|---|---|
-| *Log time* (task page) and `ManualTaskApiTimeEntries::log()` | `TaskTimeLogger::log()`: a `task_board_task_time_entries` row | the store's `log()`; the bundle writes **no** row (`TaskTimeLogger` is not called) |
+| *Log time* (task page), `ManualTaskApiTimeEntries::log()` and `TaskCommandsInterface::logTime()` | `TaskTimeLogger::log()`: a `task_board_task_time_entries` row | the store's `log()` (the command port inside its own unit of work); the bundle writes **no** row. A host that calls `TaskTimeLogger` / `TaskTimeLoggerInterface::log()` directly still writes a bundle row: call `TaskCommandsInterface::logTime()` instead |
 | Period lock | `TaskTimePeriodLockInterface` asked inside the write's transaction (since 3.13.0, as void and billable) | the store applies its own (and its overlap, age and access rules) |
 | History and event | `time_logged` row, `TASK_TIME_LOGGED` with the bundle's id | the same, with the **host's** entry id |
 | Task total | the entry's minutes (`getLoggedMinutes()`) | not touched by the bundle: a TimeTrack store's entry reaches `task.total_time_seconds` through TimeTrack's `TIME_ENTRY_CREATED` and TaskBoard's ledger ([below](#task-totals-follow-timetrack-since-39)) — its TimeTrack `taskId` must be the TaskBoard task's id |
@@ -435,8 +435,10 @@ interface TaskTimeHostStoreInterface
 
 A host row (`Service\TaskTimeHostRow`: `id`, `userLabel`, `day`, `minutes`, `note` (null when the viewer may not read
 it), `billable`, `voided`, `locked`, `voidUrl`, `billableUrl`) is only shown: its Void / Restore and billable links are
-the host's routes, opened as dialogs on demand, and none is offered while `locked` (a submitted or approved period) or to
-a viewer who cannot edit the task. The access checks of *Log time* do not change (the edit right on the task, CSRF,
+the host's **GET** routes that answer the host's dialog (opened on demand); the host's dialog posts with its own CSRF
+token and its own access check. A link is kept only when it is path-absolute (`/…`, never `//…` or `/\…`) or an http(s)
+URL of the page's own origin; any other is dropped (audit ZHA-L4). No link is offered while `locked` (a submitted or
+approved period) or to a viewer who cannot edit the task. The access checks of *Log time* do not change (the edit right on the task, CSRF,
 tenant scoping; `canTrackTime()` for the API).
 
 A refusal is a `Exception\TaskTimeLogRefusedException` with one of these codes (an unknown code reads `invalid`):
@@ -450,10 +452,11 @@ A refusal is a `Exception\TaskTimeLogRefusedException` with one of these codes (
 The API answer carries the code as `reason`. Without a store, `TaskTimeLogger::log()` refuses `period_locked` the same
 way, so a host with TimeTrack timesheets keeps the lock on every path.
 
-**Ownerless entries and the period lock (TT-6).** With TimeTrack, `TimeTrackTaskTimePeriodLock` treats a user without
-an id as locked only where its scope keeps timesheets: when TimeTrack's scope policy implements TimeTrack 2.8's optional
-`Timesheet\TimesheetScopeActivityInterface`, a scope whose `hasTimesheets()` is false locks nothing. Without a scope, or
-with a TimeTrack or a policy without that interface, it stays locked (fail closed, as before).
+**Ownerless entries and the period lock (TT-6).** With TimeTrack, `TimeTrackTaskTimePeriodLock` does not decide a user
+without an id itself: it asks TimeTrack's own rule, `PeriodLockGuard::isOwnerlessBlocked($scopeKey, $day)` (TimeTrack
+>= 2.8: blocked where the scope keeps timesheets — `TimesheetScopeActivityInterface::hasTimesheets()` of the host's
+policy — or where a submitted or locked timesheet of the scope covers the day). With an older TimeTrack, without a scope,
+or when asking fails, it stays locked (fail closed, as before).
 
 ### Task totals follow TimeTrack (since 3.9)
 

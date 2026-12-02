@@ -102,6 +102,30 @@ final class TaskTimeHostLoggerTest extends TestCase
         self::assertSame($row, $listed[0]);
     }
 
+    /** Audit ZHA-L4: a row's action links stay only when local. */
+    public function testOnlyLocalLinksAreKept(): void
+    {
+        $origin = 'https://app.example.com';
+        foreach (['/time/1/void', '/time/1/void?x=1', 'https://app.example.com/time/1', 'HTTPS://APP.EXAMPLE.COM', 'https://app.example.com?x', 'https://app.example.com#x'] as $url) {
+            self::assertSame($url, TaskTimeHostLogger::safeUrl($url, $origin), $url);
+        }
+        foreach ([null, '', '//evil.example/x', '/\\evil.example', '/a b', "/a\tb", 'javascript:alert(1)', 'relative/path', 'https://app.example.com.evil.example/x', 'https://app.example.com:8443/x', 'http://app.example.com/x', 'ftp://app.example.com/x'] as $url) {
+            self::assertNull(TaskTimeHostLogger::safeUrl($url, $origin), (string) $url);
+        }
+        self::assertNull(TaskTimeHostLogger::safeUrl('https://app.example.com/x', null), 'no origin: only paths');
+
+        $user  = new stdClass();
+        $task  = new Task(new TaskBoard('Board', 'board', $user), 'Task', $user);
+        $safe  = new TaskTimeHostRow('a', 'Ana', new DateTimeImmutable('2026-11-04'), 30, null, null, false, false, '/void/a', 'https://app.example.com/billable/a');
+        $other = new TaskTimeHostRow('b', 'Ana', new DateTimeImmutable('2026-11-04'), 30, 'n', true, true, true, '//evil.example/void', 'javascript:alert(1)');
+        $store = $this->createMock(TaskTimeHostStoreInterface::class);
+        $store->method('rows')->willReturn([$safe, $other]);
+
+        [$first, $second] = (new TaskTimeHostLogger($store, $this->createMock(TaskRepositoryInterface::class), new TaskChangeRecorder()))->rows($task, $user, $origin);
+        self::assertSame($safe, $first, 'a row with local links is kept as it is');
+        self::assertSame(['b', null, null, 'n', true, true, true], [$second->id, $second->voidUrl, $second->billableUrl, $second->note, $second->billable, $second->voided, $second->locked]);
+    }
+
     public function testTheRefusalCodes(): void
     {
         self::assertSame('invalid', (new TaskTimeLogRefusedException('made_up'))->errorCode);

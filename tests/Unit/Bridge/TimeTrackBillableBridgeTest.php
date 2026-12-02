@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\TaskBoardBundle\Tests\Unit\Bridge;
 
 use DateTimeImmutable;
+use DateTimeInterface;
 use DateTimeZone;
 use Nowo\TaskBoardBundle\Bridge\TimeTrack\TimeTrackTaskTimeBillableDefaultProvider;
 use Nowo\TaskBoardBundle\Bridge\TimeTrack\TimeTrackTaskTimePeriodLock;
@@ -17,15 +18,15 @@ use Nowo\TimeTrackBundle\Repository\LockingGuardTimesheetRepositoryInterface;
 use Nowo\TimeTrackBundle\Repository\TimesheetRepositoryInterface;
 use Nowo\TimeTrackBundle\Timesheet\Period;
 use Nowo\TimeTrackBundle\Timesheet\PeriodLockGuard;
-use Nowo\TimeTrackBundle\Timesheet\TimesheetScopeActivityInterface;
 use Nowo\TimeTrackBundle\Timesheet\TimesheetScopePolicyInterface;
 use Nowo\TimeTrackBundle\Timesheet\TimesheetScopeProviderInterface;
 use Nowo\TimeTrackBundle\ValueObject\TimeTrackUserRef;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 use stdClass;
 
-use function dirname;
 use function interface_exists;
+use function method_exists;
 
 /**
  * Since 2.12.0 (Beacon D-20261111-12): manual entries share TimeTrack's billable default and period lock.
@@ -61,29 +62,59 @@ final class TimeTrackBillableBridgeTest extends TestCase
     }
 
     /**
-     * Since 3.13.0 (Beacon spec 273, TT-6): a user without an id is locked only where its scope keeps timesheets (TimeTrack
-     * 2.8's optional TimesheetScopeActivityInterface); without a scope, or a policy without it, still locked.
+     * Since 3.13.0 (Beacon spec 273, TT-6; audit ZHA-L1): a user without an id follows TimeTrack's own ownerless rule
+     * (`PeriodLockGuard::isOwnerlessBlocked()`, TimeTrack >= 2.8), asked with the task's scope and the entry's day.
      */
-    public function testAnOwnerlessEntryIsLockedOnlyWhereItsScopeKeepsTimesheets(): void
+    public function testAnOwnerlessEntryAsksTimeTracksOwnRule(): void
     {
-        if (!interface_exists(TimesheetScopeActivityInterface::class)) {
-            require_once dirname(__DIR__, 2) . '/phpstan-stubs/Nowo/TimeTrackBundle/Timesheet/TimesheetScopeActivityInterface.php';
-        }
+        $day  = new DateTimeImmutable('2026-11-10');
+        $open = new class {
+            /** @var list<array{?string, string}> */
+            public array $asked = [];
+
+            public function isOwnerlessBlocked(?string $scopeKey, DateTimeInterface $startedAt): bool
+            {
+                $this->asked[] = [$scopeKey, $startedAt->format('Y-m-d')];
+
+                return $scopeKey === 'org-on';
+            }
+        };
+        self::assertFalse(TimeTrackTaskTimePeriodLock::ownerlessBlocked($open, 'org-off', $day), 'TimeTrack says open');
+        self::assertTrue(TimeTrackTaskTimePeriodLock::ownerlessBlocked($open, 'org-on', $day), 'TimeTrack says blocked');
+        self::assertSame([['org-off', '2026-11-10'], ['org-on', '2026-11-10']], $open->asked, 'the scope and the entry day are passed');
+
+        $oneArgument = new class {
+            public function isOwnerlessBlocked(?string $scopeKey): bool
+            {
+                return false;
+            }
+        };
+        $optional = new class {
+            public function isOwnerlessBlocked(?string $scopeKey, ?DateTimeInterface $startedAt = null): bool
+            {
+                return false;
+            }
+        };
+        self::assertTrue(TimeTrackTaskTimePeriodLock::ownerlessBlocked($oneArgument, 'org-off', $day), 'another signature: fail closed');
+        self::assertTrue(TimeTrackTaskTimePeriodLock::ownerlessBlocked($optional, 'org-off', $day), 'not the 2.8 signature: fail closed');
+        self::assertTrue(TimeTrackTaskTimePeriodLock::ownerlessBlocked(new stdClass(), 'org-off', $day), 'TimeTrack < 2.8: fail closed');
+    }
+
+    /** Audit ZHA-L1: with the installed TimeTrack, and when asking fails, an ownerless entry stays locked. */
+    public function testAnOwnerlessEntryFailsClosed(): void
+    {
         $ownerless = new TestUser('', 'imported');
         $repo      = $this->repository([]);
-        $policy    = $this->createMockForIntersectionOfInterfaces([TimesheetScopePolicyInterface::class, TimesheetScopeActivityInterface::class]);
-        $policy->method('scopeKeyForUserTask')->willReturnCallback(static fn (TimeTrackUserRef $who, string $taskId): ?string => $taskId === 'no-scope' ? null : ($taskId === 'task-on' ? 'org-on' : 'org-off'));
-        $policy->method('hasTimesheets')->willReturnCallback(static fn (string $scope): bool => $scope === 'org-on');
-        $lock = new TimeTrackTaskTimePeriodLock(new PeriodLockGuard($repo), $policy, $repo);
+        $guard     = new PeriodLockGuard($repo);
+        $policy    = $this->createMock(TimesheetScopePolicyInterface::class);
+        $policy->method('scopeKeyForUserTask')->willThrowException(new RuntimeException('policy down'));
+        if (method_exists($guard, 'isOwnerlessBlocked')) {
+            self::assertTrue((new TimeTrackTaskTimePeriodLock($guard, $policy, $repo))->isLocked($ownerless, 'task-1', null, new DateTimeImmutable('2026-11-10')), 'a throw: blocked');
 
-        self::assertFalse($lock->isLocked($ownerless, 'task-off', null, new DateTimeImmutable('2026-11-10')), 'a scope without timesheets');
-        self::assertTrue($lock->isLocked($ownerless, 'task-on', null, new DateTimeImmutable('2026-11-10')), 'a scope with timesheets');
-        self::assertTrue($lock->isLocked($ownerless, 'no-scope', null, new DateTimeImmutable('2026-11-10')), 'no scope: fail closed');
-        self::assertTrue($lock->isLocked(new stdClass(), 'task-off', null, new DateTimeImmutable('2026-11-10')), 'not a security user: no scope');
-
-        $older = $this->createMock(TimesheetScopePolicyInterface::class);
-        $older->method('scopeKeyForUserTask')->willReturn('org-off');
-        self::assertTrue((new TimeTrackTaskTimePeriodLock(new PeriodLockGuard($repo), $older, $repo))->isLocked($ownerless, 'task-off', null, new DateTimeImmutable('2026-11-10')), 'a policy (or TimeTrack) without the interface: fail closed');
+            return;
+        }
+        self::assertTrue((new TimeTrackTaskTimePeriodLock($guard, null, $repo))->isLocked($ownerless, 'task-1', null, new DateTimeImmutable('2026-11-10')), 'TimeTrack < 2.8: blocked');
+        self::assertTrue((new TimeTrackTaskTimePeriodLock($guard, $policy, $repo))->isLocked($ownerless, 'task-1', null, new DateTimeImmutable('2026-11-10')), 'a throw: blocked');
     }
 
     /** Audit MV-B-L1: the entry's calendar day against the period, whatever the timesheet's zone (UTC+13 here). */

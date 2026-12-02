@@ -174,6 +174,20 @@ Target 3.13.0 (minor: Beacon spec 273 block B, TB-1 and the TaskBoard part of TT
   scope policy implements TimeTrack 2.8's optional `TimesheetScopeActivityInterface`; fail closed otherwise (no scope, or
   an older TimeTrack). No TimeTrack requirement change.
 
+### Pre-tag audit ZHA (verdict SHIP)
+
+- **ZHA-L1**: the ownerless rule is TimeTrack's own: `TimeTrackTaskTimePeriodLock` asks
+  `PeriodLockGuard::isOwnerlessBlocked(?string $scopeKey, DateTimeInterface $startedAt)` (TimeTrack 2.8 signature,
+  checked by reflection) with the entry's day; an older TimeTrack, another signature or any failure (also of the scope
+  lookup) is blocked. TaskBoard no longer re-implements it.
+- **ZHA-L3**: `TaskCommandsInterface::logTime()` writes into the host store too (inside its unit of work); direct
+  `TaskTimeLoggerInterface` callers still write bundle rows (documented).
+- **ZHA-L4**: a host row's `voidUrl` / `billableUrl` are rendered only when path-absolute or same-origin http(s)
+  (`TaskTimeHostLogger::safeUrl()`), else dropped.
+- **ZHA-I1**: a container test with TimeTrack >= 2.8 (`scope_mode: provider`) checks the period lock asks the host's
+  policy; the dev dependency is TimeTrack `^2.8` (require-dev only: hosts keep `^1.23 || ^2.0`). **ZHA-I2 / I4 / I5**: docs (store commit before the history
+  row, host ids in `TASK_TIME_LOGGED`, the API answer's `start` and the bundle-only list / void / billable routes).
+
 ## [3.11.1] - 2026-12-01
 
 Target 3.11.1 (patch: audit ZGN follow-ups; Beacon Desktop client-API question recipients, CLIENTS 2026-12-01).

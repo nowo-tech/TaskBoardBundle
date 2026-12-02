@@ -141,8 +141,9 @@ the board.
   `TaskTimeHostLogger` (history row, `TASK_TIME_LOGGED` with the host id, no total change); the Time section merges the
   store's `TaskTimeHostRow`s by day; refusals `TaskTimeLogRefusedException` (8 codes) → `task_board.time.error.<code>` /
   409 `TIME_004` / `TIME_005` / 422 `TIME_006`. `TaskTimeLogger::log()` asks `TaskTimePeriodLockInterface` (refuses
-  `period_locked`). TT-6: `TimeTrackTaskTimePeriodLock` locks a user without an id only where its scope keeps timesheets
-  (TimeTrack's optional `TimesheetScopeActivityInterface`), fail closed otherwise.
+  `period_locked`). TT-6 (audit ZHA-L1): `TimeTrackTaskTimePeriodLock` asks TimeTrack 2.8's `PeriodLockGuard::isOwnerlessBlocked()` for
+  a user without an id, fail closed otherwise; `TaskCommandsInterface::logTime()` uses the host store too (ZHA-L3); host
+  row links only path-absolute or same-origin (ZHA-L4).
 - **FR-TIME-002** (1.15): estimate vs spent deviation of a task and of its subtasks (`TaskDeviation`).
 - **FR-TIME-003** (3.9.0, owner D-20261129-21): manual time entries are voided, never deleted — `TaskTimeVoidService`
   void / unvoid with a required reason, actor and time (its author or a board manager, never an anonymised entry, never in

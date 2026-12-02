@@ -2663,7 +2663,7 @@ final class TaskBoardManageController extends AbstractController
         foreach ($task->getTimeEntries() as $entry) {
             $items[] = ['host' => false, 'entry' => $entry, 'day' => $entry->getLoggedAt()->format('Y-m-d')];
         }
-        foreach ($this->timeHostLogger->rows($task, $user) as $row) {
+        foreach ($this->timeHostLogger->rows($task, $user, $this->currentRequest()?->getSchemeAndHttpHost()) as $row) {
             $items[] = ['host' => true, 'entry' => $row, 'day' => $row->day->format('Y-m-d')];
         }
         // usort is stable (PHP 8): same day keeps the order above.

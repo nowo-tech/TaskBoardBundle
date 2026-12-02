@@ -278,8 +278,10 @@ No schema change, no BC break.
   timesheets when it is installed) with `Exception\TaskTimeLogRefusedException` (`period_locked`). Without a lock port
   (no TimeTrack) nothing changes. A host that calls `TaskTimeLoggerInterface::log()` itself catches the exception (the
   task page shows `task_board.time.error.period_locked`; the Task API answers 409 `TIME_004`).
-- **Ownerless entries (TT-6)**: with TimeTrack >= 2.8 and a scope policy implementing `TimesheetScopeActivityInterface`,
-  a user without an id is no longer locked in a scope without timesheets. Older TimeTrack: unchanged (locked).
+- **Ownerless entries (TT-6)**: with TimeTrack >= 2.8 the lock of a user without an id is TimeTrack's own rule
+  (`PeriodLockGuard::isOwnerlessBlocked()`): no longer locked in a scope without timesheets (the host's policy implements
+  `TimesheetScopeActivityInterface`) unless a submitted or locked timesheet of the scope covers the day. Older TimeTrack:
+  unchanged (locked).
 
 ### Log time into a host store (optional)
 
@@ -290,6 +292,14 @@ No schema change, no BC break.
   TimeTrack's `TIME_ENTRY_CREATED` (TimeTrack's `ManualEntryService` does): the task total follows through TaskBoard's
   ledger, never counted twice.
 - Older entries in `task_board_task_time_entries` stay listed and keep their void / billable rules.
+- The page, `ManualTaskApiTimeEntries` and `TaskCommandsInterface::logTime()` write into the store. A host that calls
+  `TaskTimeLogger` or `TaskTimeLoggerInterface::log()` itself still writes a bundle row: switch those calls to
+  `TaskCommandsInterface::logTime()`.
+- **`TASK_TIME_LOGGED`**: with a store, `TaskTimeLoggedEvent::$entryId` is the **host's** entry id (not a
+  `task_board_task_time_entries` id). A listener that loads the bundle's entry by that id finds none: check the source
+  before reading it.
+- A host row's `voidUrl` / `billableUrl` are GET routes of the host that answer its dialog; only path-absolute or
+  same-origin http(s) URLs are rendered.
 - Translations: `task_board.time.locked` and `task_board.time.error.<code>` (override them in your catalogue if needed).
 
 ## To 3.11.1

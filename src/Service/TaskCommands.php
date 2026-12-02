@@ -97,6 +97,8 @@ final readonly class TaskCommands implements TaskCommandsInterface
         private ?OrderedRowLockInterface $rowLock = null,
         // Since 2.30.2 (audit ZD-L1): checks the input against TaskConstraints; a standalone validator when none is given.
         ?ValidatorInterface $validator = null,
+        // Since 3.13.0 (audit ZHA-L3): `time_entries.host_store` — logTime() writes into the host's store.
+        private ?TaskTimeHostLogger $hostTime = null,
     ) {
         $this->validator = $validator ?? Validation::createValidator();
     }
@@ -330,7 +332,10 @@ final readonly class TaskCommands implements TaskCommandsInterface
         }
         $this->check($note, TaskConstraints::timeNote(), 'TaskBoard: a time note has at most 512 characters.');
 
-        return $this->unit(fn (): string => $this->time->log($task, $actor, $minutes, $loggedAt, $note)->getId(), $task);
+        // Since 3.13.0 (audit ZHA-L3): into the host's store when one is configured (no bundle row), else the bundle's entry.
+        return $this->unit(fn (): string => $this->hostTime instanceof TaskTimeHostLogger
+            ? $this->hostTime->log($task, $actor, $minutes, $loggedAt, $note)
+            : $this->time->log($task, $actor, $minutes, $loggedAt, $note)->getId(), $task);
     }
 
     public function addColumn(UserRef $actor, string $boardId, BoardColumnFormData $data, ?int $position = null): string
