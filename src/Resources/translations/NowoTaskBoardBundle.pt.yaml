@@ -395,6 +395,7 @@ task_board.view.capped: 'A mostrar %shown% de %total% tarefas. Este quadro tem m
 
 # Since 1.23: provider connections and sync, archived tasks.
 task_board.sync.provider.clickup: "ClickUp"
+task_board.sync.provider.jira: "Jira"
 task_board.sync.provider.unknown: "Fornecedor"
 task_board.sync.page.title: "Ligação ao fornecedor"
 task_board.sync.page.subtitle: "Traga as tarefas de uma lista de outra ferramenta e mantenha-as atualizadas."
@@ -512,6 +513,7 @@ task_board.sync.error.provider_unavailable: "Este fornecedor não está disponí
 task_board.sync.error.credential_unavailable: "A ligação guardada já não existe ou já não é permitida neste quadro."
 task_board.sync.error.actor_not_allowed: "O utilizador desta sincronização já não pode gerir a ligação do quadro."
 task_board.sync.error.board_linked_elsewhere: "O quadro está ligado a outra lista."
+task_board.sync.error.foreign_workspace: "A ligação guardada aponta agora para outro site ou espaço de trabalho diferente daquele usado para ligar este quadro. Desligue o quadro e volte a ligá-lo com essa ligação."
 task_board.sync.error.mass_archive_guard: "%count% das %total% tarefas ligadas não foram arquivadas: o fornecedor já não as lista."
 task_board.sync.error.deletions_skipped: "Desta vez as tarefas eliminadas não foram verificadas (não foi possível ler a lista completa do fornecedor)."
 task_board.sync.error.paging_stopped: "A lista do fornecedor deixou de avançar (uma página não trouxe tarefas novas); o resto não foi lido."

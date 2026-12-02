@@ -1,0 +1,7 @@
+{
+  "id": "10000",
+  "key": "DEV",
+  "name": "Development",
+  "description": "Team <b>backlog</b> [x](javascript:alert(1))",
+  "projectTypeKey": "software"
+}

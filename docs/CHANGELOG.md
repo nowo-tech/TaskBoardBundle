@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+- [[3.12.0] - 2026-12-01](#3120---2026-12-01)
 - [[3.11.1] - 2026-12-01](#3111---2026-12-01)
 - [[3.11.0] - 2026-12-01](#3110---2026-12-01)
 - [[3.10.0] - 2026-12-01](#3100---2026-12-01)
@@ -187,6 +188,47 @@ Target 3.13.0 (minor: Beacon spec 273 block B, TB-1 and the TaskBoard part of TT
 - **ZHA-I1**: a container test with TimeTrack >= 2.8 (`scope_mode: provider`) checks the period lock asks the host's
   policy; the dev dependency is TimeTrack `^2.8` (require-dev only: hosts keep `^1.23 || ^2.0`). **ZHA-I2 / I4 / I5**: docs (store commit before the history
   row, host ids in `TASK_TIME_LOGGED`, the API answer's `start` and the bundle-only list / void / billable routes).
+
+## [3.12.0] - 2026-12-01
+
+### Added
+
+- **Jira Cloud sync provider** (Beacon spec 195 T012, request 2026-12-01): `Sync\Provider\Jira\JiraTaskProvider` (id `jira`,
+  opt-in with `sync.providers.jira.enabled`) on the same contract as ClickUp — tree site → project → project issues or a
+  board (its filter); `findContainer()` from a project id, a key or a browse address; issues through
+  `GET rest/api/3/search/jql` (`nextPageToken` paging, `updated >=` for a refresh), sub-tasks as subtasks, status → column by
+  `statusCategory`, priority, due date, labels as tags, description and comments from ADF to safe Markdown
+  (`JiraAdfRenderer`), issue links as dependencies, original estimate, time spent, people (`accountId`), watchers (detail
+  call), comments, attachments, worklogs (`TimeEntryProviderInterface`), statuses, URL lookup, project search, issue types,
+  completeness report. Rate limits (429 + `Retry-After`) go through `ProviderHttpClient` as for ClickUp.
+- `CredentialScheme::Basic` (`basic`) with the non-secret options `site` (`https://<name>.atlassian.net`) and `email`;
+  sent as `Authorization: Basic base64(email:token)` by the Jira adapter only.
+- Optional `Sync\Provider\AttachmentUrlResolverInterface`: a provider whose attachment addresses need the credential
+  hands out the short-lived download address just before the download (Jira: the redirect to its media host);
+  `ProviderHttpClient::redirectLocation()` reads a redirect without following it.
+- `InMemoryTaskProvider::jira()` (and the `$basicCredential` constructor flag): a Jira stand-in for e2e suites that checks
+  the credential like the adapter.
+- `task_board.sync.provider.jira` in the 7 catalogues; provisional Jira fixtures (`tests/Fixtures/Jira`) and
+  `scripts/record-jira-fixtures.php` (`make record-jira-fixtures`) to record them from a throwaway site.
+
+### Security
+
+- The Jira adapter calls only the credential's site, and only when it matches
+  `^https://[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.atlassian\.net$` (anything else: `unsafe_url`, before any request), with
+  GET only and no redirect followed; the credential never reaches the attachment download, which stays on the
+  allow-listed hosts (`*.atlassian.net`, `api.media.atlassian.com`, host-extendable). Search, id, comment, people and
+  worklog paging are bounded and a token that comes back is refused.
+- ADF is rendered from an allow-list of nodes and marks, every text escaped, link targets limited to http, https and
+  mailto, code fences longer than any backtick run inside, depth and node budgets; the result is sanitized again.
+- The import scope is per site (`jira:<16 hex of the site's SHA-256>`, audit ZGV-M1): issue ids repeat across sites, so
+  two sites never share tasks, a relink to another site never updates the first site's tasks, and Jira CSV imports
+  (scope `jira`) never collide. Only a file of the site is resolved with the credential; other addresses (external
+  inline images) are downloaded as they are (ZGV-L1). A search answer without `issues` fails the deletions scan and the
+  time window instead of looking complete (ZGV-L2). Table rows and cells count against the ADF node budget (ZGV-I2).
+- A run whose credential names another site than the board's link (same connection reference, site changed) is refused
+  before any request with `foreign_workspace` (audit ZGW-L1); a new site needs a new connection.
+- `ProviderCredential::__debugInfo()` redacts the `email` option like the secret. ClickUp keeps refusing a `basic`
+  credential with `unsupported_credential`.
 
 ## [3.11.1] - 2026-12-01
 
@@ -4541,7 +4583,7 @@ First stable release of **TaskBoard Bundle**.
 - Doctrine ORM ^2.15 || ^3.0
 - `nowo-tech/time-track-bundle` ^1.0 (required in 1.0.x; optional from 1.1.0)
 
-[Unreleased]: https://github.com/nowo-tech/TaskBoardBundle/compare/v3.11.1...HEAD
+[Unreleased]: https://github.com/nowo-tech/TaskBoardBundle/compare/v3.12.0...HEAD
 [1.9.0]: https://github.com/nowo-tech/TaskBoardBundle/compare/v1.8.4...v1.9.0
 [1.8.4]: https://github.com/nowo-tech/TaskBoardBundle/compare/v1.8.3...v1.8.4
 [1.8.3]: https://github.com/nowo-tech/TaskBoardBundle/compare/v1.8.2...v1.8.3

@@ -754,6 +754,9 @@ nowo_task_board:
             clickup:
                 enabled: true
                 attachment_hosts: ['*.clickup-attachments.com', 'attachments.clickup.com', 'attachments2.clickup.com']
+            jira:                     # since 3.12.0: Jira Cloud with an API token (`basic` credentials); see sync.md
+                enabled: false
+                attachment_hosts: ['*.atlassian.net', 'api.media.atlassian.com']
         http:
             client: ~                 # an untraced HttpClientInterface service (proxy); null = the bundle's own client
             timeout: 10               # idle seconds per API call

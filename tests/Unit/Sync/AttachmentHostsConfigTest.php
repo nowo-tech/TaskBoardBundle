@@ -20,6 +20,15 @@ final class AttachmentHostsConfigTest extends TestCase
         $config = (new Processor())->processConfiguration(new Configuration(), [['user_class' => User::class, 'sync' => ['providers' => ['clickup' => ['attachment_hosts' => ['*.files.example.com', 'cdn.example.com']]]]]]);
         self::assertSame(['*.files.example.com', 'cdn.example.com'], $config['sync']['providers']['clickup']['attachment_hosts']);
 
+        // Since 3.12.0: Jira's hosts, the same rule.
+        $defaults = (new Processor())->processConfiguration(new Configuration(), [['user_class' => User::class]]);
+        self::assertSame([false, ['*.atlassian.net', 'api.media.atlassian.com']], [$defaults['sync']['providers']['jira']['enabled'], $defaults['sync']['providers']['jira']['attachment_hosts']]);
+        try {
+            (new Processor())->processConfiguration(new Configuration(), [['user_class' => User::class, 'sync' => ['providers' => ['jira' => ['attachment_hosts' => ['*.net']]]]]]);
+            self::fail('a bare TLD');
+        } catch (InvalidConfigurationException) {
+        }
+
         $this->expectException(InvalidConfigurationException::class);
         (new Processor())->processConfiguration(new Configuration(), [['user_class' => User::class, 'sync' => ['providers' => ['clickup' => ['attachment_hosts' => ['*.com']]]]]]);
     }

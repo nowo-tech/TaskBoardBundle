@@ -17,6 +17,7 @@ use Nowo\TaskBoardBundle\Sync\Field\SyncFieldType;
 use Nowo\TaskBoardBundle\Sync\File\HostAllowlist;
 use Nowo\TaskBoardBundle\Sync\File\RemoteFileFetcher;
 use Nowo\TaskBoardBundle\Sync\Provider\ClickUp\ClickUpTaskProvider;
+use Nowo\TaskBoardBundle\Sync\Provider\Jira\JiraTaskProvider;
 use Symfony\Component\Config\Definition\Builder\ArrayNodeDefinition;
 use Symfony\Component\Config\Definition\Builder\TreeBuilder;
 use Symfony\Component\Config\Definition\ConfigurationInterface;
@@ -1777,6 +1778,24 @@ final class Configuration implements ConfigurationInterface
                                     ->end()
                                     ->defaultValue(ClickUpTaskProvider::DEFAULT_ATTACHMENT_HOSTS)
                                     ->info('Hosts ClickUp attachments and inline images may be downloaded from (exact, or *.suffix of two labels at least).')
+                                ->end()
+                            ->end()
+                        ->end()
+                        // Since 3.12.0: Jira Cloud (API token, `basic` credentials). Off by default: a host turns it on once its
+                        // credential source builds Jira credentials (site + account e-mail + token).
+                        ->arrayNode('jira')
+                            ->addDefaultsIfNotSet()
+                            ->children()
+                                ->booleanNode('enabled')->defaultFalse()->info('Since 3.12.0: register the Jira Cloud provider (id "jira"; the host\'s credential source must give basic credentials with the site and e-mail options).')->end()
+                                ->arrayNode('attachment_hosts')
+                                    ->scalarPrototype()
+                                        ->validate()
+                                            ->ifTrue(static fn (mixed $pattern): bool => !is_string($pattern) || !HostAllowlist::isValidPattern($pattern))
+                                            ->thenInvalid('An attachment host must be a host name of two labels at least, optionally behind "*." (not "*.com"): %s')
+                                        ->end()
+                                    ->end()
+                                    ->defaultValue(JiraTaskProvider::DEFAULT_ATTACHMENT_HOSTS)
+                                    ->info('Hosts Jira attachments may be downloaded from (the site, then its media host).')
                                 ->end()
                             ->end()
                         ->end()

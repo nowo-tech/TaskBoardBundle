@@ -22,10 +22,13 @@ use Nowo\TaskBoardBundle\Sync\Hook\SyncActorProviderInterface;
 use Nowo\TaskBoardBundle\Sync\Hook\SyncRunnerInterface;
 use Nowo\TaskBoardBundle\Sync\OAuth\ClickUpOAuthClient;
 use Nowo\TaskBoardBundle\Sync\Provider\ClickUp\ClickUpTaskProvider;
+use Nowo\TaskBoardBundle\Sync\Provider\Jira\JiraIssueMapper;
+use Nowo\TaskBoardBundle\Sync\Provider\Jira\JiraTaskProvider;
 use Nowo\TaskBoardBundle\Twig\TaskBoardTwigExtension;
 use PHPUnit\Framework\TestCase;
 use Symfony\Bundle\SecurityBundle\SecurityBundle;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Reference;
 use Symfony\Component\HttpClient\HttpClient;
 use Symfony\Component\Routing\RouteCollection;
@@ -122,6 +125,22 @@ final class SyncExtensionTest extends TestCase
         self::assertTrue($defaults->getParameter('nowo_task_board.sync.storage_enabled'));
         self::assertFalse($defaults->hasDefinition(ClickUpTaskProvider::class));
         self::assertFalse($defaults->hasDefinition(ClickUpOAuthClient::class));
+        self::assertFalse($container->hasDefinition(JiraTaskProvider::class), 'since 3.12.0: Jira is opt-in');
+    }
+
+    /** Since 3.12.0: `sync.providers.jira.enabled` registers the Jira Cloud adapter with its hosts and the sync limits. */
+    public function testJiraIsRegisteredOnRequest(): void
+    {
+        $container = $this->load(['enabled' => true, 'credential_resolver' => 'app.credentials', 'max_comments_per_task' => 40, 'max_description_length' => 5000, 'providers' => ['jira' => ['enabled' => true, 'attachment_hosts' => ['*.atlassian.net', 'media.example.com']]]]);
+        $jira      = $container->getDefinition(JiraTaskProvider::class);
+        self::assertTrue($jira->hasTag('nowo_task_board.task_provider'));
+        self::assertTrue($jira->isAutowired());
+        self::assertSame(['*.atlassian.net', 'media.example.com'], $jira->getArgument('$attachmentHosts'));
+        self::assertSame(40, $jira->getArgument('$maxComments'));
+        $mapper = $jira->getArgument('$mapper');
+        self::assertInstanceOf(Definition::class, $mapper);
+        self::assertSame([JiraIssueMapper::class, ['$maxDescriptionLength' => 5000]], [$mapper->getClass(), $mapper->getArguments()]);
+        self::assertTrue($container->hasDefinition(ClickUpTaskProvider::class), 'ClickUp stays on');
 
         $routes = $this->routes(['enabled' => true]);
         foreach (['board_connection', 'board_connection_containers', 'board_connection_link', 'board_connection_refresh', 'board_connection_progress', 'board_connection_cancel', 'board_connection_unlink'] as $key) {

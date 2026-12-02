@@ -395,6 +395,7 @@ task_board.view.capped: 'Mostrate %shown% di %total% attività. Questa bacheca h
 
 # Since 1.23: provider connections and sync, archived tasks.
 task_board.sync.provider.clickup: "ClickUp"
+task_board.sync.provider.jira: "Jira"
 task_board.sync.provider.unknown: "Provider"
 task_board.sync.page.title: "Connessione al provider"
 task_board.sync.page.subtitle: "Porta le attività di un elenco da un altro strumento e tienile aggiornate."
@@ -512,6 +513,7 @@ task_board.sync.error.provider_unavailable: "Questo provider non è disponibile.
 task_board.sync.error.credential_unavailable: "La connessione salvata non c'è più o non è più consentita per questa bacheca."
 task_board.sync.error.actor_not_allowed: "L'utente di questa sincronizzazione non può più gestire la connessione della bacheca."
 task_board.sync.error.board_linked_elsewhere: "La bacheca è collegata a un altro elenco."
+task_board.sync.error.foreign_workspace: "La connessione salvata ora punta a un sito o spazio di lavoro diverso da quello usato per collegare questa bacheca. Scollega la bacheca e collegala di nuovo con quella connessione."
 task_board.sync.error.mass_archive_guard: "%count% delle %total% attività collegate non sono state archiviate: il provider non le elenca più."
 task_board.sync.error.deletions_skipped: "Questa volta le attività eliminate non sono state verificate (l'elenco del provider non è stato letto per intero)."
 task_board.sync.error.paging_stopped: "L'elenco del fornitore ha smesso di avanzare (una pagina non ha portato nuove attività); il resto non è stato letto."

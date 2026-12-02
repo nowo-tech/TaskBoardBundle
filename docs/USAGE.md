@@ -1737,6 +1737,11 @@ credential source implements `OAuthConnectionStartInterface`, the connection pag
 the host's own start / callback routes use `ClickUpOAuthClient` and store the token encrypted. OAuth connections are
 labelled "OAuth" in the picker. Recipe: [sync.md](sync.md#connecting-clickup-with-oauth-since-310).
 
+**Jira Cloud (since 3.12.0).** With `sync.providers.jira.enabled`, the connection page lists *Jira* next to ClickUp:
+the host's token page stores a Jira Cloud connection (site `https://<name>.atlassian.net`, account e-mail, API token)
+and its credential source gives it as a `basic` credential. A board then follows a Jira project or one of its boards,
+read only. Setup and mapping: [sync.md](sync.md#jira-cloud-since-3120).
+
 **Import from ClickUp (since 3.2.0).** With `sync.plans.enabled`, users granted `import_plan` (default:
 `security.manage_roles`) see *Import from ClickUp* on the board index: a guided import of several ClickUp lists of
 one workspace into boards of the tenant — connect, workspace, tree, boards, statuses, fields, people, preview with a

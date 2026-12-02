@@ -395,6 +395,7 @@ task_board.view.capped: 'Showing %shown% of %total% tasks. This board has more t
 
 # Since 1.23: provider connections and sync, archived tasks.
 task_board.sync.provider.clickup: "ClickUp"
+task_board.sync.provider.jira: "Jira"
 task_board.sync.provider.unknown: "Provider"
 task_board.sync.page.title: "Provider connection"
 task_board.sync.page.subtitle: "Bring the tasks of a list from another tool and keep them up to date."
@@ -512,6 +513,7 @@ task_board.sync.error.provider_unavailable: "This provider is not available."
 task_board.sync.error.credential_unavailable: "The saved connection is gone or no longer allowed for this board."
 task_board.sync.error.actor_not_allowed: "The user of this sync may no longer manage the board's connection."
 task_board.sync.error.board_linked_elsewhere: "The board is linked to another list."
+task_board.sync.error.foreign_workspace: "The saved connection now points to another site or workspace than the one this board was linked with. Unlink the board and link it again with that connection."
 task_board.sync.error.mass_archive_guard: "%count% of %total% linked tasks were not archived: the provider no longer lists them."
 task_board.sync.error.deletions_skipped: "Deleted tasks were not checked this time (the provider's list could not be read completely)."
 task_board.sync.error.paging_stopped: "The provider's list stopped advancing (a page brought no new task); the rest was not read."

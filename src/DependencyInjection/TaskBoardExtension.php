@@ -229,6 +229,8 @@ use Nowo\TaskBoardBundle\Sync\Plan\MessengerPlanRunner;
 use Nowo\TaskBoardBundle\Sync\Plan\RunImportPlanSlice;
 use Nowo\TaskBoardBundle\Sync\Plan\RunImportPlanSliceHandler;
 use Nowo\TaskBoardBundle\Sync\Provider\ClickUp\ClickUpTaskProvider;
+use Nowo\TaskBoardBundle\Sync\Provider\Jira\JiraIssueMapper;
+use Nowo\TaskBoardBundle\Sync\Provider\Jira\JiraTaskProvider;
 use Nowo\TaskBoardBundle\Sync\Provider\TaskProviderInterface as SyncTaskProviderInterface;
 use Nowo\TaskBoardBundle\Sync\Repository\ImportPlanStore;
 use Nowo\TaskBoardBundle\Sync\SyncChecklistWriter;
@@ -1219,6 +1221,15 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
                 ->setAutowired(true)
                 ->setArgument('$client', new Reference('nowo_task_board.sync.api_client'))
                 ->setArgument('$allowLoopbackRedirect', '%kernel.debug%'));
+        }
+        if ($sync['providers']['jira']['enabled']) {
+            // Since 3.12.0: Jira Cloud (API token); stateless, like the ClickUp adapter.
+            $container->setDefinition(JiraTaskProvider::class, (new Definition(JiraTaskProvider::class))
+                ->setAutowired(true)
+                ->setArgument('$mapper', new Definition(JiraIssueMapper::class, ['$maxDescriptionLength' => $sync['max_description_length']]))
+                ->setArgument('$attachmentHosts', array_values($sync['providers']['jira']['attachment_hosts']))
+                ->setArgument('$maxComments', $sync['max_comments_per_task'])
+                ->addTag('nowo_task_board.task_provider'));
         }
         $this->registerSyncPeople($container, $sync);
         $this->registerSyncPlans($container, $sync);
