@@ -75,7 +75,8 @@ final readonly class DoctrineOrmTaskRepository implements TaskRepositoryInterfac
         $task = $this->entityManager->find(Task::class, $id);
 
         // Since 3.15.0 (spec 274): a task in the trash is not found.
-        return $task instanceof Task && !$task->isTrashed() ? $task : null;
+        // Since 3.15.0: a task in the trash, or of a board in the trash (audit ZHF-L-1), is not found.
+        return $task instanceof Task && !$task->isTrashed() && !$task->getBoard()->isTrashed() ? $task : null;
     }
 
     public function findByBoard(TaskBoard $board, bool $includeCompleted = false): array
@@ -278,6 +279,8 @@ final readonly class DoctrineOrmTaskRepository implements TaskRepositoryInterfac
             ->select('t')
             ->from(Task::class, 't')
             ->where('t.board = :board')
+            // Since 3.15.0 (audit ZHF-L-3): a task in the trash is not matched — a re-import creates the row again.
+            ->andWhere(TrashedRows::live($this->entityManager, 't'))
             ->setParameter('board', $board)
             ->orderBy('t.position', SortDirection::Ascending)
             ->getQuery()

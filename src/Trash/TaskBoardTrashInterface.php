@@ -14,6 +14,7 @@ use Nowo\TaskBoardBundle\Exception\TaskBoardTrashException;
 use Nowo\TaskBoardBundle\Exception\TaskLinkedToProviderException;
 use Nowo\TaskBoardBundle\Service\TaskBoardEraserInterface;
 use Nowo\TaskBoardBundle\Trash\Entity\TaskBoardTrashEntry;
+use Nowo\TransactionContract\TransientStorageFailure;
 use Symfony\Component\Security\Core\Exception\AccessDeniedException;
 
 /**
@@ -74,6 +75,7 @@ interface TaskBoardTrashInterface
      *
      * @throws AccessDeniedException when the actor may not manage the board
      * @throws TaskBoardTrashException when the batch does not exist, its board is in the trash, or a host refused it
+     * @throws TransientStorageFailure on a lock conflict (nothing is changed): try again
      */
     public function restore(string $batchId, object $actor, string $channel = 'web'): TaskBoardTrashEntry;
 
@@ -82,8 +84,9 @@ interface TaskBoardTrashInterface
      * signed slices; call again with the cursor until `done`. Needs the purge permission besides the manage decision.
      *
      * @throws AccessDeniedException when the actor may not manage the board or may not purge
-     * @throws TaskBoardTrashException when the batch does not exist
+     * @throws TaskBoardTrashException when the batch does not exist (or was restored or purged meanwhile)
      * @throws InvalidEraseCursorException when `$cursor` is not the signed cursor of this batch and actor
+     * @throws TransientStorageFailure on a lock conflict (nothing of that slice is kept): try again
      */
     public function purge(string $batchId, object $actor, int $batchSize = 200, ?EraseCursor $cursor = null): EraseProgress;
 

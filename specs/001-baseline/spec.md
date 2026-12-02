@@ -312,6 +312,10 @@ the board.
   column / top level fall-backs, `RESTORE_CHECK`), purge through the eraser in signed slices (time detached, never deleted;
   people only, `trash.purge_permission`), retention per tenant (`trash.retention_resolver`,
   `nowo:task-board:trash:purge`), `TRASHED` / `RESTORED` / `PURGED` events, the trash page and the *In the trash* page.
+  Concurrency (audit ZHF): each purge slice re-reads the batch row FOR UPDATE under the board lock (a batch restored or
+  purged meanwhile stops the purge, no `PURGED`), the whole-board cursor is signed for its batch, a task batch is
+  restored only onto a live board and only on the batch's board, a move leaves trashed subtasks on the source board, a
+  re-import never matches a task in the trash.
 - **FR-BOARD-MANAGE-001** (3.11.0, Beacon request 2026-12-01): *Edit board* (`board_settings`: name, icon,
   description, slug under Advanced; `TaskBoardSettingsEditor` on the write-locked row with the dialog's
   `BoardSettingsDigest`, 409 when changed meanwhile, a tenant's taken slug 422) and *Delete board* (`board_delete`: the

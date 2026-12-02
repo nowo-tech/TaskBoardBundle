@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\TaskBoardBundle\Tests\Functional\Trash;
 
 use DateTimeImmutable;
+use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\DBAL\Schema\Column;
 use Nowo\TaskBoardBundle\Controller\TaskBoardSettingsController;
 use Nowo\TaskBoardBundle\Entity\Task;
@@ -18,7 +19,9 @@ use Nowo\TaskBoardBundle\Service\TaskCommandsInterface;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskBoardConnection;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncItem;
 use Nowo\TaskBoardBundle\Tests\Functional\App\PredictableCsrfTokenManager;
+use Nowo\TaskBoardBundle\Tests\Functional\App\ScriptedSqlFault;
 use Nowo\TaskBoardBundle\Tests\Functional\FunctionalTestCase;
+use Nowo\TaskBoardBundle\Tests\Functional\Move\MoveLockFailureTest;
 use Nowo\TaskBoardBundle\Tests\Functional\Sync\SyncFunctionalTestCase;
 use Nowo\TaskBoardBundle\Trash\Entity\TaskBoardTrashEntry;
 use Nowo\TaskBoardBundle\Trash\TaskBoardTrash;
@@ -422,6 +425,45 @@ final class TrashWebTest extends FunctionalTestCase
         self::assertResponseRedirects();
         self::assertStringContainsString('task_board.menu.flash.delete_linked', $this->client->followRedirect()->text());
         self::assertSame([], $this->entries());
+    }
+
+    public function testAPurgeOrRestoreOfABatchGoneOrBusyAnswersWithAFlash(): void
+    {
+        $board = $this->board('Gone meanwhile');
+        $entry = $this->trash()->trashTasks([$this->task($board, 'Twice')], $this->owner);
+        $this->login($this->owner);
+        $entryId    = $entry->getId();
+        $dispatcher = self::getContainer()->get('event_dispatcher');
+        self::assertInstanceOf(EventDispatcherInterface::class, $dispatcher);
+        $this->flip = true;
+        // Another request restores the batch while this one purges it.
+        $dispatcher->addListener(TaskBoardEvents::BOARD_ACCESS_CHECK, function (BoardAccessCheckEvent $event) use ($entryId): void {
+            if ($this->flip && $event->getAction() === BoardAccessCheckEvent::ACTION_MANAGE) {
+                $this->em->getConnection()->executeStatement('DELETE FROM task_board_trash WHERE id = ?', [$entryId]);
+            }
+        });
+        $purge = self::BASE . '/trash/' . $entryId . '/purge?_target_path=' . rawurlencode(self::BASE . '?boards=1');
+        $this->client->request('POST', $purge, ['task_board_delete' => ['confirmName' => 'Twice', '_token' => PredictableCsrfTokenManager::value(TaskBoardSettingsController::PURGE_TOKEN)]]);
+        self::assertResponseRedirects(self::BASE . '?boards=1');
+        self::assertStringContainsString('That item is no longer in the trash.', $this->client->followRedirect()->text());
+        $this->flip = false;
+
+        if (!$this->em->getConnection()->getDatabasePlatform() instanceof SQLitePlatform) {
+            return;
+        }
+        // A lock conflict on a restore (simulated on SQLite).
+        $other = $this->trash()->trashTasks([$this->task($board, 'Busy')], $this->owner);
+        ScriptedSqlFault::failNext('DELETE FROM task_board_trash', MoveLockFailureTest::driverException('database is locked', 'HY000', 5));
+        $this->client->request('POST', self::BASE . '/trash/' . $other->getId() . '/restore', ['_token' => PredictableCsrfTokenManager::value(TaskBoardSettingsController::TRASH_TOKEN)]);
+        self::assertResponseRedirects(self::BASE . '/trash');
+        self::assertStringContainsString('Someone else was changing it at the same moment', $this->client->followRedirect()->text());
+
+        // And on a purge slice.
+        ScriptedSqlFault::failNext('DELETE FROM task_board_tasks', MoveLockFailureTest::driverException('database is locked', 'HY000', 5));
+        $this->client->request('POST', self::BASE . '/trash/' . $other->getId() . '/purge', ['task_board_delete' => ['confirmName' => 'Busy', '_token' => PredictableCsrfTokenManager::value(TaskBoardSettingsController::PURGE_TOKEN)]]);
+        self::assertResponseRedirects(self::BASE . '/trash');
+        self::assertStringContainsString('Someone else was changing it at the same moment', $this->client->followRedirect()->text());
+        self::assertNotNull($this->trash()->find($other->getId()));
     }
 
     private function menuDelete(TaskBoard $board, Task $task): void

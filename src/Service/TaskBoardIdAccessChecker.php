@@ -128,8 +128,8 @@ final readonly class TaskBoardIdAccessChecker implements TaskBoardAccessInterfac
     {
         $task = $taskId === '' ? null : $this->entityManager->find(Task::class, $taskId);
 
-        // Since 3.15.0 (spec 274): a task in the trash is not found.
-        return $task instanceof Task && $task->getId() === $taskId && !$task->isTrashed() ? $task : null;
+        // Since 3.15.0 (spec 274): a task in the trash, or of a board in the trash (audit ZHF-L-1), is not found.
+        return $task instanceof Task && $task->getId() === $taskId && !$task->isTrashed() && !$task->getBoard()->isTrashed() ? $task : null;
     }
 
     /**

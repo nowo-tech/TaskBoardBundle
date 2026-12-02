@@ -1374,6 +1374,22 @@ default 30; `trash.retention_resolver` per tenant) are purged by `nowo:task-boar
 | `trash.purge_permission` | `TaskBoardTrashPurgePermissionInterface::canPurge($actor, $entry)` |
 | `templates.board_empty`, `templates.board_trash`, `templates.board_trashed` | The full pages |
 
+**Points to know (audit ZHF).**
+
+- `RESTORE_CHECK` runs **before** the restore takes its locks: a plan-limit listener counts what is live at that moment,
+  so two restores at once can both pass. A host that must hold a hard limit re-checks after `RESTORED` (or takes its own
+  lock, e.g. on the project row, in the listener and keeps it to the end of the request's transaction).
+- Purging a **whole board** erases every task on it, also tasks of other batches of that board (trashed one by one
+  earlier): those batches go without a `PURGED` of their own — their task and document ids are in the board's `PURGED`
+  slices (and each task has its `TASK_ERASED`).
+- A purge re-reads its batch under the board's lock at every slice: a batch restored (or purged) meanwhile stops the
+  purge with no further deletion and no `PURGED`.
+- A move (to another board, or a board restructure) leaves the moving tree's subtasks in the trash where they are, at
+  the top level; a restore brings back only the tasks still on the batch's board. A re-import does not match a task in
+  the trash on the same board: it creates the row again (a subtask of the file hangs on the new live parent). A task in
+  the trash on *another* board of the tenant still counts as imported there (the row is skipped, as for a live one)
+  until it is purged.
+
 ### Trash: Standard Symfony host
 
 ```php

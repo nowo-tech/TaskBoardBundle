@@ -113,8 +113,8 @@ final class TrashRepositoryReadsTest extends FunctionalTestCase
         self::assertSame(['Kept report'], $this->titles($tasks->findByBoardWithin($this->live, true, 10)));
         self::assertSame(1, $tasks->countByBoard($this->live, true));
         self::assertSame(['Kept report'], $this->titles($tasks->findTrackableForUser((string) $this->owner->getId(), 'report', 10, 0)));
-        // The import still matches every row of the board (it never duplicates a task in the trash).
-        self::assertCount(2, $tasks->findByBoardIncludingArchived($this->live));
+        // Audit ZHF-L-3: the import does not match a task in the trash (a re-import creates the row again).
+        self::assertCount(1, $tasks->findByBoardIncludingArchived($this->live));
 
         $this->em->persist(TaskLink::forHostObject($this->kept, 'issue', '42'));
         $this->em->persist(TaskLink::forHostObject($this->binned, 'issue', '42'));

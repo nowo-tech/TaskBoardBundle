@@ -130,6 +130,8 @@ final readonly class TaskMover implements TaskMoverInterface
         $source    = $plan->sourceBoard;
         $positions = $this->nextPositions($target);
         $tree      = TaskMovePlanner::subtree($task);
+        // Since 3.15.0 (audit ZHF-M-1): its subtasks in the trash stay on the source board, at the top level.
+        TaskMovePlanner::liftTrashedSubtasks($tree);
         $task->setParent(null);
         foreach ($tree as $node) {
             foreach ($node->getMembers() as $member) {

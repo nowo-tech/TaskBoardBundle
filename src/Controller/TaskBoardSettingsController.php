@@ -32,6 +32,7 @@ use Nowo\TaskBoardBundle\Trash\TaskBoardTrash;
 use Nowo\TaskBoardBundle\Twig\TaskBoardTrashTwigExtension;
 use Nowo\TaskBoardBundle\Twig\TaskBoardTwigExtension;
 use Nowo\TaskBoardBundle\Ui\TaskBoardPages;
+use Nowo\TransactionContract\TransientStorageFailure;
 use Nowo\UiKitBundle\Dialog\RemoteDialogResponder;
 use Nowo\UiKitBundle\Dialog\RemoteDialogTarget;
 use Nowo\UiKitBundle\View\Column;
@@ -377,6 +378,11 @@ final class TaskBoardSettingsController extends AbstractController
             $this->addFlash('error', $refused->refusal !== '' ? $refused->refusal : $this->translator->trans('task_board.trash.refused.' . $refused->reason, [], TaskBoardPages::DOMAIN));
 
             return $this->answerWrite($request, $this->safeTarget($request) ?? $this->trashUrl($board));
+        } catch (TransientStorageFailure) {
+            $this->log('trash_restore_busy', $board, ['batch_id' => $batchId]);
+            $this->addFlash('error', $this->translator->trans('task_board.trash.busy', [], TaskBoardPages::DOMAIN));
+
+            return $this->answerWrite($request, $this->safeTarget($request) ?? $this->trashUrl($board));
         }
 
         return $this->answerWrite($request, $this->safeTarget($request) ?? $this->boardUrl($board));
@@ -409,7 +415,15 @@ final class TaskBoardSettingsController extends AbstractController
         if ($request->isMethod(Request::METHOD_POST)) {
             $form->handleRequest($request);
             if ($form->isSubmitted() && $form->isValid()) {
-                $progress = $trash->purge($batchId, $user, $this->eraseBatchSize);
+                try {
+                    $progress = $trash->purge($batchId, $user, $this->eraseBatchSize);
+                } catch (TaskBoardTrashException|TransientStorageFailure $failure) {
+                    // Audit ZHF-L-2: restored or purged meanwhile, or a lock conflict: a flash, as for a restore.
+                    $this->log('trash_purge_refused', $board, ['batch_id' => $batchId]);
+                    $this->addFlash('error', $failure instanceof TaskBoardTrashException ? $this->translator->trans('task_board.trash.refused.' . $failure->reason, [], TaskBoardPages::DOMAIN) : $this->translator->trans('task_board.trash.busy', [], TaskBoardPages::DOMAIN));
+
+                    return $this->answerWrite($request, $this->safeTarget($request) ?? $this->trashUrl($board));
+                }
                 $this->log('trash_purge', $board, ['batch_id' => $batchId, 'tasks' => (string) $progress->deleted]);
                 $this->addFlash($progress->done ? 'success' : 'info', $this->translator->trans($progress->done ? 'task_board.flash.trash_purged' : 'task_board.flash.trash_purge_progress', ['%name%' => $entry->getTitle(), '%count%' => $progress->remaining], TaskBoardPages::DOMAIN));
 

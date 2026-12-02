@@ -193,6 +193,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `trash.enabled` the condition is a no-op and the results are the same. Repository `findById()` answers null for a
   trashed row.
 
+### Pre-tag audit ZHF (verdict NO-SHIP, fixed)
+
+- **ZHF-H-1** (purge vs restore race): every purge slice re-reads the batch's trash row FOR UPDATE under the board row's
+  lock and, for a whole board, checks the board is still in the trash with that batch; a batch restored (or purged)
+  meanwhile ends the purge with no deletion and no `PURGED` (`EraseProgress::$aborted`); a task batch is announced
+  `done` only when its row was still there to delete. The whole-board cursor is signed for its batch (a cursor of a
+  restored and re-trashed board resumes nothing).
+- **ZHF-M-1**: a move or a board restructure no longer carries subtasks in the trash: they stay on the source board at
+  the top level (`TaskMovePlanner::liftTrashedSubtasks()`), and the previews, limits and quotas leave them out; a
+  restore is bounded by the batch's board.
+- **ZHF-L-1**: the tasks of a batch are restored only onto a live board (locked); a task of a board in the trash is not
+  found by `findById()` / `TaskBoardIdAccessChecker` either.
+- **ZHF-L-2**: *Delete for good* and *Restore* of a batch gone meanwhile, or hit by a lock conflict, answer with a flash
+  (`task_board.trash.busy` in the 7 locales) instead of an error page.
+- **ZHF-L-3**: a re-import does not match a task in the trash: it creates the row again.
+- **ZHF-I**: USAGE / UPGRADING say that `RESTORE_CHECK` runs before the locks, and that a whole-board purge drops the
+  board's other batches without their own `PURGED`.
+
 ### Schema
 
 - **Only with `trash.enabled`:** `task_board_boards` and `task_board_tasks` gain `trashed_at` and `trash_batch_id`

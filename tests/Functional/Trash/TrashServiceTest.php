@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\TaskBoardBundle\Tests\Functional\Trash;
 
 use DateTimeImmutable;
+use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use InvalidArgumentException;
 use Nowo\TaskBoardBundle\Dto\EraseCursor;
@@ -37,8 +38,10 @@ use Nowo\TaskBoardBundle\Trash\TaskBoardTrashPurgePermissionInterface;
 use Nowo\TaskBoardBundle\Trash\TaskBoardTrashRetentionInterface;
 use Nowo\TransactionContract\TransientStorageFailure;
 use Psr\Clock\ClockInterface;
+use Psr\Log\AbstractLogger;
 use RuntimeException;
 use stdClass;
+use Stringable;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
@@ -573,6 +576,194 @@ final class TrashServiceTest extends FunctionalTestCase
         self::assertSame(0, $command->execute([]));
         self::assertStringContainsString('1 expired batches deleted (1 tasks).', $command->getDisplay());
         self::assertNull($this->trash()->find($entry->getId()));
+    }
+
+    /**
+     * Audit ZHF-H-1: a batch restored between the purge's read of it and its first slice, or between two slices, is not
+     * erased any further and gets no PURGED; a restored and re-trashed board is not erased by the first batch's cursor.
+     */
+    public function testARestoreBeforeOrDuringAPurgeStopsIt(): void
+    {
+        foreach ([TaskBoardTrashEntry::KIND_TASK, TaskBoardTrashEntry::KIND_BOARD] as $kind) {
+            $this->events = [];
+            $board        = $this->board('Race ' . $kind);
+            $parent       = $this->task($board, 'Parent');
+            $this->task($board, 'Child', 0, $parent);
+            $entry = $kind === TaskBoardTrashEntry::KIND_BOARD ? $this->trash()->trashBoard($board, $this->owner) : $this->trash()->trashTasks([$parent], $this->owner);
+
+            // Before the first slice: another request restores it after the purge read the batch.
+            $this->restoreBehindTheBack($entry, true);
+            try {
+                $this->trash()->purge($entry->getId(), $this->owner);
+                self::fail('Restored meanwhile.');
+            } catch (TaskBoardTrashException $gone) {
+                self::assertSame(TaskBoardTrashException::NOT_FOUND, $gone->reason);
+            }
+            self::assertSame([], $this->eventsOf(TaskBoardEvents::PURGED), $kind);
+            self::assertSame([], $this->eventsOf(TaskBoardEvents::TASK_ERASED), $kind);
+            self::assertSame(2, (int) $this->em->getConnection()->fetchOne('SELECT COUNT(*) FROM task_board_tasks WHERE board_id = ?', [$board->getId()]));
+            $this->em->clear();
+        }
+    }
+
+    public function testARestoreBetweenTwoSlicesStopsThePurge(): void
+    {
+        foreach ([TaskBoardTrashEntry::KIND_TASK, TaskBoardTrashEntry::KIND_BOARD] as $kind) {
+            $this->events = [];
+            $board        = $this->board('Slices ' . $kind);
+            $parent       = $this->task($board, 'Parent');
+            $this->task($board, 'Child', 0, $parent);
+            $this->task($board, 'Other', 0, $parent);
+            $entry = $kind === TaskBoardTrashEntry::KIND_BOARD ? $this->trash()->trashBoard($board, $this->owner) : $this->trash()->trashTasks([$parent], $this->owner);
+            $trash = $this->trash(new TrashSteppingClock());
+            $first = $trash->purge($entry->getId(), $this->owner, 1);
+            self::assertFalse($first->done);
+            self::assertCount(1, $first->taskIds);
+
+            $this->restoreBehindTheBack($entry, false);
+            try {
+                $trash->purge($entry->getId(), $this->owner, 1, $first->cursor);
+                self::fail('Restored between the slices.');
+            } catch (TaskBoardTrashException $gone) {
+                self::assertSame(TaskBoardTrashException::NOT_FOUND, $gone->reason);
+            }
+            $purged = $this->eventsOf(TaskBoardEvents::PURGED);
+            self::assertCount(1, $purged, 'only the first slice');
+            self::assertInstanceOf(TaskBoardTrashPurgedEvent::class, $purged[0]);
+            self::assertFalse($purged[0]->done);
+            self::assertSame(2, (int) $this->em->getConnection()->fetchOne('SELECT COUNT(*) FROM task_board_tasks WHERE board_id = ?', [$board->getId()]));
+            $this->em->clear();
+        }
+    }
+
+    public function testACursorOfABatchNeverErasesTheBatchOfARetrash(): void
+    {
+        foreach ([TaskBoardTrashEntry::KIND_TASK, TaskBoardTrashEntry::KIND_BOARD] as $kind) {
+            $board  = $this->board('Twice ' . $kind);
+            $parent = $this->task($board, 'Parent');
+            $this->task($board, 'Child', 0, $parent);
+            $this->task($board, 'Other', 0, $parent);
+            $first = $kind === TaskBoardTrashEntry::KIND_BOARD ? $this->trash()->trashBoard($board, $this->owner) : $this->trash()->trashTasks([$parent], $this->owner);
+            $trash = $this->trash(new TrashSteppingClock());
+            $slice = $trash->purge($first->getId(), $this->owner, 1);
+            self::assertInstanceOf(EraseCursor::class, $slice->cursor);
+            $this->trash()->restore($first->getId(), $this->owner);
+            $this->em->clear();
+            $again = $kind === TaskBoardTrashEntry::KIND_BOARD
+                ? $this->trash()->trashBoard($this->em->find(TaskBoard::class, $board->getId()) ?? throw new RuntimeException('No board.'), $this->owner)
+                : $this->trash()->trashTasks([$this->em->find(Task::class, $parent->getId()) ?? throw new RuntimeException('No task.')], $this->owner);
+
+            // The first batch's cursor, straight to the eraser: nothing of the second batch goes.
+            $board    = $this->em->find(TaskBoard::class, $board->getId()) ?? throw new RuntimeException('No board.');
+            $progress = $this->steppingEraser()->purgeTrashed($board, $first->getId(), $kind === TaskBoardTrashEntry::KIND_BOARD, $this->owner, 1, $slice->cursor);
+            self::assertTrue($progress->aborted, $kind);
+            self::assertSame(0, $progress->deleted);
+            self::assertSame(2, (int) $this->em->getConnection()->fetchOne('SELECT COUNT(*) FROM task_board_tasks WHERE trash_batch_id = ?', [$again->getId()]));
+            $this->em->clear();
+        }
+    }
+
+    public function testTheRetentionPurgeSkipsABatchRestoredMeanwhile(): void
+    {
+        $first  = $this->trash()->trashTasks([$this->task($this->board('First'), 'First')], $this->owner);
+        $second = $this->trash()->trashTasks([$this->task($this->board('Second'), 'Second')], $this->owner);
+        $this->em->getConnection()->executeStatement("UPDATE task_board_trash SET trashed_at = '2020-01-01 00:00:00'");
+        $this->em->getConnection()->executeStatement("UPDATE task_board_trash SET trashed_at = '2020-01-02 00:00:00' WHERE id = ?", [$second->getId()]);
+        // While the first batch is purged, another request restores the second one.
+        $this->dispatcher()->addListener(TaskBoardEvents::TASK_ERASED, function () use ($second): void {
+            $this->restoreBehindTheBack($second, false);
+        });
+
+        self::assertSame(['batches' => 1, 'tasks' => 1], $this->trash()->purgeExpired(new DateTimeImmutable('2026-12-02'), 10));
+        self::assertNull($this->trash()->find($first->getId()));
+        self::assertSame(1, (int) $this->em->getConnection()->fetchOne('SELECT COUNT(*) FROM task_board_tasks WHERE trashed_at IS NULL'));
+    }
+
+    public function testAPurgeRefusesTheCursorOfAnotherBatch(): void
+    {
+        $board  = $this->board('Two batches');
+        $first  = $this->trash()->trashTasks([$this->task($board, 'One'), $this->task($board, 'Two')], $this->owner);
+        $second = $this->trash()->trashTasks([$this->task($board, 'Three')], $this->owner);
+        $trash  = $this->trash(new TrashSteppingClock());
+        $slice  = $trash->purge($first->getId(), $this->owner, 1);
+        self::assertInstanceOf(EraseCursor::class, $slice->cursor);
+
+        $this->expectException(InvalidEraseCursorException::class);
+        $trash->purge($second->getId(), $this->owner, 1, $slice->cursor);
+    }
+
+    /** Audit ZHF-H-1: a restore that claims the batch after its last slice (nothing left to bring back): no PURGED `done`. */
+    public function testABatchClaimedAfterItsLastSliceIsNotAnnouncedAsPurged(): void
+    {
+        $board = $this->board('Claimed');
+        $entry = $this->trash()->trashTasks([$this->task($board, 'First'), $this->task($board, 'Second')], $this->owner);
+        $trash = $this->trash(new TrashSteppingClock());
+        $first = $trash->purge($entry->getId(), $this->owner, 1);
+        self::assertSame(1, $first->deleted);
+        self::assertFalse($first->done);
+        // The rest of the batch went another way meanwhile (the last slice finds nothing to erase).
+        $this->em->getConnection()->executeStatement('DELETE FROM task_board_tasks WHERE trash_batch_id = ?', [$entry->getId()]);
+        $this->events = [];
+        $checker      = self::getContainer()->get(TaskBoardResourceAccessChecker::class);
+        self::assertInstanceOf(TaskBoardResourceAccessChecker::class, $checker);
+        $connection = $this->em->getConnection();
+        // The eraser's last word on the batch, after its lock is released: another request claims the row then.
+        $logger = new class($connection, $entry->getId()) extends AbstractLogger {
+            public function __construct(private readonly Connection $connection, private readonly string $entryId)
+            {
+            }
+
+            public function log($level, string|Stringable $message, array $context = []): void
+            {
+                if ((string) $message === 'TaskBoard trash batch erased') {
+                    $this->connection->executeStatement('DELETE FROM task_board_trash WHERE id = ?', [$this->entryId]);
+                }
+            }
+        };
+        $trash = new TaskBoardTrash(
+            $this->em,
+            $checker,
+            new TaskBoardEraser($this->em, $checker, $this->dispatcher(), null, new TrashSteppingClock(), $logger, timeBudgetSeconds: 1, cursorSecret: 'trash-test'),
+            new ConfiguredTaskBoardTrashRetention(),
+            new ManagerTaskBoardTrashPurgePermission(),
+            $this->dispatcher(),
+        );
+
+        $last = $trash->purge($entry->getId(), $this->owner, 1, $first->cursor);
+        self::assertTrue($last->done);
+        self::assertSame([], $last->taskIds);
+        self::assertSame([], $this->eventsOf(TaskBoardEvents::PURGED));
+    }
+
+    /** Another request's restore: the batch row gone, its rows live again (set-based, as TaskBoardTrash::restore()). */
+    private function restoreBehindTheBack(TaskBoardTrashEntry $entry, bool $viaAccessCheck): void
+    {
+        $restore = function () use ($entry): void {
+            $connection = $this->em->getConnection();
+            $connection->executeStatement('DELETE FROM task_board_trash WHERE id = ?', [$entry->getId()]);
+            $connection->executeStatement('UPDATE task_board_tasks SET trashed_at = NULL, trash_batch_id = NULL WHERE trash_batch_id = ?', [$entry->getId()]);
+            $connection->executeStatement('UPDATE task_board_boards SET trashed_at = NULL, trash_batch_id = NULL WHERE trash_batch_id = ?', [$entry->getId()]);
+        };
+        if (!$viaAccessCheck) {
+            $restore();
+
+            return;
+        }
+        $done = false;
+        $this->dispatcher()->addListener(TaskBoardEvents::BOARD_ACCESS_CHECK, static function (BoardAccessCheckEvent $event) use ($restore, &$done): void {
+            if (!$done && $event->getAction() === BoardAccessCheckEvent::ACTION_MANAGE) {
+                $done = true;
+                $restore();
+            }
+        });
+    }
+
+    private function steppingEraser(): TaskBoardEraser
+    {
+        $checker = self::getContainer()->get(TaskBoardResourceAccessChecker::class);
+        self::assertInstanceOf(TaskBoardResourceAccessChecker::class, $checker);
+
+        return new TaskBoardEraser($this->em, $checker, $this->dispatcher(), null, new TrashSteppingClock(), timeBudgetSeconds: 1, cursorSecret: 'trash-test');
     }
 
     /**

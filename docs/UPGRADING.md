@@ -352,6 +352,10 @@ What changes then:
 - Turning it off again unmaps the columns: rows still in the trash would show up again. Empty the trash (restore or
   purge) before turning it off, or keep it on.
 
+- `RESTORE_CHECK` runs before the restore's locks: re-check a hard plan limit after `RESTORED`, or lock in the listener.
+- Purging a whole board drops the board's other task batches without their own `PURGED`; their ids are in the board's
+  `PURGED` slices.
+
 ### Beacon adoption (spec 274)
 
 1. Block A: `trash.enabled: true`; a `TaskBoardTrashRetentionInterface` service answering the project's or organisation's

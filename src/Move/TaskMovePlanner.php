@@ -316,7 +316,9 @@ final readonly class TaskMovePlanner
     }
 
     /**
-     * The task and every descendant (archived ones included: the whole tree moves), the task first.
+     * The task and every descendant (archived ones included: the whole tree moves), the task first. Since 3.15.0 (audit
+     * ZHF-M-1) without the subtasks in the trash (nor what hangs under them): a move lifts them first
+     * ({@see self::liftTrashedSubtasks()}), and a copy, a recurrence, the previews, limits and quotas never count them.
      *
      * @return list<Task>
      */
@@ -331,6 +333,10 @@ final readonly class TaskMovePlanner
             [$node, $depth] = array_pop($stack);
             $tree[]         = $node;
             foreach ($node->getSubtasks() as $child) {
+                if ($child->isTrashed()) {
+                    // Since 3.15.0 (audit ZHF-M-1): a subtask in the trash is not part of the tree (it stays behind).
+                    continue;
+                }
                 if (isset($seen[spl_object_id($child)])) {
                     throw new TaskCopyRefusedException('tree_loop');
                 }
@@ -343,6 +349,23 @@ final readonly class TaskMovePlanner
         }
 
         return $tree;
+    }
+
+    /**
+     * Since 3.15.0 (audit ZHF-M-1): inside a move's transaction, the subtasks in the trash of the moving tree go to the top
+     * level where they are (their board), so they never follow the tree to another board; a restore keeps them there.
+     *
+     * @param list<Task> $tree
+     */
+    public static function liftTrashedSubtasks(array $tree): void
+    {
+        foreach ($tree as $node) {
+            foreach ($node->getSubtasks()->toArray() as $child) {
+                if ($child->isTrashed()) {
+                    $child->setParent(null);
+                }
+            }
+        }
     }
 
     /**

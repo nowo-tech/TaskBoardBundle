@@ -24,6 +24,8 @@ final readonly class EraseProgress
         public array $taskIds = [],
         /** @var list<string> */
         public array $documentIds = [],
+        /** Since 3.15.0 (audit ZHF-H-1): a purge of the trash stopped because the batch was restored or purged meanwhile. */
+        public bool $aborted = false,
     ) {
     }
 }

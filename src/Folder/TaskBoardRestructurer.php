@@ -37,12 +37,14 @@ use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncItem;
 use Nowo\TaskBoardBundle\Sync\Status\StatusColumns;
 use Nowo\TaskBoardBundle\Transition\AllowAllColumnTransitionPolicy;
 use Nowo\TaskBoardBundle\Transition\ColumnTransitionPolicyInterface;
+use Nowo\TaskBoardBundle\Trash\TrashedRows;
 use Nowo\TaskBoardBundle\ValueObject\ColumnTransition;
 use Nowo\TaskBoardBundle\ValueObject\ColumnTransitionVia;
 use SortDirection;
 use Throwable;
 
 use function array_fill_keys;
+use function array_filter;
 use function array_map;
 use function array_values;
 use function count;
@@ -246,6 +248,8 @@ final readonly class TaskBoardRestructurer implements TaskBoardRestructureInterf
             }
             $ids    = array_map(static fn (Task $node): string => $node->getId(), $tree);
             $source = $root->getBoard();
+            // Since 3.15.0 (audit ZHF-M-1): its subtasks in the trash stay on the source board, at the top level.
+            TaskMovePlanner::liftTrashedSubtasks($tree);
             $root->setParent(null);
             foreach ($tree as $node) {
                 foreach ($node->getMembers() as $member) {
@@ -503,9 +507,14 @@ final readonly class TaskBoardRestructurer implements TaskBoardRestructureInterf
         $seen   = array_fill_keys($level, true);
         $levels = 0;
         while ($level !== []) {
-            /** @var list<string> $ids */
-            $ids = $this->entityManager->createQueryBuilder()->select('t.id')->from(Task::class, 't')->where('IDENTITY(t.parent) IN (:ids)')->setParameter('ids', $level)->orderBy('t.id', SortDirection::Ascending)
-                ->getQuery()->setLockMode(LockMode::PESSIMISTIC_WRITE)->getSingleColumnResult();
+            $builder = $this->entityManager->createQueryBuilder()->select('t.id AS id')->from(Task::class, 't')->where('IDENTITY(t.parent) IN (:ids)')->setParameter('ids', $level)->orderBy('t.id', SortDirection::Ascending);
+            if (TrashedRows::mapped($this->entityManager)) {
+                $builder->addSelect('t.trashedAt AS trashed');
+            }
+            /** @var list<array{id: string, trashed?: mixed}> $children */
+            $children = $builder->getQuery()->setLockMode(LockMode::PESSIMISTIC_WRITE)->getArrayResult();
+            // Since 3.15.0 (audit ZHF-M-1): a subtask in the trash is locked (the move lifts it) but not part of the tree.
+            $ids    = array_values(array_map(static fn (array $child): string => (string) $child['id'], array_filter($children, static fn (array $child): bool => ($child['trashed'] ?? null) === null)));
             $level  = TaskMovePlanner::nextLevel($ids, $seen, ++$levels);
             $locked = [...$locked, ...$level];
         }

@@ -216,7 +216,8 @@ final readonly class TaskBoardTrash implements TaskBoardTrashInterface
         }
 
         $this->unit(function () use ($entry, $board, $batchId): void {
-            $this->lockBoard($board, false);
+            // Audit ZHF-L-1: the tasks of a batch come back only to a live board (it may have gone to the trash meanwhile).
+            $this->lockBoard($board, $entry->getKind() !== TaskBoardTrashEntry::KIND_BOARD, TaskBoardTrashException::boardTrashed(...));
             // The claim: a second restore (or a purge) of the same batch finds nothing to delete.
             $claimed = $this->entityManager->createQueryBuilder()
                 ->delete(TaskBoardTrashEntry::class, 'e')
@@ -241,14 +242,17 @@ final readonly class TaskBoardTrash implements TaskBoardTrashInterface
                     ->execute();
             }
             $this->landColumnless($board, $batchId);
-            $this->liftOrphans($batchId);
+            $this->liftOrphans($board, $batchId);
+            // Audit ZHF-M-1: bounded by the entry's board — a task of the batch on another board stays where it is.
             $this->entityManager->createQueryBuilder()
                 ->update(Task::class, 't')
                 ->set('t.trashedAt', ':none')
                 ->set('t.trashBatchId', ':none')
                 ->where('t.trashBatchId = :batch')
+                ->andWhere('t.board = :board')
                 ->setParameter('none', null)
                 ->setParameter('batch', $batchId)
+                ->setParameter('board', $board->getId())
                 ->getQuery()
                 ->execute();
         });
@@ -272,7 +276,13 @@ final readonly class TaskBoardTrash implements TaskBoardTrashInterface
             throw new AccessDeniedException('The trash batch may not be deleted for good.');
         }
 
-        return $this->purgeSlice($entry, $board, $actor, $batchSize, $cursor);
+        $progress = $this->purgeSlice($entry, $board, $actor, $batchSize, $cursor);
+        if ($progress->aborted) {
+            // Audit ZHF-H-1: restored (or purged) by another request meanwhile.
+            throw TaskBoardTrashException::notFound();
+        }
+
+        return $progress;
     }
 
     public function purgeExpired(DateTimeImmutable $now, int $maxBatches = 50, bool $dryRun = false): array
@@ -300,6 +310,10 @@ final readonly class TaskBoardTrash implements TaskBoardTrashInterface
                     $tasks += $progress->deleted;
                     $cursor = $progress->cursor;
                 } while (!$progress->done);
+                if ($progress->aborted) {
+                    // Audit ZHF-H-1: restored meanwhile: not a purged batch.
+                    --$batches;
+                }
             }
         }
         $this->logger->info('TaskBoard trash retention purge', ['bundle' => 'nowo_task_board', 'batches' => $batches, 'tasks' => $tasks, 'dry_run' => $dryRun]);
@@ -436,7 +450,25 @@ final readonly class TaskBoardTrash implements TaskBoardTrashInterface
     {
         $wholeBoard = $entry->getKind() === TaskBoardTrashEntry::KIND_BOARD;
         $boardId    = $board->getId();
-        $progress   = $this->eraser->purgeTrashed($board, $wholeBoard ? null : $entry->getId(), $actor, $batchSize, $cursor);
+        $claimed    = null;
+        try {
+            $progress = $this->eraser->purgeTrashed($board, $entry->getId(), $wholeBoard, $actor, $batchSize, $cursor);
+        } catch (Throwable $failure) {
+            // Audit ZHF-L-2: a lock conflict of a slice (rolled back by the eraser) is transient, as for a trash or restore.
+            if (LockConflict::is($failure)) {
+                RecoveringFlusher::resetIfClosed($this->entityManager, $this->managerRegistry);
+
+                throw TransientStorageFailure::fromPrevious($failure);
+            }
+
+            throw $failure;
+        }
+        if ($progress->aborted) {
+            // Audit ZHF-H-1: restored (or purged) meanwhile — no deletion of the entry, no PURGED.
+            $this->logger->info('TaskBoard trash purge stopped: the batch is gone', ['bundle' => 'nowo_task_board', 'board_id' => $boardId, 'batch_id' => $entry->getId()]);
+
+            return $progress;
+        }
         if ($progress->done) {
             // With the board, every batch of it goes (the database cascade does it too where it is enforced).
             $builder = $this->entityManager->createQueryBuilder()->delete(TaskBoardTrashEntry::class, 'e');
@@ -445,7 +477,7 @@ final readonly class TaskBoardTrash implements TaskBoardTrashInterface
             } else {
                 $builder->where('e.id = :id')->setParameter('id', $entry->getId());
             }
-            $builder->getQuery()->execute();
+            $claimed = (int) $builder->getQuery()->execute();
             // The loaded copies of the deleted rows go too, so a later find() does not answer them.
             foreach ($this->entityManager->getUnitOfWork()->getIdentityMap()[TaskBoardTrashEntry::class] ?? [] as $loaded) {
                 if ($loaded instanceof TaskBoardTrashEntry && ($loaded === $entry || ($wholeBoard && $loaded->getBoardId() === $boardId))) {
@@ -453,8 +485,14 @@ final readonly class TaskBoardTrash implements TaskBoardTrashInterface
                 }
             }
         }
+        // Audit ZHF-H-1: a task batch another request claimed after its last slice (a restore of nothing left) is not
+        // announced as purged; the tasks this slice erased still are.
+        $done = $progress->done && ($wholeBoard || $claimed === 1);
+        if (!$done && $progress->done && $progress->taskIds === []) {
+            return $progress;
+        }
         $actorId = $actor === null ? null : ActorId::of($actor);
-        $this->saved(new TaskBoardTrashPurgedEvent($entry, $actorId, $actor === null ? self::CHANNEL_RETENTION : TaskBoardTrashEntry::CHANNEL_WEB, $boardId, $progress->taskIds, $progress->documentIds, $progress->done, $progress->done && $wholeBoard), TaskBoardEvents::PURGED);
+        $this->saved(new TaskBoardTrashPurgedEvent($entry, $actorId, $actor === null ? self::CHANNEL_RETENTION : TaskBoardTrashEntry::CHANNEL_WEB, $boardId, $progress->taskIds, $progress->documentIds, $done, $done && $wholeBoard), TaskBoardEvents::PURGED);
         $this->logger->info('TaskBoard trash purge', ['bundle' => 'nowo_task_board', 'board_id' => $boardId, 'batch_id' => $entry->getId(), 'tasks' => $progress->deleted, 'done' => $progress->done]);
 
         return $progress;
@@ -641,7 +679,9 @@ final readonly class TaskBoardTrash implements TaskBoardTrashInterface
             ->update(Task::class, 't')
             ->set('t.column', ':column')
             ->where('t.trashBatchId = :batch')
+            ->andWhere('t.board = :board')
             ->andWhere('t.column IS NULL')
+            ->setParameter('board', $board->getId())
             ->setParameter('column', $first[0]->getId())
             ->setParameter('batch', $batchId)
             ->getQuery()
@@ -649,7 +689,7 @@ final readonly class TaskBoardTrash implements TaskBoardTrashInterface
     }
 
     /** A task of the batch whose parent is not live (in another batch) goes to the top level. */
-    private function liftOrphans(string $batchId): void
+    private function liftOrphans(TaskBoard $board, string $batchId): void
     {
         /** @var list<array{id: string}> $rows */
         $rows = $this->entityManager->createQueryBuilder()
@@ -657,7 +697,9 @@ final readonly class TaskBoardTrash implements TaskBoardTrashInterface
             ->from(Task::class, 't')
             ->join('t.parent', 'p')
             ->where('t.trashBatchId = :batch')
+            ->andWhere('t.board = :board')
             ->andWhere('p.trashedAt IS NOT NULL')
+            ->setParameter('board', $board->getId())
             ->andWhere('p.trashBatchId <> :batch')
             ->setParameter('batch', $batchId)
             ->getQuery()
@@ -678,7 +720,10 @@ final readonly class TaskBoardTrash implements TaskBoardTrashInterface
      * The board row's write lock (a trash and a restore of one board take turns); `$live`: refused when the board went to
      * the trash meanwhile.
      */
-    private function lockBoard(TaskBoard $board, bool $live): void
+    /**
+     * @param (Closure(): TaskBoardTrashException)|null $refusal the refusal when `$live` fails (default: in the trash already)
+     */
+    private function lockBoard(TaskBoard $board, bool $live, ?Closure $refusal = null): void
     {
         $builder = $this->entityManager->createQueryBuilder()
             ->select('b.id')
@@ -689,7 +734,7 @@ final readonly class TaskBoardTrash implements TaskBoardTrashInterface
             $builder->andWhere('b.trashedAt IS NULL');
         }
         if ($builder->getQuery()->setLockMode(LockMode::PESSIMISTIC_WRITE)->getOneOrNullResult() === null) {
-            throw $live ? TaskBoardTrashException::alreadyTrashed() : TaskBoardTrashException::notFound();
+            throw $live ? ($refusal ?? TaskBoardTrashException::alreadyTrashed(...))() : TaskBoardTrashException::notFound();
         }
     }
 

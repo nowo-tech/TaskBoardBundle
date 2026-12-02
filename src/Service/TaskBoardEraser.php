@@ -26,6 +26,7 @@ use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncAttachment;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncItem;
 use Nowo\TaskBoardBundle\Sync\TaskBoardSyncService;
+use Nowo\TaskBoardBundle\Trash\Entity\TaskBoardTrashEntry;
 use Nowo\TaskBoardBundle\Trash\TaskBoardTrash;
 use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
@@ -186,14 +187,18 @@ final readonly class TaskBoardEraser implements TaskBoardEraserInterface
      * {@see TaskBoardTrash::purgeExpired()} (no person: the expiry is the host's policy). The cursor is signed for the
      * batch as well, so it never resumes another erase.
      *
+     * Audit ZHF-H-1: every slice re-reads the batch's trash row FOR UPDATE under the board row's lock (and, for the whole
+     * board, that the board is still in the trash with this batch); when a restore (or another purge) got there first the
+     * run ends at once, erasing nothing more, with `EraseProgress::$aborted` — the caller then announces no purge.
+     *
      * @internal for {@see TaskBoardTrash}
      *
      * @throws AccessDeniedException when the actor may not manage the board
      * @throws InvalidEraseCursorException when `$cursor` is not the signed cursor of this batch, actor and operation
      */
-    public function purgeTrashed(TaskBoard $board, ?string $batchId, ?object $actor, int $batchSize = 200, ?EraseCursor $cursor = null): EraseProgress
+    public function purgeTrashed(TaskBoard $board, string $entryId, bool $wholeBoard, ?object $actor, int $batchSize = 200, ?EraseCursor $cursor = null): EraseProgress
     {
-        return $this->erase($board, $actor, $batchSize, $cursor, $batchId === null, true, $batchId);
+        return $this->erase($board, $actor, $batchSize, $cursor, $wholeBoard, true, $wholeBoard ? null : $entryId, $entryId);
     }
 
     /**
@@ -335,7 +340,7 @@ final readonly class TaskBoardEraser implements TaskBoardEraserInterface
      *                    `$actor` may be null (retention), the cursor signed for the batch
      * @param string|null $batchId since 3.15.0: with `$trash`, only the tasks of that batch
      */
-    private function erase(TaskBoard $board, ?object $actor, int $batchSize, ?EraseCursor $cursor, bool $deleteBoard, bool $trash = false, ?string $batchId = null): EraseProgress
+    private function erase(TaskBoard $board, ?object $actor, int $batchSize, ?EraseCursor $cursor, bool $deleteBoard, bool $trash = false, ?string $batchId = null, ?string $trashEntry = null): EraseProgress
     {
         $board = $this->own($board);
         // A null actor only reaches here from purgeTrashed() (the retention purge); every other caller passes a person.
@@ -346,7 +351,8 @@ final readonly class TaskBoardEraser implements TaskBoardEraserInterface
         $boardId   = $board->getId();
         $actorId   = $actor === null ? null : $this->idOf($actor);
         // Since 3.15.0: a purge's cursor is signed for its batch, so it resumes nothing else (and nothing else resumes it).
-        $signedFor = $trash ? $boardId . '#trash:' . ($batchId ?? '*') : $boardId;
+        // Audit ZHF-H-1: the batch id for the whole board too, so a cursor of a restored and re-trashed board resumes nothing.
+        $signedFor = $trash ? $boardId . '#trash:' . $trashEntry : $boardId;
         $now       = $this->clock->now()->getTimestamp();
         // Since 3.11.1 (audit ZGS-L2): a resumed run never unlinks a board linked to a provider after the run started (the
         // first call unlinks it on purpose, with the caller's confirmation): refused before anything is touched.
@@ -373,7 +379,7 @@ final readonly class TaskBoardEraser implements TaskBoardEraserInterface
                 // Since 3.11.1 (audit ZGN-I8): each batch reads and deletes its leaves under the board row's write lock, so
                 // two runs on one board (a double delete, a delete during a continuation) take turns and never erase or
                 // announce the same task twice. A board another run deleted meanwhile ends this run, with no event.
-                $batch = $this->locked($board, function () use ($board, $batchSize, $boardId, $trash, $batchId, &$refs, &$taskIds, &$documents): array {
+                $batch = $this->locked($board, $trashEntry, $deleteBoard, function () use ($board, $batchSize, $boardId, $trash, $batchId, &$refs, &$taskIds, &$documents): array {
                     if ($batchId !== null) {
                         $this->detachForeignSubtasks($batchId);
                     }
@@ -400,7 +406,7 @@ final readonly class TaskBoardEraser implements TaskBoardEraserInterface
                     return $events;
                 });
                 if ($batch === null) {
-                    return new EraseProgress($deleted, 0, true, null, $taskIds, $documents);
+                    return new EraseProgress($deleted, 0, true, null, $taskIds, $documents, $trash);
                 }
                 if ($batch === []) {
                     $phase = $deleteBoard ? EraseCursor::PHASE_COLUMNS : EraseCursor::PHASE_BOARD;
@@ -432,7 +438,7 @@ final readonly class TaskBoardEraser implements TaskBoardEraserInterface
         if ($deleteBoard) {
             // Since 3.11.1 (audit ZGN-I8): the columns and the board in one transaction under the board row's lock; when
             // another run already deleted the board, this one ends without a second BOARD_DELETED.
-            $removed = $this->locked($board, function () use ($board): int {
+            $removed = $this->locked($board, $trashEntry, true, function () use ($board): int {
                 $count = 0;
                 foreach ($board->getColumns()->toArray() as $column) {
                     if ($column instanceof BoardColumn) {
@@ -448,7 +454,7 @@ final readonly class TaskBoardEraser implements TaskBoardEraserInterface
                 return $count;
             });
             if ($removed === null) {
-                return new EraseProgress($deleted, 0, true, null, $taskIds, $documents);
+                return new EraseProgress($deleted, 0, true, null, $taskIds, $documents, $trash);
             }
             $columns += $removed;
         }
@@ -482,7 +488,8 @@ final readonly class TaskBoardEraser implements TaskBoardEraserInterface
         if ($phase !== EraseCursor::PHASE_TASKS && ($cursor->attachmentRefs !== [] || $this->remaining($board, $batchId) > 0)) {
             throw InvalidEraseCursorException::phaseNotAllowed($cursor->phase);
         }
-        if ($phase === EraseCursor::PHASE_TASKS && !$this->isOnBoard($board, $cursor->anchorTaskId, $batchId)) {
+        // A trash batch's run ends by its trash row instead (audit ZHF-H-1: gone = restored or purged, see locked()).
+        if ($phase === EraseCursor::PHASE_TASKS && $batchId === null && !$this->isOnBoard($board, $cursor->anchorTaskId)) {
             throw InvalidEraseCursorException::finished();
         }
 
@@ -508,9 +515,9 @@ final readonly class TaskBoardEraser implements TaskBoardEraserInterface
         return isset($rows[0]) ? (string) $rows[0]['id'] : null;
     }
 
-    private function isOnBoard(TaskBoard $board, ?string $taskId, ?string $batchId = null): bool
+    private function isOnBoard(TaskBoard $board, ?string $taskId): bool
     {
-        return $taskId !== null && $this->refsOnBoard($board, [$taskId => []], $batchId) !== [];
+        return $taskId !== null && $this->refsOnBoard($board, [$taskId => []]) !== [];
     }
 
     /**
@@ -520,19 +527,19 @@ final readonly class TaskBoardEraser implements TaskBoardEraserInterface
      *
      * @return array<string, list<string>>
      */
-    private function refsOnBoard(TaskBoard $board, array $refs, ?string $batchId = null): array
+    private function refsOnBoard(TaskBoard $board, array $refs): array
     {
         if ($refs === []) {
             return [];
         }
         /** @var list<array{id: string}> $rows */
-        $rows = $this->inBatch($this->entityManager->createQueryBuilder()
+        $rows = $this->entityManager->createQueryBuilder()
             ->select('t.id AS id')
             ->from(Task::class, 't')
             ->where('t.board = :board')
             ->andWhere('t.id IN (:ids)')
             ->setParameter('board', $board)
-            ->setParameter('ids', array_keys($refs)), $batchId)
+            ->setParameter('ids', array_keys($refs))
             ->getQuery()
             ->getArrayResult();
 
@@ -570,7 +577,9 @@ final readonly class TaskBoardEraser implements TaskBoardEraserInterface
 
     /**
      * Since 3.11.1 (audit ZGN-I8): runs `$write` in a transaction holding the board row's write lock; null (nothing run)
-     * when the board row is gone. A failure rolls back to the entry level (the connection is closed only when the server
+     * when the board row is gone. Since 3.15.0 (audit ZHF-H-1), for a purge of the trash, also null when the batch's trash
+     * row is gone (restored or purged meanwhile; read FOR UPDATE after the board row, the order a restore takes) or, for
+     * the whole board, when the board is no longer in the trash with that batch. A failure rolls back to the entry level (the connection is closed only when the server
      * already ended the transaction) and the original exception is rethrown.
      *
      * @template T
@@ -579,21 +588,23 @@ final readonly class TaskBoardEraser implements TaskBoardEraserInterface
      *
      * @return T|null
      */
-    private function locked(TaskBoard $board, callable $write): mixed
+    private function locked(TaskBoard $board, ?string $trashEntry, bool $wholeBoard, callable $write): mixed
     {
         $connection = $this->entityManager->getConnection();
         $level      = $connection->getTransactionNestingLevel();
         $connection->beginTransaction();
         try {
-            $row = $this->entityManager->createQueryBuilder()
+            $builder = $this->entityManager->createQueryBuilder()
                 ->select('b.id')
                 ->from(TaskBoard::class, 'b')
                 ->where('b.id = :id')
-                ->setParameter('id', $board->getId())
-                ->getQuery()
-                ->setLockMode(LockMode::PESSIMISTIC_WRITE)
-                ->getOneOrNullResult();
-            $result = $row === null ? null : $write();
+                ->setParameter('id', $board->getId());
+            if ($trashEntry !== null && $wholeBoard) {
+                // Since 3.15.0 (audit ZHF-H-1): the board is still in the trash, with this batch.
+                $builder->andWhere('b.trashedAt IS NOT NULL')->andWhere('b.trashBatchId = :trashEntry')->setParameter('trashEntry', $trashEntry);
+            }
+            $row    = $builder->getQuery()->setLockMode(LockMode::PESSIMISTIC_WRITE)->getOneOrNullResult();
+            $result = $row === null || ($trashEntry !== null && !$this->trashEntryHeld($trashEntry)) ? null : $write();
             $connection->commit();
         } catch (Throwable $failure) {
             TransactionRollback::toLevel($connection, $level);
@@ -602,6 +613,19 @@ final readonly class TaskBoardEraser implements TaskBoardEraserInterface
         }
 
         return $result;
+    }
+
+    /** Since 3.15.0 (audit ZHF-H-1): the batch's trash row, locked until the commit; false when it is gone. */
+    private function trashEntryHeld(string $entryId): bool
+    {
+        return $this->entityManager->createQueryBuilder()
+            ->select('e.id')
+            ->from(TaskBoardTrashEntry::class, 'e')
+            ->where('e.id = :entry')
+            ->setParameter('entry', $entryId)
+            ->getQuery()
+            ->setLockMode(LockMode::PESSIMISTIC_WRITE)
+            ->getOneOrNullResult() !== null;
     }
 
     /**
