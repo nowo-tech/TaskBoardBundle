@@ -28,7 +28,7 @@ final class TaskBoardTwigExtensionTest extends TestCase
             'nowo_task_board_sync_badge_connect_link'   => true,
             'nowo_task_board_sync_badge_style'          => 'badge',
             'nowo_task_board_task_time_before'          => null,
-            'nowo_task_board_ui'                        => ['page_header' => true, 'board_toolbar' => true, 'panel_toolbar' => true],
+            'nowo_task_board_ui'                        => ['page_header' => true, 'board_toolbar' => true, 'panel_toolbar' => true, 'board_fit_viewport' => false, 'board_pan' => false, 'board_column_resize' => false],
         ], $extension->getGlobals());
     }
 
@@ -43,7 +43,7 @@ final class TaskBoardTwigExtensionTest extends TestCase
             'nowo_task_board_sync_badge_connect_link'   => true,
             'nowo_task_board_sync_badge_style'          => 'badge',
             'nowo_task_board_task_time_before'          => null,
-            'nowo_task_board_ui'                        => ['page_header' => true, 'board_toolbar' => true, 'panel_toolbar' => true],
+            'nowo_task_board_ui'                        => ['page_header' => true, 'board_toolbar' => true, 'panel_toolbar' => true, 'board_fit_viewport' => false, 'board_pan' => false, 'board_column_resize' => false],
         ], $extension->getGlobals());
     }
 
@@ -99,7 +99,7 @@ final class TaskBoardTwigExtensionTest extends TestCase
             'list'  => ['path' => '/l/{boardId}', 'name' => ''],
         ]);
 
-        self::assertSame(['nowo_task_board_route', 'nowo_task_board_link_label', 'nowo_task_board_link_url', 'nowo_task_board_link_badge', 'nowo_task_board_subtask_progress', 'nowo_task_board_deviation', 'nowo_task_board_ancestors', 'nowo_task_board_comment_body', 'nowo_task_board_text', 'nowo_task_board_connection', 'task_board_sync_creator', 'task_board_sync_comment_author', 'task_board_sync_unmatched', 'task_board_sync_token', 'task_board_sync_fields', 'task_board_sync_search_texts', 'task_board_sync_comment_meta', 'task_board_sync_details', 'nowo_task_board_member_avatar_url', 'nowo_task_board_user', 'nowo_task_board_page_layout', 'nowo_task_board_header', 'nowo_task_board_subtask_nodes', 'nowo_task_board_list_table', 'nowo_task_board_description', 'nowo_task_board_label', 'nowo_task_board_tenant_labels', 'nowo_task_board_configured_help_link', 'nowo_task_board_number', 'nowo_task_board_numbers_enabled', 'nowo_task_board_calendar_enabled', 'nowo_task_board_calendar_tabs', 'nowo_task_board_can_copy', 'nowo_task_board_can_manage_board', 'nowo_task_board_manage_actions', 'nowo_task_board_recurrence', 'nowo_task_board_repeats', 'nowo_task_board_change_cause', 'nowo_task_board_comment_cause', 'nowo_task_board_icon_name', 'nowo_task_board_column_icon_name', 'nowo_task_board_column_icon_storable', 'nowo_task_board_member_badges', 'nowo_task_board_questions_enabled', 'nowo_task_board_questions', 'nowo_task_board_open_questions', 'nowo_task_board_my_questions', 'nowo_task_board_my_questions_count'], array_map(static fn (TwigFunction $function): string => $function->getName(), $extension->getFunctions()));
+        self::assertSame(['nowo_task_board_route', 'nowo_task_board_link_label', 'nowo_task_board_link_url', 'nowo_task_board_link_badge', 'nowo_task_board_subtask_progress', 'nowo_task_board_deviation', 'nowo_task_board_ancestors', 'nowo_task_board_comment_body', 'nowo_task_board_text', 'nowo_task_board_connection', 'task_board_sync_creator', 'task_board_sync_comment_author', 'task_board_sync_unmatched', 'task_board_sync_token', 'task_board_sync_fields', 'task_board_sync_search_texts', 'task_board_sync_comment_meta', 'task_board_sync_details', 'nowo_task_board_member_avatar_url', 'nowo_task_board_user', 'nowo_task_board_page_layout', 'nowo_task_board_header', 'nowo_task_board_subtask_nodes', 'nowo_task_board_list_table', 'nowo_task_board_description', 'nowo_task_board_label', 'nowo_task_board_tenant_labels', 'nowo_task_board_configured_help_link', 'nowo_task_board_number', 'nowo_task_board_numbers_enabled', 'nowo_task_board_calendar_enabled', 'nowo_task_board_calendar_tabs', 'nowo_task_board_can_copy', 'nowo_task_board_can_manage_board', 'nowo_task_board_column_width', 'nowo_task_board_channel_icon', 'nowo_task_board_manage_actions', 'nowo_task_board_recurrence', 'nowo_task_board_repeats', 'nowo_task_board_change_cause', 'nowo_task_board_comment_cause', 'nowo_task_board_icon_name', 'nowo_task_board_column_icon_name', 'nowo_task_board_column_icon_storable', 'nowo_task_board_member_badges', 'nowo_task_board_questions_enabled', 'nowo_task_board_questions', 'nowo_task_board_open_questions', 'nowo_task_board_my_questions', 'nowo_task_board_my_questions_count'], array_map(static fn (TwigFunction $function): string => $function->getName(), $extension->getFunctions()));
         self::assertSame('app_board', $extension->routeName('board'));
         self::assertSame('nowo_task_board_list', $extension->routeName('list'));
         self::assertSame('nowo_task_board_task', $extension->routeName('task'));

@@ -4,6 +4,9 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 
 ## Table of contents
 
+- [To 3.14.0](#to-3140)
+  - [Schema change: the column width](#schema-change-the-column-width)
+  - [Board that fits the screen, pan, column width, humans-only icon](#board-that-fits-the-screen-pan-column-width-humans-only-icon)
 - [To 3.13.0](#to-3130)
   - [Log time and the period lock (every host)](#log-time-and-the-period-lock-every-host)
   - [Log time into a host store (optional)](#log-time-into-a-host-store-optional)
@@ -265,6 +268,91 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
   - [Install](#install)
 - [Future 1.x releases](#future-1x-releases)
   - [FormKitBundle (admin forms)](#formkitbundle-admin-forms)
+
+## To 3.14.0
+
+```bash
+composer update nowo-tech/task-board-bundle
+```
+
+The three new options (`board.fit_viewport`, `board.pan`, `board.column_resize`) default to `false` and the column width
+default is unchanged (`280px`, no growing), so a board looks and behaves as before — except the humans-only mark, which
+is an icon now, and the channel icons of the history and the comments (`history.channel_icons`), which are **on by default**. The bundle ships its built assets; clear the cache.
+
+### Schema change: the column width
+
+One nullable column on the boards table (Beacon request 2026-12-01, TB-WIDTH). Run `doctrine:migrations:diff` or the SQL of
+your platform (change the table name if you set `table_prefix`); the demo ships it as
+`demo/symfony8/migrations/Version20261202100000.php`. Run it **before** the deploy (the new code selects the column):
+
+```sql
+ALTER TABLE task_board_boards ADD column_width VARCHAR(8) DEFAULT NULL;
+-- down
+ALTER TABLE task_board_boards DROP column_width;
+```
+
+| What | Column | Migration |
+|------|--------|-----------|
+| Column width of a board (`narrow`, `normal`, `wide`, or 224 to 480 pixels) | `task_board_boards.column_width` | `Version20261202100000` |
+
+### Board that fits the screen, pan, column width, humans-only icon
+
+```yaml
+nowo_task_board:
+    board:
+        fit_viewport: true            # TB-FIT: the board takes the room left under it, the columns scroll inside
+        pan: true                     # TB-PAN: drag the background to scroll sideways; the board is a focusable region
+        column_resize: true           # TB-WIDTH: the resize handle on each column header (default false: no handle)
+        column_width_preference: App\Tasks\ColumnWidthPreference   # optional, see below
+```
+
+- **`board.fit_viewport`** sets `--nowo-task-board-height` on the board (at least `--nowo-task-board-min-height`, `18rem`);
+  the 1.15 `--nowo-task-column-max-height` / `--nowo-task-column-overflow` tokens still work when it is off. A host that
+  already measures the board (Beacon's `task_board_viewport_controller`) deletes that code and sets the option.
+- **`board.pan`** adds `tabindex="0"`, `role="region"` and `aria-label` (`task_board.board.scroller_label`) to the board.
+  Cards, links, buttons and fields inside the board are never pan handles; a focusable `<main>` around the board is not a
+  blocker. Delete a host-side pan and the `is-pannable` / `is-panning` / scrollbar CSS it carries.
+- **Column width.** `--nowo-task-column-width` (default `280px`, as before) is the width of a column and
+  `--nowo-task-column-grow` (default `0`) lets columns grow to fill spare room: Beacon sets `19rem` and `1`. (The request's
+  "14rem for BC" was a wrong reading of the old fixed 280 px; the default did not change.) A board's own width is the *Column
+  width* choice of its settings dialog (`TaskBoard::setColumnWidth()`; the Task API and the board creator do not set it).
+  A person's dragged width wins over it and is kept in the browser's local storage under
+  `nowo-task-board:column-width:<board id>:<opaque person key>`.
+- **`board.column_resize`** (default `false`, so the default render is unchanged) prints a `role="separator"` handle in each
+  column header. Only the first handle is a tab stop (the others are `tabindex="-1"`): every handle resizes every column.
+  A press that moves nothing, or a cancelled press, saves nothing. A host that styles the header may need room for the
+  6 px handle at the header's right edge.
+- **Keep the dragged width in your own store (optional).** Implement
+  `Nowo\TaskBoardBundle\View\TaskBoardColumnWidthPreferenceInterface` (`columnWidth(object $user, string $boardId): ?int`,
+  pixels 224 to 480) and set `board.column_width_preference`. The bundle then reads the width when it draws the board and no
+  longer writes local storage; the browser fires a bubbling event on the board for you to save:
+
+  ```js
+  document.addEventListener('nowo-task-board:column-width', (event) => {
+      const { boardId, width } = event.detail; // width in pixels, null when the person reset it (double-click)
+      fetch(`/me/preferences/board-width/${boardId}`, { method: 'PUT', body: JSON.stringify({ width }) });
+  });
+  ```
+
+  The board's own width and the person's are printed apart: the person's width reaches the browser as
+  `data-nowo-task-board-user-width-value` and wins over the board's. The event fires only when the width changed
+  (`width: null` = reset). The bundle adds no route for it (the route collection is unchanged); keep the implementation stateless.
+- **The humans-only mark** of a column header is an icon now (with `icon_set: none` it stays a visible text pill): `ux_icon` hosts import `tabler:user-check`
+  (`php bin/console ux:icons:import tabler:user-check`). CSS that styled `.nowo-task-column__humans-only` as a text pill
+  (border, padding, `white-space: nowrap`) no longer finds text: the element holds the icon and a `nowo-task-sr-only` text.
+- **Channel icons** (TB-VIA-ICON, `history.channel_icons`, on by default): the channel of a history row and a comment is an
+  icon now (the text stays for screen readers, `data-channel` is new). `ux_icon` hosts import the icons once:
+  `php bin/console ux:icons:import tabler:browser tabler:device-desktop tabler:api tabler:robot tabler:terminal-2 tabler:circle`
+  (add the ones you map yourself). CSS or tests that matched the visible "via MCP" text of `.nowo-task-activity__via`
+  should read the `title`, the hidden text or `data-channel`; with `icon_set: none` the text is still visible. Override an
+  icon with `history.channel_icons: {mcp: 'tabler:sparkles'}`; a value outside letters, digits, dashes and an optional
+  `set:` prefix is refused when the container is built. On `ux_icon` hosts only `tabler:` and `bi:` ids (or a bare Tabler
+  name) can be drawn, for the channel icons and the column icons alike: the configuration accepts another prefix (e.g.
+  `lucide:`) but rendering it fails. With `svg_inline` (one generic icon for every name) the channel stays visible text.
+- **`TaskBoardFormData`** gains `withColumnWidth`, `columnWidth` and `columnWidthPx`; a caller of
+  `TaskBoardSettingsEditorInterface::update()` from before 3.14 leaves `withColumnWidth` false and the board's width is not
+  touched. `BoardSettingsDigest::ofValues()` takes an optional fifth argument; the digest of a board without a width is the
+  one of 3.13.
 
 ## To 3.13.0
 

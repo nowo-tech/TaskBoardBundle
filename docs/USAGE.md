@@ -1529,10 +1529,10 @@ A dark theme redefines them under its own selector (e.g. `[data-theme="dark"]`).
 
 The icons go through UiKit's `components/_icon.html.twig` with `nowo_ui_kit_icon_set` — no icon webfont is needed:
 with `ux_icon` the bundle asks for `tabler:<name>`; with the Tabler webfont `ti ti-<name>`. A host on `ux_icon` imports
-the icons once (`php bin/console ux:icons:import tabler:<name> …`): arrow-left, arrow-right, arrows-sort, building, calendar,
+the icons once (`php bin/console ux:icons:import tabler:<name> …`): arrow-left, arrow-right, api, arrows-sort, browser, building, calendar,
 calendar-event, chart-bar, check, chevron-down, chevron-up, corner-left-up, chevron-left, chevron-right, circle, circle-check, circle-dot, clock, clock-play, hourglass,
-columns, device-floppy, download, external-link, flag, folder, git-branch, grip-vertical, history, layout-columns, layout-grid, layout-kanban,
-help, link, arrows-move, copy, repeat, list, list-tree, message-circle, notes, palette, pencil, plug, plug-connected, plus, refresh, subtask, tags, trash, unlink, upload, user-minus, user-plus,
+columns, device-desktop, device-floppy, download, external-link, flag, folder, git-branch, grip-vertical, history, layout-columns, layout-grid, layout-kanban,
+help, link, arrows-move, copy, repeat, list, list-tree, message-circle, notes, palette, pencil, plug, plug-connected, plus, refresh, robot, subtask, tags, terminal-2, trash, unlink, upload, user-check, user-minus, user-plus,
 users, x. With `icon_set: bootstrap-icons` (since 2.9.0) the bundle prints the Bootstrap Icons 1.13 name of each of these
 (and of the default `board.column_icons`) where Tabler's name does not exist there, e.g. `device-floppy` → `floppy`,
 `circle-check` → `check-circle`, `layout-kanban` → `kanban` (`Support\IconNames::BOOTSTRAP`); a host page still loads
@@ -1712,6 +1712,19 @@ final readonly class UserWeekStartResolver implements WeekStartResolverInterface
   first), due date (none last) or column; empty keeps the board order.
 - **Tall columns**: `--nowo-task-column-max-height: 70vh; --nowo-task-column-overflow: auto;` on the board (or an
   ancestor) makes a long column scroll inside itself.
+- **A board that fits the screen** (since 3.14.0): `board.fit_viewport: true` measures the room under the board in its
+  scroll container and sets `--nowo-task-board-height` (at least `--nowo-task-board-min-height`, `18rem`), so the page does not
+  scroll and each column scrolls inside itself. The tokens above keep working when it is off.
+- **Drag to pan** (since 3.14.0): `board.pan: true`. Drag the board's background (mouse or pen, after 4 px) to scroll
+  sideways; cards, links, buttons and fields are not handles. The board is a focusable region
+  (`aria-label` = `task_board.board.scroller_label`), so the arrow keys scroll it. Style the scrollbar with
+  `--nowo-task-scrollbar`.
+- **Column width** (since 3.14.0): `--nowo-task-column-width` (default `280px`) and `--nowo-task-column-grow` (default `0`) on the board or an ancestor, or per board in
+  *Edit board* → *Column width* (`narrow` 14rem, `normal` 19rem, `wide` 24rem, or 224 to 480 px). With `board.column_resize: true`, drag the right edge of a
+  column header (or focus it and press `←` / `→`, 16 px a step; double-click resets) to resize every column for yourself:
+  kept in local storage per person and board, or in your own store with `board.column_width_preference` and the
+  `nowo-task-board:column-width` event (see UPGRADING "To 3.14.0"). Column names wrap to two lines before the ellipsis.
+- **Humans-only mark**: a `user-check` icon in the column header (the text is for screen readers and the tooltip).
 - **Lengths**: titles and names are limited to their column (`TaskFormType::TITLE_MAX` = 255) with `maxlength`.
 
 ### Collapsible sections
@@ -2273,8 +2286,9 @@ describe the latest one.
 - Called inside the write, possibly several times per request: keep it cheap, without queries and without state across
   requests (FrankenPHP worker mode, kernel not reset).
 
-The history and the comments show `via API · <label>` next to the actor (translations
-`task_board.history.channel.*`). The Task API answers carry `created_by`, `updated_by`, `channel` and `token_name` on
+Since 3.14.0 the history and the comments show the channel as an icon (`history.channel_icons`; its name is the `title` and
+hidden text, visible text with `icon_set: none` or `svg_inline`) and then the actor's label, e.g. `<icon> · <label>`
+(translations `task_board.history.channel.*`). The Task API answers carry `created_by`, `updated_by`, `channel` and `token_name` on
 tasks and comments ([API](API.md#provenance-fields-since-218)).
 
 **Declared channel and correlation id (since 3.7.0, Beacon spec 235 FR-004).** When the host's provider answers

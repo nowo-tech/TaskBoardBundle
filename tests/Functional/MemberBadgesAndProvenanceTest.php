@@ -150,7 +150,9 @@ final class MemberBadgesAndProvenanceTest extends FunctionalTestCase
         self::assertResponseIsSuccessful();
         $content = (string) $this->client->getResponse()->getContent();
         self::assertStringNotContainsString('<script>alert("t")</script>', $content);
-        self::assertStringContainsString('via MCP · &lt;script&gt;alert(&quot;t&quot;)&lt;/script&gt;', $content);
+        self::assertStringContainsString('data-channel="mcp"', $content);
+        self::assertStringContainsString('title="via MCP"', $content);
+        self::assertStringContainsString('· &lt;script&gt;alert(&quot;t&quot;)&lt;/script&gt;', $content);
         self::assertContains('via MCP · <script>alert("t")</script>', $crawler->filter('[data-testid="nowo-task-history-via"]')->each(static fn ($node): string => $node->text()));
         self::assertSame(['via API · ' . str_repeat('n', 120)], $crawler->filter('[data-testid="nowo-task-comment-via"]')->each(static fn ($node): string => $node->text()));
     }

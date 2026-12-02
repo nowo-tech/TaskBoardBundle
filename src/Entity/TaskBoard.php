@@ -12,6 +12,7 @@ use Doctrine\ORM\Mapping as ORM;
 use InvalidArgumentException;
 use Nowo\TaskBoardBundle\Folder\TaskBoardFolderManager;
 use Nowo\TaskBoardBundle\Service\TaskBoardEraser;
+use Nowo\TaskBoardBundle\Support\BoardColumnWidth;
 use Nowo\TaskBoardBundle\Support\BoardIcon;
 use Nowo\TaskBoardBundle\Support\ExactKey;
 use Nowo\TaskBoardBundle\Support\Text;
@@ -73,6 +74,13 @@ class TaskBoard
      */
     #[ORM\Column(name: 'number_prefix', type: 'string', length: 16, nullable: true)]
     private ?string $numberPrefix = null;
+
+    /**
+     * Since 3.14.0 (Beacon 2026-12-01, TB-WIDTH): the width of the board's columns, a {@see BoardColumnWidth} preset or a
+     * pixel value as digits; null: the stylesheet's `--nowo-task-column-width`.
+     */
+    #[ORM\Column(name: 'column_width', type: 'string', length: 8, nullable: true)]
+    private ?string $columnWidth = null;
 
     /** @var Collection<int, BoardColumn> */
     #[ORM\OneToMany(targetEntity: BoardColumn::class, mappedBy: 'board', cascade: ['persist', 'remove'], orphanRemoval: true)]
@@ -162,6 +170,30 @@ class TaskBoard
     {
         // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
         $this->descriptionFormat = $format === self::FORMAT_MARKDOWN ? self::FORMAT_MARKDOWN : null;
+
+        return $this;
+    }
+
+    /** Since 3.14.0: a {@see BoardColumnWidth} preset, pixels as digits, or null (the default). */
+    public function getColumnWidth(): ?string
+    {
+        return $this->columnWidth;
+    }
+
+    /**
+     * Since 3.14.0 (TB-WIDTH): `narrow`, `normal`, `wide`, 224 to 480 pixels (`"300"` or `"300px"`) or null.
+     *
+     * @throws InvalidArgumentException for any other value
+     */
+    public function setColumnWidth(?string $width): self
+    {
+        if (!BoardColumnWidth::isValid($width)) {
+            throw new InvalidArgumentException('A column width is narrow, normal, wide or ' . BoardColumnWidth::MIN_PX . ' to ' . BoardColumnWidth::MAX_PX . ' pixels.');
+        }
+        // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
+        $this->columnWidth = BoardColumnWidth::normalize($width);
+        // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
+        $this->updatedAt = new DateTimeImmutable();
 
         return $this;
     }

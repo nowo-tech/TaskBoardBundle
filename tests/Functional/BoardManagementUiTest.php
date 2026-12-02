@@ -226,6 +226,35 @@ final class BoardManagementUiTest extends FunctionalTestCase
         self::assertResponseRedirects(self::BASE . '/board/' . $board->getId());
     }
 
+    public function testASettingsSaveWritesTheColumnWidthOnlyWhenTheRequestCarriesIt(): void
+    {
+        $board = $this->board();
+        $this->login($this->owner);
+        $board->setColumnWidth('wide');
+        $this->em->flush();
+
+        // A host template without the width fields (ZHE-I1): the width stays.
+        $this->client->request('POST', self::BASE . '/board/' . $board->getId() . '/settings', ['task_board_settings' => [
+            'name'       => 'Renamed',
+            'baseDigest' => BoardSettingsDigest::of($board),
+            '_token'     => PredictableCsrfTokenManager::value('task_board_settings'),
+        ]], server: self::DIALOG);
+        self::assertResponseStatusCodeSame(204, (string) $this->client->getResponse()->getContent());
+        $saved = $this->reload($board);
+        self::assertSame('Renamed', $saved->getName());
+        self::assertSame('wide', $saved->getColumnWidth());
+
+        // A request that carries it writes it.
+        $this->client->request('POST', self::BASE . '/board/' . $board->getId() . '/settings', ['task_board_settings' => [
+            'name'        => 'Renamed',
+            'columnWidth' => 'narrow',
+            'baseDigest'  => BoardSettingsDigest::of($saved),
+            '_token'      => PredictableCsrfTokenManager::value('task_board_settings'),
+        ]], server: self::DIALOG);
+        self::assertResponseStatusCodeSame(204, (string) $this->client->getResponse()->getContent());
+        self::assertSame('narrow', $this->reload($board)->getColumnWidth());
+    }
+
     public function testASettingsSaveOfAChangedBoardOrATakenSlugIsRefused(): void
     {
         $board = $this->board();
