@@ -17,6 +17,7 @@ use Nowo\TaskBoardBundle\Exception\TaskBoardQuotaRefusedException;
 use Nowo\TaskBoardBundle\Exception\TaskChangedException;
 use Nowo\TaskBoardBundle\Exception\TaskLinkedToProviderException;
 use Nowo\TaskBoardBundle\Exception\TaskReopenRefusedException;
+use Nowo\TaskBoardBundle\Exception\TaskTimeLogRefusedException;
 use Nowo\TaskBoardBundle\Exception\UnassignableUserException;
 use Nowo\TaskBoardBundle\Tree\TaskTreeRefusedException;
 use Nowo\TaskBoardBundle\ValueObject\UserRef;
@@ -193,9 +194,11 @@ interface TaskCommandsInterface
     public function addDocument(UserRef $author, string $taskId, string $title, string $content, ?int $position = null): string;
 
     /**
-     * Logs manual time of `$user` on the task (`$user` must be allowed to track time on it).
+     * Logs manual time of `$user` on the task (`$user` must be allowed to track time on it). Since 3.13.0, with
+     * `time_entries.host_store`, into the host's store (the returned id is the host's) instead of a bundle row.
      *
      * @throws TaskBoardAccessDeniedException
+     * @throws TaskTimeLogRefusedException since 3.13.0: the period lock or the host's store refused it
      * @throws InvalidArgumentException on minutes out of range, or a closed period
      * @throws TransientStorageFailure
      *

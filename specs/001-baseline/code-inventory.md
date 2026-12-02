@@ -1355,6 +1355,16 @@ removed (their rows are gone).
 | `Sync/Provider/Jira/JiraIssueMapper.php` | Jira issue, comment, worklog, person and status mapping (3.12.0) | FR-SYNC-018 |
 | `Sync/Provider/Jira/JiraTaskProvider.php` | Jira Cloud adapter: tree, tasks, people, comments, attachments, worklogs (3.12.0) | FR-SYNC-018 |
 
+## Additions 3.13.0 (Log time into a host store, period lock on log, Beacon spec 273 TB-1)
+
+| Source file | Spec section | Requirement IDs |
+| --- | --- | --- |
+| `Exception/TaskTimeLogRefusedException.php` | Log time refusal codes (3.13.0) | FR-TIME-005 |
+| `Service/TaskTimeHostStoreInterface.php` | Host time store port (3.13.0) | FR-TIME-005 |
+| `Service/TaskTimeHostRow.php` | A host store's row in the Time section (3.13.0) | FR-TIME-005 |
+| `Service/TaskTimeHostLogger.php` | Log time into the host store, history and event (3.13.0) | FR-TIME-005 |
+| `Resources/views/manage/_task_time_host_row.html.twig` | A host row of the Time section (3.13.0) | FR-TIME-005 |
+
 ## Additions 3.15.0 (trash of boards and tasks)
 
 | Source file | Spec section | Requirement IDs |
@@ -1381,6 +1391,7 @@ removed (their rows are gone).
 | `Trash/TaskBoardTrashPurgePermissionInterface.php` | Port: who may delete for good (3.15.0) | FR-TRASH-001 |
 | `Trash/TaskBoardTrashRetentionInterface.php` | Port: retention days per tenant (3.15.0) | FR-TRASH-001 |
 | `Trash/TaskBoardTrashedException.php` | 404 of a trashed board or task, with its batch (3.15.0) | FR-TRASH-001 |
+| `Trash/TrashedRows.php` | The reads' trash condition, a no-op while the columns are unmapped (3.15.0) | FR-TRASH-001 |
 | `Trash/TaskBoardTrashedPageListener.php` | Renders the "In the trash" page (3.15.0) | FR-TRASH-001 |
 | `Twig/TaskBoardTrashTwigExtension.php` | Twig: trash page URL, Undo, restore forms (3.15.0) | FR-TRASH-001 |
 
@@ -1406,11 +1417,12 @@ removed (their rows are gone).
 | Additions 3.11.0 (board management UI, quick add of several tasks) | 20 |
 | Additions 3.11.1 (client API question recipients) | 1 |
 | Additions 3.12.0 (Jira Cloud provider) | 5 |
-| Additions 3.15.0 (trash of boards and tasks) | 24 |
-| **Rows in this file** | **1270** |
+| Additions 3.13.0 (Log time into a host store, period lock on log) | 5 |
+| Additions 3.15.0 (trash of boards and tasks) | 25 |
+| **Rows in this file** | **1276** |
 
-Production files under `src/` (everything tracked except co-located Vitest files): **1270**, all named in this inventory, one row per file (rows = production files; the co-located Vitest files below have no row).
+Production files under `src/` (everything tracked except co-located Vitest files): **1276**, all named in this inventory, one row per file (rows = production files; the co-located Vitest files below have no row).
 
 Excluded (26 co-located Vitest files, test artifacts): `Resources/assets/src/anchor-utils.test.ts`, `Resources/assets/src/board-manage-utils.test.ts`, `Resources/assets/src/ask-confirm.test.ts`, `Resources/assets/src/board-create-steps-controller.test.ts`, `Resources/assets/src/board-openers.test.ts`, `Resources/assets/src/calendar-utils.test.ts`, `Resources/assets/src/column-collapse.test.ts`, `Resources/assets/src/css-vars.test.ts`, `Resources/assets/src/edit-column-current-icon.test.ts`, `Resources/assets/src/edit-column-delete-warning.test.ts`, `Resources/assets/src/edit-column-humans-only.test.ts`, `Resources/assets/src/filter-fold.test.ts`, `Resources/assets/src/gantt-scale.test.ts`, `Resources/assets/src/list-filter-utils.test.ts`, `Resources/assets/src/list-sort-utils.test.ts`, `Resources/assets/src/logger.test.ts`, `Resources/assets/src/mention-utils.test.ts`, `Resources/assets/src/option-filter-utils.test.ts`, `Resources/assets/src/storage.test.ts`, `Resources/assets/src/sync-utils.test.ts`, `Resources/assets/src/task-board-css.test.ts`, `Resources/assets/src/task-board.test.ts`, `Resources/assets/src/task-menu-shared.test.ts`, `Resources/assets/src/task-nav-utils.test.ts`, `Resources/assets/src/task-questions.test.ts`, `Resources/assets/src/time-utils.test.ts`.
 
-Audit command: `git ls-files src | wc -l` → **1296** (2026-12-02, 3.15.0); `git ls-files src | grep -vc '\.test\.ts$'` → **1270** production files.
+Audit command: `git ls-files src | wc -l` → **1302** (2026-12-02, 3.15.0); `git ls-files src | grep -vc '\.test\.ts$'` → **1276** production files.

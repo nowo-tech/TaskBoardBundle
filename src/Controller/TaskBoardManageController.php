@@ -61,6 +61,7 @@ use Nowo\TaskBoardBundle\Exception\InvalidTaskScheduleException;
 use Nowo\TaskBoardBundle\Exception\TaskChangedException;
 use Nowo\TaskBoardBundle\Exception\TaskReopenRefusedException;
 use Nowo\TaskBoardBundle\Exception\TaskTimeBillableRefusedException;
+use Nowo\TaskBoardBundle\Exception\TaskTimeLogRefusedException;
 use Nowo\TaskBoardBundle\Exception\TaskTimeVoidRefusedException;
 use Nowo\TaskBoardBundle\Exception\UnassignableUserException;
 use Nowo\TaskBoardBundle\Field\TaskCustomFieldForm;
@@ -127,6 +128,8 @@ use Nowo\TaskBoardBundle\Service\TaskManager;
 use Nowo\TaskBoardBundle\Service\TaskMemberAssigner;
 use Nowo\TaskBoardBundle\Service\TaskTimeBillableDefaultProviderInterface;
 use Nowo\TaskBoardBundle\Service\TaskTimeBillableService;
+use Nowo\TaskBoardBundle\Service\TaskTimeHostLogger;
+use Nowo\TaskBoardBundle\Service\TaskTimeHostRow;
 use Nowo\TaskBoardBundle\Service\TaskTimeLogger;
 use Nowo\TaskBoardBundle\Service\TaskTimeVoidService;
 use Nowo\TaskBoardBundle\Support\ColumnIcon;
@@ -203,7 +206,9 @@ use function reset;
 use function sprintf;
 use function str_repeat;
 use function str_starts_with;
+use function strcmp;
 use function trim;
+use function usort;
 
 use const ARRAY_FILTER_USE_KEY;
 use const PHP_QUERY_RFC3986;
@@ -365,6 +370,8 @@ final class TaskBoardManageController extends AbstractController
         private readonly ?TaskBoardRestructurePolicyInterface $restructurePolicy = null,
         // Since 3.9.0 (owner D-20261129-21): void / unvoid of manual time entries (they are never deleted).
         private readonly ?TaskTimeVoidService $timeVoid = null,
+        // Since 3.13.0 (Beacon spec 273, TB-1): `time_entries.host_store` — Log time writes into the host's store.
+        private readonly ?TaskTimeHostLogger $timeHostLogger = null,
         // Since 3.15.0 (Beacon spec 274): with `trash.enabled` and `trash.show_trashed_page`, a trashed board or task answers
         // the "In the trash" page (still a 404) instead of the plain 404.
         private readonly ?TaskBoardTrash $trash = null,
@@ -2170,14 +2177,18 @@ final class TaskBoardManageController extends AbstractController
     }
 
     /**
-     * Since 1.15: logs time spent on the task (minutes, day, note; CSRF, edit access).
+     * Since 1.15: logs time spent on the task (minutes, day, note; CSRF, edit access). Since 3.13.0 (Beacon spec 273, TB-1)
+     * into the host's store when `time_entries.host_store` is set (no bundle row), and refused in a locked period either
+     * way: the refusal (`task_board.time.error.<code>`) is shown in the dialog (422) or as a flash.
      */
     #[Route('/tools/task-board/task/{taskId}/time', name: 'nowo_task_board_task_time', methods: ['GET', 'POST'])]
     public function logTime(string $taskId, Request $request): Response
     {
-        $user   = $this->requireUser();
-        $task   = $this->findTask($taskId, $user, true);
-        $logger = $this->timeLogger ?? throw new NotFoundHttpException('Time entries are not available.');
+        $user = $this->requireUser();
+        $task = $this->findTask($taskId, $user, true);
+        if (!$this->timeHostLogger instanceof TaskTimeHostLogger && !$this->timeLogger instanceof TaskTimeLogger) {
+            throw new NotFoundHttpException('Time entries are not available.');
+        }
 
         if ($this->isReadRequest($request)) {
             return $this->renderTaskDialog($request, $task, self::DIALOG_TIME, ['timeEntryForm' => $this->createTimeEntryForm($task, $user, $this->dialogRouteExtra($request))->createView()]);
@@ -2195,9 +2206,22 @@ final class TaskBoardManageController extends AbstractController
             if ($form->isValid() && $data->minutes !== null && $data->loggedAt !== null) {
                 // Since 2.12.0: the switch; left off with no host default it stays unset, as before 2.12.
                 $billable = $data->billable ? true : ($default === null ? null : false);
-                // @igor-ignore - HTTP handler delegates to services; no controller worker state.
-                $entry = $logger->log($task, $user, $data->minutes, $data->loggedAt, $data->note, $billable);
-                $this->logWrite('task_time', ['task_id' => $taskId, 'entry_id' => $entry->getId()]);
+
+                try {
+                    $entryId = $this->writeTime($task, $user, $data->minutes, $data->loggedAt, $data->note, $billable);
+                } catch (TaskTimeLogRefusedException $e) {
+                    $this->logRefused('time_log_' . $e->errorCode);
+                    $message = 'task_board.time.error.' . $e->errorCode;
+                    if ($this->isRemoteDialogRequest($request)) {
+                        $form->addError(new FormError($this->translator->trans($message, [], TaskBoardPages::DOMAIN)));
+
+                        return $this->renderTaskDialog($request, $task, self::DIALOG_TIME, ['timeEntryForm' => $form->createView()], Response::HTTP_UNPROCESSABLE_ENTITY);
+                    }
+                    $this->addFlash('error', $message);
+
+                    return $this->afterTaskWrite($request, $task, $user);
+                }
+                $this->logWrite('task_time', ['task_id' => $taskId, 'entry_id' => $entryId]);
                 $this->addFlash('success', 'task_board.flash.time_logged');
             } else {
                 $this->addFlash('error', 'task_board.flash.time_invalid');
@@ -2205,6 +2229,25 @@ final class TaskBoardManageController extends AbstractController
         }
 
         return $this->afterTaskWrite($request, $task, $user);
+    }
+
+    /**
+     * Since 3.13.0 (TB-1): the write of Log time — into the host's store when one is set, else the bundle's own entry; the
+     * entry's id (the host's, or the bundle's).
+     *
+     * @throws TaskTimeLogRefusedException
+     */
+    private function writeTime(Task $task, UserInterface $user, int $minutes, DateTimeImmutable $day, ?string $note, ?bool $billable): string
+    {
+        if ($this->timeHostLogger instanceof TaskTimeHostLogger) {
+            // @igor-ignore - HTTP handler delegates to services; no controller worker state.
+            return $this->timeHostLogger->log($task, $user, $minutes, $day, $note, $billable);
+        }
+        // Checked by the caller: without a host store the bundle's logger is wired.
+        $logger = $this->timeLogger ?? throw new NotFoundHttpException('Time entries are not available.');
+
+        // @igor-ignore - HTTP handler delegates to services; no controller worker state.
+        return $logger->log($task, $user, $minutes, $day, $note, $billable)->getId();
     }
 
     /**
@@ -2593,7 +2636,9 @@ final class TaskBoardManageController extends AbstractController
             // Since 1.18: import subtasks with their Gantt relations (editors only); since 1.26.2 only when the
             // ACTION_IMPORT_TASKS decision allows it, as importIntoTask() enforces.
             'canImportIntoTask' => $this->resourceAccessChecker->canImportIntoTask($user, $task),
-            'timeLogging'       => $this->timeLogger instanceof TaskTimeLogger,
+            'timeLogging'       => $this->timeLogger instanceof TaskTimeLogger || $this->timeHostLogger instanceof TaskTimeHostLogger,
+            // Since 3.13.0 (TB-1): with `time_entries.host_store`, the host's rows beside the bundle's, newest day first.
+            'timeItems' => $this->timeItems($task, $user),
             // Since 3.9.0 (owner D-20261129-21) nothing is removed: kept for template overrides, with no removable entry.
             'timeEntryRemoveForm' => $this->csrfActionForm('task_board_task_time_remove')->createView(),
             // Since 1.27.0: the entries this user may remove (their own, or all for a board manager).
@@ -2606,6 +2651,32 @@ final class TaskBoardManageController extends AbstractController
             'deviation'             => TaskDeviation::of($task),
             'subtaskDeviation'      => $descendants === [] ? null : TaskDeviation::sum($descendants),
         ] + $this->withAvatars($task, $this->commentViewData($task, $user, $routeExtra));
+    }
+
+    /**
+     * Since 3.13.0 (Beacon spec 273, TB-1): the Time section's rows — `{host: false, entry: TaskTimeEntry}` for the bundle's
+     * own entries and `{host: true, entry: TaskTimeHostRow}` for the host store's. Null without a host store: the section
+     * lists `task.timeEntries` as before. With one, both kinds sorted by day, newest first (the bundle's keep their order
+     * within a day, before the host's).
+     *
+     * @return list<array{host: bool, entry: TaskTimeEntry|TaskTimeHostRow}>|null
+     */
+    private function timeItems(Task $task, UserInterface $user): ?array
+    {
+        if (!$this->timeHostLogger instanceof TaskTimeHostLogger) {
+            return null;
+        }
+        $items = [];
+        foreach ($task->getTimeEntries() as $entry) {
+            $items[] = ['host' => false, 'entry' => $entry, 'day' => $entry->getLoggedAt()->format('Y-m-d')];
+        }
+        foreach ($this->timeHostLogger->rows($task, $user, $this->currentRequest()?->getSchemeAndHttpHost()) as $row) {
+            $items[] = ['host' => true, 'entry' => $row, 'day' => $row->day->format('Y-m-d')];
+        }
+        // usort is stable (PHP 8): same day keeps the order above.
+        usort($items, static fn (array $a, array $b): int => strcmp($b['day'], $a['day']));
+
+        return array_map(static fn (array $item): array => ['host' => $item['host'], 'entry' => $item['entry']], $items);
     }
 
     /**

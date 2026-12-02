@@ -412,6 +412,55 @@ can void entries implements the optional `Api\Hook\TaskApiTimeEntryVoidInterface
 own entry, the reason already checked); without it the void routes answer 403 `TIME_003`. The bundle's own
 `ManualTaskApiTimeEntries` has it.
 
+### Log time into a host store (since 3.13)
+
+Beacon spec 273 (TB-1, owner D-20261201-25): a host that keeps tracked time in its own store (TimeTrack) sets
+`time_entries.host_store` to a service implementing `Service\TaskTimeHostStoreInterface`:
+
+```php
+interface TaskTimeHostStoreInterface
+{
+    /** @throws TaskTimeLogRefusedException  @return string the host's entry id */
+    public function log(TaskSnapshot $task, object $user, int $minutes, DateTimeImmutable $day, ?string $note, ?bool $billable): string;
+
+    /** @return list<TaskTimeHostRow> newest first, at most $limit */
+    public function rows(TaskSnapshot $task, object $viewer, int $limit): array;
+}
+```
+
+| | Without a store (default) | With `time_entries.host_store` |
+|---|---|---|
+| *Log time* (task page), `ManualTaskApiTimeEntries::log()` and `TaskCommandsInterface::logTime()` | `TaskTimeLogger::log()`: a `task_board_task_time_entries` row | the store's `log()` (the command port inside its own unit of work); the bundle writes **no** row. A host that calls `TaskTimeLogger` / `TaskTimeLoggerInterface::log()` directly still writes a bundle row: call `TaskCommandsInterface::logTime()` instead |
+| Period lock | `TaskTimePeriodLockInterface` asked inside the write's transaction (since 3.13.0, as void and billable) | the store applies its own (and its overlap, age and access rules) |
+| History and event | `time_logged` row, `TASK_TIME_LOGGED` with the bundle's id | the same, with the **host's** entry id |
+| Task total | the entry's minutes (`getLoggedMinutes()`) | not touched by the bundle: a TimeTrack store's entry reaches `task.total_time_seconds` through TimeTrack's `TIME_ENTRY_CREATED` and TaskBoard's ledger ([below](#task-totals-follow-timetrack-since-39)) — its TimeTrack `taskId` must be the TaskBoard task's id |
+| Time section | `task.timeEntries` | the bundle's rows (older entries: void / billable through `TaskTimeVoidService` / `TaskTimeBillableService`, period lock unchanged) and the store's `rows()` (at most 200), by day, newest first |
+
+A host row (`Service\TaskTimeHostRow`: `id`, `userLabel`, `day`, `minutes`, `note` (null when the viewer may not read
+it), `billable`, `voided`, `locked`, `voidUrl`, `billableUrl`) is only shown: its Void / Restore and billable links are
+the host's **GET** routes that answer the host's dialog (opened on demand); the host's dialog posts with its own CSRF
+token and its own access check. A link is kept only when it is path-absolute (`/…`, never `//…` or `/\…`) or an http(s)
+URL of the page's own origin; any other is dropped (audit ZHA-L4). No link is offered while `locked` (a submitted or
+approved period) or to a viewer who cannot edit the task. The access checks of *Log time* do not change (the edit right on the task, CSRF,
+tenant scoping; `canTrackTime()` for the API).
+
+A refusal is a `Exception\TaskTimeLogRefusedException` with one of these codes (an unknown code reads `invalid`):
+
+| Code | Task page | Task API |
+|---|---|---|
+| `period_locked`, `period_submitted` | `task_board.time.error.<code>` (in the dialog, 422; else a flash) | 409 `TIME_004` |
+| `overlap` | same | 409 `TIME_005` |
+| `not_trackable`, `too_old`, `future`, `too_long`, `invalid` | same | 422 `TIME_006` |
+
+The API answer carries the code as `reason`. Without a store, `TaskTimeLogger::log()` refuses `period_locked` the same
+way, so a host with TimeTrack timesheets keeps the lock on every path.
+
+**Ownerless entries and the period lock (TT-6).** With TimeTrack, `TimeTrackTaskTimePeriodLock` does not decide a user
+without an id itself: it asks TimeTrack's own rule, `PeriodLockGuard::isOwnerlessBlocked($scopeKey, $day)` (TimeTrack
+>= 2.8: blocked where the scope keeps timesheets — `TimesheetScopeActivityInterface::hasTimesheets()` of the host's
+policy — or where a submitted or locked timesheet of the scope covers the day). With an older TimeTrack, without a scope,
+or when asking fails, it stays locked (fail closed, as before).
+
 ### Task totals follow TimeTrack (since 3.9)
 
 `Task::$totalTimeSeconds` (the time TimeTrack tracked on the task) follows every later change TimeTrack 2.5 makes to an

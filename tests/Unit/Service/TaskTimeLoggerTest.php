@@ -5,20 +5,24 @@ declare(strict_types=1);
 namespace Nowo\TaskBoardBundle\Tests\Unit\Service;
 
 use DateTimeImmutable;
+use Doctrine\ORM\EntityManagerInterface;
 use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
 use Nowo\TaskBoardBundle\Entity\TaskDependency;
 use Nowo\TaskBoardBundle\Entity\TaskTimeEntry;
 use Nowo\TaskBoardBundle\Enum\TaskChangeType;
 use Nowo\TaskBoardBundle\Enum\TaskDependencyType;
+use Nowo\TaskBoardBundle\Exception\TaskTimeLogRefusedException;
 use Nowo\TaskBoardBundle\Repository\TaskRepositoryInterface;
 use Nowo\TaskBoardBundle\Repository\TaskTimeEntryRepositoryInterface;
 use Nowo\TaskBoardBundle\Service\NullTaskTimeBillableDefaultProvider;
 use Nowo\TaskBoardBundle\Service\TaskChangeRecorder;
 use Nowo\TaskBoardBundle\Service\TaskTimeBillableDefaultProviderInterface;
 use Nowo\TaskBoardBundle\Service\TaskTimeLogger;
+use Nowo\TaskBoardBundle\Service\TaskTimePeriodLockInterface;
 use PHPUnit\Framework\TestCase;
 use stdClass;
+use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 
 /**
  * Since 1.15: manual time entries logged from the task detail.
@@ -74,6 +78,32 @@ final class TaskTimeLoggerTest extends TestCase
         self::assertNull($logger->log($task, $user, 10, new DateTimeImmutable('2026-11-10'))->getBillable(), 'a null default keeps it unset');
         self::assertNull((new TaskTimeLogger($repo, new TaskChangeRecorder(), $entries))->log($task, $user, 10, new DateTimeImmutable('2026-11-10'))->getBillable(), 'no provider: unset, as before');
         self::assertNull((new NullTaskTimeBillableDefaultProvider())->defaultFor($user, 't', null));
+    }
+
+    /** Since 3.13.0 (TB-1): a log in a locked period is refused inside the transaction; an open day is saved in it. */
+    public function testALockedPeriodRefusesTheLog(): void
+    {
+        $user = new stdClass();
+        $task = new Task(new TaskBoard('Board', 'board', $user), 'Task', $user);
+        $repo = $this->createMock(TaskRepositoryInterface::class);
+        $repo->expects(self::once())->method('save')->with($task);
+        $lock = $this->createMock(TaskTimePeriodLockInterface::class);
+        $lock->method('isLocked')->willReturnCallback(static fn (object $who, string $taskId, ?string $boardId, DateTimeImmutable $day): bool => $day->format('Y-m-d') === '2026-11-04');
+        $em = $this->createMock(EntityManagerInterface::class);
+        $em->expects(self::exactly(2))->method('wrapInTransaction')->willReturnCallback(static fn (callable $write): mixed => $write());
+        $dispatcher = $this->createMock(EventDispatcherInterface::class);
+        $dispatcher->expects(self::once())->method('dispatch')->willReturnArgument(0);
+        $logger = new TaskTimeLogger($repo, new TaskChangeRecorder(), $this->createMock(TaskTimeEntryRepositoryInterface::class), $dispatcher, periodLock: $lock, entityManager: $em);
+
+        try {
+            $logger->log($task, $user, 10, new DateTimeImmutable('2026-11-04'));
+            self::fail('locked');
+        } catch (TaskTimeLogRefusedException $e) {
+            self::assertSame(TaskTimeLogRefusedException::PERIOD_LOCKED, $e->errorCode);
+        }
+        self::assertCount(0, $task->getTimeEntries());
+        self::assertCount(0, $task->getChangeHistory());
+        self::assertSame(10, $logger->log($task, $user, 10, new DateTimeImmutable('2026-11-05'))->getMinutes());
     }
 
     public function testAddingTheSameEntryTwiceKeepsOne(): void

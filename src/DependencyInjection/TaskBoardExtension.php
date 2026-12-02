@@ -203,6 +203,8 @@ use Nowo\TaskBoardBundle\Service\TaskEventDeferral;
 use Nowo\TaskBoardBundle\Service\TaskLinkAttacher;
 use Nowo\TaskBoardBundle\Service\TaskTimeBillableDefaultProviderInterface;
 use Nowo\TaskBoardBundle\Service\TaskTimeBillableService;
+use Nowo\TaskBoardBundle\Service\TaskTimeHostLogger;
+use Nowo\TaskBoardBundle\Service\TaskTimeLogger;
 use Nowo\TaskBoardBundle\Service\TaskTimePeriodLockInterface;
 use Nowo\TaskBoardBundle\Service\TaskTimeTrackTotals;
 use Nowo\TaskBoardBundle\Service\TaskTimeVoidService;
@@ -514,6 +516,7 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
         $this->registerBoardCreation($container, $config['board']);
         $this->registerHostHooks($container, $config);
         $this->registerApi($container, $loader, $config, $emName);
+        $this->registerTimeHostStore($container, $config);
         // Since 3.15.0: after the API (it points the API's operations at the trash).
         $this->registerTrash($container, $config, $emName);
         $this->registerClientApi($container, $config, $emName);
@@ -1014,6 +1017,34 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
     }
 
     /**
+     * Since 3.13.0 (Beacon spec 273, TB-1): `time_entries.host_store`. With a store, {@see TaskTimeHostLogger} is registered
+     * over it and handed to the task page's controller and to `ManualTaskApiTimeEntries` (when the API is on): *Log time*
+     * then writes into the host's store and the Time section lists its rows. Without one nothing is registered and both
+     * keep {@see TaskTimeLogger}.
+     *
+     * @param array<string, mixed> $config
+     */
+    private function registerTimeHostStore(ContainerBuilder $container, array $config): void
+    {
+        /** @var array{host_store: ?string} $time */
+        $time  = $config['time_entries'];
+        $store = $time['host_store'];
+        if (!is_string($store) || $store === '') {
+            return;
+        }
+        $container->register(TaskTimeHostLogger::class, TaskTimeHostLogger::class)
+            ->setAutowired(true)
+            ->setArgument('$store', new Reference($store))
+            ->setArgument('$eventDispatcher', new Reference(TaskEventDeferral::class));
+        $container->getDefinition(TaskBoardManageController::class)->setArgument('$timeHostLogger', new Reference(TaskTimeHostLogger::class));
+        // Audit ZHA-L3: the application command port (TaskCommandsInterface::logTime()) writes into the store too.
+        $container->getDefinition(TaskCommands::class)->setArgument('$hostTime', new Reference(TaskTimeHostLogger::class));
+        if ($container->hasDefinition(ManualTaskApiTimeEntries::class)) {
+            $container->getDefinition(ManualTaskApiTimeEntries::class)->setArgument('$hostLogger', new Reference(TaskTimeHostLogger::class));
+        }
+    }
+
+    /**
      * Since 2.3.0 (spec 217): `move.*`. The copier, the planner and the mover are services either way (a host or a worker may
      * call them); with `enabled: false` there is no route and no panel action, so nothing changes for a host.
      *
@@ -1036,6 +1067,8 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
         $container->getDefinition(TaskTimeBillableService::class)->setArgument('$entityManager', $manager);
         // Since 3.9.0: the void's period-lock check and its conditional UPDATE in one transaction of the bundle's manager.
         $container->getDefinition(TaskTimeVoidService::class)->setArgument('$entityManager', $manager);
+        // Since 3.13.0 (TB-1): Log time's period-lock check and its save in one transaction of the bundle's manager.
+        $container->getDefinition(TaskTimeLogger::class)->setArgument('$entityManager', $manager);
         $container->getDefinition(TaskCopier::class)
             ->setArgument('$entityManager', $manager)
             ->setArgument('$maxSubtasks', $move['max_subtasks'])

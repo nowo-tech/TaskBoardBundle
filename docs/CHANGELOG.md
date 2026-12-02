@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+- [[3.13.0] - 2026-12-02](#3130---2026-12-02)
 - [[3.12.0] - 2026-12-01](#3120---2026-12-01)
 - [[3.11.1] - 2026-12-01](#3111---2026-12-01)
 - [[3.11.0] - 2026-12-01](#3110---2026-12-01)
@@ -197,6 +198,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Only with `trash.enabled`:** `task_board_boards` and `task_board_tasks` gain `trashed_at` and `trash_batch_id`
   (nullable), `task_board_tasks` an index on `trash_batch_id`, and the new table `task_board_trash`. With the trash off
   the columns are not mapped: no migration. See [UPGRADING](UPGRADING.md#to-3150).
+
+## [3.13.0] - 2026-12-02
+
+Target 3.13.0 (minor: Beacon spec 273 block B, TB-1 and the TaskBoard part of TT-6, owner D-20261201-25).
+
+### Added
+
+- **Log time into a host store** (`time_entries.host_store`, a `Service\TaskTimeHostStoreInterface` service id; null by
+  default). With a store, the task page's *Log time* and `ManualTaskApiTimeEntries::log()` write into it (no
+  `task_board_task_time_entries` row), record `time_logged` in the task's history and dispatch `TASK_TIME_LOGGED` with
+  the host's entry id; the Time section lists the store's rows (`Service\TaskTimeHostRow`) beside the bundle's, by day.
+  The task total is not moved by the bundle (a TimeTrack store's entries already reach the ledger through
+  `TIME_ENTRY_CREATED`). New `Service\TaskTimeHostLogger`.
+- **`Exception\TaskTimeLogRefusedException`** with the codes `period_locked`, `period_submitted`, `not_trackable`,
+  `overlap`, `too_old`, `future`, `too_long`, `invalid`: the task page shows `task_board.time.error.<code>` (7 locales;
+  in the Log time dialog, 422), the Task API answers 409 `TIME_004` / `TIME_005` or 422 `TIME_006` with `reason`.
+
+### Changed
+
+- **`TaskTimeLogger::log()` asks `TaskTimePeriodLockInterface`** (as `TaskTimeVoidService` and `TaskTimeBillableService`
+  do): a day in a locked or submitted period is refused (`TaskTimeLogRefusedException` `period_locked`), the check and
+  the save in one transaction of the bundle's entity manager. The task page shows the refusal; the Task API answers 409
+  `TIME_004`.
+- **TimeTrack period lock, user without an id (TT-6)**: locked only where its scope keeps timesheets, when TimeTrack's
+  scope policy implements TimeTrack 2.8's optional `TimesheetScopeActivityInterface`; fail closed otherwise (no scope, or
+  an older TimeTrack). No TimeTrack requirement change.
+
+### Pre-tag audit ZHA (verdict SHIP)
+
+- **ZHA-L1**: the ownerless rule is TimeTrack's own: `TimeTrackTaskTimePeriodLock` asks
+  `PeriodLockGuard::isOwnerlessBlocked(?string $scopeKey, DateTimeInterface $startedAt)` (TimeTrack 2.8 signature,
+  checked by reflection) with the entry's day; an older TimeTrack, another signature or any failure (also of the scope
+  lookup) is blocked. TaskBoard no longer re-implements it.
+- **ZHA-L3**: `TaskCommandsInterface::logTime()` writes into the host store too (inside its unit of work); direct
+  `TaskTimeLoggerInterface` callers still write bundle rows (documented).
+- **ZHA-L4**: a host row's `voidUrl` / `billableUrl` are rendered only when path-absolute or same-origin http(s)
+  (`TaskTimeHostLogger::safeUrl()`), else dropped.
+- **ZHA-I1**: a container test with TimeTrack >= 2.8 (`scope_mode: provider`) checks the period lock asks the host's
+  policy; the dev dependency is TimeTrack `^2.8` (require-dev only: hosts keep `^1.23 || ^2.0`). **ZHA-I2 / I4 / I5**: docs (store commit before the history
+  row, host ids in `TASK_TIME_LOGGED`, the API answer's `start` and the bundle-only list / void / billable routes).
 
 ## [3.12.0] - 2026-12-01
 
@@ -4592,7 +4633,7 @@ First stable release of **TaskBoard Bundle**.
 - Doctrine ORM ^2.15 || ^3.0
 - `nowo-tech/time-track-bundle` ^1.0 (required in 1.0.x; optional from 1.1.0)
 
-[Unreleased]: https://github.com/nowo-tech/TaskBoardBundle/compare/v3.12.0...HEAD
+[Unreleased]: https://github.com/nowo-tech/TaskBoardBundle/compare/v3.13.0...HEAD
 [1.9.0]: https://github.com/nowo-tech/TaskBoardBundle/compare/v1.8.4...v1.9.0
 [1.8.4]: https://github.com/nowo-tech/TaskBoardBundle/compare/v1.8.3...v1.8.4
 [1.8.3]: https://github.com/nowo-tech/TaskBoardBundle/compare/v1.8.2...v1.8.3

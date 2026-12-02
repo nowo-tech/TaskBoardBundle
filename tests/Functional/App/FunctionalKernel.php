@@ -30,6 +30,7 @@ use Nowo\TaskBoardBundle\Tests\Functional\App\Worker\WorkerProbeHandler;
 use Nowo\TaskBoardBundle\Tests\Functional\App\Worker\WorkerProbeMessage;
 use Nowo\TaskBoardBundle\Tests\Support\PrivateEntityManagerReplay;
 use Nowo\TaskBoardBundle\Tests\Support\TwinPorts\TwinPortAdapters;
+use Nowo\TimeTrackBundle\TimeTrackBundle;
 use Nowo\UiKitBundle\NowoUiKitBundle;
 use Symfony\Bundle\FrameworkBundle\FrameworkBundle;
 use Symfony\Bundle\FrameworkBundle\Kernel\MicroKernelTrait;
@@ -87,6 +88,10 @@ final class FunctionalKernel extends Kernel
         yield new NowoUiKitBundle();
         yield new NowoFormKitBundle();
         yield new TaskBoardBundle();
+        // Since 3.13.0 (audit ZHA-I1): TimeTrack itself (`__time_track`: its configuration), when a test asks for it.
+        if (is_array($this->taskBoard['__time_track'] ?? null) && class_exists(TimeTrackBundle::class)) {
+            yield new TimeTrackBundle();
+        }
     }
 
     /** Since 2.25.0: the SearchKit groups (when registered) are public for the tests; nothing consumes them without SearchKit's bundle. */
@@ -173,7 +178,11 @@ final class FunctionalKernel extends Kernel
         // Since 2.12.0: the host's billable default and period lock of manual entries (none until a test sets them).
         $container->services()->set('app.time_billable', ScriptedTimeBillable::class);
         $container->services()->alias(TaskTimeBillableDefaultProviderInterface::class, 'app.time_billable');
-        $container->services()->alias(TaskTimePeriodLockInterface::class, 'app.time_billable');
+        if (!is_array($this->taskBoard['__time_track'] ?? null)) {
+            $container->services()->alias(TaskTimePeriodLockInterface::class, 'app.time_billable');
+        }
+        // Since 3.13.0 (TB-1): the host's time store (used when a test sets time_entries.host_store).
+        $container->services()->set('app.time_host_store', ScriptedTimeHostStore::class);
         // Since 1.25: host-facing services no bundle code calls (the host does), kept public for the tests.
         $container->services()->alias('app.board_eraser', TaskBoardEraser::class)->public();
         $container->services()->alias('app.snapshot_purger', TaskTimeEntrySnapshotPurger::class)->public();
@@ -245,7 +254,11 @@ final class FunctionalKernel extends Kernel
         foreach (is_array($this->taskBoard['__register'] ?? null) ? $this->taskBoard['__register'] : [] as $class) {
             $container->services()->set((string) $class, (string) $class);
         }
-        $taskBoard = PrivateEntityManagerReplay::configure(array_diff_key($this->taskBoard, ['__ui_kit' => true, '__worker' => true, '__timer' => true, '__host_sections' => true, '__search_kit_counter' => true, '__autodiscover' => true, '__register' => true, '__plain_provider' => true, '__form_csrf_off' => true]));
+        if (is_array($this->taskBoard['__time_track'] ?? null) && class_exists(TimeTrackBundle::class)) {
+            $container->extension('nowo_time_track', ['user_class' => AppUser::class] + $this->taskBoard['__time_track']);
+            $container->services()->set('app.timesheet_policy', ActivityTimesheetScopePolicy::class)->public();
+        }
+        $taskBoard = PrivateEntityManagerReplay::configure(array_diff_key($this->taskBoard, ['__time_track' => true, '__ui_kit' => true, '__worker' => true, '__timer' => true, '__host_sections' => true, '__search_kit_counter' => true, '__autodiscover' => true, '__register' => true, '__plain_provider' => true, '__form_csrf_off' => true]));
         PrivateEntityManagerReplay::alias($container);
         // Since 2.15.0: TASK_BOARD_TEST_PORTS=twin runs the suite through the framework-free twins of the host ports.
         $container->extension('nowo_task_board', ['user_class' => AppUser::class] + (TwinPortAdapters::enabled() ? TwinPortAdapters::rewrite($taskBoard) : $taskBoard));
