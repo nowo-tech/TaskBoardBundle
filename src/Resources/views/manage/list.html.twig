@@ -65,7 +65,12 @@
         data-priority, data-column on every row).
     #}
     {% import '@NowoTaskBoardBundle/manage/_task_member_label.html.twig' as memberUi %}
-    <div class="nowo-task-list" data-controller="nowo-task-board-list-filter" data-nowo-task-board-list-filter-board-value="{{ board.id }}">
+    {#- Since 3.16.0 (TB-GANTT-FOLD, web_ui.tree_fold): a row whose subtasks are rows of its group folds them. -#}
+    {% set _fold = nowo_task_board_ui.tree_fold|default(false) %}
+    {#- Since 3.16.0 (TB-SYNC-CREATOR, sync.creator.on_list): the remote creators of the page, one query. -#}
+    {% set _creatorOnList = nowo_task_board_ui.sync_creator_on_list|default(false) %}
+    {% set _creators = _creatorOnList ? task_board_sync_creators(tasks) : {} %}
+    <div class="nowo-task-list" data-controller="nowo-task-board-list-filter{{ _fold ? ' nowo-task-board-tree-fold' : '' }}" data-nowo-task-board-list-filter-board-value="{{ board.id }}"{% if _fold %} {{ include('@NowoTaskBoardBundle/manage/_tree_fold_attrs.html.twig', {board: board}) }}{% endif %}>
         {#
             Since 2.0.0 UiKit's fold driven by the bundle (no host peer needed); templates.filters_collapse replaces it,
             templates.filters_form_class adds the host's classes to the form.
@@ -79,6 +84,8 @@
                 {% endif %}
             {% endfor %}
         {{ form_end(filterForm) }}
+
+        {% if _fold %}{{ include('@NowoTaskBoardBundle/manage/_tree_fold_toolbar.html.twig', {depth: nowo_task_board_tree_depth(tasks)}) }}{% endif %}
 
         {# Since 2.19.0 (Beacon spec 234, FR-028): the custom field filter (field, operator, value), sent as GET. #}
         {% if customFieldFilter|default(null) is not null %}
@@ -94,6 +101,7 @@
             {% set _groups = _groups|merge([{column: null, tasks: _orphans}]) %}
         {% endif %}
         {% for group in _groups %}
+            {% set _treeParents = _fold ? group.tasks|filter(t => t.parent)|map(t => t.parent.id) : [] %}
             {% set _color = group.column ? group.column.color|nowo_task_board_safe_color : null %}
             {#
                 Since 1.13 the groups fold with UiKit's collapse-panel peer (state per board and column in localStorage,
@@ -131,12 +139,12 @@
                         bundle: 'NowoTaskBoardBundle',
                     } %}
                         {% block nowo_ui_table_row %}
-                            {{ include('@NowoTaskBoardBundle/manage/_list_row_cells.html.twig', {task: row, openQuestions: openQuestions|default({}), customFields: customFields|default([]), customValues: customValues|default({}), taskMenu: taskMenuContext ? nowo_task_board_task_menu(row, taskMenuContext) : null, taskMenuFormReady: taskMenuFormReady, taskContextMenu: taskContextMenu}) }}
+                            {{ include('@NowoTaskBoardBundle/manage/_list_row_cells.html.twig', {task: row, openQuestions: openQuestions|default({}), customFields: customFields|default([]), customValues: customValues|default({}), taskMenu: taskMenuContext ? nowo_task_board_task_menu(row, taskMenuContext) : null, taskMenuFormReady: taskMenuFormReady, taskContextMenu: taskContextMenu, treeFold: _fold, treeParent: row.id in _treeParents, creatorOnList: _creatorOnList, creators: _creators}) }}
                         {% endblock %}
                         {# Since 1.15: the totals of the rows the filters show (kept up to date by the list filter controller). #}
                         {% block nowo_ui_table_foot %}
                             <tr>
-                                <th scope="row" colspan="{{ (nowo_task_board_numbers_enabled() ? 6 : 5) + customFields|default([])|length }}">{{ 'task_board.list.total_shown'|trans({}, 'NowoTaskBoardBundle') }}</th>
+                                <th scope="row" colspan="{{ (nowo_task_board_numbers_enabled() ? 6 : 5) + (_creatorOnList ? 1 : 0) + customFields|default([])|length }}">{{ 'task_board.list.total_shown'|trans({}, 'NowoTaskBoardBundle') }}</th>
                                 <td class="nowo-task-list__num" data-total="estimate">—</td>
                                 <td class="nowo-task-list__num" data-total="spent">—</td>
                                 <td class="nowo-task-list__num" data-total="deviation">—</td>

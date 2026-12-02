@@ -154,6 +154,52 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Fold tasks with subtasks in the Gantt and the List** (Beacon request TB-GANTT-FOLD 2026-12-02), opt-in with
+  `web_ui.tree_fold` (default `false`: the 3.15 pages). Client side only — no query changes:
+  - every parent row gets a fold toggle before its title (a `<button>` with `aria-expanded`, `aria-controls` = its
+    subtask rows, the label *Fold/unfold subtasks of <title>*); a folded parent hides all its descendants' rows and
+    bars and shows how many it hides (*+3*); the other rows keep a spacer of the same width, so nothing moves;
+  - in the List a parent folds the subtasks of its own group (column); in the Gantt a dependency line whose end is
+    folded away attaches to the nearest visible ancestor (thinner, dotted, drawn once) instead of disappearing, and the
+    lines are redrawn at every fold, in every scale (hours, days, weeks, months);
+  - a toolbar with *Fold all*, *Unfold all* and *Fold to level N* (1 = the top-level tasks only, up to the deepest
+    level of the rows);
+  - ← / → on a row's toggle or title follow tree-grid semantics (→ unfolds, then moves to the first subtask; ← folds,
+    then moves to the parent); a modifier or nothing to do leaves the key to the browser (it still scrolls);
+  - the folded tasks are remembered per person and board: `window.NowoTaskBoardFoldStore` (`read(key)` /
+    `write(key, ids)`) when the host sets one, else `localStorage` (`nowo-task-board.tree-fold`, every access guarded);
+    the person is an opaque HMAC key (`nowo_task_board_user_key()`, the key of the 3.14 column width);
+  - `TaskGanttItem::$parentId` (appended, default `null`): the parent's id when the parent is a row of the timeline;
+    partials `manage/_tree_toggle.html.twig`, `_tree_fold_toolbar.html.twig`, `_tree_fold_attrs.html.twig`; Stimulus
+    controller `nowo-task-board-tree-fold`; Twig `nowo_task_board_tree_depth(tasks)`.
+- **The remote creator on cards and list rows** (Beacon spec 208 FR-010 / T009, request TB-SYNC-CREATOR), opt-in with
+  `sync.creator.on_cards` and `sync.creator.on_list` (both default `false`; nothing without `sync.enabled`):
+  - a card shows *<name> · <provider>* (with the *no access to this board* badge of the task page) when the task's
+    creator in the provider is no member here — external, unmatched, or mapped to someone who cannot view the board; a
+    forgotten person reads *Former <provider> user #n*; never an e-mail, never an avatar (`manage/_task_creator.html.twig`);
+  - the List gains a *Created by* column (shown when the viewer ticks *Show creator*, remembered per board) and a
+    *Created by* filter: the host users who created the listed tasks and the provider people who did, as `user:<id>` /
+    `person:<id>` values matched byte for byte (`data-created-by` on each row);
+  - one query per page for the sync items, their creator people and directories
+    (`SyncPeopleViewProvider::preloadCreators()`, `externalCreatorsOf()`, `creatorChoices()`; batches of 500), and one
+    access decision per person and board, both memoised per request and cleared at every boundary and on
+    `kernel.reset` (FrankenPHP worker mode); Twig `task_board_sync_creators(tasks)`, `nowo_task_board_creator_tokens()`;
+  - `TaskCriteria::createdBy('person:<id>')` (`TaskCriteria::PERSON_PREFIX`, `creatorPersonId()`): the query port
+    (`TaskBoardQueryInterface::findTasks()` / `countTasks()`) returns the imported tasks whose remote creator is that
+    person, matched exactly in PHP after the database; none without sync.
+- **The task panel stays open after a dialog save** (Beacon request TB-DRAWER-STAY 2026-12-02), opt-in with
+  `web_ui.drawer_stay` (default `false`). The panel's links and forms carry `_drawer=1`; every dialog opened from it —
+  *Manage people* (add and remove), *Priority*, *Import subtasks*, *Log time*, *Void* / *Restore* a time entry, *Add
+  link* / *Edit link* (and its *Remove*), *Add dependency*, the questions' *Answer* / *Withdraw* / *Publish*, and a
+  host's time-row dialogs — keeps the panel on the task: `task-board.js` cancels UiKit's `nowo-ui:remote-form:saved`,
+  loads the panel again (`data-nowo-task-panel-url`), swaps it in place, opens and scrolls to the changed section
+  (`data-nowo-task-section`) and moves the focus to its heading, then dispatches `nowo-task-board:drawer-refreshed`.
+  The write answers the page behind with `nowo_task=<id>&nowo_task_section=<section>` added (`Support\TaskDrawerStay`),
+  so a page that loads (a native post, no JavaScript, a failed refresh) announces `nowo-task-board:drawer-reopen` for
+  the host's drawer. The refreshed panel shows the write's flash. A 422 still answers in the dialog.
+
 ## [3.15.0] - 2026-12-02
 
 ### Added

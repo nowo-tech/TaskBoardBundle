@@ -90,7 +90,7 @@
             {{ form_start(taskForm, {action: path(nowo_task_board_route('task'), {taskId: task.id}|merge(taskRouteExtra|default({}))), attr: {id: 'nowo-task-edit-form', class: 'nowo-task-detail__form', 'data-nowo-task-edit-form': true}}) }}
 
             <div class="nowo-task-detail__head">
-                <div class="nowo-task-detail__head-meta">
+                <div class="nowo-task-detail__head-meta" data-nowo-task-section="priority">
                     {{ include('@NowoTaskBoardBundle/manage/_task_status_field.html.twig') }}
                     {% if taskForm.columnId is defined %}
                         <div hidden>{{ form_widget(taskForm.columnId, {label: false}) }}</div>
@@ -127,7 +127,7 @@
             </div>
 
             <dl class="nowo-task-detail__attrs nowo-task-detail__meta">
-                <div class="nowo-task-detail__field nowo-task-detail__attr">
+                <div class="nowo-task-detail__field nowo-task-detail__attr" data-nowo-task-section="people">
                     <dt class="nowo-task-detail__field-label">
                         {{ include('@NowoTaskBoardBundle/manage/_icon.html.twig', {name: 'users'}) }}
                         <span>{{ 'task_board.task.people'|trans({}, 'NowoTaskBoardBundle') }}</span>
@@ -318,7 +318,7 @@
 
     {% block nowo_task_subtasks %}
     {# Since 1.12: a checklist with its progress and an inline "Add subtask" (Enter adds). #}
-    <section class="nowo-task-detail nowo-task-section nowo-task-detail__subtasks" data-controller="nowo-task-board-subtask-tree">
+    <section class="nowo-task-detail nowo-task-section nowo-task-detail__subtasks" data-nowo-task-section="subtasks" data-controller="nowo-task-board-subtask-tree">
         {#
             Since 1.20 the header keeps the title, its count, the progress bar and the fold toggle together on the left
             (the toggle is an icon button beside the title, not a far-off button).

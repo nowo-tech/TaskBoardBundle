@@ -45,6 +45,19 @@ final class ConfigurationTest extends TestCase
         self::assertSame('app.width', $board['column_width_preference']);
     }
 
+    public function testTheOptionsOf3160DefaultToOff(): void
+    {
+        $config = (new Processor())->processConfiguration(new Configuration(), [['user_class' => User::class]]);
+        self::assertFalse($config['web_ui']['tree_fold']);
+        self::assertFalse($config['web_ui']['drawer_stay']);
+        self::assertSame(['on_cards' => false, 'on_list' => false], $config['sync']['creator']);
+
+        $config = (new Processor())->processConfiguration(new Configuration(), [['user_class' => User::class, 'web_ui' => ['tree_fold' => true, 'drawer_stay' => true], 'sync' => ['creator' => ['on_cards' => true, 'on_list' => true]]]]);
+        self::assertTrue($config['web_ui']['tree_fold']);
+        self::assertTrue($config['web_ui']['drawer_stay']);
+        self::assertSame(['on_cards' => true, 'on_list' => true], $config['sync']['creator']);
+    }
+
     public function testMaxTasksDefaultsToABoundAndRejectsZero(): void
     {
         $config = (new Processor())->processConfiguration(new Configuration(), [['user_class' => User::class]]);

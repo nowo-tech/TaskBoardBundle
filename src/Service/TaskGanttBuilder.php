@@ -177,6 +177,7 @@ final readonly class TaskGanttBuilder
             startTime: $entry['timed'] ? $entry['start']->format('H:i') : null,
             endTime: $entry['timed'] ? $entry['end']->format('H:i') : null,
             number: $task->getNumber(),
+            parentId: $entry['depth'] > 0 ? $task->getParent()?->getId() : null,
         );
     }
 

@@ -1092,6 +1092,14 @@ final class Configuration implements ConfigurationInterface
                                 ->thenInvalid('web_ui.context_menus must be null, true or false; got %s.')
                             ->end()
                         ->end()
+                        ->booleanNode('tree_fold')
+                            ->defaultFalse()
+                            ->info('Since 3.16.0 (TB-GANTT-FOLD): a task with subtasks folds them in the Gantt and the List (a chevron per parent row, Fold all / Unfold all / Fold to level N, the ←/→ keys); folded dependency lines attach to the nearest visible ancestor; the state is kept per user and board in the browser (or the host\'s window.NowoTaskBoardFoldStore). Client-side only: the queries are unchanged. false = no chevrons and no toolbar (3.15 pages).')
+                        ->end()
+                        ->booleanNode('drawer_stay')
+                            ->defaultFalse()
+                            ->info('Since 3.16.0 (TB-DRAWER-STAY): a dialog opened from the task panel (people, priority, import subtasks, log / void / restore time, add / edit link, add dependency, the questions, a host\'s time-row dialogs) keeps the panel open on the task after a save: the panel is refreshed in place with the changed section open and in view, instead of the page behind loading. false = the 3.15 behaviour (the dialog goes to the page behind).')
+                        ->end()
                     ->end()
                 ->end()
             ->end();
@@ -2096,5 +2104,31 @@ final class Configuration implements ConfigurationInterface
         $this->addSyncPeopleToChecklistsSections($sync);
         $this->addSyncTimeEntriesSection($sync);
         $this->addSyncPlansSection($sync);
+        $this->addSyncCreatorSection($sync);
+    }
+
+    /**
+     * Since 3.16.0 (TB-SYNC-CREATOR, Beacon spec 208 FR-010): the remote creator of an imported task on the cards and the
+     * list rows, and the list's *Created by* filter.
+     */
+    private function addSyncCreatorSection(ArrayNodeDefinition $sync): void
+    {
+        $sync
+            ->children()
+                ->arrayNode('creator')
+                    ->addDefaultsIfNotSet()
+                    ->info('Since 3.16.0 (TB-SYNC-CREATOR): who created an imported task in the provider, shown where the task page shows it since 1.25.')
+                    ->children()
+                        ->booleanNode('on_cards')
+                            ->defaultFalse()
+                            ->info('A board card shows "<name> · <provider>" (and the no access to this board badge) when the creator of its task in the provider is no member here (external, unmatched or mapped without board access). One query per page. false = no creator on the cards.')
+                        ->end()
+                        ->booleanNode('on_list')
+                            ->defaultFalse()
+                            ->info('The list view offers a Created by column (shown when the viewer ticks it, remembered per board) and a Created by filter: the host users who created tasks on the board and the provider people who created tasks there (person:<id>), names only. One query per page. false = neither.')
+                        ->end()
+                    ->end()
+                ->end()
+            ->end();
     }
 }

@@ -38,6 +38,7 @@ use Nowo\TaskBoardBundle\Sync\View\ConnectionBadgeProvider;
 use Nowo\TaskBoardBundle\Sync\View\SyncFieldViewProvider;
 use Nowo\TaskBoardBundle\Sync\View\SyncPeopleViewProvider;
 use Nowo\TaskBoardBundle\Sync\View\SyncPersonView;
+use Nowo\TaskBoardBundle\Sync\View\TaskCreatorChoices;
 use Nowo\TaskBoardBundle\Tenancy\TaskBoardTenant;
 use Nowo\TaskBoardBundle\Text\PlainTaskTextRenderer;
 use Nowo\TaskBoardBundle\Text\ReservedAttributeStripper;
@@ -67,11 +68,13 @@ use function array_values;
 use function count;
 use function hash_hmac;
 use function htmlspecialchars;
+use function implode;
 use function in_array;
 use function is_array;
 use function is_string;
 use function iterator_to_array;
 use function json_decode;
+use function max;
 use function mb_strlen;
 use function parse_url;
 use function preg_match;
@@ -169,6 +172,12 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
         private readonly array $channelIcons = ChannelIcons::DEFAULTS,
         // Since 3.15.0 (Beacon spec 274): `trash.enabled` — Delete board reads Move to trash, and Empty board is offered.
         private readonly bool $trashEnabled = false,
+        // Since 3.16.0: `web_ui.tree_fold` (TB-GANTT-FOLD) and `web_ui.drawer_stay` (TB-DRAWER-STAY).
+        private readonly bool $treeFold = false,
+        private readonly bool $drawerStay = false,
+        // Since 3.16.0 (TB-SYNC-CREATOR): `sync.creator.on_cards` / `sync.creator.on_list` (nothing without sync).
+        private readonly bool $syncCreatorOnCards = false,
+        private readonly bool $syncCreatorOnList = false,
     ) {
     }
 
@@ -367,6 +376,29 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
         return $this->syncPeople?->creatorOf($task);
     }
 
+    /**
+     * Since 3.16.0 (TB-SYNC-CREATOR): the remote creators of `$tasks` who are no member here, by task id — one query for
+     * the page (empty without sync).
+     *
+     * @param iterable<Task> $tasks
+     *
+     * @return array<string, SyncPersonView>
+     */
+    public function syncCreators(iterable $tasks): array
+    {
+        return $this->syncPeople?->externalCreatorsOf($tasks) ?? [];
+    }
+
+    /**
+     * Since 3.16.0 (TB-SYNC-CREATOR): the Created by tokens of a list row (`user:<id>`, `person:<id>`), space separated.
+     *
+     * @param array<string, SyncPersonView> $external
+     */
+    public function creatorTokens(Task $task, array $external = []): string
+    {
+        return implode(' ', TaskCreatorChoices::tokens($task, $external[$task->getId()] ?? null));
+    }
+
     /** Since 1.25: the remote author of an imported comment (null without sync or for a local comment). */
     public function syncCommentAuthor(TaskComment $comment): ?SyncPersonView
     {
@@ -456,6 +488,9 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
             new TwigFunction('nowo_task_board_text', $this->renderText(...), ['is_safe' => ['html']]),
             new TwigFunction('nowo_task_board_connection', $this->connection(...)),
             new TwigFunction('task_board_sync_creator', $this->syncCreator(...)),
+            // Since 3.16.0 (TB-SYNC-CREATOR): the external remote creators of a page's tasks, batched.
+            new TwigFunction('task_board_sync_creators', $this->syncCreators(...)),
+            new TwigFunction('nowo_task_board_creator_tokens', $this->creatorTokens(...)),
             new TwigFunction('task_board_sync_comment_author', $this->syncCommentAuthor(...)),
             new TwigFunction('task_board_sync_unmatched', $this->syncUnmatched(...)),
             new TwigFunction('task_board_sync_token', $this->syncToken(...)),
@@ -487,6 +522,9 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
             new TwigFunction('nowo_task_board_can_manage_board', $this->canManageBoard(...)),
             // Since 3.14.0 (TB-WIDTH).
             new TwigFunction('nowo_task_board_column_width', $this->columnWidth(...)),
+            // Since 3.16.0 (TB-GANTT-FOLD): the opaque person key of the fold state, and the levels of a task list.
+            new TwigFunction('nowo_task_board_user_key', $this->userKey(...)),
+            new TwigFunction('nowo_task_board_tree_depth', self::treeDepth(...)),
             new TwigFunction('nowo_task_board_channel_icon', $this->channelIcon(...)),
             new TwigFunction('nowo_task_board_manage_actions', $this->manageActions(...)),
             new TwigFunction('nowo_task_board_recurrence', $this->recurrence(...)),
@@ -614,9 +652,14 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
      */
     public function listTable(iterable $tasks, ?string $panelTargetPath = null, array $customFields = [], bool $actions = false, array $openQuestions = []): Table
     {
+        $tasks  = is_array($tasks) ? $tasks : iterator_to_array($tasks, false);
         $search = $this->syncSearchTexts($tasks);
         $label  = static fn (string $key): Label => TaskBoardPages::label($key);
         $time   = 'nowo-task-list__time-col nowo-task-list__num';
+        // Since 3.16.0 (TB-SYNC-CREATOR): the Created by column and the row tokens its filter reads (memoised: no query
+        // when the page already read them).
+        $creatorOnList = $this->syncCreatorOnList && $this->syncPeople instanceof SyncPeopleViewProvider;
+        $external      = $creatorOnList ? $this->syncCreators($tasks) : [];
 
         return new Table(
             [
@@ -627,6 +670,7 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
                 new Column('due', $label('task_board.form.task.due')),
                 new Column('priority', $label('task_board.form.task.priority')),
                 new Column('tags', $label('task_board.form.task.tags')),
+                ...($creatorOnList ? [new Column('created_by', $label('task_board.list.created_by'), class: 'nowo-task-list__creator-col')] : []),
                 ...array_map(static fn (TaskCustomField $field): Column => new Column('cf_' . $field->getId(), $field->getName()), $customFields),
                 new Column('estimate', $label('task_board.time.estimate'), class: $time),
                 new Column('spent', $label('task_board.time.spent'), class: $time),
@@ -636,7 +680,7 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
             $tasks,
             responsive: 'scroll',
             bundle: TaskBoardPages::BUNDLE,
-            rowAttributes: function (Task $task) use ($search, $panelTargetPath, $actions, $openQuestions): array {
+            rowAttributes: function (Task $task) use ($search, $panelTargetPath, $actions, $openQuestions, $creatorOnList, $external): array {
                 $deviation = TaskDeviation::of($task);
                 $column    = $task->getColumn()?->getName() ?? '';
 
@@ -661,7 +705,11 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
                     // Since 2.22.0: a focusable row, so Shift+F10 / the ContextMenu key opens its menu.
                     + ($actions ? ['tabindex' => '0'] : [])
                     // Since 2.23.0 (Beacon spec 242): the "Waiting for answer" filter reads it.
-                    + ($this->questions instanceof TaskQuestionView ? ['data-waiting' => ($openQuestions[$task->getId()] ?? 0) > 0 ? '1' : '0'] : []);
+                    + ($this->questions instanceof TaskQuestionView ? ['data-waiting' => ($openQuestions[$task->getId()] ?? 0) > 0 ? '1' : '0'] : [])
+                    // Since 3.16.0 (TB-SYNC-CREATOR): the Created by filter reads it.
+                    + ($creatorOnList ? ['data-created-by' => $this->creatorTokens($task, $external)] : [])
+                    // Since 3.16.0 (TB-GANTT-FOLD): the parent the fold hides the row under (when it is a row of the list too).
+                    + ($this->treeFold ? ['data-nowo-task-board-tree-fold-target' => 'row', 'data-tree-parent' => $task->getParent()?->getId() ?? ''] : []);
             },
         );
     }
@@ -789,15 +837,53 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
     public function columnWidth(TaskBoard $board): array
     {
         $user    = $this->tokenStorage?->getToken()?->getUser();
-        $userKey = null;
+        $userKey = $this->userKey();
         $userPx  = null;
         if ($user instanceof UserInterface) {
-            $userKey = substr(hash_hmac('sha256', $user->getUserIdentifier(), $this->userKeySecret), 0, 16);
-            $stored  = $this->columnWidthPreference?->columnWidth($user, $board->getId());
-            $userPx  = $stored !== null && BoardColumnWidth::inRange($stored) ? $stored : null;
+            $stored = $this->columnWidthPreference?->columnWidth($user, $board->getId());
+            $userPx = $stored !== null && BoardColumnWidth::inRange($stored) ? $stored : null;
         }
 
         return ['css' => BoardColumnWidth::css($board->getColumnWidth()), 'user' => $userPx, 'host' => $this->columnWidthPreference instanceof TaskBoardColumnWidthPreferenceInterface, 'userKey' => $userKey];
+    }
+
+    /**
+     * Since 3.16.0: the opaque HMAC key of the signed-in person (16 hex characters) the browser stores per-person state
+     * under (the column width since 3.14.0, the folded tasks since 3.16.0); null without a person. Read per call from the
+     * token: no request state (FrankenPHP worker mode).
+     */
+    public function userKey(): ?string
+    {
+        $user = $this->tokenStorage?->getToken()?->getUser();
+
+        return $user instanceof UserInterface ? substr(hash_hmac('sha256', $user->getUserIdentifier(), $this->userKeySecret), 0, 16) : null;
+    }
+
+    /**
+     * Since 3.16.0 (TB-GANTT-FOLD): the deepest level of `$tasks` counted among themselves (0: no task has its parent in
+     * the list), so the list's Fold to level offers the levels there are. At most 50 parents up (corrupted cyclic data
+     * cannot loop).
+     *
+     * @param iterable<Task> $tasks
+     */
+    public static function treeDepth(iterable $tasks): int
+    {
+        $ids = [];
+        foreach ($tasks as $task) {
+            $ids[$task->getId()] = $task;
+        }
+        $deepest = 0;
+        foreach ($ids as $task) {
+            $depth  = 0;
+            $parent = $task->getParent();
+            while ($parent instanceof Task && isset($ids[$parent->getId()]) && $depth < 50) {
+                ++$depth;
+                $parent = $parent->getParent();
+            }
+            $deepest = max($deepest, $depth);
+        }
+
+        return $deepest;
     }
 
     /**
@@ -917,7 +1003,19 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
             // Since 2.0.0 (TB-3): templates.task_time_before.
             'nowo_task_board_task_time_before' => $this->taskTimeBefore,
             // Since 2.0.0 (TB-10): the switches of the chrome a host draws itself.
-            'nowo_task_board_ui' => ['page_header' => $this->pageHeader, 'board_toolbar' => $this->boardToolbar, 'panel_toolbar' => $this->panelToolbar, 'board_fit_viewport' => $this->boardFitViewport, 'board_pan' => $this->boardPan, 'board_column_resize' => $this->boardColumnResize],
+            // Since 3.16.0: tree_fold, drawer_stay and the remote creator on cards / list rows (only with sync).
+            'nowo_task_board_ui' => [
+                'page_header'           => $this->pageHeader,
+                'board_toolbar'         => $this->boardToolbar,
+                'panel_toolbar'         => $this->panelToolbar,
+                'board_fit_viewport'    => $this->boardFitViewport,
+                'board_pan'             => $this->boardPan,
+                'board_column_resize'   => $this->boardColumnResize,
+                'tree_fold'             => $this->treeFold,
+                'drawer_stay'           => $this->drawerStay,
+                'sync_creator_on_cards' => $this->syncCreatorOnCards && $this->syncPeople instanceof SyncPeopleViewProvider,
+                'sync_creator_on_list'  => $this->syncCreatorOnList && $this->syncPeople instanceof SyncPeopleViewProvider,
+            ],
             // Since 3.15.0 (spec 274): `trash.enabled`.
             'nowo_task_board_trash_enabled' => $this->trashEnabled,
         ];

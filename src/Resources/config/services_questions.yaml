@@ -47,3 +47,5 @@ services:
             $logger: '@?logger'
             # Since 2.31.0: the on-demand question dialogs.
             $remoteDialog: '@?Nowo\UiKitBundle\Dialog\RemoteDialogResponder'
+            # Since 3.16.0 (TB-DRAWER-STAY).
+            $drawerStay: '%nowo_task_board.web_ui.drawer_stay%'

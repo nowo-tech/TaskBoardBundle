@@ -417,6 +417,8 @@ nowo_task_board:
 | `board.fit_viewport` | `false` | Since 3.14.0: `true` = the board takes the room left under it in its scroll container (`--nowo-task-board-height`, at least `--nowo-task-board-min-height`, `18rem`); the columns scroll inside themselves. |
 | `board.pan` | `false` | Since 3.14.0: `true` = dragging the board background with a mouse or pen pans it sideways (after 4 px); the board is a focusable `role="region"` the arrow keys scroll. |
 | `history.channel_icons` | `{web: tabler:browser, app: tabler:device-desktop, api: tabler:api, mcp: tabler:robot, cli: tabler:terminal-2}` | Since 3.14.0: the icon of each write channel before the actor in the history and the comments (`<set>:<name>` or a bare Tabler name; entries replace the default of that channel). `icon_set: none` and `svg_inline` keep the text visible. With `icon_set: ux_icon` only `tabler:` and `bi:` ids (or a bare Tabler name) can be drawn, and each id must be imported (`ux:icons:import`); another prefix (e.g. `lucide:`) is accepted by the configuration but fails when the icon is rendered. |
+| `web_ui.tree_fold` | `false` | Since 3.16.0 (TB-GANTT-FOLD): `true` = in the Gantt and the List a task with subtasks folds them (a toggle per parent row, *Fold all* / *Unfold all* / *Fold to level N*, ← / →); folded dependency lines attach to the nearest visible ancestor; the state is kept per person and board (`window.NowoTaskBoardFoldStore` or `localStorage`). Client side only. See [USAGE](USAGE.md#folding-subtasks-in-the-gantt-and-the-list-since-3160). |
+| `web_ui.drawer_stay` | `false` | Since 3.16.0 (TB-DRAWER-STAY): `true` = a dialog saved from the task panel (people, priority, import subtasks, time, links, dependencies, questions, a host's time-row dialogs) keeps the panel open on the task, refreshed in place with the changed section open, instead of loading the page behind. See [USAGE](USAGE.md#dialogs-of-the-task-panel-keep-it-open-since-3160). |
 | `board.column_resize` | `false` | Since 3.14.0: `true` = each column header has a resize handle (drag its right edge, or focus it and press `←` / `→`); the width is per person and board. |
 | `board.column_width_preference` | `null` | Since 3.14.0: service id of a `Nowo\TaskBoardBundle\View\TaskBoardColumnWidthPreferenceInterface` (the column width a person dragged on a board, pixels 224 to 480). `null` = the browser's local storage, per person and board. |
 | `task_panel.toolbar` | `true` | Since 2.0.0: `false` leaves the trail and actions out of the panel. The panel root keeps `data-nowo-task-can-edit` (since 2.6.0). |
@@ -714,6 +716,21 @@ ClickUp app's client id and secret to `Sync\OAuth\ClickUpOAuthClient` on each ca
 settings (InstanceSettings: env by default, DB switchable, the secret encrypted), never in configuration files committed
 to a repository. Redirect URIs on `http://localhost` / `127.0.0.1` are accepted only with `kernel.debug`. See
 [sync.md](sync.md#connecting-clickup-with-oauth-since-310).
+
+Since 3.16.0 (TB-SYNC-CREATOR, Beacon spec 208 FR-010) the remote creator of an imported task outside the task page:
+
+```yaml
+nowo_task_board:
+    sync:
+        creator:
+            on_cards: false   # true = a card shows "<name> · <provider>" when its creator there is no member here
+            on_list: false    # true = the List's Created by column (ticked by the viewer) and Created by filter
+```
+
+| Option | Default | Description |
+|--------|---------|-------------|
+| `sync.creator.on_cards` | `false` | The board card of an imported task whose creator in the provider is no member here (external, unmatched, or mapped to someone without access to the board) shows *<name> · <provider>* and the *no access to this board* badge; a forgotten person reads *Former <provider> user #n*. One query per board page. |
+| `sync.creator.on_list` | `false` | The List gains a *Created by* column (shown when the viewer ticks *Show creator*, remembered per board) and a *Created by* filter: the host users and the provider people who created the listed tasks (`user:<id>` / `person:<id>`), names only. One query per list page. |
 
 Since 3.2.0 (CU-2) the guided import from ClickUp (import plans) and the shared per-token request budget:
 

@@ -15,6 +15,7 @@ use Nowo\TaskBoardBundle\Entity\TaskBoard;
 use Nowo\TaskBoardBundle\Enum\TaskSort;
 use Nowo\TaskBoardBundle\Support\ActorId;
 use Nowo\TaskBoardBundle\Support\ExactKey;
+use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncItem;
 use Nowo\TaskBoardBundle\Trash\TrashedRows;
 use Nowo\TaskBoardBundle\User\TaskBoardUsers;
 use Nowo\TaskBoardBundle\ValueObject\TaskBoardUserRef;
@@ -27,12 +28,15 @@ use Nowo\TaskBoardBundle\View\Views;
 use function array_fill_keys;
 use function array_filter;
 use function array_key_last;
+use function array_map;
 use function array_values;
 use function count;
+use function in_array;
 use function is_array;
 use function is_scalar;
 use function is_string;
 use function sprintf;
+use function str_starts_with;
 use function strcmp;
 use function uksort;
 
@@ -132,8 +136,10 @@ final readonly class TaskBoardQuery implements TaskBoardQueryInterface
         // @igor-ignore - A query builder created in this call; nothing is kept on the service.
         $tasks = $builder->setFirstResult($criteria->offset)->setMaxResults($criteria->limit)->getQuery()->getResult();
         $items = [];
+        // Since 3.16.0 (TB-SYNC-CREATOR): the exact remote creators of the page's tasks, for a `person:<id>` filter.
+        $people = $this->isPersonFilter($criteria) ? $this->creatorPeople($tasks) : [];
         foreach ($tasks as $task) {
-            if ($this->matchesExactly($task, $criteria)) {
+            if ($this->matchesExactly($task, $criteria, $people)) {
                 $items[] = Views::task($task);
             }
         }
@@ -146,10 +152,15 @@ final readonly class TaskBoardQuery implements TaskBoardQueryInterface
         if ($criteria->isEmpty()) {
             return 0;
         }
+        $person = $this->isPersonFilter($criteria);
+        if ($person && ($criteria->creatorPersonId() === null || $this->entityManager->getMetadataFactory()->isTransient(TaskSyncItem::class))) {
+            // Since 3.16.0: a person filter that can match nothing (an empty id, or no sync mapping).
+            return 0;
+        }
         $byTenant = $criteria->tenantKeys !== [];
-        $creator  = $criteria->creatorId !== null ? $this->users->identity('t.creator') : null;
+        $creator  = $criteria->creatorId !== null ? ($person ? 'IDENTITY(si.creatorPerson)' : $this->users->identity('t.creator')) : null;
         $builder  = $this->taskScope($criteria)
-            ->select(($byTenant ? 'b.tenantKey' : 'b.id') . ' AS scopeKey', 'COUNT(t.id) AS n')
+            ->select(($byTenant ? 'b.tenantKey' : 'b.id') . ' AS scopeKey', ($person ? 'COUNT(DISTINCT t.id)' : 'COUNT(t.id)') . ' AS n')
             // Per board, not per key: a folding collation would merge ACME's group into acme's.
             ->groupBy('b.id')
             ->addGroupBy('b.tenantKey');
@@ -164,7 +175,7 @@ final readonly class TaskBoardQuery implements TaskBoardQueryInterface
             if (!ExactKey::oneOf($row['scopeKey'], $byTenant ? $criteria->tenantKeys : $criteria->boardIds)) {
                 continue;
             }
-            if ($creator !== null && !$this->sameUserId($row['creatorKey'] ?? null, (string) $criteria->creatorId)) {
+            if ($creator !== null && !$this->sameUserId($row['creatorKey'] ?? null, $person ? (string) $criteria->creatorPersonId() : (string) $criteria->creatorId)) {
                 continue;
             }
             $total += (int) $row['n'];
@@ -334,7 +345,17 @@ final readonly class TaskBoardQuery implements TaskBoardQueryInterface
         if ($criteria->columnId !== null) {
             $builder->andWhere('IDENTITY(t.column) = :column')->setParameter('column', $criteria->columnId);
         }
-        if ($criteria->creatorId !== null) {
+        if ($this->isPersonFilter($criteria)) {
+            // Since 3.16.0 (TB-SYNC-CREATOR): an imported task whose remote creator is that person; nothing without sync
+            // (the sync rows are not mapped) or for an empty id.
+            $personId = $criteria->creatorPersonId();
+            if ($personId === null || $this->entityManager->getMetadataFactory()->isTransient(TaskSyncItem::class)) {
+                $builder->andWhere('1 = 0');
+            } else {
+                $builder->join(TaskSyncItem::class, 'si', 'WITH', 'si.task = t')
+                    ->andWhere('IDENTITY(si.creatorPerson) = :creatorPerson')->setParameter('creatorPerson', $personId);
+            }
+        } elseif ($criteria->creatorId !== null) {
             $builder->andWhere($this->users->identity('t.creator') . ' = :creator')->setParameter('creator', $criteria->creatorId);
         }
         if ($criteria->topLevelOnly) {
@@ -344,15 +365,57 @@ final readonly class TaskBoardQuery implements TaskBoardQueryInterface
         return $builder;
     }
 
-    /** The PHP side of the exact match of a loaded task (the database may fold the keys it compared). */
-    private function matchesExactly(Task $task, TaskCriteria $criteria): bool
+    /**
+     * The PHP side of the exact match of a loaded task (the database may fold the keys it compared).
+     *
+     * @param array<string, list<string>> $people since 3.16.0: the remote creator ids of each task, for a person filter
+     */
+    private function matchesExactly(Task $task, TaskCriteria $criteria, array $people = []): bool
     {
         $board = $task->getBoard();
         if ($criteria->tenantKeys !== [] ? !ExactKey::oneOf($board->getTenantKey(), $criteria->tenantKeys) : !ExactKey::oneOf($board->getId(), $criteria->boardIds)) {
             return false;
         }
+        if ($this->isPersonFilter($criteria)) {
+            return in_array($criteria->creatorPersonId(), $people[$task->getId()] ?? [], true);
+        }
 
         return $criteria->creatorId === null || ActorId::of($task->getCreator()) === $criteria->creatorId;
+    }
+
+    /** Since 3.16.0 (TB-SYNC-CREATOR): the creator filter names a provider person (`person:<id>`). */
+    private function isPersonFilter(TaskCriteria $criteria): bool
+    {
+        return $criteria->creatorId !== null && str_starts_with($criteria->creatorId, TaskCriteria::PERSON_PREFIX);
+    }
+
+    /**
+     * Since 3.16.0: the remote creator ids of `$tasks` (task id => person ids of its sync items), in one query.
+     *
+     * @param list<Task> $tasks
+     *
+     * @return array<string, list<string>>
+     */
+    private function creatorPeople(array $tasks): array
+    {
+        if ($tasks === []) {
+            return [];
+        }
+        /** @var list<array{task: mixed, person: mixed}> $rows */
+        $rows = $this->entityManager->createQueryBuilder()
+            ->select('IDENTITY(si.task) AS task', 'IDENTITY(si.creatorPerson) AS person')
+            ->from(TaskSyncItem::class, 'si')
+            ->where('si.task IN (:tasks)')->andWhere('si.creatorPerson IS NOT NULL')
+            ->setParameter('tasks', array_map(static fn (Task $task): string => $task->getId(), $tasks))
+            ->getQuery()->getArrayResult();
+        $people = [];
+        foreach ($rows as $row) {
+            if (is_scalar($row['task']) && is_scalar($row['person'])) {
+                $people[(string) $row['task']][] = (string) $row['person'];
+            }
+        }
+
+        return $people;
     }
 
     private function sameUserId(mixed $stored, string $id): bool

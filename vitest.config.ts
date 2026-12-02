@@ -34,6 +34,9 @@ export default defineConfig({
                 'src/Resources/assets/src/board-manage-utils.ts',
                 // Since 3.14.0 (Beacon 2026-12-01): fit, pan and column resize.
                 'src/Resources/assets/src/board-layout.ts',
+                // Since 3.16.0 (Beacon 2026-12-02): Gantt / List fold and the drawer that stays open.
+                'src/Resources/assets/src/tree-fold.ts',
+                'src/Resources/assets/src/drawer-stay.ts',
             ],
             thresholds: { lines: 100, functions: 100, branches: 100, statements: 100 },
             exclude: ['**/*.test.ts', '**/node_modules/**'],

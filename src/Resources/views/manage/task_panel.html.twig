@@ -7,7 +7,11 @@
     for the subtask tree's keyboard (without it the links still work). Since 2.0.0 `data-nowo-task-panel` is the public hook.
     Since 2.6.0 (TB-19) `data-nowo-task-can-edit` ("true" / "false") is the server's edit decision for this user and task,
     whatever task_panel.toolbar says; without canEditTask it says "false".
+    Since 3.16.0 (TB-DRAWER-STAY, web_ui.drawer_stay): `data-nowo-task-drawer-stay` and `data-nowo-task-panel-url` (this
+    panel's URL, `_drawer=1`): a dialog saved from the panel refreshes it in place (task-board.js) instead of loading the
+    page behind, and the panel loaded that way shows the write's flash messages.
 #}
+{% set _drawerStay = nowo_task_board_ui.drawer_stay|default(false) %}
 {% use '@NowoTaskBoardBundle/manage/_task_blocks.html.twig' %}
 <div
     class="nowo-task-panel-fragment"
@@ -16,8 +20,14 @@
     data-task-id="{{ task.id }}"
     data-task-url="{{ path(nowo_task_board_route('task'), {taskId: task.id}) }}"
     data-panel-target-path="{{ panelTargetPath|default('') }}"
+    {% if _drawerStay %}data-nowo-task-drawer-stay data-nowo-task-panel-url="{{ path(nowo_task_board_route('task_panel'), {taskId: task.id}|merge(taskRouteExtra|default({}))) }}"{% endif %}
     aria-label="{{ task.title }}"
     role="region"
 >
+    {% if _drawerStay and app.request.query.get('_drawer') == '1' %}
+        {% for _type, _messages in app.flashes(['success', 'error']) %}{% for _message in _messages %}
+            <p class="{{ nowo_ui_class(_type == 'error' ? 'flash_error' : 'flash_success', 'NowoTaskBoardBundle') }} nowo-task-panel-flash" role="{{ _type == 'error' ? 'alert' : 'status' }}" data-testid="nowo-task-panel-flash">{{ _message|trans({}, 'NowoTaskBoardBundle') }}</p>
+        {% endfor %}{% endfor %}
+    {% endif %}
     {{ block('nowo_task_body') }}
 </div>

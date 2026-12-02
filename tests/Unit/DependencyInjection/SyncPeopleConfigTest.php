@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\TaskBoardBundle\Tests\Unit\DependencyInjection;
 
 use App\Entity\User;
+use Nowo\TaskBoardBundle\Controller\TaskBoardManageController;
 use Nowo\TaskBoardBundle\DependencyInjection\Configuration;
 use Nowo\TaskBoardBundle\DependencyInjection\TaskBoardExtension;
 use Nowo\TaskBoardBundle\Port\Internal\SyncPersonResolverInterface;
@@ -119,6 +120,24 @@ final class SyncPeopleConfigTest extends TestCase
     /**
      * @param array<string, mixed> $sync
      */
+    /** Since 3.16.0 (TB-SYNC-CREATOR): the list's Created by reads the remote creators only with sync.creator.on_list. */
+    public function testTheCreatorOptionsWireTheListAndTheTwigSwitches(): void
+    {
+        $off = $this->load([]);
+        self::assertNull($off->getDefinition(TaskBoardManageController::class)->getArgument('$syncPeople'));
+        self::assertFalse($off->getParameter('nowo_task_board.sync.creator.on_cards'));
+        self::assertFalse($off->getParameter('nowo_task_board.sync.creator.on_list'));
+
+        $on = $this->load(['creator' => ['on_cards' => true, 'on_list' => true]]);
+        $reference = $on->getDefinition(TaskBoardManageController::class)->getArgument('$syncPeople');
+        self::assertInstanceOf(Reference::class, $reference);
+        self::assertSame(SyncPeopleViewProvider::class, (string) $reference);
+        self::assertTrue($on->getParameter('nowo_task_board.sync.creator.on_cards'));
+        self::assertTrue($on->getParameter('nowo_task_board.sync.creator.on_list'));
+        self::assertFalse($on->getParameter('nowo_task_board.web_ui.tree_fold'));
+        self::assertFalse($on->getParameter('nowo_task_board.web_ui.drawer_stay'));
+    }
+
     private function load(array $sync): ContainerBuilder
     {
         $container = new ContainerBuilder();

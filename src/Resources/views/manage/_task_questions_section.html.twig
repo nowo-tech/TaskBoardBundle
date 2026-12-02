@@ -5,7 +5,7 @@
     there). Every form posts to a route that checks the right again; nothing here changes the task's status.
 #}
 {% set _b = 'NowoTaskBoardBundle' %}
-<section class="nowo-task-section nowo-task-detail nowo-task-questions" id="nowo-task-questions" data-testid="nowo-task-questions" aria-labelledby="nowo-task-questions-title">
+<section class="nowo-task-section nowo-task-detail nowo-task-questions" data-nowo-task-section="questions" id="nowo-task-questions" data-testid="nowo-task-questions" aria-labelledby="nowo-task-questions-title">
     <header class="nowo-task-section__header nowo-task-detail__section-header">
         <h2 class="nowo-task-section__title" id="nowo-task-questions-title">{{ include('@NowoTaskBoardBundle/manage/_icon.html.twig', {name: 'help'}) }}{{ 'task_board.question.section'|trans({}, _b) }}{% if questions.open > 0 %} <span class="nowo-task-section__count" data-testid="nowo-task-questions-open">{{ 'task_board.question.open_count'|trans({'%count%': questions.open}, _b) }}</span>{% endif %}</h2>
     </header>

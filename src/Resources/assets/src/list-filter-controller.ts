@@ -1,6 +1,6 @@
 import { Controller } from '@hotwired/stimulus';
 import { openFold } from './filter-fold-utils';
-import { matchesListFilter } from './list-filter-utils';
+import { matchesCreatedBy, matchesListFilter } from './list-filter-utils';
 import { matchesWaiting } from './task-questions';
 import { compareRows, readSortRow } from './list-sort-utils';
 import { readMap, writeEntry } from './storage';
@@ -8,13 +8,16 @@ import { formatDeviation, formatMinutes, readTimeRow, sumTimes } from './time-ut
 
 const TIME_COLUMNS_KEY = 'nowo-task-board.list-time-columns';
 
+/** Since 3.16.0 (TB-SYNC-CREATOR): the Created by column, remembered per board like the time columns. */
+const CREATOR_COLUMN_KEY = 'nowo-task-board.list-creator-column';
+
 /**
  * Client-side filters for the task list view. Since 1.15 also "Over estimate", the optional Estimate / Spent /
  * Deviation columns (remembered per board) and the totals of the rows the filters show (`totals` targets: a group's
- * <tfoot> sums its table, the list's summary sums every shown row).
+ * <tfoot> sums its table, the list's summary sums every shown row). Since 3.16.0 the Created by filter and column.
  */
 export default class ListFilterController extends Controller<HTMLElement> {
-    static targets = ['search', 'priority', 'column', 'row', 'overEstimate', 'timeColumns', 'totals', 'sort', 'waiting'];
+    static targets = ['search', 'priority', 'column', 'row', 'overEstimate', 'timeColumns', 'totals', 'sort', 'waiting', 'createdBy', 'creatorColumn'];
 
     static values = { board: String };
 
@@ -30,6 +33,12 @@ export default class ListFilterController extends Controller<HTMLElement> {
     declare readonly waitingTarget: HTMLInputElement;
 
     declare readonly timeColumnsTarget: HTMLInputElement;
+
+    // Since 3.16.0 (TB-SYNC-CREATOR, sync.creator.on_list).
+    declare readonly hasCreatedByTarget: boolean;
+    declare readonly createdByTarget: HTMLSelectElement;
+    declare readonly hasCreatorColumnTarget: boolean;
+    declare readonly creatorColumnTarget: HTMLInputElement;
 
     declare readonly sortTarget: HTMLSelectElement;
 
@@ -61,6 +70,10 @@ export default class ListFilterController extends Controller<HTMLElement> {
             this.timeColumnsTarget.checked = true;
         }
         this.showTimeColumns();
+        if (this.hasCreatorColumnTarget && readMap(CREATOR_COLUMN_KEY)[this.boardValue] === true) {
+            this.creatorColumnTarget.checked = true;
+        }
+        this.showCreatorColumn();
         this.applyRestored();
         window.addEventListener('pageshow', this.onPageShow);
     }
@@ -82,7 +95,8 @@ export default class ListFilterController extends Controller<HTMLElement> {
             || (this.hasPriorityTarget && this.priorityTarget.value !== '')
             || (this.hasColumnTarget && this.columnTarget.value !== '')
             || (this.hasOverEstimateTarget && this.overEstimateTarget.checked)
-            || (this.hasWaitingTarget && this.waitingTarget.checked);
+            || (this.hasWaitingTarget && this.waitingTarget.checked)
+            || (this.hasCreatedByTarget && this.createdByTarget.value !== '');
     }
 
     filter(): void {
@@ -92,6 +106,12 @@ export default class ListFilterController extends Controller<HTMLElement> {
     toggleTimeColumns(): void {
         this.showTimeColumns();
         writeEntry(TIME_COLUMNS_KEY, this.boardValue, this.hasTimeColumnsTarget && this.timeColumnsTarget.checked);
+    }
+
+    /** Since 3.16.0: shows or hides the Created by column and remembers it for the board. */
+    toggleCreatorColumn(): void {
+        this.showCreatorColumn();
+        writeEntry(CREATOR_COLUMN_KEY, this.boardValue, this.hasCreatorColumnTarget && this.creatorColumnTarget.checked);
     }
 
     /** Since 1.15: orders the rows of every group (title, priority, due date, column; empty = the board order). */
@@ -115,6 +135,10 @@ export default class ListFilterController extends Controller<HTMLElement> {
         event.preventDefault();
     }
 
+    private showCreatorColumn(): void {
+        this.element.classList.toggle('is-creator-visible', this.hasCreatorColumnTarget && this.creatorColumnTarget.checked);
+    }
+
     private showTimeColumns(): void {
         this.element.classList.toggle('is-time-visible', this.hasTimeColumnsTarget && this.timeColumnsTarget.checked);
     }
@@ -125,6 +149,7 @@ export default class ListFilterController extends Controller<HTMLElement> {
         const column = this.hasColumnTarget ? this.columnTarget.value : '';
         const overOnly = this.hasOverEstimateTarget && this.overEstimateTarget.checked;
         const waitingOnly = this.hasWaitingTarget && this.waitingTarget.checked;
+        const createdBy = this.hasCreatedByTarget ? this.createdByTarget.value : '';
 
         this.rowTargets.forEach((row) => {
             const visible = matchesListFilter(
@@ -137,7 +162,7 @@ export default class ListFilterController extends Controller<HTMLElement> {
                 column,
                 overOnly,
                 row.dataset.over === '1',
-            ) && matchesWaiting(waitingOnly, row.dataset.waiting);
+            ) && matchesWaiting(waitingOnly, row.dataset.waiting) && matchesCreatedBy(createdBy, row.dataset.createdBy);
             row.hidden = !visible;
         });
 

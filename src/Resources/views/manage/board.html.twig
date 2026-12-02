@@ -104,6 +104,8 @@
         {% set _fit = nowo_task_board_ui.board_fit_viewport %}
         {% set _pan = nowo_task_board_ui.board_pan %}
         {% set _width = nowo_task_board_column_width(board) %}
+        {#- Since 3.16.0 (TB-SYNC-CREATOR, sync.creator.on_cards): the remote creators of the cards, one query. -#}
+        {% set cardCreators = nowo_task_board_ui.sync_creator_on_cards|default(false) ? task_board_sync_creators(tasks|default([])) : {} %}
         <div
             class="nowo-task-board{{ _fit ? ' is-viewport-fit' : '' }}{{ _pan ? ' is-pannable' : '' }}"
             data-controller="nowo-task-board"

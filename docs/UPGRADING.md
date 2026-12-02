@@ -4,6 +4,9 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 
 ## Table of contents
 
+- [To 3.16.0](#to-3160)
+  - [Beacon adoption (TB-GANTT-FOLD, TB-SYNC-CREATOR, TB-DRAWER-STAY)](#beacon-adoption-tb-gantt-fold-tb-sync-creator-tb-drawer-stay)
+
 - [To 3.15.0](#to-3150)
   - [Schema change when you turn the trash on](#schema-change-when-you-turn-the-trash-on)
   - [Turning the trash on (opt-in)](#turning-the-trash-on-opt-in)
@@ -273,6 +276,46 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
   - [Install](#install)
 - [Future 1.x releases](#future-1x-releases)
   - [FormKitBundle (admin forms)](#formkitbundle-admin-forms)
+
+## To 3.16.0
+
+No BC break, no schema change, no new route. Every new option is off by default, so a host that changes nothing sees
+the 3.15 pages; every new constructor argument is optional and appended (`TaskBoardTwigExtension`: `$treeFold`,
+`$drawerStay`, `$syncCreatorOnCards`, `$syncCreatorOnList`; `TaskBoardManageController`: `$drawerStay`, `$syncPeople`;
+`TaskQuestionController`: `$drawerStay`), `TaskGanttItem` gains an appended `$parentId = null`, and
+`TaskListFilterType` an optional `creators` option (null = no *Created by* filter).
+
+- **`web_ui.tree_fold`** (Gantt and List): rows carry `data-tree-parent` and the parents a fold toggle. A host
+  template that overrides `gantt.html.twig` or `_list_row_cells.html.twig` keeps working; include
+  `manage/_tree_toggle.html.twig` and `_tree_fold_toolbar.html.twig` to offer the fold there. To keep the state on the
+  server, set `window.NowoTaskBoardFoldStore = {read(key) {…}, write(key, ids) {…}}` before `task-board.js` connects
+  (`key` = `<person key>:<board id>`, `ids` = the folded task ids); without it the browser keeps it.
+- **`sync.creator.on_cards` / `sync.creator.on_list`**: one extra query per board or list page (the sync items of the
+  page's tasks). `TaskCriteria::createdBy()` also accepts `person:<id>`; a user id that starts with `person:` is read
+  as a provider person from now on (no host id looks like that in practice).
+- **`web_ui.drawer_stay`**: the panel's URLs carry `_drawer=1`, and a dialog write sent with it answers the page behind
+  with `nowo_task` / `nowo_task_section` added to its query. A host drawer that listens to UiKit's
+  `nowo-ui:remote-form:saved` itself should let the bundle's listener act first (it cancels the event when it keeps
+  the panel). A host page may open its drawer again on `nowo-task-board:drawer-reopen` (`detail.taskId`,
+  `detail.section`, `detail.panelUrl`); the bundle removes the two parameters from the URL.
+
+### Beacon adoption (TB-GANTT-FOLD, TB-SYNC-CREATOR, TB-DRAWER-STAY)
+
+```yaml
+# config/packages/nowo_task_board.yaml
+nowo_task_board:
+    web_ui:
+        tree_fold: true
+        drawer_stay: true
+    sync:
+        creator:
+            on_cards: true
+            on_list: true
+```
+
+Then e2e: fold an epic in the Gantt (its lines move to the epic), reload (still folded), ← / →; an imported card and
+row show the external creator and the *Created by* filter lists the person (spec 208 T009); add a dependency from the
+drawer over the List (the drawer stays on the task, the *Dependencies* section open with the new row).
 
 ## To 3.15.0
 

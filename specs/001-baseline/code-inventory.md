@@ -2,7 +2,7 @@
 
 **Baseline spec**: [`spec.md`](spec.md)  
 **Package**: `nowo-tech/task-board-bundle`  
-**Last audited**: 2026-12-02 (3.15.0: trash — audits ZHF, ZHJ, ZHR; `Move/MoveBoardLock.php` and the `Trash/` files; FR-TRASH-001); 2026-12-02 (3.14.0: 5 files — board fit, pan, column width, channel icons; FR-BOARD-FIT-001, FR-BOARD-PAN-001, FR-BOARD-WIDTH-001, FR-HUMANS-ICON-001, FR-VIA-ICON-001); 2026-12-01 (3.12.0: 5 files — Jira Cloud provider, attachment URL resolver port; FR-SYNC-018); 2026-12-01 (3.11.1: 1 file — client API question recipients by public id; FR-CLIENT-008); 2026-12-01 (3.11.0: 20 files — board management UI, quick add of several tasks; FR-BOARD-MANAGE-001, FR-BOARD-MANAGE-002); 2026-11-30 (3.9.0: 14 files — voided time entries, task totals follow TimeTrack; FR-TIME-003, FR-TIME-004); 2026-11-28 (3.7.0: 13 files of 3.3.0–3.7.0 added, `add-column-modal-controller.ts` row removed; 3.4.0: client API v1, personal-data export, Forget this person, token page way back; FR-CLIENT-001, FR-PD-001, FR-SYNC-016, FR-SYNC-017); 2026-11-26 (3.3.0: native custom fields from the import and the Custom fields page, FR-FIELD-002); 2026-11-25 (3.2.0: ClickUp import plans, FR-SYNC-015); 2026-11-25 (3.1.0: ClickUp OAuth, FR-SYNC-014); 2026-11-24 (3.0.0: every tracked file of `src/`, releases 1.10–3.0; 2026-11-22: v2.30.0)
+**Last audited**: 2026-12-02 (3.16.0: Gantt / List fold, the remote creator on cards and rows, the panel that stays open — 9 files; FR-TREE-FOLD-001/002, FR-SYNC-CREATOR-001/002, FR-DRAWER-STAY-001/002); 2026-12-02 (3.15.0: trash — audits ZHF, ZHJ, ZHR; `Move/MoveBoardLock.php` and the `Trash/` files; FR-TRASH-001); 2026-12-02 (3.14.0: 5 files — board fit, pan, column width, channel icons; FR-BOARD-FIT-001, FR-BOARD-PAN-001, FR-BOARD-WIDTH-001, FR-HUMANS-ICON-001, FR-VIA-ICON-001); 2026-12-01 (3.12.0: 5 files — Jira Cloud provider, attachment URL resolver port; FR-SYNC-018); 2026-12-01 (3.11.1: 1 file — client API question recipients by public id; FR-CLIENT-008); 2026-12-01 (3.11.0: 20 files — board management UI, quick add of several tasks; FR-BOARD-MANAGE-001, FR-BOARD-MANAGE-002); 2026-11-30 (3.9.0: 14 files — voided time entries, task totals follow TimeTrack; FR-TIME-003, FR-TIME-004); 2026-11-28 (3.7.0: 13 files of 3.3.0–3.7.0 added, `add-column-modal-controller.ts` row removed; 3.4.0: client API v1, personal-data export, Forget this person, token page way back; FR-CLIENT-001, FR-PD-001, FR-SYNC-016, FR-SYNC-017); 2026-11-26 (3.3.0: native custom fields from the import and the Custom fields page, FR-FIELD-002); 2026-11-25 (3.2.0: ClickUp import plans, FR-SYNC-015); 2026-11-25 (3.1.0: ClickUp OAuth, FR-SYNC-014); 2026-11-24 (3.0.0: every tracked file of `src/`, releases 1.10–3.0; 2026-11-22: v2.30.0)
 
 Production scope excludes Vitest sources (`*.test.ts`).
 
@@ -1406,6 +1406,20 @@ removed (their rows are gone).
 | `Trash/TaskBoardTrashedPageListener.php` | Renders the "In the trash" page (3.15.0) | FR-TRASH-001 |
 | `Twig/TaskBoardTrashTwigExtension.php` | Twig: trash page URL, Undo, restore forms (3.15.0) | FR-TRASH-001 |
 
+## Additions 3.16.0 (Gantt / List fold, remote creator on cards and rows, panel that stays open)
+
+| Source file | Spec section | Requirement IDs |
+| --- | --- | --- |
+| `Support/TaskDrawerStay.php` | The `_drawer` marker and the page's `nowo_task` / `nowo_task_section` (3.16.0) | FR-DRAWER-STAY-001 |
+| `Sync/View/TaskCreatorChoices.php` | Created by tokens of a row and the filter's options (3.16.0) | FR-SYNC-CREATOR-001 |
+| `Resources/assets/src/tree-fold.ts` | Fold logic: hidden rows, routed lines, levels, keys, store (3.16.0) | FR-TREE-FOLD-001, FR-TREE-FOLD-002 |
+| `Resources/assets/src/tree-fold-controller.ts` | Stimulus `nowo-task-board-tree-fold` (3.16.0) | FR-TREE-FOLD-001 |
+| `Resources/assets/src/drawer-stay.ts` | Keeps a dialog save in the panel; reopen event (3.16.0) | FR-DRAWER-STAY-002 |
+| `Resources/views/manage/_tree_toggle.html.twig` | Fold toggle or spacer of a row (3.16.0) | FR-TREE-FOLD-001 |
+| `Resources/views/manage/_tree_fold_toolbar.html.twig` | Fold all / Unfold all / Fold to level (3.16.0) | FR-TREE-FOLD-001 |
+| `Resources/views/manage/_tree_fold_attrs.html.twig` | Values of the fold controller (3.16.0) | FR-TREE-FOLD-001 |
+| `Resources/views/manage/_task_creator.html.twig` | Remote creator of a card or list row (3.16.0) | FR-SYNC-CREATOR-001 |
+
 ## Coverage summary
 
 | Section | Rows |
@@ -1431,10 +1445,11 @@ removed (their rows are gone).
 | Additions 3.13.0 (Log time into a host store, period lock on log) | 5 |
 | Additions 3.14.0 (board fit, pan, column width, humans-only icon, channel icons) | 5 |
 | Additions 3.15.0 (trash of boards and tasks) | 25 |
-| **Rows in this file** | **1282** |
+| Additions 3.16.0 (Gantt / List fold, remote creator on cards and rows, panel that stays open) | 9 |
+| **Rows in this file** | **1291** |
 
-Production files under `src/` (everything tracked except co-located Vitest files): **1282**, all named in this inventory, one row per file (rows = production files; the co-located Vitest files below have no row).
+Production files under `src/` (everything tracked except co-located Vitest files): **1291**, all named in this inventory, one row per file (rows = production files; the co-located Vitest files below have no row).
 
-Excluded (27 co-located Vitest files, test artifacts): `Resources/assets/src/anchor-utils.test.ts`, `Resources/assets/src/board-layout.test.ts`, `Resources/assets/src/board-manage-utils.test.ts`, `Resources/assets/src/ask-confirm.test.ts`, `Resources/assets/src/board-create-steps-controller.test.ts`, `Resources/assets/src/board-openers.test.ts`, `Resources/assets/src/calendar-utils.test.ts`, `Resources/assets/src/column-collapse.test.ts`, `Resources/assets/src/css-vars.test.ts`, `Resources/assets/src/edit-column-current-icon.test.ts`, `Resources/assets/src/edit-column-delete-warning.test.ts`, `Resources/assets/src/edit-column-humans-only.test.ts`, `Resources/assets/src/filter-fold.test.ts`, `Resources/assets/src/gantt-scale.test.ts`, `Resources/assets/src/list-filter-utils.test.ts`, `Resources/assets/src/list-sort-utils.test.ts`, `Resources/assets/src/logger.test.ts`, `Resources/assets/src/mention-utils.test.ts`, `Resources/assets/src/option-filter-utils.test.ts`, `Resources/assets/src/storage.test.ts`, `Resources/assets/src/sync-utils.test.ts`, `Resources/assets/src/task-board-css.test.ts`, `Resources/assets/src/task-board.test.ts`, `Resources/assets/src/task-menu-shared.test.ts`, `Resources/assets/src/task-nav-utils.test.ts`, `Resources/assets/src/task-questions.test.ts`, `Resources/assets/src/time-utils.test.ts`.
+Excluded (29 co-located Vitest files, test artifacts): `Resources/assets/src/anchor-utils.test.ts`, `Resources/assets/src/board-layout.test.ts`, `Resources/assets/src/drawer-stay.test.ts`, `Resources/assets/src/tree-fold.test.ts`, `Resources/assets/src/board-manage-utils.test.ts`, `Resources/assets/src/ask-confirm.test.ts`, `Resources/assets/src/board-create-steps-controller.test.ts`, `Resources/assets/src/board-openers.test.ts`, `Resources/assets/src/calendar-utils.test.ts`, `Resources/assets/src/column-collapse.test.ts`, `Resources/assets/src/css-vars.test.ts`, `Resources/assets/src/edit-column-current-icon.test.ts`, `Resources/assets/src/edit-column-delete-warning.test.ts`, `Resources/assets/src/edit-column-humans-only.test.ts`, `Resources/assets/src/filter-fold.test.ts`, `Resources/assets/src/gantt-scale.test.ts`, `Resources/assets/src/list-filter-utils.test.ts`, `Resources/assets/src/list-sort-utils.test.ts`, `Resources/assets/src/logger.test.ts`, `Resources/assets/src/mention-utils.test.ts`, `Resources/assets/src/option-filter-utils.test.ts`, `Resources/assets/src/storage.test.ts`, `Resources/assets/src/sync-utils.test.ts`, `Resources/assets/src/task-board-css.test.ts`, `Resources/assets/src/task-board.test.ts`, `Resources/assets/src/task-menu-shared.test.ts`, `Resources/assets/src/task-nav-utils.test.ts`, `Resources/assets/src/task-questions.test.ts`, `Resources/assets/src/time-utils.test.ts`.
 
-Audit command: `git ls-files src | wc -l` → **1309** (2026-12-02, 3.15.0); `git ls-files src | grep -vc '\.test\.ts$'` → **1282** production files.
+Audit command: `git ls-files src | wc -l` → **1320** (2026-12-02, 3.16.0); `git ls-files src | grep -vc '\.test\.ts$'` → **1291** production files.

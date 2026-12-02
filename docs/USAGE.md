@@ -52,6 +52,7 @@
   - [Column sets](#column-sets)
   - [Several boards per tenant and boards owned by a user](#several-boards-per-tenant-and-boards-owned-by-a-user)
   - [Task panel in a side drawer](#task-panel-in-a-side-drawer)
+  - [Dialogs of the task panel keep it open (since 3.16.0)](#dialogs-of-the-task-panel-keep-it-open-since-3160)
   - [Previous / next task (since 1.20)](#previous--next-task-since-120)
   - [Task page hook (since 1.25.1)](#task-page-hook-since-1251)
   - [No inline styles](#no-inline-styles)
@@ -66,9 +67,11 @@
   - [Time tracking and deviation](#time-tracking-and-deviation)
   - [List: folding filters and time columns](#list-folding-filters-and-time-columns)
   - [Gantt scales and week start](#gantt-scales-and-week-start)
+  - [Folding subtasks in the Gantt and the List (since 3.16.0)](#folding-subtasks-in-the-gantt-and-the-list-since-3160)
   - [Start date, parent path, sorting and tall columns](#start-date-parent-path-sorting-and-tall-columns)
   - [Collapsible sections](#collapsible-sections)
 - [Provider connections and archived tasks (since 1.23)](#provider-connections-and-archived-tasks-since-123)
+  - [The remote creator on cards and list rows (since 3.16.0)](#the-remote-creator-on-cards-and-list-rows-since-3160)
 - [Task member pictures (since 1.23)](#task-member-pictures-since-123)
 - [Task numbers and calendar (since 2.1)](#task-numbers-and-calendar-since-21)
 - [Calendar: working days, holidays and leave (since 2.14)](#calendar-working-days-holidays-and-leave-since-214)
@@ -1546,6 +1549,34 @@ or a `Turbo-Frame` header) they answer the refreshed panel (an invalid edit answ
 replaces its content and the host reloads the board when it closes. The task page itself answers the panel to a fetch
 too. The page around the drawer must load `task-board.css` / `task-board.js` (the board, list and Gantt pages do).
 
+### Dialogs of the task panel keep it open (since 3.16.0)
+
+With `web_ui.drawer_stay: true` (default `false`) a dialog opened from the panel no longer sends the page behind
+to the place the dialog names (which closed a host's drawer and lost the task): the panel stays open on the task.
+
+- The panel carries `data-nowo-task-drawer-stay` and `data-nowo-task-panel-url` (its own URL with `_drawer=1`); its
+  links and forms carry `_drawer=1`, and so do the forms of the dialogs they open.
+- Covered dialogs: *Manage people* (add, and the remove buttons inside it), *Priority*, *Import subtasks*, *Log time*,
+  *Void* / *Restore* a time entry, *Add link* and *Edit link*, *Add dependency*, the questions' *Answer*, *Withdraw*
+  and *Publish*, and a host's dialogs of its time rows (`time_entries.host_store`). Each section of the panel is
+  marked `data-nowo-task-section` (`people`, `priority`, `subtasks`, `time`, `links`, `dependencies`, `questions`).
+- After a save (UiKit's cancelable `nowo-ui:remote-form:saved`), `task-board.js` loads the panel again, swaps it in
+  place, opens the section the dialog changed (a `<details>` is opened), scrolls it into view and moves the focus to
+  its heading, then dispatches `nowo-task-board:drawer-refreshed` (`detail.taskId`, `detail.section`) on the new
+  panel, so a host can mark its page stale. The panel loaded that way shows the write's flash message.
+- A 422 (a cycle, an invalid field) still answers in the dialog, unchanged.
+- The write answers the page behind with `nowo_task=<task id>&nowo_task_section=<section>` added. When that page loads
+  — a native post (*Remove link*), no JavaScript, a failed refresh — `task-board.js` removes the two parameters from the
+  address and dispatches `nowo-task-board:drawer-reopen` on `document` (`detail.taskId`, `detail.section`,
+  `detail.panelUrl` = the `data-task-panel-url` of the task's card or row on the page): open the drawer again there.
+- A save that goes elsewhere (another task, another page) is followed as before.
+
+```js
+document.addEventListener('nowo-task-board:drawer-reopen', ({detail}) => {
+    if (detail.panelUrl) openDrawer(detail.panelUrl); // the host's own drawer
+});
+```
+
 ### Previous / next task (since 1.20)
 
 The task page shows where the task sits and steps to its neighbours (`manage/_task_navigation.html.twig`, block
@@ -1801,6 +1832,37 @@ final readonly class UserWeekStartResolver implements WeekStartResolverInterface
 }
 ```
 
+### Folding subtasks in the Gantt and the List (since 3.16.0)
+
+With `web_ui.tree_fold: true` (default `false`) a task with subtasks folds them, as ClickUp does; nothing is fetched:
+
+- **Toggle.** Every parent row gets a chevron before its title: a `<button>` with `aria-expanded` and `aria-controls`
+  (its subtask rows), labelled *Fold/unfold subtasks of <title>*. Folded, its descendants' rows and bars leave the
+  layout and the parent shows how many it hides (*+3*). Rows without subtasks keep a spacer of the toggle's width, so
+  no title moves. In the List a parent folds the subtasks of its own group; a subtask in another column stays.
+- **Dependency lines** (Gantt) whose end is folded away attach to the nearest visible ancestor, thinner and dotted
+  (`.nowo-task-gantt__link-path--rolled`), each pair drawn once; lines inside one folded branch are not drawn. They are
+  redrawn at every fold, in every scale.
+- **Toolbar.** *Fold all*, *Unfold all* and *Fold to level N*: 1 shows the top-level tasks only, 2 their subtasks too,
+  up to the deepest level of the rows.
+- **Keyboard.** On a row's toggle or title, → unfolds a folded parent, then moves to its first subtask; ← folds an
+  unfolded parent, then moves to the parent. With a modifier, or with nothing to do, the key is left to the browser.
+- **State.** The folded tasks are kept per person and board. Without a host store they live in `localStorage`
+  (`nowo-task-board.tree-fold`, key `<person key>:<board id>`; the person key is an opaque HMAC, never the login);
+  a host keeps them itself with:
+
+```js
+window.NowoTaskBoardFoldStore = {
+    read: (key) => preferences.get(`fold:${key}`) ?? [],   // the folded task ids
+    write: (key, ids) => preferences.set(`fold:${key}`, ids),
+};
+```
+
+A template that overrides the Gantt or a list row includes `manage/_tree_toggle.html.twig` (`taskId`, `title`,
+`parent`), `manage/_tree_fold_toolbar.html.twig` (`depth`) and `manage/_tree_fold_attrs.html.twig` (`board`) on the
+element with `data-controller="nowo-task-board-tree-fold"`; rows are `data-nowo-task-board-tree-fold-target="row"`
+with `data-task-id` and `data-tree-parent`.
+
 ### Start date, parent path, sorting and tall columns
 
 - **Start date** (`Task::$startAt`, nullable): next to the due date in the detail and the *Add task* dialog; the Gantt
@@ -1878,6 +1940,29 @@ board, the list, the Gantt and the counts (`findByBoard()`, `findByBoardWithin()
 the archived tasks in a folded "Archived tasks" section with *Restore* for editors (route `task_restore`, CSRF token id
 `task_board_task_restore`), and an archived task opened by URL says so. File imports match archived tasks too (they are
 updated, never duplicated, and stay archived).
+
+### The remote creator on cards and list rows (since 3.16.0)
+
+Since 1.25 the task page says *Created by <name> in <provider>*. With `sync.creator.on_cards` and
+`sync.creator.on_list` (both default `false`) the board's cards and the List's rows say it too, for the creators who
+are no member here — external, unmatched, or mapped to someone who cannot view the board (Beacon spec 208 FR-010):
+
+- **Card.** *<name> · <provider>* under the tags, with the *no access to this board* badge when the person is mapped
+  without access; a forgotten person reads *Former <provider> user #n*. Never an e-mail, never a picture.
+- **List.** A *Created by* column (the remote person by the same rule, else the host user who created the task), shown
+  when the viewer ticks *Show creator* (remembered per board), and a *Created by* filter with the host users and the
+  provider people who created the listed tasks. Each row carries `data-created-by` (`user:<id>`, `person:<id>`); the
+  filter matches a value exactly. Only readers of the board see the list, so only they see the names.
+- **One query per page** for the sync items of the page's tasks with their creator people and directories
+  (`SyncPeopleViewProvider::preloadCreators()`), and one access decision per person and board; both are memoised per
+  request and cleared at every request, message and command boundary and on `kernel.reset` (FrankenPHP worker mode).
+
+**Standard Symfony host.** Turn the options on; `task_board_sync_creators(tasks)` (task id => `SyncPersonView`) and
+`manage/_task_creator.html.twig` serve a host's own card or row.
+
+**DDD / hexagonal host.** The query port filters by a remote person too: `TaskCriteria::forBoards([$id])->createdBy('person:'
+. $personId)` through `TaskBoardQueryInterface::findTasks()` / `countTasks()` (the person's id matched byte for byte; no
+task without `sync.enabled`).
 
 ## Task member pictures (since 1.23)
 

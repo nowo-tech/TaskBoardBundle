@@ -186,6 +186,10 @@ services:
             $createDialogHeader: '%nowo_task_board.board.create_dialog_header%'
             # Since 2.31.0: the on-demand dialogs answer through UiKit's responder (its configured header names).
             $remoteDialog: '@?Nowo\UiKitBundle\Dialog\RemoteDialogResponder'
+            # Since 3.16.0 (TB-DRAWER-STAY).
+            $drawerStay: '%nowo_task_board.web_ui.drawer_stay%'
+            # Since 3.16.0 (TB-SYNC-CREATOR): set by the extension with sync.creator.on_list only (never autowired).
+            $syncPeople: null
 
     # Since 2.3.0 (audit IC-I3): task events of a copy or an occurrence are dispatched after its commit.
     # Since 2.20.0 (audit PX-L3): public, so a host that calls a port inside its own transaction holds the events until its commit.
@@ -477,6 +481,10 @@ services:
             $channelIcons: '%nowo_task_board.history.channel_icons%'
             $userKeySecret: '%kernel.secret%'
             $panelToolbar: '%nowo_task_board.task_panel.toolbar%'
+            $treeFold: '%nowo_task_board.web_ui.tree_fold%'
+            $drawerStay: '%nowo_task_board.web_ui.drawer_stay%'
+            $syncCreatorOnCards: '%nowo_task_board.sync.creator.on_cards%'
+            $syncCreatorOnList: '%nowo_task_board.sync.creator.on_list%'
 
     # Since 3.8.0: the host sections and tabs of the task page and panel (templates.task_sections, templates.task_tabs,
     # templates.task_time_before and the tagged providers / tab visibility checks).
