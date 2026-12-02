@@ -9,8 +9,8 @@ use Nowo\TaskBoardBundle\Entity\TaskBoard;
 use Nowo\TaskBoardBundle\Event\TaskBoardEvents;
 use Nowo\TaskBoardBundle\Exception\TaskBoardTrashException;
 use Nowo\TaskBoardBundle\Exception\TaskCopyRefusedException;
-use Nowo\TaskBoardBundle\Folder\TaskBoardRestructureRefusedException;
 use Nowo\TaskBoardBundle\Folder\TaskBoardRestructureInterface;
+use Nowo\TaskBoardBundle\Folder\TaskBoardRestructureRefusedException;
 use Nowo\TaskBoardBundle\Import\Dto\TaskImportResult;
 use Nowo\TaskBoardBundle\Import\TaskImportOrchestrator;
 use Nowo\TaskBoardBundle\Import\TaskImportSource;
@@ -181,9 +181,9 @@ final class TrashMoveAndLookupTest extends CopyTestCase
     /** Audit ZHJ-L2: moving tasks to the trash flags only rows on the batch's board. */
     public function testTrashingTasksFlagsOnlyTheRowsOnTheirBoard(): void
     {
-        $board  = $this->board('Here');
-        $other  = $this->board('There');
-        $parent = $this->task($board, 'Parent');
+        $board   = $this->board('Here');
+        $other   = $this->board('There');
+        $parent  = $this->task($board, 'Parent');
         $strayed = $this->task($board, 'Strayed child', 0, $parent);
         // A subtask another request moved to another board (its parent link not cut yet).
         $this->em->getConnection()->executeStatement('UPDATE task_board_tasks SET board_id = ? WHERE id = ?', [$other->getId(), $strayed->getId()]);

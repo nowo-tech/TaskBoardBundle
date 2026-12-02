@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\TaskBoardBundle\Tests\Functional\Trash;
 
+use Closure;
 use DateTimeImmutable;
 use Nowo\TaskBoardBundle\Api\Operation\TaskApiBoardOperations;
 use Nowo\TaskBoardBundle\Api\Operation\TaskApiTaskOperations;
@@ -19,13 +20,17 @@ use Nowo\TaskBoardBundle\Event\TaskBoardEvents;
 use Nowo\TaskBoardBundle\Event\TaskBoardTrashRestoreCheckEvent;
 use Nowo\TaskBoardBundle\Exception\TaskBoardTrashException;
 use Nowo\TaskBoardBundle\Exception\TaskLinkedToProviderException;
+use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
+use Nowo\TaskBoardBundle\Service\TaskBoardEraser;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskBoardConnection;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncItem;
+use Nowo\TaskBoardBundle\Sync\TaskBoardSyncService;
 use Nowo\TaskBoardBundle\Tests\Functional\Api\ApiTestCase;
 use Nowo\TaskBoardBundle\Tests\Functional\Api\App\ApiTestHost;
 use Nowo\TaskBoardBundle\Tests\Functional\Sync\SyncFunctionalTestCase;
 use Nowo\TaskBoardBundle\Trash\Entity\TaskBoardTrashEntry;
 use Nowo\TaskBoardBundle\Trash\TaskBoardTrash;
+use Psr\Clock\ClockInterface;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 
 use function array_column;
@@ -168,6 +173,48 @@ final class TrashApiWritesTest extends ApiTestCase
             }
         }
         self::assertSame([], $trash->entries(['tenant-a']));
+    }
+
+    /** Audit ZHJ-L2: a subtask that joins the tree after the first check, and follows a provider, is refused under the board's lock. */
+    public function testASubtaskLinkedMeanwhileIsRefusedUnderTheLock(): void
+    {
+        $parent  = $this->task($this->board, 'Parent');
+        $checker = self::getContainer()->get(TaskBoardResourceAccessChecker::class);
+        $events  = self::getContainer()->get('event_dispatcher');
+        $sync    = self::getContainer()->get(TaskBoardSyncService::class);
+        self::assertInstanceOf(TaskBoardResourceAccessChecker::class, $checker);
+        self::assertInstanceOf(EventDispatcherInterface::class, $events);
+        $eraser = new TaskBoardEraser($this->em, $checker, $events, cursorSecret: 'trash-test');
+        self::assertInstanceOf(TaskBoardSyncService::class, $sync);
+        $board  = $this->board;
+        $arrive = function () use ($parent, $board): void {
+            $late       = $this->task($board, 'Late child', 0, $parent);
+            $connection = new TaskBoardConnection($board, 'clickup', 'list', 'conn-late', 'L2', 'Late');
+            $this->em->persist($connection);
+            $this->em->persist(new TaskSyncItem($connection, $board->getId(), $late, 'remote-late', new DateTimeImmutable('@1790000000')));
+            $this->em->flush();
+        };
+        // The first read of the clock comes after the first tree check and before the lock: the subtask arrives there.
+        $clock = new class($arrive) implements ClockInterface {
+            private bool $done = false;
+
+            public function __construct(private readonly Closure $arrive)
+            {
+            }
+
+            public function now(): DateTimeImmutable
+            {
+                if (!$this->done) {
+                    $this->done = true;
+                    ($this->arrive)();
+                }
+
+                return new DateTimeImmutable('@1790000000');
+            }
+        };
+        $trash = new TaskBoardTrash($this->em, $checker, $eraser, syncService: $sync, clock: $clock);
+        $this->expectException(TaskLinkedToProviderException::class);
+        $trash->trashTasks([$parent], $this->owner);
     }
 
     public function testTheOperationsForAHostOfTheirOwn(): void

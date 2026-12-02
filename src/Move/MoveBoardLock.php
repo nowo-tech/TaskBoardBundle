@@ -7,6 +7,7 @@ namespace Nowo\TaskBoardBundle\Move;
 use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
+use Nowo\TaskBoardBundle\Folder\TaskBoardRestructurer;
 use Nowo\TaskBoardBundle\Trash\TrashedRows;
 use SortDirection;
 
@@ -21,7 +22,7 @@ use function sort;
  * board another request moved to the trash (or deleted) meanwhile makes the move stale instead of landing live tasks on
  * it. Stateless (FrankenPHP worker mode).
  *
- * @internal for {@see TaskMover} and {@see \Nowo\TaskBoardBundle\Folder\TaskBoardRestructurer}
+ * @internal for {@see TaskMover} and {@see TaskBoardRestructurer}
  */
 final class MoveBoardLock
 {

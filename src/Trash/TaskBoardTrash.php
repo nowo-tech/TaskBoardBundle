@@ -252,6 +252,7 @@ final readonly class TaskBoardTrash implements TaskBoardTrashInterface
             }
             $this->landColumnless($board, $batchId);
             $this->liftOrphans($board, $batchId);
+
             // Audit ZHF-M-1: bounded by the entry's board — a task of the batch on another board stays where it is.
             return (int) $this->entityManager->createQueryBuilder()
                 ->update(Task::class, 't')
