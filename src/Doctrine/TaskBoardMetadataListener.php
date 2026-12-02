@@ -39,6 +39,7 @@ use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncItem;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncPerson;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncRun;
 use Nowo\TaskBoardBundle\Template\Entity\TaskTemplate;
+use Nowo\TaskBoardBundle\Trash\Entity\TaskBoardTrashEntry;
 use Nowo\TaskBoardBundle\User\TaskBoardUsers;
 use Nowo\TaskBoardBundle\ValueObject\TaskBoardUserRef;
 use Psr\Log\LoggerInterface;
@@ -81,6 +82,8 @@ final readonly class TaskBoardMetadataListener
         // Since 3.9.0 (audit ZFT-L4, REQ-SEC-006): who voided a manual entry, and the TimeTrack ledger's ids.
         TaskTimeEntry::class      => ['voidedById'],
         TaskTimeTrackCount::class => ['entryId', 'taskId'],
+        // Since 3.15.0 (spec 274): a trash batch's tenant and actor, mapped only with `trash.enabled`.
+        TaskBoardTrashEntry::class => ['tenantKey', 'trashedById'],
     ];
 
     public function __construct(

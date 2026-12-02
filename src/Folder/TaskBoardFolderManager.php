@@ -102,7 +102,8 @@ final readonly class TaskBoardFolderManager
     }
 
     /**
-     * The boards in the folder, archived ones included with `$archived`, by name.
+     * The boards in the folder, archived ones included with `$archived`, by name. Since 3.15.0 (spec 274): never a board in
+     * the trash (no list shows it, and the folder's shared statuses no longer change it until it is restored).
      *
      * @return list<TaskBoard>
      */
@@ -113,6 +114,7 @@ final readonly class TaskBoardFolderManager
         if (!$archived) {
             $query->andWhere('b.archivedAt IS NULL');
         }
+        $query->andWhere('b.trashedAt IS NULL');
         /** @var list<TaskBoard> $boards */
         $boards = $query->getQuery()->getResult();
         $boards = array_values(array_filter($boards, static fn (TaskBoard $board): bool => $board->getFolderId() === $folder->getId() && $board->getTenantKey() === $folder->getTenantKey()));

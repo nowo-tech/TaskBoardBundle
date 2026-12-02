@@ -121,12 +121,12 @@ paths:
       - {name: list_id, in: path, required: true, schema: {type: string}}
     delete:
       operationId: board_delete
-      summary: 'Erase a board, tracked time kept; 202 until done'
-      description: 'Least level: Full. The person''s access and where still apply.'
+      summary: 'Erase a board, tracked time kept; 202 until done. Since 3.15.0, with trash.enabled: move it to the trash'
+      description: 'Least level: Full. The person''s access and where still apply. With trash.enabled the board and its tasks go to the trash at once (200 TrashMoved; restore with POST /v2/trash/{batch_id}/restore); 409 TRASH_001 when it is there already, LIST_002 when it follows a provider.'
       parameters:
         - {$ref: '#/components/parameters/IdempotencyKey'}
       responses:
-        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/Empty'}}}}
+        '200': {description: 'OK: {} when erased; TrashMoved with trash.enabled', content: {application/json: {schema: {oneOf: [{$ref: '#/components/schemas/Empty'}, {$ref: '#/components/schemas/TrashMoved'}]}}}}
         '202': {description: 'Tasks remain: call again after Retry-After', content: {application/json: {schema: {type: object, properties: {status: {const: in_progress}}}}}}
         '400': {$ref: '#/components/responses/Error'}
         '401': {$ref: '#/components/responses/Error'}
@@ -157,6 +157,59 @@ paths:
       requestBody: {content: {application/json: {schema: {$ref: '#/components/schemas/ListBody'}}}}
       responses:
         '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/List'}}}}
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  '/v2/list/{list_id}/empty':
+    parameters:
+      - {name: list_id, in: path, required: true, schema: {type: string}}
+    post:
+      operationId: board_empty
+      summary: 'Since 3.15.0 (trash.enabled): move every task of a board to the trash; the board stays'
+      description: 'Least level: Full. 409 TRASH_002 when the board has no task, LIST_002 when it follows a provider.'
+      parameters:
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/TrashBatch'}}}}
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  '/v2/trash':
+    get:
+      operationId: trash
+      summary: 'Since 3.15.0 (trash.enabled): the trash batches of a space the person may restore, newest first'
+      description: 'Least level: Full. 50 a page. No purge: deleting for good is for people on the trash page only.'
+      parameters:
+        - {name: space_id, in: query, required: true, schema: {type: string}}
+        - {name: page, in: query, required: false, schema: {type: integer, minimum: 0}}
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {type: object, properties: {trash: {type: array, items: {$ref: '#/components/schemas/TrashBatch'}}}}}}}
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  '/v2/trash/{batch_id}/restore':
+    parameters:
+      - {name: batch_id, in: path, required: true, schema: {type: string}}
+    post:
+      operationId: trash_restore
+      summary: 'Since 3.15.0 (trash.enabled): restore a trash batch'
+      description: 'Least level: Full. 409 TRASH_003 while its board is in the trash, TRASH_004 when the host refuses it (err: its reason).'
+      parameters:
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/TrashBatch'}}}}
         '400': {$ref: '#/components/responses/Error'}
         '401': {$ref: '#/components/responses/Error'}
         '403': {$ref: '#/components/responses/Error'}
@@ -621,12 +674,12 @@ paths:
       - {name: task_id, in: path, required: true, schema: {type: string}}
     delete:
       operationId: task_delete
-      summary: 'Erase a task and its subtasks, tracked time kept'
-      description: 'Least level: Tasks. The person''s access and where still apply.'
+      summary: 'Erase a task and its subtasks, tracked time kept. Since 3.15.0, with trash.enabled: move them to the trash'
+      description: 'Least level: Tasks. The person''s access and where still apply. With trash.enabled the task and its subtasks go to the trash (200 TrashMoved); TASK_002 when one follows a provider.'
       parameters:
         - {$ref: '#/components/parameters/IdempotencyKey'}
       responses:
-        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/Empty'}}}}
+        '200': {description: 'OK: {} when erased; TrashMoved with trash.enabled', content: {application/json: {schema: {oneOf: [{$ref: '#/components/schemas/Empty'}, {$ref: '#/components/schemas/TrashMoved'}]}}}}
         '400': {$ref: '#/components/responses/Error'}
         '401': {$ref: '#/components/responses/Error'}
         '403': {$ref: '#/components/responses/Error'}
@@ -1111,6 +1164,14 @@ components:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}
   schemas:
+    TrashMoved:
+      description: 'Since 3.15.0 (trash.enabled): the answer of a DELETE that moved a list or task to the trash.'
+      type: object
+      properties: {trashed: {const: true}, batch_id: {type: string}, purge_on: {type: string, description: 'Unix milliseconds: deleted for good from then on'}}
+    TrashBatch:
+      description: 'Since 3.15.0 (trash.enabled): one batch of the trash.'
+      type: object
+      properties: {id: {type: string}, kind: {enum: [board, board_tasks, task]}, list_id: {type: string}, task_id: {type: [string, 'null']}, name: {type: string}, task_count: {type: integer}, trashed_by: {type: [string, 'null']}, date_trashed: {type: string}, purge_on: {type: string}, channel: {enum: [web, api, mcp]}}
     Error:
       type: object
       required: [err, ECODE]

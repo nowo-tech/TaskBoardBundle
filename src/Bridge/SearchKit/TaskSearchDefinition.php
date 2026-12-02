@@ -93,6 +93,7 @@ final class TaskSearchDefinition extends TaskBoardSearchDefinition
             // Since 2.26.0: the column of each row (its status badge) in the same query.
             ->leftJoin('t.column', 'searchColumn')
             ->where('t.archivedAt IS NULL')
+            ->andWhere('t.trashedAt IS NULL')
             ->orderBy('t.updatedAt', SortDirection::Descending)
             ->addOrderBy('t.id', SortDirection::Ascending);
         $viewer = $this->viewer($query);

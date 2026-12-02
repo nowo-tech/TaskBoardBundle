@@ -196,6 +196,8 @@ final readonly class SyncStore
             ->select('IDENTITY(t.column) AS column', 'COUNT(t.id) AS n')
             ->from(Task::class, 't')
             ->where('t.board = :board')->andWhere('t.archivedAt IS NULL')
+            // Since 3.15.0 (spec 274): a task in the trash is not counted.
+            ->andWhere('t.trashedAt IS NULL')
             ->setParameter('board', $board)
             ->groupBy('t.column')
             ->getQuery()

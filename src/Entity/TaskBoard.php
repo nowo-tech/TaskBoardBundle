@@ -16,6 +16,8 @@ use Nowo\TaskBoardBundle\Support\BoardIcon;
 use Nowo\TaskBoardBundle\Support\ExactKey;
 use Nowo\TaskBoardBundle\Support\Text;
 use Nowo\TaskBoardBundle\Support\UserLabel;
+use Nowo\TaskBoardBundle\Trash\TaskBoardTrash;
+use Nowo\TaskBoardBundle\Trash\TaskBoardTrashInterface;
 use Nowo\TaskBoardBundle\ValueObject\Uuid;
 use SortDirection;
 
@@ -42,6 +44,17 @@ class TaskBoard
 
     #[ORM\Column(name: 'archived_at', type: 'datetime_immutable', nullable: true)]
     private ?DateTimeImmutable $archivedAt = null;
+
+    /**
+     * Since 3.15.0 (spec 274): when the board went to the trash ({@see TaskBoardTrashInterface}), its live tasks with it;
+     * null: a live board. Every read of the bundle skips it; its slug stays taken until it is purged.
+     */
+    #[ORM\Column(name: 'trashed_at', type: 'datetime_immutable', nullable: true)]
+    private ?DateTimeImmutable $trashedAt = null;
+
+    /** Since 3.15.0 (spec 274): the trash batch the board went with (`task_board_trash.id`); null: a live board. */
+    #[ORM\Column(name: 'trash_batch_id', type: 'string', length: 36, nullable: true)]
+    private ?string $trashBatchId = null;
 
     /** Host tenant the board belongs to (`tenancy`); null: a board outside any tenant. */
     #[ORM\Column(name: 'tenant_key', type: 'string', length: 191, nullable: true)]
@@ -330,6 +343,37 @@ class TaskBoard
     public function getArchivedAt(): ?DateTimeImmutable
     {
         return $this->archivedAt;
+    }
+
+    /** Since 3.15.0 (spec 274): when the board went to the trash; null: a live board. */
+    public function getTrashedAt(): ?DateTimeImmutable
+    {
+        return $this->trashedAt;
+    }
+
+    /** Since 3.15.0 (spec 274): the trash batch the board went with; null: a live board. */
+    public function getTrashBatchId(): ?string
+    {
+        return $this->trashBatchId;
+    }
+
+    public function isTrashed(): bool
+    {
+        return $this->trashedAt instanceof DateTimeImmutable;
+    }
+
+    /**
+     * Since 3.15.0 (spec 274): the in-memory copy of a row the trash changed with a set-based UPDATE (see
+     * {@see TaskBoardTrash}).
+     *
+     * @internal
+     */
+    public function syncTrashState(?DateTimeImmutable $trashedAt, ?string $batchId): void
+    {
+        // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
+        $this->trashedAt = $trashedAt;
+        // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
+        $this->trashBatchId = $batchId;
     }
 
     public function archive(): self

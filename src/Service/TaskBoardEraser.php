@@ -6,6 +6,7 @@ namespace Nowo\TaskBoardBundle\Service;
 
 use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\QueryBuilder;
 use Nowo\TaskBoardBundle\Doctrine\TaskBoardEntityManager;
 use Nowo\TaskBoardBundle\Doctrine\TaskBoardSavepoint;
 use Nowo\TaskBoardBundle\Doctrine\TransactionRollback;
@@ -14,6 +15,7 @@ use Nowo\TaskBoardBundle\Dto\EraseProgress;
 use Nowo\TaskBoardBundle\Entity\BoardColumn;
 use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
+use Nowo\TaskBoardBundle\Entity\TaskDocument;
 use Nowo\TaskBoardBundle\Event\BoardErasedEvent;
 use Nowo\TaskBoardBundle\Event\TaskBoardEvents;
 use Nowo\TaskBoardBundle\Event\TaskErasedEvent;
@@ -24,6 +26,7 @@ use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncAttachment;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncItem;
 use Nowo\TaskBoardBundle\Sync\TaskBoardSyncService;
+use Nowo\TaskBoardBundle\Trash\TaskBoardTrash;
 use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
@@ -35,6 +38,7 @@ use Symfony\Component\Security\Core\Exception\AccessDeniedException;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 use Throwable;
 
+use function array_chunk;
 use function array_flip;
 use function array_intersect_key;
 use function array_keys;
@@ -171,6 +175,28 @@ final readonly class TaskBoardEraser implements TaskBoardEraserInterface
     }
 
     /**
+     * Since 3.15.0 (Beacon spec 274): purges a trash batch in the same signed slices, so tracked time is detached, never
+     * deleted. `$batchId` null: the trashed board with all its tasks, then its columns and the board (as
+     * {@see self::deleteBoard()}, BOARD_DELETED at the end); otherwise only the tasks of that batch, leaf-first (a subtask
+     * of another batch is moved to the top level first), and no board event. Each erased task is announced by
+     * {@see TaskErasedEvent}; the progress lists the erased task and document ids. The provider connection is never
+     * touched (the trash refuses linked boards and tasks).
+     *
+     * `$actor` is checked with `canManageBoard()` as in every method; null only for the retention purge of
+     * {@see TaskBoardTrash::purgeExpired()} (no person: the expiry is the host's policy). The cursor is signed for the
+     * batch as well, so it never resumes another erase.
+     *
+     * @internal for {@see TaskBoardTrash}
+     *
+     * @throws AccessDeniedException when the actor may not manage the board
+     * @throws InvalidEraseCursorException when `$cursor` is not the signed cursor of this batch, actor and operation
+     */
+    public function purgeTrashed(TaskBoard $board, ?string $batchId, ?object $actor, int $batchSize = 200, ?EraseCursor $cursor = null): EraseProgress
+    {
+        return $this->erase($board, $actor, $batchSize, $cursor, $batchId === null, true, $batchId);
+    }
+
+    /**
      * Since 3.11.1 (audit ZGN-L3): every task of the board, archived and completed ones included — what
      * {@see self::emptyBoard()} and {@see self::deleteBoard()} erase.
      */
@@ -304,22 +330,30 @@ final readonly class TaskBoardEraser implements TaskBoardEraserInterface
         }
     }
 
-    private function erase(TaskBoard $board, object $actor, int $batchSize, ?EraseCursor $cursor, bool $deleteBoard): EraseProgress
+    /**
+     * @param bool $trash since 3.15.0: a purge of the trash ({@see self::purgeTrashed()}): no unlink, ids collected,
+     *                    `$actor` may be null (retention), the cursor signed for the batch
+     * @param string|null $batchId since 3.15.0: with `$trash`, only the tasks of that batch
+     */
+    private function erase(TaskBoard $board, ?object $actor, int $batchSize, ?EraseCursor $cursor, bool $deleteBoard, bool $trash = false, ?string $batchId = null): EraseProgress
     {
         $board = $this->own($board);
-        if (!$this->accessChecker->canManageBoard($actor, $board)) {
+        // A null actor only reaches here from purgeTrashed() (the retention purge); every other caller passes a person.
+        if (($actor !== null || !$trash) && ($actor === null || !$this->accessChecker->canManageBoard($actor, $board))) {
             throw new AccessDeniedException('The board may not be erased.');
         }
         $batchSize = max(1, min($batchSize, self::MAX_BATCH));
         $boardId   = $board->getId();
-        $actorId   = $this->idOf($actor);
+        $actorId   = $actor === null ? null : $this->idOf($actor);
+        // Since 3.15.0: a purge's cursor is signed for its batch, so it resumes nothing else (and nothing else resumes it).
+        $signedFor = $trash ? $boardId . '#trash:' . ($batchId ?? '*') : $boardId;
         $now       = $this->clock->now()->getTimestamp();
         // Since 3.11.1 (audit ZGS-L2): a resumed run never unlinks a board linked to a provider after the run started (the
         // first call unlinks it on purpose, with the caller's confirmation): refused before anything is touched.
-        if ($cursor instanceof EraseCursor && $this->syncService?->isLinked($board) === true) {
+        if (!$trash && $cursor instanceof EraseCursor && $this->syncService?->isLinked($board) === true) {
             throw TaskLinkedToProviderException::forBoard($board->getId());
         }
-        $cursor    = $cursor instanceof EraseCursor ? $this->resume($board, $actorId, $cursor, $deleteBoard, $now) : new EraseCursor(runId: bin2hex(random_bytes(16)));
+        $cursor    = $cursor instanceof EraseCursor ? $this->resume($board, $signedFor, $actorId, $cursor, $deleteBoard, $now, $batchId) : new EraseCursor(runId: bin2hex(random_bytes(16)));
         $runId     = $cursor->runId;
         $refs      = $cursor->attachmentRefs;
         $tasks     = $cursor->tasksDeleted;
@@ -328,15 +362,26 @@ final readonly class TaskBoardEraser implements TaskBoardEraserInterface
         $deleted   = 0;
         $deadline  = $now + max(1, $this->timeBudgetSeconds);
         $remaining = 0;
+        $taskIds   = [];
+        $documents = [];
 
         if ($phase === EraseCursor::PHASE_TASKS) {
-            $refs += $this->unlink($board, $actor);
+            if (!$trash && $actor !== null) {
+                $refs += $this->unlink($board, $actor);
+            }
             while (true) {
                 // Since 3.11.1 (audit ZGN-I8): each batch reads and deletes its leaves under the board row's write lock, so
                 // two runs on one board (a double delete, a delete during a continuation) take turns and never erase or
                 // announce the same task twice. A board another run deleted meanwhile ends this run, with no event.
-                $batch = $this->locked($board, function () use ($board, $batchSize, $boardId, &$refs): array {
-                    $leaves = $this->leaves($board, $batchSize);
+                $batch = $this->locked($board, function () use ($board, $batchSize, $boardId, $trash, $batchId, &$refs, &$taskIds, &$documents): array {
+                    if ($batchId !== null) {
+                        $this->detachForeignSubtasks($batchId);
+                    }
+                    $leaves = $this->leaves($board, $batchSize, $batchId);
+                    if ($trash && $leaves !== []) {
+                        $taskIds   = [...$taskIds, ...array_map(static fn (Task $task): string => $task->getId(), $leaves)];
+                        $documents = [...$documents, ...$this->documentIdsOf($leaves)];
+                    }
                     $events = [];
                     foreach ($leaves as $task) {
                         $taskId   = $task->getId();
@@ -355,7 +400,7 @@ final readonly class TaskBoardEraser implements TaskBoardEraserInterface
                     return $events;
                 });
                 if ($batch === null) {
-                    return new EraseProgress($deleted, 0, true, null);
+                    return new EraseProgress($deleted, 0, true, null, $taskIds, $documents);
                 }
                 if ($batch === []) {
                     $phase = $deleteBoard ? EraseCursor::PHASE_COLUMNS : EraseCursor::PHASE_BOARD;
@@ -365,7 +410,7 @@ final readonly class TaskBoardEraser implements TaskBoardEraserInterface
                 $this->dispatchErased($batch);
                 $deleted += count($batch);
                 // Out of time: stop, unless the board is empty (finish now: no unfinished cursor of an empty board).
-                if ($this->clock->now()->getTimestamp() >= $deadline && ($remaining = $this->remaining($board)) > 0) {
+                if ($this->clock->now()->getTimestamp() >= $deadline && ($remaining = $this->remaining($board, $batchId)) > 0) {
                     break;
                 }
             }
@@ -373,9 +418,15 @@ final readonly class TaskBoardEraser implements TaskBoardEraserInterface
         $tasks += $deleted;
 
         if ($phase !== EraseCursor::PHASE_BOARD && $phase !== EraseCursor::PHASE_COLUMNS) {
-            $next = new EraseCursor($phase, $tasks, $columns, $refs, null, $runId, $this->clock->now()->getTimestamp(), $this->anchor($board));
+            $next = new EraseCursor($phase, $tasks, $columns, $refs, null, $runId, $this->clock->now()->getTimestamp(), $this->anchor($board, $batchId));
 
-            return new EraseProgress($deleted, $remaining, false, $this->cursorSigner->sign($next, $boardId, $actorId, $deleteBoard));
+            return new EraseProgress($deleted, $remaining, false, $this->cursorSigner->sign($next, $signedFor, $actorId, $deleteBoard), $taskIds, $documents);
+        }
+        if ($batchId !== null) {
+            // Since 3.15.0: a batch of the trash is not the board: no board event.
+            $this->logger->info('TaskBoard trash batch erased', ['bundle' => 'nowo_task_board', 'board_id' => $boardId, 'tasks' => $tasks, 'run_id' => $runId]);
+
+            return new EraseProgress($deleted, 0, true, null, $taskIds, $documents);
         }
 
         if ($deleteBoard) {
@@ -397,14 +448,14 @@ final readonly class TaskBoardEraser implements TaskBoardEraserInterface
                 return $count;
             });
             if ($removed === null) {
-                return new EraseProgress($deleted, 0, true, null);
+                return new EraseProgress($deleted, 0, true, null, $taskIds, $documents);
             }
             $columns += $removed;
         }
         $this->eventDispatcher?->dispatch(new BoardErasedEvent($boardId, $tasks, $columns, $deleteBoard, $actorId, $runId), $deleteBoard ? TaskBoardEvents::BOARD_DELETED : TaskBoardEvents::BOARD_EMPTIED);
         $this->logger->info('TaskBoard board erased', ['bundle' => 'nowo_task_board', 'board_id' => $boardId, 'tasks' => $tasks, 'columns' => $columns, 'board_deleted' => $deleteBoard, 'run_id' => $runId]);
 
-        return new EraseProgress($deleted, 0, true, null);
+        return new EraseProgress($deleted, 0, true, null, $taskIds, $documents);
     }
 
     /**
@@ -418,9 +469,9 @@ final readonly class TaskBoardEraser implements TaskBoardEraserInterface
      *
      * @throws InvalidEraseCursorException
      */
-    private function resume(TaskBoard $board, ?string $actorId, EraseCursor $cursor, bool $deleteBoard, int $now): EraseCursor
+    private function resume(TaskBoard $board, string $signedFor, ?string $actorId, EraseCursor $cursor, bool $deleteBoard, int $now, ?string $batchId): EraseCursor
     {
-        $this->cursorSigner->verify($cursor, $board->getId(), $actorId, $deleteBoard);
+        $this->cursorSigner->verify($cursor, $signedFor, $actorId, $deleteBoard);
         if ($cursor->runId === null || $cursor->issuedAt === null) {
             throw InvalidEraseCursorException::incomplete();
         }
@@ -428,10 +479,10 @@ final readonly class TaskBoardEraser implements TaskBoardEraserInterface
             throw InvalidEraseCursorException::expired();
         }
         $phase = !$deleteBoard && $cursor->phase === EraseCursor::PHASE_COLUMNS ? EraseCursor::PHASE_BOARD : $cursor->phase;
-        if ($phase !== EraseCursor::PHASE_TASKS && ($cursor->attachmentRefs !== [] || $this->remaining($board) > 0)) {
+        if ($phase !== EraseCursor::PHASE_TASKS && ($cursor->attachmentRefs !== [] || $this->remaining($board, $batchId) > 0)) {
             throw InvalidEraseCursorException::phaseNotAllowed($cursor->phase);
         }
-        if ($phase === EraseCursor::PHASE_TASKS && !$this->isOnBoard($board, $cursor->anchorTaskId)) {
+        if ($phase === EraseCursor::PHASE_TASKS && !$this->isOnBoard($board, $cursor->anchorTaskId, $batchId)) {
             throw InvalidEraseCursorException::finished();
         }
 
@@ -441,14 +492,14 @@ final readonly class TaskBoardEraser implements TaskBoardEraserInterface
     /**
      * The id of a task still on the board (the anchor of the next cursor), or null when it has none.
      */
-    private function anchor(TaskBoard $board): ?string
+    private function anchor(TaskBoard $board, ?string $batchId): ?string
     {
         /** @var list<array{id: string}> $rows */
-        $rows = $this->entityManager->createQueryBuilder()
+        $rows = $this->inBatch($this->entityManager->createQueryBuilder()
             ->select('t.id AS id')
             ->from(Task::class, 't')
             ->where('t.board = :board')
-            ->setParameter('board', $board)
+            ->setParameter('board', $board), $batchId)
             ->orderBy('t.id', SortDirection::Descending)
             ->setMaxResults(1)
             ->getQuery()
@@ -457,9 +508,9 @@ final readonly class TaskBoardEraser implements TaskBoardEraserInterface
         return isset($rows[0]) ? (string) $rows[0]['id'] : null;
     }
 
-    private function isOnBoard(TaskBoard $board, ?string $taskId): bool
+    private function isOnBoard(TaskBoard $board, ?string $taskId, ?string $batchId = null): bool
     {
-        return $taskId !== null && $this->refsOnBoard($board, [$taskId => []]) !== [];
+        return $taskId !== null && $this->refsOnBoard($board, [$taskId => []], $batchId) !== [];
     }
 
     /**
@@ -469,19 +520,19 @@ final readonly class TaskBoardEraser implements TaskBoardEraserInterface
      *
      * @return array<string, list<string>>
      */
-    private function refsOnBoard(TaskBoard $board, array $refs): array
+    private function refsOnBoard(TaskBoard $board, array $refs, ?string $batchId = null): array
     {
         if ($refs === []) {
             return [];
         }
         /** @var list<array{id: string}> $rows */
-        $rows = $this->entityManager->createQueryBuilder()
+        $rows = $this->inBatch($this->entityManager->createQueryBuilder()
             ->select('t.id AS id')
             ->from(Task::class, 't')
             ->where('t.board = :board')
             ->andWhere('t.id IN (:ids)')
             ->setParameter('board', $board)
-            ->setParameter('ids', array_keys($refs))
+            ->setParameter('ids', array_keys($refs)), $batchId)
             ->getQuery()
             ->getArrayResult();
 
@@ -558,15 +609,15 @@ final readonly class TaskBoardEraser implements TaskBoardEraserInterface
      *
      * @return list<Task>
      */
-    private function leaves(TaskBoard $board, int $limit): array
+    private function leaves(TaskBoard $board, int $limit, ?string $batchId = null): array
     {
         /** @var list<Task> $tasks */
-        $tasks = $this->entityManager->createQueryBuilder()
+        $tasks = $this->inBatch($this->entityManager->createQueryBuilder()
             ->select('t')
             ->from(Task::class, 't')
             ->where('t.board = :board')
             ->andWhere('NOT EXISTS (SELECT c.id FROM ' . Task::class . ' c WHERE c.parent = t)')
-            ->setParameter('board', $board)
+            ->setParameter('board', $board), $batchId)
             ->orderBy('t.id')
             ->setMaxResults($limit)
             ->getQuery()
@@ -575,15 +626,71 @@ final readonly class TaskBoardEraser implements TaskBoardEraserInterface
         return $tasks;
     }
 
-    private function remaining(TaskBoard $board): int
+    private function remaining(TaskBoard $board, ?string $batchId = null): int
     {
-        return (int) $this->entityManager->createQueryBuilder()
+        return (int) $this->inBatch($this->entityManager->createQueryBuilder()
             ->select('COUNT(t.id)')
             ->from(Task::class, 't')
             ->where('t.board = :board')
-            ->setParameter('board', $board)
+            ->setParameter('board', $board), $batchId)
             ->getQuery()
             ->getSingleScalarResult();
+    }
+
+    /** Since 3.15.0: with a trash batch, only its tasks (`t`). */
+    private function inBatch(QueryBuilder $builder, ?string $batchId): QueryBuilder
+    {
+        return $batchId === null ? $builder : $builder->andWhere('t.trashBatchId = :trashBatch')->setParameter('trashBatch', $batchId);
+    }
+
+    /**
+     * Since 3.15.0: a task of another batch (or a live one) under a task of this batch goes to the top level first, so the
+     * batch's own tasks become leaves and nothing outside the batch is erased with them (a restore would put it there too).
+     */
+    private function detachForeignSubtasks(string $batchId): void
+    {
+        /** @var list<array{id: string}> $rows */
+        $rows = $this->entityManager->createQueryBuilder()
+            ->select('c.id AS id')
+            ->from(Task::class, 'c')
+            ->join('c.parent', 'p')
+            ->where('p.trashBatchId = :trashBatch')
+            ->andWhere('c.trashBatchId IS NULL OR c.trashBatchId <> :trashBatch')
+            ->setParameter('trashBatch', $batchId)
+            ->getQuery()
+            ->getArrayResult();
+        foreach (array_chunk(array_map(static fn (array $row): string => (string) $row['id'], $rows), 500) as $ids) {
+            $this->entityManager->createQueryBuilder()
+                ->update(Task::class, 't')
+                ->set('t.parent', ':none')
+                ->where('t.id IN (:ids)')
+                ->setParameter('none', null)
+                ->setParameter('ids', $ids)
+                ->getQuery()
+                ->execute();
+        }
+    }
+
+    /**
+     * Since 3.15.0: the ids of the documents of the tasks (removed with them by the database cascade).
+     *
+     * @param list<Task> $tasks
+     *
+     * @return list<string>
+     */
+    private function documentIdsOf(array $tasks): array
+    {
+        /** @var list<array{id: string}> $rows */
+        $rows = $this->entityManager->createQueryBuilder()
+            ->select('d.id AS id')
+            ->from(TaskDocument::class, 'd')
+            ->where('d.task IN (:tasks)')
+            ->setParameter('tasks', $tasks)
+            ->orderBy('d.id')
+            ->getQuery()
+            ->getArrayResult();
+
+        return array_map(static fn (array $row): string => (string) $row['id'], $rows);
     }
 
     private function idOf(object $user): ?string

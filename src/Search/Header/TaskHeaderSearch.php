@@ -67,6 +67,7 @@ final readonly class TaskHeaderSearch
             ->leftJoin('t.column', 'searchColumn')
             ->where('IDENTITY(t.board) IN (:boards)')
             ->andWhere('t.archivedAt IS NULL')
+            ->andWhere('t.trashedAt IS NULL')
             ->setParameter('boards', $boards->ids())
             ->orderBy('t.updatedAt', SortDirection::Descending)
             ->addOrderBy('t.id', SortDirection::Ascending)

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Generated from the ORM attributes by scripts/generate-xml-mapping.php (2.15.0, REQ-ARCH-001 rule 2). Do not edit. -->
+<doctrine-mapping xmlns="http://doctrine-project.org/schemas/orm/doctrine-mapping"
+                  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                  xsi:schemaLocation="http://doctrine-project.org/schemas/orm/doctrine-mapping https://www.doctrine-project.org/schemas/orm/doctrine-mapping.xsd">
+    <entity name="Nowo\TaskBoardBundle\Trash\Entity\TaskBoardTrashEntry" table="task_board_trash">
+        <indexes>
+            <index name="idx_task_board_trash_tenant" columns="tenant_key,trashed_at"/>
+        </indexes>
+        <id name="id" type="string" length="36"/>
+        <field name="tenantKey" type="string" column="tenant_key" length="191" nullable="true"/>
+        <field name="kind" type="string" length="16"/>
+        <field name="title" type="string" length="255"/>
+        <field name="taskCount" type="integer" column="task_count"/>
+        <field name="trashedAt" type="datetime_immutable" column="trashed_at"/>
+        <field name="channel" type="string" length="8"/>
+        <field name="rootTaskId" type="string" column="root_task_id" length="36" nullable="true"/>
+        <field name="trashedById" type="string" column="trashed_by_id" length="64" nullable="true"/>
+        <many-to-one field="board" target-entity="Nowo\TaskBoardBundle\Entity\TaskBoard">
+            <join-column name="board_id" nullable="false" on-delete="CASCADE"/>
+        </many-to-one>
+    </entity>
+</doctrine-mapping>

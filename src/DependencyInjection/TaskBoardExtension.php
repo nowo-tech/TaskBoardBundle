@@ -9,8 +9,11 @@ use Nowo\AuditKitBundle\Timeline\TimelineSourceInterface;
 use Nowo\CorrelationContract\CorrelationIdProviderInterface;
 use Nowo\OutboundUrlGuardBundle\Guard\OutboundUrlGuard;
 use Nowo\SearchKitBundle\Provider\Entity\EntitySearchDefinition;
+use Nowo\TaskBoardBundle\Api\Controller\TaskApiManagementController;
 use Nowo\TaskBoardBundle\Api\Controller\TaskApiQuestionController;
 use Nowo\TaskBoardBundle\Api\Controller\TaskApiTemplateController;
+use Nowo\TaskBoardBundle\Api\Controller\TaskApiTrashController;
+use Nowo\TaskBoardBundle\Api\Controller\TaskApiWriteController;
 use Nowo\TaskBoardBundle\Api\Doctrine\JsonTextFunction;
 use Nowo\TaskBoardBundle\Api\Hook\AuthorOnlyTaskApiCommentEditPolicy;
 use Nowo\TaskBoardBundle\Api\Hook\DenyingTaskApiAttachments;
@@ -31,8 +34,10 @@ use Nowo\TaskBoardBundle\Api\Hook\TaskApiWorkspaceInterface;
 use Nowo\TaskBoardBundle\Api\Idempotency\DoctrineTaskApiIdempotencyStore;
 use Nowo\TaskBoardBundle\Api\Operation\TaskApiBoardOperations;
 use Nowo\TaskBoardBundle\Api\Operation\TaskApiQuestionOperations;
+use Nowo\TaskBoardBundle\Api\Operation\TaskApiTaskOperations;
 use Nowo\TaskBoardBundle\Api\Operation\TaskApiTemplateOperations;
 use Nowo\TaskBoardBundle\Api\Operation\TaskApiTransaction;
+use Nowo\TaskBoardBundle\Api\Operation\TaskApiTrashOperations;
 use Nowo\TaskBoardBundle\Api\Repository\TaskApiQueryRepository;
 use Nowo\TaskBoardBundle\Api\Security\TaskApiActors;
 use Nowo\TaskBoardBundle\Api\Security\TaskApiCommitWatermark;
@@ -72,8 +77,10 @@ use Nowo\TaskBoardBundle\ClientApi\TaskClientWriter;
 use Nowo\TaskBoardBundle\ClientApi\Text\TaskTextTokens;
 use Nowo\TaskBoardBundle\Comment\DefaultTaskMentionCandidatesResolver;
 use Nowo\TaskBoardBundle\Controller\TaskBoardManageController;
+use Nowo\TaskBoardBundle\Controller\TaskBoardSettingsController;
 use Nowo\TaskBoardBundle\Controller\TaskCopyController;
 use Nowo\TaskBoardBundle\Controller\TaskCustomFieldController;
+use Nowo\TaskBoardBundle\Controller\TaskMenuController;
 use Nowo\TaskBoardBundle\Controller\TaskSyncImportPlanController;
 use Nowo\TaskBoardBundle\Copy\TaskCopier;
 use Nowo\TaskBoardBundle\DependencyInjection\Compiler\PrivateEntityManagerPass;
@@ -191,6 +198,7 @@ use Nowo\TaskBoardBundle\Security\TaskBoardTeamMembershipResolverInterface;
 use Nowo\TaskBoardBundle\Service\OrderedRowLockInterface;
 use Nowo\TaskBoardBundle\Service\TaskBoardCreator;
 use Nowo\TaskBoardBundle\Service\TaskBoardDeleteContinuationInterface;
+use Nowo\TaskBoardBundle\Service\TaskCommands;
 use Nowo\TaskBoardBundle\Service\TaskEventDeferral;
 use Nowo\TaskBoardBundle\Service\TaskLinkAttacher;
 use Nowo\TaskBoardBundle\Service\TaskTimeBillableDefaultProviderInterface;
@@ -233,6 +241,7 @@ use Nowo\TaskBoardBundle\Sync\Repository\ImportPlanStore;
 use Nowo\TaskBoardBundle\Sync\SyncChecklistWriter;
 use Nowo\TaskBoardBundle\Sync\SyncTaskDetailsWriter;
 use Nowo\TaskBoardBundle\Sync\SyncTaskWriter;
+use Nowo\TaskBoardBundle\Sync\TaskBoardSyncService;
 use Nowo\TaskBoardBundle\Sync\Time\TimeEntryPhase;
 use Nowo\TaskBoardBundle\Sync\View\ConnectionBadgeProvider;
 use Nowo\TaskBoardBundle\Sync\View\SyncFieldViewProvider;
@@ -246,7 +255,16 @@ use Nowo\TaskBoardBundle\Tenancy\TaskBoardTenantResolverInterface;
 use Nowo\TaskBoardBundle\Transition\AllowAllColumnTransitionPolicy;
 use Nowo\TaskBoardBundle\Transition\ColumnTransitionPolicyInterface;
 use Nowo\TaskBoardBundle\Transition\HumansOnlyColumnTransitionPolicy;
+use Nowo\TaskBoardBundle\Trash\Command\TaskBoardTrashPurgeCommand;
+use Nowo\TaskBoardBundle\Trash\ConfiguredTaskBoardTrashRetention;
+use Nowo\TaskBoardBundle\Trash\ManagerTaskBoardTrashPurgePermission;
+use Nowo\TaskBoardBundle\Trash\TaskBoardTrash;
+use Nowo\TaskBoardBundle\Trash\TaskBoardTrashedPageListener;
+use Nowo\TaskBoardBundle\Trash\TaskBoardTrashInterface;
+use Nowo\TaskBoardBundle\Trash\TaskBoardTrashPurgePermissionInterface;
+use Nowo\TaskBoardBundle\Trash\TaskBoardTrashRetentionInterface;
 use Nowo\TaskBoardBundle\Tree\TaskTreeStoreInterface;
+use Nowo\TaskBoardBundle\Twig\TaskBoardTrashTwigExtension;
 use Nowo\TaskBoardBundle\Twig\TaskBoardTwigExtension;
 use Nowo\TaskBoardBundle\User\TaskBoardUserDirectoryInterface;
 use Nowo\TaskBoardBundle\User\TaskBoardUsers;
@@ -496,6 +514,8 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
         $this->registerBoardCreation($container, $config['board']);
         $this->registerHostHooks($container, $config);
         $this->registerApi($container, $loader, $config, $emName);
+        // Since 3.15.0: after the API (it points the API's operations at the trash).
+        $this->registerTrash($container, $config, $emName);
         $this->registerClientApi($container, $config, $emName);
         $this->registerChangePublisher($container, $config);
         $this->registerPersonalData($container, $config, $emName);
@@ -795,7 +815,8 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
             ->setArgument('$people', $sync ? new Reference(TaskSyncPersonRepository::class) : null)
             ->setArgument('$importPlans', $sync && (bool) $config['sync']['plans']['enabled'])
             ->setArgument('$questions', (bool) $config['task_questions']['enabled'])
-            ->setArgument('$recurrence', (bool) $config['recurrence']['enabled']));
+            ->setArgument('$recurrence', (bool) $config['recurrence']['enabled'])
+            ->setArgument('$trash', (bool) $config['trash']['enabled']));
         $container->setAlias(TaskBoardPersonalDataExporterInterface::class, TaskBoardPersonalDataExporter::class)->setPublic(true);
 
         // Rebuild the cached container when UserKit is installed or removed.
@@ -855,6 +876,66 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
         $container->getDefinition(TaskRecurrenceBoardListener::class)->setArgument('$entityManager', $manager);
         $container->getDefinition(TaskBoardRouteLoader::class)->setArgument('$recurrenceEnabled', true);
         $container->getDefinition(TaskBoardTwigExtension::class)->setArgument('$recurrence', new Reference(TaskRecurrenceView::class));
+    }
+
+    /**
+     * Since 3.15.0 (Beacon spec 274): `trash.*`. With `enabled: false` nothing is registered: no table mapping, route,
+     * service or output change; every delete stays final.
+     *
+     * @param array<string, mixed> $config
+     */
+    private function registerTrash(ContainerBuilder $container, array $config, string $emName): void
+    {
+        $trash   = $config['trash'];
+        $enabled = (bool) $trash['enabled'];
+        $container->setParameter('nowo_task_board.trash.enabled', $enabled);
+        if (!$enabled) {
+            return;
+        }
+        $container->setParameter('nowo_task_board.trash.page', (bool) $trash['page']);
+        $container->setParameter('nowo_task_board.trash.show_trashed_page', (bool) $trash['show_trashed_page']);
+        $manager = new Reference(sprintf('doctrine.orm.%s_entity_manager', $emName));
+        $container->register(ConfiguredTaskBoardTrashRetention::class, ConfiguredTaskBoardTrashRetention::class)->setArgument('$days', (int) $trash['retention_days']);
+        $container->register(ManagerTaskBoardTrashPurgePermission::class, ManagerTaskBoardTrashPurgePermission::class);
+        $container->setAlias(TaskBoardTrashRetentionInterface::class, $this->serviceOr($trash['retention_resolver'], ConfiguredTaskBoardTrashRetention::class));
+        $container->setAlias(TaskBoardTrashPurgePermissionInterface::class, $this->serviceOr($trash['purge_permission'], ManagerTaskBoardTrashPurgePermission::class));
+        $container->register(TaskBoardTrash::class, TaskBoardTrash::class)
+            ->setAutowired(true)
+            ->setPublic(true)
+            ->setArgument('$entityManager', $manager)
+            ->setArgument('$syncService', $config['sync']['enabled'] ? new Reference(TaskBoardSyncService::class) : null)
+            ->setArgument('$managerRegistry', new Reference('doctrine', ContainerInterface::NULL_ON_INVALID_REFERENCE))
+            ->setArgument('$savedEvents', new Reference(TaskEventDeferral::class));
+        $container->setAlias(TaskBoardTrashInterface::class, TaskBoardTrash::class)->setPublic(true);
+        $container->register(TaskBoardTrashPurgeCommand::class, TaskBoardTrashPurgeCommand::class)
+            ->setAutowired(true)
+            ->addTag('console.command', ['command' => 'nowo:task-board:trash:purge']);
+        $container->getDefinition(TaskBoardRouteLoader::class)->setArgument('$trashEnabled', true)->setArgument('$trashPage', (bool) $trash['page']);
+        $reference = new Reference(TaskBoardTrash::class);
+        $container->getDefinition(TaskBoardSettingsController::class)->setArgument('$trash', $reference)->setArgument('$trashPage', (bool) $trash['page']);
+        $container->getDefinition(TaskMenuController::class)->setArgument('$trash', $reference)->setArgument('$requestStack', new Reference('request_stack', ContainerInterface::NULL_ON_INVALID_REFERENCE));
+        if ($trash['show_trashed_page']) {
+            $container->register(TaskBoardTrashedPageListener::class, TaskBoardTrashedPageListener::class)
+                ->setAutowired(true)
+                ->setArgument('$routes', '%nowo_task_board.routes%')
+                ->setArgument('$templates', '%nowo_task_board.templates%')
+                ->addTag('kernel.event_listener', ['event' => 'kernel.exception', 'priority' => 8]);
+        }
+        $container->getDefinition(TaskCommands::class)->setArgument('$trash', $reference);
+        $container->getDefinition(TaskBoardManageController::class)->setArgument('$trash', $reference)->setArgument('$showTrashedPage', (bool) $trash['show_trashed_page']);
+        $container->getDefinition(TaskBoardTwigExtension::class)->setArgument('$trashEnabled', true);
+        $container->getDefinition(TaskBoardTrashTwigExtension::class)->setArgument('$trash', $reference)->setArgument('$routes', '%nowo_task_board.routes%')->setArgument('$page', (bool) $trash['page']);
+        if ($config['api']['enabled']) {
+            $container->getDefinition(TaskApiBoardOperations::class)->setArgument('$trash', $reference);
+            $container->getDefinition(TaskApiTaskOperations::class)->setArgument('$trash', $reference);
+            $container->register(TaskApiTrashOperations::class, TaskApiTrashOperations::class)->setAutowired(true)->setPublic(true);
+            $container->register(TaskApiTrashController::class, TaskApiTrashController::class)->setAutowired(true)->setPublic(true)
+                ->setArgument('$maxBodyBytes', '%nowo_task_board.api.max_body_bytes%')
+                ->addTag('controller.service_arguments');
+            $operations = new Reference(TaskApiTrashOperations::class);
+            $container->getDefinition(TaskApiManagementController::class)->setArgument('$trash', $operations);
+            $container->getDefinition(TaskApiWriteController::class)->setArgument('$trash', $operations);
+        }
     }
 
     /**
@@ -1779,6 +1860,22 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
                             'is_bundle' => false,
                             'dir'       => __DIR__ . '/../Recurrence/Entity',
                             'prefix'    => 'Nowo\\TaskBoardBundle\\Recurrence\\Entity',
+                        ],
+                    ],
+                ],
+            ]);
+        }
+
+        // Since 3.15.0 (Beacon spec 274): the trash table, only with trash.enabled.
+        if ($container->hasExtension('doctrine') && $this->optionEnabled($container, 'trash')) {
+            $container->prependExtensionConfig('doctrine', [
+                'orm' => [
+                    'mappings' => [
+                        'TaskBoardTrash' => $this->xmlMapping($container) ? $this->xmlMappingOf('trash', 'Nowo\\TaskBoardBundle\\Trash\\Entity') : [
+                            'type'      => 'attribute',
+                            'is_bundle' => false,
+                            'dir'       => __DIR__ . '/../Trash/Entity',
+                            'prefix'    => 'Nowo\\TaskBoardBundle\\Trash\\Entity',
                         ],
                     ],
                 ],

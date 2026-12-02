@@ -8,6 +8,7 @@ use Nowo\TaskBoardBundle\Api\Operation\TaskApiChecklistOperations;
 use Nowo\TaskBoardBundle\Api\Operation\TaskApiReadOperations;
 use Nowo\TaskBoardBundle\Api\Operation\TaskApiTaskOperations;
 use Nowo\TaskBoardBundle\Api\Operation\TaskApiTimeOperations;
+use Nowo\TaskBoardBundle\Api\Operation\TaskApiTrashOperations;
 use Nowo\TaskBoardBundle\Api\Security\TaskApiActors;
 use Nowo\TaskBoardBundle\Api\Security\TaskApiIdempotencyListener;
 use Nowo\TaskBoardBundle\Api\Security\TaskApiRequestListener;
@@ -57,6 +58,8 @@ final readonly class TaskApiWriteController
         private ClockInterface $clock = new NativeClock(),
         // Since 2.22.0 (Beacon spec 241 T020): write-unit replay safety; null in a hand-built controller.
         private ?TaskApiActors $actors = null,
+        // Since 3.15.0 (Beacon spec 274): with `trash.enabled`, DELETE answers the trash batch.
+        private ?TaskApiTrashOperations $trash = null,
     ) {
     }
 
@@ -103,6 +106,13 @@ final readonly class TaskApiWriteController
     {
         // A body is read for its warnings only: nothing in it is saved.
         $input = $this->input($request);
+        if ($this->trash instanceof TaskApiTrashOperations) {
+            // Since 3.15.0: moved to the trash; the answer names the batch to restore.
+            $entry = $this->tasks->trash($this->principal($request), $taskId);
+            TaskApiIdempotencyListener::target($request, $entry->getBoard());
+
+            return $this->answer(['trashed' => true, 'batch_id' => $entry->getId(), 'purge_on' => $this->trash->purgeOn($entry)], $input);
+        }
         TaskApiIdempotencyListener::target($request, $this->tasks->deleteTask($this->principal($request), $taskId));
 
         return $this->answer([], $input);

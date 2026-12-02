@@ -70,6 +70,7 @@ final class BoardSearchDefinition extends TaskBoardSearchDefinition
             ->select('b')
             ->from(TaskBoard::class, 'b')
             ->where('b.archivedAt IS NULL')
+            ->andWhere('b.trashedAt IS NULL')
             ->orderBy('b.updatedAt', SortDirection::Descending)
             ->addOrderBy('b.id', SortDirection::Ascending);
         $viewer = $this->viewer($query);

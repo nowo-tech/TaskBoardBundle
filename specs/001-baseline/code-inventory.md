@@ -1355,6 +1355,35 @@ removed (their rows are gone).
 | `Sync/Provider/Jira/JiraIssueMapper.php` | Jira issue, comment, worklog, person and status mapping (3.12.0) | FR-SYNC-018 |
 | `Sync/Provider/Jira/JiraTaskProvider.php` | Jira Cloud adapter: tree, tasks, people, comments, attachments, worklogs (3.12.0) | FR-SYNC-018 |
 
+## Additions 3.15.0 (trash of boards and tasks)
+
+| Source file | Spec section | Requirement IDs |
+| --- | --- | --- |
+| `Api/Controller/TaskApiTrashController.php` | Task API: POST list empty, GET trash, POST restore (3.15.0) | FR-TRASH-001 |
+| `Api/Operation/TaskApiTrashOperations.php` | Trash operations for the API and in-process callers: list, restore, refusal codes (3.15.0) | FR-TRASH-001 |
+| `Event/TaskBoardTrashEvent.php` | TRASHED / RESTORED event (3.15.0) | FR-TRASH-001 |
+| `Event/TaskBoardTrashPurgedEvent.php` | PURGED event per slice, task and document ids (3.15.0) | FR-TRASH-001 |
+| `Event/TaskBoardTrashRestoreCheckEvent.php` | RESTORE_CHECK: a host refuses a restore (3.15.0) | FR-TRASH-001 |
+| `Exception/TaskBoardTrashException.php` | Trash / restore refusals (3.15.0) | FR-TRASH-001 |
+| `Resources/config/doctrine-xml/trash/TaskBoardTrashEntry.orm.xml` | XML mapping of the trash batches (3.15.0) | FR-TRASH-001 |
+| `Resources/views/manage/_board_trash_row.html.twig` | A batch row of the trash page (3.15.0) | FR-TRASH-001 |
+| `Resources/views/manage/_trash_link.html.twig` | Link from the board index to the trash page (3.15.0) | FR-TRASH-001 |
+| `Resources/views/manage/_trash_undo.html.twig` | Undo notice after a move to the trash (3.15.0) | FR-TRASH-001 |
+| `Resources/views/manage/board_empty.html.twig` | Empty board / Delete for good page (3.15.0) | FR-TRASH-001 |
+| `Resources/views/manage/board_trash.html.twig` | The trash page (3.15.0) | FR-TRASH-001 |
+| `Resources/views/manage/board_trashed.html.twig` | "In the trash" page of a trashed board or task (3.15.0) | FR-TRASH-001 |
+| `Trash/Command/TaskBoardTrashPurgeCommand.php` | nowo:task-board:trash:purge, the retention purge (3.15.0) | FR-TRASH-001 |
+| `Trash/ConfiguredTaskBoardTrashRetention.php` | Default retention: trash.retention_days (3.15.0) | FR-TRASH-001 |
+| `Trash/Entity/TaskBoardTrashEntry.php` | A trash batch (table task_board_trash) (3.15.0) | FR-TRASH-001 |
+| `Trash/ManagerTaskBoardTrashPurgePermission.php` | Default purge permission: the board managers (3.15.0) | FR-TRASH-001 |
+| `Trash/TaskBoardTrash.php` | Trash, restore, purge, retention purge, entries (3.15.0) | FR-TRASH-001 |
+| `Trash/TaskBoardTrashInterface.php` | Port: the trash (3.15.0) | FR-TRASH-001 |
+| `Trash/TaskBoardTrashPurgePermissionInterface.php` | Port: who may delete for good (3.15.0) | FR-TRASH-001 |
+| `Trash/TaskBoardTrashRetentionInterface.php` | Port: retention days per tenant (3.15.0) | FR-TRASH-001 |
+| `Trash/TaskBoardTrashedException.php` | 404 of a trashed board or task, with its batch (3.15.0) | FR-TRASH-001 |
+| `Trash/TaskBoardTrashedPageListener.php` | Renders the "In the trash" page (3.15.0) | FR-TRASH-001 |
+| `Twig/TaskBoardTrashTwigExtension.php` | Twig: trash page URL, Undo, restore forms (3.15.0) | FR-TRASH-001 |
+
 ## Coverage summary
 
 | Section | Rows |
@@ -1377,10 +1406,11 @@ removed (their rows are gone).
 | Additions 3.11.0 (board management UI, quick add of several tasks) | 20 |
 | Additions 3.11.1 (client API question recipients) | 1 |
 | Additions 3.12.0 (Jira Cloud provider) | 5 |
-| **Rows in this file** | **1246** |
+| Additions 3.15.0 (trash of boards and tasks) | 24 |
+| **Rows in this file** | **1270** |
 
-Production files under `src/` (everything tracked except co-located Vitest files): **1246**, all named in this inventory, one row per file (rows = production files; the co-located Vitest files below have no row).
+Production files under `src/` (everything tracked except co-located Vitest files): **1270**, all named in this inventory, one row per file (rows = production files; the co-located Vitest files below have no row).
 
 Excluded (26 co-located Vitest files, test artifacts): `Resources/assets/src/anchor-utils.test.ts`, `Resources/assets/src/board-manage-utils.test.ts`, `Resources/assets/src/ask-confirm.test.ts`, `Resources/assets/src/board-create-steps-controller.test.ts`, `Resources/assets/src/board-openers.test.ts`, `Resources/assets/src/calendar-utils.test.ts`, `Resources/assets/src/column-collapse.test.ts`, `Resources/assets/src/css-vars.test.ts`, `Resources/assets/src/edit-column-current-icon.test.ts`, `Resources/assets/src/edit-column-delete-warning.test.ts`, `Resources/assets/src/edit-column-humans-only.test.ts`, `Resources/assets/src/filter-fold.test.ts`, `Resources/assets/src/gantt-scale.test.ts`, `Resources/assets/src/list-filter-utils.test.ts`, `Resources/assets/src/list-sort-utils.test.ts`, `Resources/assets/src/logger.test.ts`, `Resources/assets/src/mention-utils.test.ts`, `Resources/assets/src/option-filter-utils.test.ts`, `Resources/assets/src/storage.test.ts`, `Resources/assets/src/sync-utils.test.ts`, `Resources/assets/src/task-board-css.test.ts`, `Resources/assets/src/task-board.test.ts`, `Resources/assets/src/task-menu-shared.test.ts`, `Resources/assets/src/task-nav-utils.test.ts`, `Resources/assets/src/task-questions.test.ts`, `Resources/assets/src/time-utils.test.ts`.
 
-Audit command: `git ls-files src | wc -l` → **1272** (2026-12-01, 3.12.0); `git ls-files src | grep -vc '\.test\.ts$'` → **1246** production files.
+Audit command: `git ls-files src | wc -l` → **1296** (2026-12-02, 3.15.0); `git ls-files src | grep -vc '\.test\.ts$'` → **1270** production files.

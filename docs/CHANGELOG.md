@@ -151,6 +151,52 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Trash for boards and tasks** (Beacon spec 274 block A, request TB-TRASH 2026-12-02), opt-in with `trash.enabled`
+  (default `false`: nothing is registered and every delete stays final, as before). *Delete* becomes *Move to trash*
+  everywhere — the *Delete board* dialog (no name to type any more), the task menu (*Undo* on the next page), the Task
+  API's `DELETE /v2/list/{id}` and `DELETE /v2/task/{id}` (the answer adds `trashed`, `batch_id`, `purge_on`), the
+  operations a host exposes (`TaskApiBoardOperations::deleteBoard()` / `trashBoard()` / `emptyBoard()`,
+  `TaskApiTaskOperations::deleteTask()` / `trash()`, `TaskCommands::deleteTask()`):
+  - `Trash\TaskBoardTrashInterface` (`TaskBoardTrash`): `trashBoard()`, `trashBoardTasks()` (*Empty board*),
+    `trashTasks()` (each with its live subtasks, one batch), `restore()`, `purge()`, `purgeExpired()`, `entries()`. Same
+    access contract as the eraser (`canManageBoard()` first; provider-linked boards and tasks refused). A trash and a
+    restore are one transaction of set-based UPDATEs bounded by the board or the batch, under the board row's lock (the
+    house lost-savepoint pattern; a lock conflict is a `TransientStorageFailure`). A restore puts a task whose column is
+    gone in the first column and one whose parent is not live at the top level; an archived task stays archived.
+  - The purge goes through `TaskBoardEraser` in signed slices (new `@internal` `purgeTrashed()`): **tracked time is
+    detached, never deleted**. `EraseProgress` gains `taskIds` / `documentIds` (empty for every other erase).
+  - Retention: `trash.retention_days` (30, 1 – 3650) and `trash.retention_resolver`
+    (`TaskBoardTrashRetentionInterface::retentionDays(string $tenantKey)`, asked once per tenant on every run, never
+    kept); `nowo:task-board:trash:purge [--dry-run] [--max-batches=N]`.
+  - Who may *Delete for good*: `trash.purge_permission` (`TaskBoardTrashPurgePermissionInterface`; default: every manager
+    of the board). Never in the Task API or the operations.
+  - Events `TaskBoardEvents::TRASHED`, `RESTORE_CHECK` (a host refuses a restore, e.g. a plan limit), `RESTORED`, `PURGED`
+    (per slice, with the erased task and document ids).
+  - Pages: *Empty board* (route `board_empty`, the board's name typed), the trash page (route `board_trash`,
+    `templates.board_trash`; hide it with `trash.page: false`), *Restore* (`board_trash_restore`) and *Delete for good*
+    (`board_trash_purge`, the name typed), and with `trash.show_trashed_page` an *In the trash* page (still a 404) for a
+    trashed board or task URL.
+  - Task API: `POST /v2/list/{id}/empty`, `GET /v2/trash?space_id=…`, `POST /v2/trash/{batch_id}/restore` (`TRASH_000` –
+    `TRASH_004`); `TaskApiTrashOperations::{list, restore}` for a host's in-process callers.
+  - Personal data: with the trash, `boards` and `tasks_created` rows carry `trashed_at` and the export adds a `trash`
+    section; `TaskBoardTrash::forgetActor()` clears the actor id of a person's batches.
+
+### Changed
+
+- **Every read leaves trashed rows out** (boards and tasks with `trashed_at` set): board lists and switcher, the board,
+  list, Gantt and calendar views, search (header search, SearchKit, the list search), task numbers, dependencies and links
+  seen from the other side, folders, the Task API v2 and client API reads, the multi-board list and its export,
+  questions, recurrence, the TimeTrack task pickers and the AuditKit timeline. With nothing in the trash (the default) the
+  results are the same. Repository `findById()` answers null for a trashed row.
+
+### Schema
+
+- **Every host:** `task_board_boards` and `task_board_tasks` gain `trashed_at` and `trash_batch_id` (nullable), and
+  `task_board_tasks` an index on `trash_batch_id`; with `trash.enabled` the new table `task_board_trash`. See
+  [UPGRADING](UPGRADING.md#to-3150).
+
 ## [3.12.0] - 2026-12-01
 
 ### Added

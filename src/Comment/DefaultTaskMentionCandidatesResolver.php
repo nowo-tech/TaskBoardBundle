@@ -32,6 +32,10 @@ final readonly class DefaultTaskMentionCandidatesResolver implements TaskMention
         if ($users === null) {
             $users = $board->getCreator() === null ? [] : [$board->getCreator()]; // since 1.25: an erased creator is null
             foreach ($board->getTasks() as $boardTask) {
+                // Since 3.15.0 (spec 274): the people of a task in the trash are not offered.
+                if ($boardTask->isTrashed()) {
+                    continue;
+                }
                 foreach ($boardTask->getMembers() as $member) {
                     $users[] = $member->getUser();
                 }

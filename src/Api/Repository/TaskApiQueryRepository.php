@@ -133,6 +133,7 @@ final readonly class TaskApiQueryRepository
             ->from(Task::class, 't')
             ->where('t.board IN (:boards)')
             ->andWhere('t.archivedAt IS NULL')
+            ->andWhere('t.trashedAt IS NULL')
             ->setParameter('boards', $boardIds)
             ->groupBy('t.board');
         $this->onlyOwn($qb, $owner);
@@ -174,6 +175,7 @@ final readonly class TaskApiQueryRepository
             ->from(TaskBoard::class, 'b')
             ->leftJoin('b.columns', 'c')
             ->where('b.archivedAt IS NULL')
+            ->andWhere('b.trashedAt IS NULL')
             ->orderBy('b.name', SortDirection::Ascending)
             ->addOrderBy('b.id', SortDirection::Ascending)
             ->addOrderBy('c.position', SortDirection::Ascending);
@@ -211,6 +213,7 @@ final readonly class TaskApiQueryRepository
             ->from(Task::class, 't')
             ->where('t.board IN (:boards)')
             ->andWhere('t.archivedAt IS NULL')
+            ->andWhere('t.trashedAt IS NULL')
             ->setParameter('boards', $boardIds)
             ->getQuery()
             ->getArrayResult();
@@ -252,6 +255,9 @@ final readonly class TaskApiQueryRepository
         /** @var list<TaskDependency> $dependencies */
         $dependencies = $builder
             ->where('d.sourceTask IN (:tasks) OR d.targetTask IN (:tasks)')
+            // Since 3.15.0 (spec 274): a relation to a task in the trash is not shown.
+            ->andWhere('s.trashedAt IS NULL')
+            ->andWhere('e.trashedAt IS NULL')
             ->setParameter('tasks', $taskIds)
             ->getQuery()
             ->getResult();
@@ -280,6 +286,7 @@ final readonly class TaskApiQueryRepository
         $result = $subtasks
             ->where('t.parent IN (:parents)')
             ->andWhere('t.archivedAt IS NULL')
+            ->andWhere('t.trashedAt IS NULL')
             ->setParameter('parents', $taskIds)
             ->orderBy('t.position', SortDirection::Ascending)
             ->addOrderBy('t.id', SortDirection::Ascending)
@@ -451,6 +458,7 @@ final readonly class TaskApiQueryRepository
         /** @var list<Task> $tasks */
         $tasks = $builder
             ->where('t.id IN (:ids)')
+            ->andWhere('t.trashedAt IS NULL')
             ->setParameter('ids', $ids)
             ->getQuery()
             ->getResult();
@@ -478,6 +486,7 @@ final readonly class TaskApiQueryRepository
         $qb = $this->entityManager->createQueryBuilder()
             ->from(Task::class, 't')
             ->where('t.board IN (:boards)')
+            ->andWhere('t.trashedAt IS NULL')
             ->setParameter('boards', $boardIds);
         $qb->andWhere($filter->archived ? 't.archivedAt IS NOT NULL' : 't.archivedAt IS NULL');
         if (!$filter->subtasks) {

@@ -101,6 +101,8 @@ final readonly class TaskQuestionQuery
         $builder = $this->entityManager->createQueryBuilder()
             ->select('q', 't', 'b')->from(TaskQuestion::class, 'q')->join('q.task', 't')->join('t.board', 'b')
             ->where('b.id = :board AND q.state = :answered')
+            // Since 3.15.0 (spec 274): never the questions of a task in the trash.
+            ->andWhere('t.trashedAt IS NULL')
             ->setParameter('board', $boardId)
             ->setParameter('answered', TaskQuestionState::Answered->value)
             ->orderBy('q.answeredAt', SortDirection::Ascending)->addOrderBy('q.id', SortDirection::Ascending)
@@ -188,7 +190,8 @@ final readonly class TaskQuestionQuery
         }
         $builder = $this->entityManager->createQueryBuilder()
             ->select('b')->from(TaskBoard::class, 'b')
-            ->where('b.id IN (SELECT IDENTITY(bt.board) FROM ' . TaskQuestionRecipient::class . ' br JOIN br.question bq JOIN bq.task bt WHERE bq.state = :open AND br.subjectId IN (:subjects))')
+            ->where('b.id IN (SELECT IDENTITY(bt.board) FROM ' . TaskQuestionRecipient::class . ' br JOIN br.question bq JOIN bq.task bt WHERE bq.state = :open AND bt.trashedAt IS NULL AND br.subjectId IN (:subjects))')
+            ->andWhere('b.trashedAt IS NULL')
             ->setParameter('open', TaskQuestionState::Open->value)
             ->setParameter('subjects', array_values($subjectIds));
         if ($tenantKey !== null) {
@@ -217,6 +220,7 @@ final readonly class TaskQuestionQuery
         $builder = $this->entityManager->createQueryBuilder()
             ->select('t', 'm')->from(Task::class, 't')->leftJoin('t.members', 'm')
             ->where('t.id IN (SELECT IDENTITY(tq.task) FROM ' . TaskQuestionRecipient::class . ' tr JOIN tr.question tq WHERE tq.state = :open AND tr.subjectId IN (:subjects))')
+            ->andWhere('t.trashedAt IS NULL')
             ->setParameter('open', TaskQuestionState::Open->value)
             ->setParameter('subjects', array_values($subjectIds));
         $builder->andWhere($this->inLists($builder, 'IDENTITY(t.board)', $boardIds, 'boards'));
@@ -274,6 +278,7 @@ final readonly class TaskQuestionQuery
             ->select('IDENTITY(cr.question) AS questionId', 'cr.subjectId AS subjectId')
             ->from(TaskQuestionRecipient::class, 'cr')->join('cr.question', 'cq')->join('cq.task', 'ct')
             ->where('cq.state = :open AND cr.subjectId IN (:subjects)')
+            ->andWhere('ct.trashedAt IS NULL')
             ->setParameter('open', TaskQuestionState::Open->value)
             ->setParameter('subjects', array_values($subjectIds));
     }
@@ -320,6 +325,8 @@ final readonly class TaskQuestionQuery
             ->select('q', 't', 'b', 'CASE WHEN q.dueOn IS NULL THEN 1 ELSE 0 END AS HIDDEN noDue')
             ->from(TaskQuestion::class, 'q')->join('q.task', 't')->join('t.board', 'b')
             ->where('q.state = :open')
+            // Since 3.15.0 (spec 274): never the questions of a task in the trash.
+            ->andWhere('t.trashedAt IS NULL')
             ->setParameter('open', TaskQuestionState::Open->value)
             ->orderBy('noDue', SortDirection::Ascending)->addOrderBy('q.dueOn', SortDirection::Ascending)->addOrderBy('q.askedAt', SortDirection::Ascending)->addOrderBy('q.id', SortDirection::Ascending)
             ->setMaxResults(self::MY_QUESTIONS_CAP);

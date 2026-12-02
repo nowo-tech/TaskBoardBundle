@@ -133,7 +133,8 @@ final readonly class TaskTimelineSource implements TimelineSourceInterface
             return null;
         }
         $task = $this->entityManager->find(Task::class, $id);
-        if (!$task instanceof Task || $this->tenantContext?->owns($task->getBoard(), $user) === false || !$this->resourceAccess->canViewTask($user, $task)) {
+        // Since 3.15.0 (spec 274): a task in the trash has no timeline.
+        if (!$task instanceof Task || $task->isTrashed() || $this->tenantContext?->owns($task->getBoard(), $user) === false || !$this->resourceAccess->canViewTask($user, $task)) {
             return null;
         }
 

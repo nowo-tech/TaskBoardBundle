@@ -71,7 +71,10 @@ final readonly class DoctrineOrmTaskRepository implements TaskRepositoryInterfac
 
     public function findById(string $id): ?Task
     {
-        return $this->entityManager->find(Task::class, $id);
+        $task = $this->entityManager->find(Task::class, $id);
+
+        // Since 3.15.0 (spec 274): a task in the trash is not found.
+        return $task instanceof Task && !$task->isTrashed() ? $task : null;
     }
 
     public function findByBoard(TaskBoard $board, bool $includeCompleted = false): array
@@ -81,6 +84,7 @@ final readonly class DoctrineOrmTaskRepository implements TaskRepositoryInterfac
             ->from(Task::class, 't')
             ->where('t.board = :board')
             ->andWhere('t.archivedAt IS NULL')
+            ->andWhere('t.trashedAt IS NULL')
             ->setParameter('board', $board)
             ->orderBy('t.position', SortDirection::Ascending);
 
@@ -101,6 +105,7 @@ final readonly class DoctrineOrmTaskRepository implements TaskRepositoryInterfac
             ->from(Task::class, 't')
             ->where('t.board = :board')
             ->andWhere('t.archivedAt IS NULL')
+            ->andWhere('t.trashedAt IS NULL')
             ->setParameter('board', $board)
             ->orderBy('t.position', SortDirection::Ascending)
             ->addOrderBy('t.id', SortDirection::Ascending)
@@ -135,6 +140,7 @@ final readonly class DoctrineOrmTaskRepository implements TaskRepositoryInterfac
             ->from(Task::class, 't')
             ->where('t.board = :board')
             ->andWhere('t.archivedAt IS NULL')
+            ->andWhere('t.trashedAt IS NULL')
             ->setParameter('board', $board);
 
         if (!$includeCompleted) {
@@ -153,6 +159,7 @@ final readonly class DoctrineOrmTaskRepository implements TaskRepositoryInterfac
             ->leftJoin('t.column', 'col')
             ->leftJoin('t.parent', 'parent')
             ->where('t.id = :id')
+            ->andWhere('t.trashedAt IS NULL')
             ->setParameter('id', $id)
             ->getQuery()
             ->getOneOrNullResult();
@@ -195,6 +202,7 @@ final readonly class DoctrineOrmTaskRepository implements TaskRepositoryInterfac
             ->from(Task::class, 't')
             ->andWhere('t.completedAt IS NULL')
             ->andWhere('t.archivedAt IS NULL')
+            ->andWhere('t.trashedAt IS NULL')
             ->orderBy('t.createdAt', SortDirection::Descending)
             ->setMaxResults(max(1, $limit))
             ->setFirstResult(max(0, $offset));
@@ -251,6 +259,7 @@ final readonly class DoctrineOrmTaskRepository implements TaskRepositoryInterfac
             ->from(Task::class, 't')
             // Since 1.25: a subquery instead of `SELECT DISTINCT t` (PostgreSQL cannot compare the json columns).
             ->where('t.id IN (SELECT IDENTITY(link.task) FROM ' . TaskLink::class . ' link WHERE link.linkType = :linkType AND link.objectType = :objectType AND link.objectId = :objectId)')
+            ->andWhere('t.trashedAt IS NULL')
             ->setParameter('linkType', TaskLinkType::HostObject)
             ->setParameter('objectType', $objectType)
             ->setParameter('objectId', $objectId)
@@ -284,6 +293,7 @@ final readonly class DoctrineOrmTaskRepository implements TaskRepositoryInterfac
             ->from(Task::class, 't')
             ->where('t.board = :board')
             ->andWhere('t.archivedAt IS NOT NULL')
+            ->andWhere('t.trashedAt IS NULL')
             ->setParameter('board', $board)
             ->orderBy('t.archivedAt', SortDirection::Descending)
             ->addOrderBy('t.id', SortDirection::Ascending)
@@ -372,6 +382,7 @@ final readonly class DoctrineOrmTaskRepository implements TaskRepositoryInterfac
         $members = $builder
             ->where('t.board = :board')
             ->andWhere('t.archivedAt IS NULL')
+            ->andWhere('t.trashedAt IS NULL')
             ->andWhere('m.memberRole = :role')
             ->setParameter('board', $board)
             ->setParameter('role', TaskMemberRole::Assignee)
@@ -401,6 +412,7 @@ final readonly class DoctrineOrmTaskRepository implements TaskRepositoryInterfac
             ->from(Task::class, 't')
             ->where('t.board = :board')
             ->andWhere('t.archivedAt IS NULL')
+            ->andWhere('t.trashedAt IS NULL')
             ->setParameter('board', $board);
 
         if (!$filter->completed) {

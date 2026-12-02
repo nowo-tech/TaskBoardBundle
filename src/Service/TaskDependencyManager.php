@@ -64,7 +64,7 @@ final readonly class TaskDependencyManager
         foreach ([...$task->getIncomingDependencies(), ...$task->getOutgoingDependencies()] as $dependency) {
             $waits = $dependency->getTargetTask() === $task ? $dependency->getDependencyType() === TaskDependencyType::BlockedBy : $dependency->getDependencyType() === TaskDependencyType::Blocks;
             $other = $dependency->getTargetTask() === $task ? $dependency->getSourceTask() : $dependency->getTargetTask();
-            if ($waits && $other !== $task && $other->getBoard()->getTenantKey() === $tenant) {
+            if ($waits && $other !== $task && !$other->isTrashed() && $other->getBoard()->getTenantKey() === $tenant) {
                 $found[$other->getId()] = $other;
             }
         }

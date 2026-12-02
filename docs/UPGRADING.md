@@ -4,6 +4,10 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 
 ## Table of contents
 
+- [To 3.15.0](#to-3150)
+  - [Schema change for every host: trash columns](#schema-change-for-every-host-trash-columns)
+  - [Turning the trash on (opt-in)](#turning-the-trash-on-opt-in)
+  - [Beacon adoption (spec 274)](#beacon-adoption-spec-274)
 - [To 3.12.0](#to-3120)
   - [Jira Cloud provider (Beacon spec 195 T012)](#jira-cloud-provider-beacon-spec-195-t012)
 - [To 3.11.1](#to-3111)
@@ -262,6 +266,98 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
   - [Install](#install)
 - [Future 1.x releases](#future-1x-releases)
   - [FormKitBundle (admin forms)](#formkitbundle-admin-forms)
+
+## To 3.15.0
+
+No BC break: `trash.enabled` is `false` by default — no table mapping, route, service or output change, and every delete
+stays final. Every new constructor argument is optional and appended. What changes for every host is the schema, and that
+every read of the bundle now leaves out rows whose `trashed_at` is set (none, until the trash is on).
+
+### Schema change for every host: trash columns
+
+Run the migration **before** the deploy (the new code selects the columns). `doctrine:migrations:diff` writes the same
+(replace the table names if you set `table_prefix`); the XML mapping (`database.mapping: xml`) maps them too. The demo
+ships it as `demo/symfony8/migrations/Version20261202120000.php`.
+
+```sql
+-- MySQL 8 / 9 and MariaDB (every host)
+ALTER TABLE task_board_boards ADD trashed_at DATETIME DEFAULT NULL, ADD trash_batch_id VARCHAR(36) DEFAULT NULL;
+ALTER TABLE task_board_tasks ADD trashed_at DATETIME DEFAULT NULL, ADD trash_batch_id VARCHAR(36) DEFAULT NULL;
+CREATE INDEX task_board_tasks_trash_batch_idx ON task_board_tasks (trash_batch_id);
+-- PostgreSQL (every host)
+ALTER TABLE task_board_boards ADD trashed_at TIMESTAMP(0) WITHOUT TIME ZONE DEFAULT NULL;
+ALTER TABLE task_board_boards ADD trash_batch_id VARCHAR(36) DEFAULT NULL;
+ALTER TABLE task_board_tasks ADD trashed_at TIMESTAMP(0) WITHOUT TIME ZONE DEFAULT NULL;
+ALTER TABLE task_board_tasks ADD trash_batch_id VARCHAR(36) DEFAULT NULL;
+CREATE INDEX task_board_tasks_trash_batch_idx ON task_board_tasks (trash_batch_id);
+-- SQLite (every host)
+ALTER TABLE task_board_boards ADD COLUMN trashed_at DATETIME DEFAULT NULL;
+ALTER TABLE task_board_boards ADD COLUMN trash_batch_id VARCHAR(36) DEFAULT NULL;
+ALTER TABLE task_board_tasks ADD COLUMN trashed_at DATETIME DEFAULT NULL;
+ALTER TABLE task_board_tasks ADD COLUMN trash_batch_id VARCHAR(36) DEFAULT NULL;
+CREATE INDEX task_board_tasks_trash_batch_idx ON task_board_tasks (trash_batch_id);
+```
+
+With `trash.enabled`, the batches table too (the keys compare byte for byte, REQ-SEC-006):
+
+```sql
+-- MySQL 8 / 9 (MariaDB: COLLATE `utf8mb4_nopad_bin`)
+CREATE TABLE task_board_trash (id VARCHAR(36) NOT NULL, tenant_key VARCHAR(191) COLLATE `utf8mb4_0900_bin` DEFAULT NULL, kind VARCHAR(16) NOT NULL, title VARCHAR(255) NOT NULL, task_count INT NOT NULL, trashed_at DATETIME NOT NULL, channel VARCHAR(8) NOT NULL, root_task_id VARCHAR(36) DEFAULT NULL, trashed_by_id VARCHAR(64) COLLATE `utf8mb4_0900_bin` DEFAULT NULL, board_id VARCHAR(36) NOT NULL, INDEX idx_task_board_trash_tenant (tenant_key, trashed_at), INDEX IDX_E1E0F154E7EC5785 (board_id), PRIMARY KEY (id)) DEFAULT CHARACTER SET utf8mb4;
+ALTER TABLE task_board_trash ADD CONSTRAINT FK_E1E0F154E7EC5785 FOREIGN KEY (board_id) REFERENCES task_board_boards (id) ON DELETE CASCADE;
+-- PostgreSQL
+CREATE TABLE task_board_trash (id VARCHAR(36) NOT NULL, tenant_key VARCHAR(191) DEFAULT NULL, kind VARCHAR(16) NOT NULL, title VARCHAR(255) NOT NULL, task_count INT NOT NULL, trashed_at TIMESTAMP(0) WITHOUT TIME ZONE NOT NULL, channel VARCHAR(8) NOT NULL, root_task_id VARCHAR(36) DEFAULT NULL, trashed_by_id VARCHAR(64) DEFAULT NULL, board_id VARCHAR(36) NOT NULL, PRIMARY KEY (id));
+CREATE INDEX idx_task_board_trash_tenant ON task_board_trash (tenant_key, trashed_at);
+CREATE INDEX IDX_E1E0F154E7EC5785 ON task_board_trash (board_id);
+ALTER TABLE task_board_trash ADD CONSTRAINT FK_E1E0F154E7EC5785 FOREIGN KEY (board_id) REFERENCES task_board_boards (id) ON DELETE CASCADE NOT DEFERRABLE;
+```
+
+Down: `DROP TABLE task_board_trash; DROP INDEX task_board_tasks_trash_batch_idx` and drop the two columns of both tables.
+
+### Turning the trash on (opt-in)
+
+```yaml
+nowo_task_board:
+    trash:
+        enabled: true
+        retention_days: 30            # 1 – 3650
+        retention_resolver: null      # a TaskBoardTrashRetentionInterface service id: days per tenant
+        purge_permission: null        # a TaskBoardTrashPurgePermissionInterface service id: who may Delete for good
+        page: true                    # the bundle's trash page (route board_trash); false: your own page
+        show_trashed_page: false      # a trashed board / task URL answers "In the trash" (still 404) instead of 404
+```
+
+What changes then:
+
+- *Delete board* is *Move to trash* (no name to type), the task menu's *Delete* moves the task and its subtasks (the next
+  page offers *Undo*), and the board menu offers *Empty board* (the name typed). The trash page lists the batches of the
+  current tenant with *Restore* and *Delete for good* (the name typed; the purge permission). Templates
+  `templates.board_empty`, `templates.board_trash`, `templates.board_trashed`; texts in the 7 locales.
+- The Task API's `DELETE /v2/list/{id}` and `DELETE /v2/task/{id}` move to the trash (200 with `trashed`, `batch_id`,
+  `purge_on` instead of `{}` / 202), and `POST /v2/list/{id}/empty`, `GET /v2/trash?space_id=…`,
+  `POST /v2/trash/{batch_id}/restore` answer. **No purge in the API.** A client that relied on `DELETE` erasing for good
+  must know the batch stays restorable until the retention purge.
+- `TaskApiBoardOperations::deleteBoard()`, `TaskApiTaskOperations::deleteTask()` and `TaskCommands::deleteTask()` move to the
+  trash too.
+- Run the retention purge: `bin/console nowo:task-board:trash:purge` from cron (`--dry-run`, `--max-batches=N`), or call
+  `TaskBoardTrashInterface::purgeExpired(new DateTimeImmutable(), 50)` from a Messenger handler. Tracked time is detached,
+  never deleted; listen to `TaskBoardEvents::PURGED` (per slice: task and document ids) and `TASK_ERASED` to drop your
+  files.
+- Personal data: `boards` / `tasks_created` rows carry `trashed_at`, and a `trash` section lists the person's batches. Call
+  `TaskBoardTrash::forgetActor($user)` with your other erasure helpers before deleting an account.
+- Turning it off again keeps trashed rows hidden (every read leaves them out); turn it on to restore or purge them.
+
+### Beacon adoption (spec 274)
+
+1. Block A: `trash.enabled: true`; a `TaskBoardTrashRetentionInterface` service answering the project's or organisation's
+   days (`trash.retention_resolver`); a `TaskBoardTrashPurgePermissionInterface` for the purge permission
+   (`trash.purge_permission`).
+2. Listeners: `TRASHED` / `RESTORED` / `PURGED` → the audit log (entry, actor, channel); `RESTORE_CHECK` → the plan limit
+   (`$event->refuse('…')`); `PURGED` → drop the stored files of `documentIds` / `taskIds`.
+3. Beacon's own direct queries on `task_board_boards` / `task_board_tasks` add `trashed_at IS NULL`.
+4. Block C (MCP): `board_delete` / `task_delete` already trash through `deleteBoard()` / `deleteTask()`; new tools on
+   `TaskApiBoardOperations::emptyBoard()`, `TaskApiTrashOperations::list()` / `restore()` with a principal of channel `mcp`.
+5. Block D: the common Trash page reads `TaskBoardTrashInterface::entries([$projectKey, …])` (exactly those tenant keys),
+   restores with `restore($batchId, $user)` and purges with `purge()` (people only), then sets `trash.page: false`.
 
 ## To 3.12.0
 

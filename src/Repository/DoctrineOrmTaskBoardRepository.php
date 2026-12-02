@@ -41,7 +41,8 @@ final readonly class DoctrineOrmTaskBoardRepository implements TaskBoardReposito
     {
         $board = $this->entityManager->find(TaskBoard::class, $id);
 
-        return $board instanceof TaskBoard ? $board : null;
+        // Since 3.15.0 (spec 274): a board in the trash is not found.
+        return $board instanceof TaskBoard && !$board->isTrashed() ? $board : null;
     }
 
     public function findAllActive(): array
@@ -51,6 +52,7 @@ final readonly class DoctrineOrmTaskBoardRepository implements TaskBoardReposito
             ->select('b')
             ->from(TaskBoard::class, 'b')
             ->where('b.archivedAt IS NULL')
+            ->andWhere('b.trashedAt IS NULL')
             ->orderBy('b.name', SortDirection::Ascending)
             ->getQuery()
             ->getResult();
@@ -73,6 +75,7 @@ final readonly class DoctrineOrmTaskBoardRepository implements TaskBoardReposito
             ->select('b')
             ->from(TaskBoard::class, 'b')
             ->where('b.archivedAt IS NULL')
+            ->andWhere('b.trashedAt IS NULL')
             ->andWhere('b.tenantKey = :tenantKey')
             ->setParameter('tenantKey', $tenantKey)
             ->orderBy('b.name', SortDirection::Ascending)
@@ -97,6 +100,7 @@ final readonly class DoctrineOrmTaskBoardRepository implements TaskBoardReposito
             ->select('b.id AS id', 'b.tenantKey AS tenantKey')
             ->from(TaskBoard::class, 'b')
             ->where('b.archivedAt IS NULL')
+            ->andWhere('b.trashedAt IS NULL')
             ->andWhere('b.tenantKey = :tenantKey')
             ->setParameter('tenantKey', $tenantKey)
             ->orderBy('b.createdAt', SortDirection::Ascending)
@@ -152,7 +156,7 @@ final readonly class DoctrineOrmTaskBoardRepository implements TaskBoardReposito
     private function exactSlug(array $boards, string $slug, ?string $tenantKey, bool $checkTenant): ?TaskBoard
     {
         foreach ($boards as $board) {
-            if ($board instanceof TaskBoard && $board->getSlug() === $slug && (!$checkTenant || $board->getTenantKey() === $tenantKey)) {
+            if ($board instanceof TaskBoard && !$board->isTrashed() && $board->getSlug() === $slug && (!$checkTenant || $board->getTenantKey() === $tenantKey)) {
                 return $board;
             }
         }

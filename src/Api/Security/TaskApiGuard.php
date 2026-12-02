@@ -57,7 +57,22 @@ final readonly class TaskApiGuard
     public function board(TaskApiPrincipal $principal, string $boardId, TaskApiCapability $capability): TaskBoard
     {
         $board = $this->boards->findById($boardId);
-        if (!$board instanceof TaskBoard || !$this->reachesBoard($principal, $board)) {
+        if (!$board instanceof TaskBoard) {
+            throw TaskApiRefusal::notFound();
+        }
+
+        return $this->boardOf($principal, $board, $capability);
+    }
+
+    /**
+     * Since 3.15.0 (spec 274): {@see self::board()} for a board already loaded — the board of a trash batch, which the
+     * repositories no longer return.
+     *
+     * @throws TaskApiRefusal
+     */
+    public function boardOf(TaskApiPrincipal $principal, TaskBoard $board, TaskApiCapability $capability): TaskBoard
+    {
+        if (!$this->reachesBoard($principal, $board)) {
             throw TaskApiRefusal::notFound();
         }
         $this->requirePlanAndLevel($principal, $board->getTenantKey(), $capability);

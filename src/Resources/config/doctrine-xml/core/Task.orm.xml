@@ -10,6 +10,7 @@
             <index name="task_board_tasks_board_open_due_idx" columns="board_id,completed_at,due_at"/>
             <index name="task_board_tasks_number_idx" columns="number"/>
             <index name="task_board_tasks_board_updated_idx" columns="board_id,updated_at"/>
+            <index name="task_board_tasks_trash_batch_idx" columns="trash_batch_id"/>
         </indexes>
         <lifecycle-callbacks>
             <lifecycle-callback type="preRemove" method="detachTimeEntries"/>
@@ -24,6 +25,8 @@
         <field name="totalTimeSeconds" type="integer" column="total_time_seconds"/>
         <field name="startAt" type="datetime_immutable" column="start_at" nullable="true"/>
         <field name="archivedAt" type="datetime_immutable" column="archived_at" nullable="true"/>
+        <field name="trashedAt" type="datetime_immutable" column="trashed_at" nullable="true"/>
+        <field name="trashBatchId" type="string" column="trash_batch_id" length="36" nullable="true"/>
         <field name="archiveReason" type="string" column="archive_reason" length="16" nullable="true"/>
         <field name="color" type="string" length="7" nullable="true"/>
         <field name="number" type="integer" nullable="true"/>

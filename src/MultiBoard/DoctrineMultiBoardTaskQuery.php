@@ -84,6 +84,7 @@ final readonly class DoctrineMultiBoardTaskQuery
             ->from(TaskBoard::class, 'b')
             ->where('b.id IN (:ids)')
             ->andWhere('b.archivedAt IS NULL')
+            ->andWhere('b.trashedAt IS NULL')
             ->setParameter('ids', $ids)
             ->getQuery()
             ->getResult();
@@ -326,6 +327,9 @@ final readonly class DoctrineMultiBoardTaskQuery
             ->where('IDENTITY(t.board) IN (:boards)')
             ->andWhere('t.archivedAt IS NULL')
             ->andWhere('b.archivedAt IS NULL')
+            // Since 3.15.0 (spec 274): never a task (nor a board) in the trash.
+            ->andWhere('t.trashedAt IS NULL')
+            ->andWhere('b.trashedAt IS NULL')
             ->setParameter('boards', $boardIds);
 
         if ($withStatus && $filter->status === MultiBoardTaskFilter::STATUS_OPEN) {

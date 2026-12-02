@@ -103,7 +103,9 @@ interface TaskCommandsInterface
     public function restoreTask(UserRef $actor, string $taskId): TaskView;
 
     /**
-     * Deletes the task and its subtasks (their time entries are kept, detached). Needs the board's manage right.
+     * Deletes the task and its subtasks (their time entries are kept, detached). Needs the board's manage right. Since
+     * 3.15.0, with `trash.enabled`, moves them to the trash instead (one batch; a restore brings them back) and returns
+     * how many went (the bundle's class; `TaskBoardTrashException` when the task is in the trash already).
      *
      * @throws TaskBoardAccessDeniedException
      * @throws TaskLinkedToProviderException when the task follows a provider: nothing is deleted

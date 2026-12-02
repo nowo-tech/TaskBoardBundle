@@ -28,6 +28,7 @@ use Nowo\TaskBoardBundle\Enum\TaskMemberRole;
 use Nowo\TaskBoardBundle\Enum\TaskPriority;
 use Nowo\TaskBoardBundle\Exception\ColumnTransitionRefusedException;
 use Nowo\TaskBoardBundle\Exception\InvalidTaskDependencyException;
+use Nowo\TaskBoardBundle\Exception\TaskBoardTrashException;
 use Nowo\TaskBoardBundle\Exception\TaskLinkedToProviderException;
 use Nowo\TaskBoardBundle\Exception\TaskReopenRefusedException;
 use Nowo\TaskBoardBundle\Field\TaskCustomFieldManager;
@@ -46,6 +47,8 @@ use Nowo\TaskBoardBundle\Support\ColumnTypes;
 use Nowo\TaskBoardBundle\Sync\Hook\LimitRefusal;
 use Nowo\TaskBoardBundle\Template\Entity\TaskTemplate;
 use Nowo\TaskBoardBundle\Template\TaskTemplateManager;
+use Nowo\TaskBoardBundle\Trash\Entity\TaskBoardTrashEntry;
+use Nowo\TaskBoardBundle\Trash\TaskBoardTrash;
 use Nowo\TaskBoardBundle\Tree\TaskReparenterInterface;
 use Nowo\TaskBoardBundle\Tree\TaskReparentResult;
 use Nowo\TaskBoardBundle\Tree\TaskTreeRefusedException;
@@ -124,6 +127,8 @@ final readonly class TaskApiTaskOperations
         private ?OrderedRowLockInterface $rowLock = null,
         // Since 2.23.0 (audit SU2-I1): whether the host's attachment store committed its work (replay reuse); null: never reused.
         private ?TaskApiCommitWatermark $commits = null,
+        // Since 3.15.0 (Beacon spec 274): with `trash.enabled`, DELETE moves the task to the trash.
+        private ?TaskBoardTrash $trash = null,
     ) {
     }
 
@@ -639,6 +644,12 @@ final readonly class TaskApiTaskOperations
         $this->audit->requireListener();
         $task  = $this->guard->task($principal, $taskId, TaskApiCapability::DeleteTask);
         $board = $task->getBoard();
+        if ($this->trash instanceof TaskBoardTrash) {
+            // Since 3.15.0: delete is "move to trash" everywhere (owner, spec 274).
+            $this->moveToTrash($principal, $task);
+
+            return $board;
+        }
         try {
             // Since 2.22.0 (audit SU-L1): the levels of the tree go in one transaction (the eraser flushes level by level).
             // @igor-ignore - The closure runs once, now, inside run(); the stateless transaction keeps no reference to it.
@@ -649,6 +660,38 @@ final readonly class TaskApiTaskOperations
         $this->audit->written($principal, 'task.delete', $board, $taskId);
 
         return $board;
+    }
+
+    /**
+     * Since 3.15.0 (Beacon spec 274, `trash.enabled`): the task and its subtasks to the trash (what `DELETE /v2/task/{id}`
+     * does then). A task that follows a provider is refused (`TASK_002`).
+     *
+     * @throws TaskApiRefusal
+     */
+    public function trash(TaskApiPrincipal $principal, string $taskId): TaskBoardTrashEntry
+    {
+        $this->audit->requireListener();
+
+        return $this->moveToTrash($principal, $this->guard->task($principal, $taskId, TaskApiCapability::DeleteTask));
+    }
+
+    /**
+     * @throws TaskApiRefusal
+     */
+    private function moveToTrash(TaskApiPrincipal $principal, Task $task): TaskBoardTrashEntry
+    {
+        $trash = $this->trash ?? throw TaskApiRefusal::notFound();
+        $board = $task->getBoard();
+        try {
+            $entry = $trash->trashTasks([$task], $principal->user, TaskApiTrashOperations::channel($principal));
+        } catch (TaskLinkedToProviderException) {
+            throw new TaskApiRefusal(409, 'TASK_002', 'The task follows a provider: unlink its board first');
+        } catch (TaskBoardTrashException $refused) {
+            throw TaskApiTrashOperations::refused($refused);
+        }
+        $this->audit->written($principal, 'task.trash', $board, $task->getId(), ['batch' => $entry->getId()]);
+
+        return $entry;
     }
 
     /**

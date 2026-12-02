@@ -1,0 +1,8 @@
+{#
+    Since 3.15.0 (Beacon spec 274): the way from the board index to the trash page (trash.enabled and trash.page);
+    nothing when the host shows its own page.
+#}
+{% set _trash_url = nowo_task_board_trash_page_url() %}
+{% if _trash_url %}
+    <p class="nowo-task-mt-3"><a href="{{ _trash_url }}" data-testid="nowo-task-board-trash-link">{{- include('@NowoTaskBoardBundle/manage/_icon.html.twig', {name: 'trash'}) -}}<span>{{ 'task_board.trash.link'|trans({}, 'NowoTaskBoardBundle') }}</span></a></p>
+{% endif %}

@@ -65,6 +65,8 @@ final readonly class TaskNumberLedger
                 ->innerJoin(TaskNumberEntry::class, 'e', 'WITH', 'e.task = t')
                 ->where('e.scopeKey IN (:scopes)')
                 ->andWhere('e.number = :number')
+                // Since 3.15.0 (spec 274): a task in the trash is not found by its number.
+                ->andWhere('t.trashedAt IS NULL')
                 ->setParameter('scopes', $chunk)
                 ->setParameter('number', $number)
                 ->getQuery()

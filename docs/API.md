@@ -17,6 +17,7 @@ With `api.enabled: false` a host gets no route, service, listener, parameter or 
 - [Write endpoints](#write-endpoints)
 - [Column transitions, revisions and bulk updates (since 2.16)](#column-transitions-revisions-and-bulk-updates-since-216)
 - [Management endpoints (Full)](#management-endpoints-full)
+- [Trash (since 3.15)](#trash-since-315)
 - [Task templates (since 2.16)](#task-templates-since-216)
 - [Questions on tasks (since 2.23)](#questions-on-tasks-since-223)
 - [Provenance fields (since 2.18)](#provenance-fields-since-218)
@@ -238,6 +239,29 @@ Tags exist on tasks only: there is no space tag to create, rename or delete. Boa
 **Before any write.** A host must listen to `TaskBoardEvents::API_WRITE` (else 503 `AUDIT_001`), and, with `api.quota_listener_required` (the default), to `QUOTA_CHECK` for creates (else 403 `PLAN_002`). A refused limit is 403 `PLAN_002` with the host's reason.
 
 **Several changes in one request are not one transaction.** They are saved one service at a time, as the UI's separate forms are, and each service's events go out after its save. Everything that can be refused is asked first (people, status, dates, limits), so a refusal changes nothing; a database failure between two saves can leave the first one saved. A client retrying with the same `Idempotency-Key` gets a fresh run after such a failure, since errors are not kept. **Known narrow race:** the limit is asked once before the first save, and the restore and the move ask it again as they save; if another write fills the limit in between, the restore is saved and the move then answers 500. Retrying the same request completes it.
+
+## Trash (since 3.15)
+
+With `trash.enabled` (Beacon spec 274), *delete* moves to the trash:
+
+- `DELETE /v2/list/{list_id}` moves the list and its tasks to the trash at once: `200 {"trashed": true, "batch_id", "purge_on"}`
+  (Unix milliseconds) instead of `{}` / `202`. `DELETE /v2/task/{task_id}` moves the task and its subtasks: the same answer.
+  A list or task already in the trash is `404` like an unknown one; a list or task that follows a provider is
+  `409 LIST_002` / `TASK_002`.
+- `POST /v2/list/{list_id}/empty` (Full): every task of the list to the trash, the list stays. Answer: the batch.
+  `409 TRASH_002` when the list has no task.
+- `GET /v2/trash?space_id=…&page=…` (Full): the space's batches the person may restore (manage decision), newest first, 50
+  a page: `{"trash": [{"id", "kind": "board"|"board_tasks"|"task", "list_id", "task_id", "name", "task_count",
+  "trashed_by", "date_trashed", "purge_on", "channel"}]}`. Without `space_id`, or a `page` that is not a whole number:
+  `400 TRASH_000`.
+- `POST /v2/trash/{batch_id}/restore` (Full): the batch back. `404 ACCESS_001` for an unknown batch (or one the token
+  does not reach); `409 TRASH_003` while its list is in the trash (restore the list first); `409 TRASH_004` when the host
+  refuses it (`err`: its reason, e.g. a plan limit).
+- **No purge.** Deleting for good is for people on the trash page only; batches go after their retention.
+
+Every list and read of the API leaves trashed lists and tasks out. In process (MCP), `TaskApiBoardOperations::trashBoard()`
+/ `emptyBoard()`, `TaskApiTaskOperations::trash()` and `TaskApiTrashOperations::list()` / `restore()` do the same with a
+principal of channel `mcp` (the batch's `channel`).
 
 ## Task templates (since 2.16)
 

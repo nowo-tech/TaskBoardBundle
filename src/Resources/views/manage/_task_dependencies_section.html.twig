@@ -8,8 +8,9 @@
 {#- Since 2.31.0 the page gets dependencies (the dependency service is wired) and the Add dependency dialog loads on
     demand (since 3.0.0 always: the inline dialog of 2.30 is gone). -#}
 {% set _canEdit = (canEditTask ?? true) and dependencies|default(false) %}
-{% set _rows = task.outgoingDependencies|map(d => {dependency: d, other: d.targetTask, relation: d.dependencyType.relation(false)})
-    |merge(task.incomingDependencies|map(d => {dependency: d, other: d.sourceTask, relation: d.dependencyType.relation(true)})) %}
+{#- Since 3.15.0 (spec 274): a task in the trash is not listed on the other side. -#}
+{% set _rows = task.outgoingDependencies|filter(d => not d.targetTask.trashed)|map(d => {dependency: d, other: d.targetTask, relation: d.dependencyType.relation(false)})
+    |merge(task.incomingDependencies|filter(d => not d.sourceTask.trashed)|map(d => {dependency: d, other: d.sourceTask, relation: d.dependencyType.relation(true)})) %}
 <details class="nowo-task-section nowo-task-detail__relation nowo-task-detail__dependencies">
     <summary class="nowo-task-section__header nowo-task-detail__relation-summary" data-controller="disclosure-icon">
         {{ include('@NowoTaskBoardBundle/manage/_disclosure.html.twig') }}

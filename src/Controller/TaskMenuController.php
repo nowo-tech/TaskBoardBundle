@@ -11,6 +11,7 @@ use Nowo\TaskBoardBundle\Enum\TaskMemberRole;
 use Nowo\TaskBoardBundle\Enum\TaskPriority;
 use Nowo\TaskBoardBundle\Exception\ColumnTransitionRefusedException;
 use Nowo\TaskBoardBundle\Exception\InvalidTaskScheduleException;
+use Nowo\TaskBoardBundle\Exception\TaskBoardTrashException;
 use Nowo\TaskBoardBundle\Exception\TaskLinkedToProviderException;
 use Nowo\TaskBoardBundle\Exception\TaskReopenRefusedException;
 use Nowo\TaskBoardBundle\Exception\UnassignableUserException;
@@ -27,7 +28,9 @@ use Nowo\TaskBoardBundle\Service\TaskBoardEraserInterface;
 use Nowo\TaskBoardBundle\Service\TaskManager;
 use Nowo\TaskBoardBundle\Service\TaskMemberAssigner;
 use Nowo\TaskBoardBundle\Tenancy\TaskBoardTenantContext;
+use Nowo\TaskBoardBundle\Trash\TaskBoardTrash;
 use Nowo\TaskBoardBundle\Tree\TaskTreeRefusedException;
+use Nowo\TaskBoardBundle\Twig\TaskBoardTrashTwigExtension;
 use Nowo\UiKitBundle\Dialog\RemoteDialogTarget;
 use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
@@ -36,6 +39,7 @@ use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\Clock\NativeClock;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
@@ -85,6 +89,9 @@ final class TaskMenuController extends AbstractController
         private readonly ?TaskTimerStarterInterface $timer = null,
         private readonly ClockInterface $clock = new NativeClock(),
         private readonly LoggerInterface $logger = new NullLogger(),
+        // Since 3.15.0 (Beacon spec 274): with `trash.enabled`, Delete moves the task to the trash (Undo on the next page).
+        private readonly ?TaskBoardTrash $trash = null,
+        private readonly ?RequestStack $requestStack = null,
     ) {
     }
 
@@ -278,6 +285,9 @@ final class TaskMenuController extends AbstractController
 
     private function delete(Task $task, object $user): bool
     {
+        if ($this->trash instanceof TaskBoardTrash) {
+            return $this->moveToTrash($this->trash, $task, $user);
+        }
         try {
             $this->eraser->eraseTask($task, $user);
         } catch (TaskLinkedToProviderException) {
@@ -286,6 +296,27 @@ final class TaskMenuController extends AbstractController
             return false;
         }
         $this->addFlash('success', 'task_board.menu.flash.deleted');
+
+        return true;
+    }
+
+    /** Since 3.15.0 (spec 274): the task and its subtasks to the trash; the next page offers Undo. */
+    private function moveToTrash(TaskBoardTrash $trash, Task $task, object $user): bool
+    {
+        try {
+            $entry = $trash->trashTasks([$task], $user);
+        } catch (TaskLinkedToProviderException) {
+            $this->addFlash('error', 'task_board.menu.flash.delete_linked');
+
+            return false;
+        } catch (TaskBoardTrashException) {
+            $this->addFlash('error', 'task_board.trash.refused.already_trashed');
+
+            return false;
+        }
+        $session = $this->requestStack?->getCurrentRequest()?->hasSession() === true ? $this->requestStack->getCurrentRequest()->getSession() : null;
+        $session?->set(TaskBoardTrashTwigExtension::UNDO_SESSION_KEY, $entry->getId());
+        $this->addFlash('success', 'task_board.menu.flash.trashed');
 
         return true;
     }

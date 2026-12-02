@@ -257,7 +257,9 @@ final readonly class SearchBoardScope
         $qb = $this->entityManager->createQueryBuilder()
             ->select('b')
             ->from(TaskBoard::class, 'b')
-            ->where('b.archivedAt IS NULL');
+            ->where('b.archivedAt IS NULL')
+            // Since 3.15.0 (spec 274): never a board in the trash.
+            ->andWhere('b.trashedAt IS NULL');
         if ($tenancy) {
             $qb->andWhere('b.tenantKey IS NOT NULL');
         }

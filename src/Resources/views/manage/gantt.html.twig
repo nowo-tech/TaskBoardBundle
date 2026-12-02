@@ -37,6 +37,8 @@
     {% endblock %}
 
     {{ include('@NowoTaskBoardBundle/manage/_task_window_notice.html.twig') }}
+    {# Since 3.15.0 (spec 274): Undo after a move to the trash. #}
+    {% if nowo_task_board_trash_enabled|default(false) %}{{ include('@NowoTaskBoardBundle/manage/_trash_undo.html.twig') }}{% endif %}
 
     {#
         Since 1.15: a scale switcher (hours, days, weeks, months; `?scale=`, remembered per board in localStorage), the

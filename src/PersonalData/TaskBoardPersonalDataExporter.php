@@ -28,12 +28,15 @@ use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncPersonMapping;
 use Nowo\TaskBoardBundle\Sync\People\SyncUser;
 use Nowo\TaskBoardBundle\Sync\People\TaskSyncPeopleReassigner;
 use Nowo\TaskBoardBundle\Sync\People\TaskSyncPersonRepository;
+use Nowo\TaskBoardBundle\Trash\Entity\TaskBoardTrashEntry;
 use Nowo\TaskBoardBundle\User\TaskBoardUsers;
 use Nowo\TaskBoardBundle\ValueObject\TaskBoardUserRef;
 
 use function array_chunk;
+use function array_filter;
 use function array_map;
 use function array_merge;
+use function array_values;
 use function in_array;
 use function is_string;
 use function str_starts_with;
@@ -100,6 +103,9 @@ final readonly class TaskBoardPersonalDataExporter implements TaskBoardPersonalD
         private bool $questions = false,
         // With `recurrence.enabled`.
         private bool $recurrence = false,
+        // Since 3.15.0 (Beacon spec 274): with `trash.enabled`, boards and tasks carry `trashed_at` and the `trash` section
+        // lists the batches the person moved to the trash.
+        private bool $trash = false,
     ) {
     }
 
@@ -110,9 +116,12 @@ final readonly class TaskBoardPersonalDataExporter implements TaskBoardPersonalD
             return array_map(static fn (): array => [], array_flip(self::SECTIONS));
         }
 
+        // Since 3.15.0: rows in the trash are exported like live ones, marked by `trashed_at`.
+        $trashed = $this->trash ? ['x.trashedAt AS trashed_at'] : [];
+
         return [
-            'boards'           => $this->rows(TaskBoard::class, 'creator', $user, ['x.id AS id', 'x.name AS name', 'x.tenantKey AS tenant_key', 'x.createdAt AS created_at', 'x.archivedAt AS archived_at']),
-            'tasks_created'    => $this->rows(Task::class, 'creator', $user, ['x.id AS id', 'IDENTITY(x.board) AS board_id', 'x.number AS number', 'x.title AS title', 'x.createdAt AS created_at', 'x.completedAt AS completed_at', 'x.archivedAt AS archived_at']),
+            'boards'           => $this->rows(TaskBoard::class, 'creator', $user, ['x.id AS id', 'x.name AS name', 'x.tenantKey AS tenant_key', 'x.createdAt AS created_at', 'x.archivedAt AS archived_at', ...$trashed]),
+            'tasks_created'    => $this->rows(Task::class, 'creator', $user, ['x.id AS id', 'IDENTITY(x.board) AS board_id', 'x.number AS number', 'x.title AS title', 'x.createdAt AS created_at', 'x.completedAt AS completed_at', 'x.archivedAt AS archived_at', ...$trashed]),
             'task_memberships' => $this->rows(TaskMember::class, 'user', $user, ['x.id AS id', 'IDENTITY(x.task) AS task_id', 'x.memberRole AS role', 'x.createdAt AS created_at']),
             'comments'         => $this->rows(TaskComment::class, 'author', $user, ['x.id AS id', 'IDENTITY(x.task) AS task_id', 'x.createdAt AS created_at', 'x.editedAt AS edited_at', 'x.deletedAt AS deleted_at']),
             'documents'        => $this->rows(TaskDocument::class, 'creator', $user, ['x.id AS id', 'IDENTITY(x.task) AS task_id', 'x.title AS title', 'x.createdAt AS created_at', 'x.updatedAt AS updated_at']),
@@ -129,7 +138,29 @@ final readonly class TaskBoardPersonalDataExporter implements TaskBoardPersonalD
             'recurrence'          => $this->recurrence ? $this->rows(TaskRecurrence::class, 'author', $user, ['x.id AS id', 'IDENTITY(x.board) AS board_id', 'IDENTITY(x.latestTask) AS latest_task_id', 'x.status AS status', 'x.createdAt AS created_at']) : [],
             'import_plans'        => $this->importPlans ? $this->plans($id) : [],
             'sync_people'         => $this->people instanceof TaskSyncPersonRepository ? $this->syncPeople($this->people, $user) : [],
-        ];
+        ] + ($this->trash ? ['trash' => $this->trashRows($id)] : []);
+    }
+
+    /**
+     * Since 3.15.0 (spec 274): the trash batches the person moved there (ids, kind, counts, dates; the title is the board's
+     * or task's, exported with them).
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function trashRows(string $userId): array
+    {
+        /** @var list<array<string, mixed>> $rows */
+        $rows = $this->entityManager->createQueryBuilder()
+            ->select('x.id AS id', 'IDENTITY(x.board) AS board_id', 'x.kind AS kind', 'x.rootTaskId AS root_task_id', 'x.taskCount AS task_count', 'x.channel AS channel', 'x.trashedAt AS trashed_at', 'x.trashedById AS trashed_by_id')
+            ->from(TaskBoardTrashEntry::class, 'x')
+            ->where('x.trashedById = :id')
+            ->setParameter('id', $userId)
+            ->orderBy('x.trashedAt')
+            ->addOrderBy('x.id')
+            ->getQuery()
+            ->getArrayResult();
+
+        return array_values(array_map($this->plain(...), array_filter($rows, static fn (array $row): bool => $row['trashed_by_id'] === $userId)));
     }
 
     /**

@@ -265,4 +265,26 @@ final class TaskBoardEvents
      * `POST <prefix>/v1/logout` with a token the host's resolver accepted (ids only).
      */
     public const CLIENT_API_LOGGED_OUT = 'nowo_task_board.client_api_logged_out';
+
+    /**
+     * Since 3.15.0 (Beacon spec 274, `trash.enabled`): {@see TaskBoardTrashEvent} after a board, a board's tasks or tasks went
+     * to the trash (committed). Carries the batch entry, the actor and the channel.
+     */
+    public const TRASHED = 'nowo_task_board.trashed';
+
+    /**
+     * Since 3.15.0 (spec 274): {@see TaskBoardTrashRestoreCheckEvent} before a batch is restored, by someone who may manage its
+     * board. A listener refuses it with a reason (a plan limit); nothing is restored then.
+     */
+    public const RESTORE_CHECK = 'nowo_task_board.restore_check';
+
+    /** Since 3.15.0 (spec 274): {@see TaskBoardTrashEvent} after a batch was restored (committed). */
+    public const RESTORED = 'nowo_task_board.restored';
+
+    /**
+     * Since 3.15.0 (spec 274): {@see TaskBoardTrashPurgedEvent} after each slice of a purge (a person's *Delete for good* or
+     * the retention purge), with the ids of the tasks and documents it erased so the host drops its files; `done` on the
+     * last one. Tracked time is kept, detached.
+     */
+    public const PURGED = 'nowo_task_board.purged';
 }

@@ -2,7 +2,8 @@
     Since 3.11.0 (Beacon 2026-12-01): the Delete board dialog, the content of the GET of `board_delete` answered as a
     fragment for UiKit's remote dialog (and its 422 / 409 answers). Delete board stays disabled until the board's name is
     typed exactly (nowo-task-board-delete-confirm; the server checks it again). A refused deletion shows why and Close only.
-    Variables: board, deleteForm, taskCount, warnings, refusal.
+    Variables: board, deleteForm, taskCount, warnings, refusal. Since 3.15.0 (spec 274) also Move to trash (no name to
+    type), Empty board and Delete for good: `mode`, `retentionDays`, `entry` (see _board_delete_body.html.twig).
 #}
 {% if refusal %}
     <div class="nowo-task-dialog__body">
@@ -12,18 +13,25 @@
         <button type="button" class="{{ nowo_ui_class('btn_secondary', 'NowoTaskBoardBundle') }}" data-nowo-ui-dialog-close>{{ 'task_board.action.close'|trans({}, 'NowoTaskBoardBundle') }}</button>
     </div>
 {% else %}
+    {% set _confirm = deleteForm.confirmName is defined %}
     {{ form_start(deleteForm, {method: 'POST', attr: {
         id: 'nowo-task-board-delete-form',
         class: 'nowo-task-dialog__body nowo-task-board-delete-form',
         'data-testid': 'nowo-task-board-delete-form',
+    }|merge(_confirm ? {
         'data-controller': 'nowo-task-board-delete-confirm',
-        'data-nowo-task-board-delete-confirm-name-value': board.name,
-    }}) }}
+        'data-nowo-task-board-delete-confirm-name-value': mode|default('delete') == 'purge' ? entry.title : board.name,
+    } : {})}) }}
         {{ include('@NowoTaskBoardBundle/manage/_board_delete_body.html.twig') }}
     {{ form_end(deleteForm, {render_rest: false}) }}
     <div class="nowo-task-dialog__footer nowo-task-dialog__actions" data-nowo-ui-dialog-actions>
         <button type="submit" form="nowo-task-board-delete-form" class="{{ nowo_ui_class('btn_danger_solid', 'NowoTaskBoardBundle') }}" data-nowo-task-board-delete-confirm-submit data-testid="nowo-task-board-delete-submit">
-            {{ include('@NowoTaskBoardBundle/manage/_icon.html.twig', {name: 'trash'}) }}{{ 'task_board.board_delete.submit'|trans({}, 'NowoTaskBoardBundle') }}
+            {{ include('@NowoTaskBoardBundle/manage/_icon.html.twig', {name: 'trash'}) }}{{ {
+                delete: 'task_board.board_delete.submit',
+                trash: 'task_board.board_trash_move.submit',
+                empty: 'task_board.board_empty.submit',
+                purge: 'task_board.trash.purge_submit',
+            }[mode|default('delete')]|trans({}, 'NowoTaskBoardBundle') }}
         </button>
         <button type="button" class="{{ nowo_ui_class('btn_secondary', 'NowoTaskBoardBundle') }}" data-nowo-ui-dialog-close>{{ 'task_board.action.cancel'|trans({}, 'NowoTaskBoardBundle') }}</button>
     </div>

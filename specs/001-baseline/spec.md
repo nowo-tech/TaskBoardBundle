@@ -298,6 +298,12 @@ the board.
 
 ### Additions 3.4.0
 
+- **FR-TRASH-001** (3.15.0, Beacon spec 274 block A, `trash.enabled`): *Delete* moves boards, a board's tasks (*Empty
+  board*) and tasks with their live subtasks to the trash as one batch (`TaskBoardTrashInterface`, table
+  `task_board_trash`) on the web, the Task API and the operations; every read leaves trashed rows out; restore (first
+  column / top level fall-backs, `RESTORE_CHECK`), purge through the eraser in signed slices (time detached, never deleted;
+  people only, `trash.purge_permission`), retention per tenant (`trash.retention_resolver`,
+  `nowo:task-board:trash:purge`), `TRASHED` / `RESTORED` / `PURGED` events, the trash page and the *In the trash* page.
 - **FR-BOARD-MANAGE-001** (3.11.0, Beacon request 2026-12-01): *Edit board* (`board_settings`: name, icon,
   description, slug under Advanced; `TaskBoardSettingsEditor` on the write-locked row with the dialog's
   `BoardSettingsDigest`, 409 when changed meanwhile, a tenant's taken slug 422) and *Delete board* (`board_delete`: the
