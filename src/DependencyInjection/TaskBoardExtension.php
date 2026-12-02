@@ -384,6 +384,9 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
         $container->setParameter('nowo_task_board.web_ui.context_menus', $config['web_ui']['context_menus']);
         $container->setParameter('nowo_task_board.templates.page_header', $config['templates']['page_header']);
         $container->setParameter('nowo_task_board.board.toolbar', $config['board']['toolbar']);
+        // Since 3.14.0 (Beacon 2026-12-01): the board fits the screen, pans by dragging, remembers a dragged column width.
+        $container->setParameter('nowo_task_board.board.fit_viewport', $config['board']['fit_viewport']);
+        $container->setParameter('nowo_task_board.board.pan', $config['board']['pan']);
         $container->setParameter('nowo_task_board.task_panel.toolbar', $config['task_panel']['toolbar']);
         $container->setParameter('nowo_task_board.templates.task_time_before', $config['templates']['task_time_before']);
         // Since 3.8.0: the host sections and tabs of the task page.
@@ -476,6 +479,10 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
         $this->registerMentionResolver($container, $config['comments']['mention_resolver']);
         // Since 1.24: the host's default board view per user, else the board view.
         $container->setAlias(TaskBoardDefaultViewResolverInterface::class, $this->serviceOr($config['board']['default_view_resolver'], NullTaskBoardDefaultViewResolver::class));
+        // Since 3.14.0 (TB-WIDTH): the host's store of a dragged column width.
+        if (is_string($config['board']['column_width_preference']) && $config['board']['column_width_preference'] !== '') {
+            $container->getDefinition(TaskBoardTwigExtension::class)->setArgument('$columnWidthPreference', new Reference($config['board']['column_width_preference']));
+        }
         $container->registerForAutoconfiguration(TaskObjectLinkResolverInterface::class)
             ->addTag('nowo_task_board.object_link_resolver');
         $this->registerSync($container, $loader, $config['sync']);

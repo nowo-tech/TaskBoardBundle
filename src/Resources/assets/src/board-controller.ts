@@ -1,15 +1,21 @@
 import { Controller } from '@hotwired/stimulus';
+import { BoardPan, ColumnResize, FitViewport } from './board-layout';
 
 /**
  * Kanban board: drag tasks between columns, reorder columns, POST changes to the server.
  */
 export default class BoardController extends Controller<HTMLElement> {
-    static targets = ['column', 'task'];
+    static targets = ['column', 'task', 'resizeHandle'];
 
     static values = {
         reorderUrl: String,
         reorderCsrfToken: String,
         moveCsrfToken: String,
+        // Since 3.14.0 (Beacon 2026-12-01): board.fit_viewport, board.pan and the dragged column width.
+        fitViewport: Boolean,
+        pan: Boolean,
+        widthKey: String,
+        widthHost: Boolean,
     };
 
     declare readonly columnTargets: HTMLElement[];
@@ -22,11 +28,24 @@ export default class BoardController extends Controller<HTMLElement> {
 
     declare readonly moveCsrfTokenValue: string;
 
+    declare readonly resizeHandleTargets: HTMLElement[];
+
+    declare readonly fitViewportValue: boolean;
+
+    declare readonly panValue: boolean;
+
+    declare readonly widthKeyValue: string;
+
+    declare readonly widthHostValue: boolean;
+
+    private layout: { detach(): void }[] = [];
+
     private draggedTask: HTMLElement | null = null;
 
     private draggingColumn: HTMLElement | null = null;
 
     connect(): void {
+        this.connectLayout();
         this.taskTargets.forEach((task) => {
             task.addEventListener('dragstart', this.onTaskDragStart);
             task.addEventListener('dragend', this.onTaskDragEnd);
@@ -45,6 +64,8 @@ export default class BoardController extends Controller<HTMLElement> {
     }
 
     disconnect(): void {
+        this.layout.forEach((part) => part.detach());
+        this.layout = [];
         this.taskTargets.forEach((task) => {
             task.removeEventListener('dragstart', this.onTaskDragStart);
             task.removeEventListener('dragend', this.onTaskDragEnd);
@@ -60,6 +81,25 @@ export default class BoardController extends Controller<HTMLElement> {
                 header.removeEventListener('dragend', this.onColumnDragEnd);
             }
         });
+    }
+
+    /** Since 3.14.0: the fit, the pan and the column resize (each an instance of board-layout.ts, dropped on disconnect). */
+    private connectLayout(): void {
+        if (this.fitViewportValue) {
+            const fit = new FitViewport(this.element);
+            fit.attach();
+            this.layout.push(fit);
+        }
+        if (this.panValue) {
+            const pan = new BoardPan(this.element);
+            pan.attach();
+            this.layout.push(pan);
+        }
+        if (this.resizeHandleTargets.length > 0) {
+            const resize = new ColumnResize(this.element, this.resizeHandleTargets, { storageKey: this.widthKeyValue, host: this.widthHostValue });
+            resize.attach();
+            this.layout.push(resize);
+        }
     }
 
     private onTaskDragStart = (event: Event): void => {

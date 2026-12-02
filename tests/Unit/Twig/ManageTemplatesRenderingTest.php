@@ -319,6 +319,45 @@ final class ManageTemplatesRenderingTest extends TestCase
         self::assertStringContainsString('<span class="nowo-task-link__label">Order 7</span>', $html);
     }
 
+    /** Since 3.14.0 (Beacon 2026-12-01): the board prints nothing of the new options by default. */
+    public function testTheBoardIsPlainByDefault(): void
+    {
+        $html = $this->twig()->render('@NowoTaskBoardBundle/manage/board.html.twig', $this->boardContext(['tasks' => [$this->task]]));
+        self::assertStringContainsString('class="nowo-task-board"', $html);
+        self::assertStringNotContainsString('is-viewport-fit', $html);
+        self::assertStringNotContainsString('is-pannable', $html);
+        self::assertStringNotContainsString('role="region"', $html);
+        self::assertStringNotContainsString('data-nowo-task-board-fit-viewport-value', $html);
+        self::assertStringNotContainsString('data-nowo-task-board-pan-value', $html);
+        self::assertStringNotContainsString('--nowo-task-column-width', $html);
+        // The resize handle is a hidden separator the script shows; it needs no JavaScript to be harmless.
+        self::assertStringContainsString('role="separator"', $html);
+        self::assertStringContainsString('aria-valuemin="224"', $html);
+        self::assertStringContainsString('aria-valuemax="480"', $html);
+        self::assertStringContainsString('tabindex="0"', $html);
+        self::assertStringContainsString('data-nowo-task-board-target="resizeHandle"', $html);
+    }
+
+    /** Since 3.14.0 (TB-FIT, TB-PAN, TB-WIDTH): the options, a scroll region with a name and the board's width. */
+    public function testTheBoardFitsPansAndPrintsItsColumnWidth(): void
+    {
+        $this->board->setColumnWidth('wide');
+        $html = $this->twig(extra: ['boardFitViewport' => true, 'boardPan' => true])->render('@NowoTaskBoardBundle/manage/board.html.twig', $this->boardContext(['tasks' => [$this->task]]));
+        self::assertStringContainsString('class="nowo-task-board is-viewport-fit is-pannable"', $html);
+        self::assertStringContainsString('data-nowo-task-board-fit-viewport-value="true"', $html);
+        self::assertStringContainsString('data-nowo-task-board-pan-value="true" tabindex="0" role="region" aria-label="task_board.board.scroller_label"', $html);
+        self::assertStringContainsString('data-nowo-task-vars="{&quot;--nowo-task-column-width&quot;:&quot;24rem&quot;}"', $html);
+        self::assertStringNotContainsString(' style="', $html);
+    }
+
+    /** Since 3.14.0 (TB-HUMANS): the mark is the user-check icon, its text stays for screen readers and the tooltip. */
+    public function testTheHumansOnlyMarkIsAnIconWithTheTextForScreenReaders(): void
+    {
+        $this->todo->setHumansOnly(true);
+        $html = $this->twig()->render('@NowoTaskBoardBundle/manage/_board_column.html.twig', $this->boardContext([]) + ['column' => $this->todo]);
+        self::assertMatchesRegularExpression('#data-testid="nowo-task-column-humans-only" title="task_board.board.column_humans_only_help"><span class="nowo-task-icon" aria-hidden="true">.*user-check.*</span><span class="nowo-task-sr-only">task_board.board.column_humans_only</span></span>#s', $html);
+    }
+
     public function testBoardCardsShowTheSubtaskCounter(): void
     {
         $subtask = new Task($this->board, 'Child', $this->user, column: $this->todo, parent: $this->task);
@@ -1362,7 +1401,10 @@ final class ManageTemplatesRenderingTest extends TestCase
         }
     }
 
-    private function twig(?TaskObjectLinkResolver $linkResolver = null, ?string $filtersCollapse = null, string $filtersFormClass = ''): Environment
+    /**
+     * @param array<string, mixed> $extra named arguments of the Twig extension (e.g. `boardFitViewport: true`)
+     */
+    private function twig(?TaskObjectLinkResolver $linkResolver = null, ?string $filtersCollapse = null, string $filtersFormClass = '', array $extra = []): Environment
     {
         $config = (new Processor())->processConfiguration(new Configuration(), [['user_class' => TestUser::class]]);
         /** @var array<string, array{path: string, name: string}> $routes */
@@ -1391,7 +1433,7 @@ final class ManageTemplatesRenderingTest extends TestCase
             FormRenderer::class => static fn (): FormRenderer => new FormRenderer($engine),
         ]));
         $twig->addExtension(new FormExtension());
-        $twig->addExtension(new TaskBoardTwigExtension($routes, $linkResolver ?? new TaskObjectLinkResolver(), $filtersCollapse, $filtersFormClass, pages: new TaskBoardPages('layout.html.twig'), urls: new UrlGenerator($collection, new RequestContext())));
+        $twig->addExtension(new TaskBoardTwigExtension($routes, $linkResolver ?? new TaskObjectLinkResolver(), $filtersCollapse, $filtersFormClass, ...$extra, pages: new TaskBoardPages('layout.html.twig'), urls: new UrlGenerator($collection, new RequestContext())));
         $twig->addExtension(new ThemeExtension(new Theme()));
         // Since 2.22.0: the task menus (no user here: the pages print none).
         $twig->addExtension(new TaskMenuTwigExtension());

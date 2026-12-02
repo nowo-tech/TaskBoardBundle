@@ -151,6 +151,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **A board that fits the screen** (Beacon request 2026-12-01, TB-FIT): `board.fit_viewport: true` makes the board take the
+  room left under it in its scroll container (the nearest ancestor with `overflow-y: auto | scroll`, else the document),
+  minus what follows it. The script sets `--nowo-task-board-height` on `.nowo-task-board.is-viewport-fit` (never below
+  `--nowo-task-board-min-height`, `18rem`), again on window resize and on a `ResizeObserver` of the container's content;
+  the columns are flex columns whose header, empty line and *New task* control do not shrink, and whose task list scrolls
+  inside them. Default `false`; the 1.15 `--nowo-task-column-max-height` / `--nowo-task-column-overflow` tokens keep working
+  when it is off.
+- **Drag the board background to pan it** (TB-PAN): `board.pan: true`. A mouse or pen press (primary button) on the
+  background of a board wider than its box pans it after 4 px (`is-panning`: `cursor: grabbing; user-select: none`, pointer
+  capture), and the click that ends a pan is swallowed. Cards, `[draggable="true"]` elements and interactive elements
+  inside the board (`a[href]`, `button`, `input`, `select`, `textarea`, `label`, `summary`, `[contenteditable]`,
+  `[role=button|menu]`, `[tabindex]`) are never pan handles; the page's focusable `<main>` does not count. The board becomes a
+  focusable scroll region (`tabindex="0"`, `role="region"`, `aria-label` from the new key `task_board.board.scroller_label`)
+  the arrow keys scroll, with a visible scrollbar (`--nowo-task-scrollbar`). Touch pans natively; there is no animation.
+  Default `false`.
+- **Column width** (TB-WIDTH): the token `--nowo-task-column-width` (default `280px`, unchanged) sets the width of a column
+  and `--nowo-task-column-grow` (default `0`: columns do not grow) lets them share spare room
+  (`flex: var(--nowo-task-column-grow, 0) 0 <width>`). A board setting `columnWidth` (`TaskBoard::getColumnWidth()`:
+  `narrow` 14rem, `normal` 19rem, `wide` 24rem or 224 to 480 pixels; `null` is the default) is in the board settings dialog
+  (a preset and a custom-pixels field), is part of the settings digest and of `BOARD_UPDATED`'s `changed` list
+  (`column_width`) and is printed as `--nowo-task-column-width` on the board. New nullable column
+  `task_board_boards.column_width VARCHAR(8)` (demo migration `Version20261202100000`). Dragging the right edge of a column
+  header (a 6 px `role="separator"` handle with `aria-valuenow`, `←` / `→` in 16 px steps, double-click resets) resizes every
+  column for that person: saved in the browser's local storage per person and board (every storage failure is ignored), or,
+  with the optional host port `board.column_width_preference` (`TaskBoardColumnWidthPreferenceInterface`), read from the host
+  and reported through the bubbling `nowo-task-board:column-width` event for the host to save. A column name wraps to two
+  lines before its ellipsis; the icon, the humans-only mark and the count stay on the first line.
+- New translation keys in all 7 locales: `task_board.board.scroller_label`, `task_board.board.resize_column(_help)`,
+  `task_board.form.board.column_width(_help|_default|_narrow|_normal|_wide|_px|_px_help)`.
+
+### Changed
+
+- **The humans-only mark of a column is the `user-check` icon** (TB-HUMANS), not a text pill: the text stays for screen
+  readers (`nowo-task-sr-only`) and the `title` tooltip, and the mark never shrinks the column name below its content.
+  `user-check` joins the icons a `ux_icon` host imports (`tabler:user-check`); `bootstrap-icons` maps it to `person-check`.
+
 ## [3.12.0] - 2026-12-01
 
 ### Added

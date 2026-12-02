@@ -98,10 +98,19 @@
         {% endif %}
         {% endif %}
 
+        {#- Since 3.14.0 (Beacon 2026-12-01): board.fit_viewport, board.pan and the columns' width (the board's setting, or the person's own). -#}
+        {% set _fit = nowo_task_board_ui.board_fit_viewport %}
+        {% set _pan = nowo_task_board_ui.board_pan %}
+        {% set _width = nowo_task_board_column_width(board) %}
         <div
-            class="nowo-task-board"
+            class="nowo-task-board{{ _fit ? ' is-viewport-fit' : '' }}{{ _pan ? ' is-pannable' : '' }}"
             data-controller="nowo-task-board"
             data-board-id="{{ board.id }}"
+            {% if _width.css is not null %}data-nowo-task-vars="{{ {'--nowo-task-column-width': _width.css}|json_encode }}"{% endif %}
+            {% if _fit %}data-nowo-task-board-fit-viewport-value="true"{% endif %}
+            {% if _pan %}data-nowo-task-board-pan-value="true" tabindex="0" role="region" aria-label="{{ 'task_board.board.scroller_label'|trans({}, 'NowoTaskBoardBundle') }}"{% endif %}
+            {% if _width.userKey is not null %}data-nowo-task-board-width-key-value="{{ 'nowo-task-board:column-width:' ~ board.id ~ ':' ~ _width.userKey }}"{% endif %}
+            {% if _width.host %}data-nowo-task-board-width-host-value="true"{% endif %}
             {%- if not nowo_task_board_ui.board_toolbar and (canEditBoard ?? true) and _manageColumns %} aria-describedby="nowo-task-board-reorder-hint"{% endif %}
             {#- Audit IM-I3: no reorder URL and token on a board whose columns the user may not manage. -#}
             {% if not ((canEditBoard ?? true) and not (canManageColumns ?? true)) %}

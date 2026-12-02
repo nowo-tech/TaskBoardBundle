@@ -53,6 +53,7 @@ final class IconNames
         'test-pipe'        => 'flask',
         'unlink'           => 'slash-circle',
         'user'             => 'person',
+        'user-check'       => 'person-check',
         'user-minus'       => 'person-dash',
         'user-plus'        => 'person-plus',
         'users'            => 'people',

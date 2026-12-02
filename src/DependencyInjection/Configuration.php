@@ -1431,6 +1431,10 @@ final class Configuration implements ConfigurationInterface
                     ->defaultNull()
                     ->info('Since 1.24: service id of a Nowo\\TaskBoardBundle\\View\\TaskBoardDefaultViewPolicyInterface (the view a board opens in for a user: board, list, gantt or, with calendar.enabled, calendar). The plain board route redirects to that route; ?view=board, XHR and links from the same board keep the board view. null = always the board view.')
                 ->end()
+                // Since 3.14.0 (Beacon 2026-12-01).
+                ->booleanNode('fit_viewport')->defaultFalse()->info('Since 3.14.0: true = the board measures the room left under it in its scroll container and takes that height (--nowo-task-board-height, at least --nowo-task-board-min-height, 18rem): the columns scroll inside themselves instead of the page. The 1.15 column tokens keep working when it is off.')->end()
+                ->booleanNode('pan')->defaultFalse()->info('Since 3.14.0: true = dragging the board background with a mouse or pen pans it sideways (after 4 px; cards, links, buttons and fields inside the board are not pan handles), and the board is a focusable scroll region that the arrow keys scroll.')->end()
+                ->scalarNode('column_width_preference')->defaultNull()->info('Since 3.14.0: service id of a Nowo\\TaskBoardBundle\\View\\TaskBoardColumnWidthPreferenceInterface: the column width a person chose on a board by dragging a column edge. null = the browser\'s local storage, per person and board.')->end()
                 ->booleanNode('toolbar')->defaultTrue()->info('Since 2.0.0: false leaves the strip above the board out. The column-set dialogs stay; a host button opens them with data-nowo-task-board-open.')->end()
                 // Since 1.30.0 (spec 211).
                 ->booleanNode('icon')->defaultFalse()->info('Since 1.30.0: true = the New board form asks for an icon, one emoji of at most 16 bytes. An icon a board already has always shows.')->end()

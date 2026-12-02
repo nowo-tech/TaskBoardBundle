@@ -30,6 +30,19 @@ final class ConfigurationTest extends TestCase
         self::assertSame(['ROLE_ADMIN'], $config['security']['manage_roles']);
     }
 
+    public function testBoardFitViewportPanAndWidthPreferenceDefaultToOff(): void
+    {
+        $board = (new Processor())->processConfiguration(new Configuration(), [['user_class' => User::class]])['board'];
+        self::assertFalse($board['fit_viewport']);
+        self::assertFalse($board['pan']);
+        self::assertNull($board['column_width_preference']);
+
+        $board = (new Processor())->processConfiguration(new Configuration(), [['user_class' => User::class, 'board' => ['fit_viewport' => true, 'pan' => true, 'column_width_preference' => 'app.width']]])['board'];
+        self::assertTrue($board['fit_viewport']);
+        self::assertTrue($board['pan']);
+        self::assertSame('app.width', $board['column_width_preference']);
+    }
+
     public function testMaxTasksDefaultsToABoundAndRejectsZero(): void
     {
         $config = (new Processor())->processConfiguration(new Configuration(), [['user_class' => User::class]]);

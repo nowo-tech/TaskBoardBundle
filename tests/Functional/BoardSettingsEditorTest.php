@@ -13,6 +13,7 @@ use Nowo\TaskBoardBundle\Exception\TaskBoardSettingsRefusedException;
 use Nowo\TaskBoardBundle\Service\TaskBoardDeleteContinuationInterface;
 use Nowo\TaskBoardBundle\Service\TaskBoardSettingsEditorInterface;
 use Nowo\TaskBoardBundle\Service\TerminateTaskBoardDeleteContinuation;
+use Nowo\TaskBoardBundle\Support\BoardSettingsDigest;
 
 use function array_map;
 use function array_values;
@@ -79,6 +80,52 @@ final class BoardSettingsEditorTest extends FunctionalTestCase
         self::assertInstanceOf(TaskBoard::class, $saved);
         self::assertSame('🚀', $saved->getIcon());
         self::assertNull($saved->getDescription());
+    }
+
+    public function testTheColumnWidthIsSavedChangedAndLeftAloneByACallerFromBefore(): void
+    {
+        $board = $this->board();
+
+        // A caller from before 3.14 (no width in the data) never touches the board's width.
+        $board->setColumnWidth('wide');
+        $this->em->flush();
+        self::assertSame([], $this->editor()->update($board, new TaskBoardFormData(name: $board->getName(), slug: $board->getSlug()), $this->owner));
+        self::assertSame('wide', $board->getColumnWidth());
+
+        $data = new TaskBoardFormData(name: $board->getName(), slug: $board->getSlug());
+        $data->showColumnWidth('wide');
+        $data->columnWidthPx = 300;
+        self::assertSame(['column_width'], $this->editor()->update($board, $data, $this->owner));
+        $this->em->clear();
+        $saved = $this->em->find(TaskBoard::class, $board->getId());
+        self::assertInstanceOf(TaskBoard::class, $saved);
+        self::assertSame('300', $saved->getColumnWidth());
+        self::assertSame('300', $this->em->getConnection()->fetchOne('SELECT column_width FROM task_board_boards WHERE id = ?', [$board->getId()]));
+
+        // An invalid width keeps the board's; the default (empty) clears it.
+        $invalid                  = new TaskBoardFormData(name: $saved->getName(), slug: $saved->getSlug());
+        $invalid->withColumnWidth = true;
+        $invalid->columnWidth     = 'huge';
+        self::assertSame([], $this->editor()->update($saved, $invalid, $this->owner));
+        self::assertSame('300', $saved->getColumnWidth());
+
+        $cleared = new TaskBoardFormData(name: $saved->getName(), slug: $saved->getSlug());
+        $cleared->showColumnWidth(null);
+        self::assertSame(['column_width'], $this->editor()->update($saved, $cleared, $this->owner));
+        self::assertNull($saved->getColumnWidth());
+    }
+
+    public function testASettingsFormThatShowedAnotherWidthIsRefused(): void
+    {
+        $board = $this->board();
+        $data  = new TaskBoardFormData(name: 'Renamed');
+        $data->showColumnWidth('wide');
+        $data->baseDigest = BoardSettingsDigest::of($board);
+        // Someone else saved a width after the form was shown.
+        $this->em->getConnection()->executeStatement("UPDATE task_board_boards SET column_width = 'narrow' WHERE id = ?", [$board->getId()]);
+
+        $this->expectException(TaskBoardSettingsRefusedException::class);
+        $this->editor()->update($board, $data, $this->owner);
     }
 
     public function testTheDefaultContinuationLogsAFailureAndForgetsBetweenRequests(): void

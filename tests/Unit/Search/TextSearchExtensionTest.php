@@ -11,6 +11,7 @@ use Nowo\TaskBoardBundle\Search\TaskTextSearchMetadataListener;
 use Nowo\TaskBoardBundle\Transition\AllowAllColumnTransitionPolicy;
 use Nowo\TaskBoardBundle\Transition\ColumnTransitionPolicyInterface;
 use Nowo\TaskBoardBundle\Transition\HumansOnlyColumnTransitionPolicy;
+use Nowo\TaskBoardBundle\Twig\TaskBoardTwigExtension;
 use PHPUnit\Framework\TestCase;
 use stdClass;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -43,6 +44,20 @@ final class TextSearchExtensionTest extends TestCase
         self::assertSame('app.policy', (string) $container->getAlias(ColumnTransitionPolicyInterface::class));
         self::assertTrue($container->getParameter('nowo_task_board.board.column_icon_form')['humans_only_field']);
         self::assertFalse($this->load(['column_transition_policy' => 'app.policy', 'board' => ['column_humans_only_field' => false]])->getParameter('nowo_task_board.board.column_icon_form')['humans_only_field']);
+    }
+
+    /** Since 3.14.0 (Beacon 2026-12-01): the board options reach the Twig extension. */
+    public function testTheBoardLayoutOptionsReachTheTwigExtension(): void
+    {
+        $container = $this->load([]);
+        self::assertFalse($container->getParameter('nowo_task_board.board.fit_viewport'));
+        self::assertFalse($container->getParameter('nowo_task_board.board.pan'));
+        self::assertArrayNotHasKey('$columnWidthPreference', $container->getDefinition(TaskBoardTwigExtension::class)->getArguments());
+
+        $container = $this->load(['board' => ['fit_viewport' => true, 'pan' => true, 'column_width_preference' => 'app.width']]);
+        self::assertTrue($container->getParameter('nowo_task_board.board.fit_viewport'));
+        self::assertTrue($container->getParameter('nowo_task_board.board.pan'));
+        self::assertSame('app.width', (string) $container->getDefinition(TaskBoardTwigExtension::class)->getArgument('$columnWidthPreference'));
     }
 
     /**

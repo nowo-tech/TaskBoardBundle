@@ -30,6 +30,9 @@ Set them on any ancestor. Each `--nowo-task-*` token defaults to the kit's token
 | `--nowo-task-purple`, `--nowo-task-purple-soft` | A literal: the kit has no purple |
 | `--nowo-task-overlay` | `--nowo-ui-overlay` (the dialog backdrop) |
 | `--nowo-task-overlay-blur` | `0` (1.x: `2px`) |
+| `--nowo-task-column-width` | `280px`; `--nowo-task-column-grow` `0` (since 3.14.0: the width of a board column; a person's dragged width is `--nowo-task-column-width-user`) |
+| `--nowo-task-board-min-height` | `18rem` (since 3.14.0: the least height of a board with `board.fit_viewport`; the script sets `--nowo-task-board-height`) |
+| `--nowo-task-scrollbar` | `--nowo-ui-border` (since 3.14.0: the thumb colour of a board with `board.pan`) |
 
 The full list of tokens, including the Gantt and mention ones, is in [USAGE](USAGE.md#theming-with-design-tokens).
 

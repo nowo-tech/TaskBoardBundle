@@ -7,6 +7,9 @@
 {% if form.icon is defined %}{{ form_row(form.icon) }}{% endif %}
 {{ form_row(form.name, {attr: {autofocus: 'autofocus'}}) }}
 {% if form.description is defined %}{{ form_row(form.description) }}{% endif %}
+{#- Since 3.14.0 (TB-WIDTH): the columns' width, a preset or custom pixels. -#}
+{% if form.columnWidth is defined %}{{ form_row(form.columnWidth) }}{% endif %}
+{% if form.columnWidthPx is defined %}{{ form_row(form.columnWidthPx) }}{% endif %}
 <details class="nowo-task-board-create__advanced" data-testid="nowo-task-board-settings-advanced"{% if form.slug.vars.errors|length > 0 %} open{% endif %}>
     <summary>{{ 'task_board.form.board.advanced'|trans({}, 'NowoTaskBoardBundle') }}</summary>
     {{ form_row(form.slug) }}

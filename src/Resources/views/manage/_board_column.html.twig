@@ -37,9 +37,9 @@
         <h3 class="nowo-task-board__column-title nowo-task-column__title">
             {{ include('@NowoTaskBoardBundle/manage/_column_icon.html.twig', {icon: column.icon}) }}
             <span class="nowo-task-board__column-name nowo-task-column__name" id="nowo-task-column-{{ column.id }}-name">{{ column.name }}</span>
-            {#- Since 2.16.0 (spec 234, FR-016): only people may move tasks into this column. #}
+            {#- Since 2.16.0 (spec 234, FR-016): only people may move tasks into this column. Since 3.14.0 (TB-HUMANS) an icon that never shrinks the name; the text stays for screen readers and the tooltip. #}
             {% if column.humansOnly %}
-                <span class="nowo-task-column__humans-only" data-testid="nowo-task-column-humans-only" title="{{ 'task_board.board.column_humans_only_help'|trans({}, 'NowoTaskBoardBundle') }}">{{ 'task_board.board.column_humans_only'|trans({}, 'NowoTaskBoardBundle') }}</span>
+                <span class="nowo-task-column__humans-only" data-testid="nowo-task-column-humans-only" title="{{ 'task_board.board.column_humans_only_help'|trans({}, 'NowoTaskBoardBundle') }}">{{ include('@NowoTaskBoardBundle/manage/_icon.html.twig', {name: 'user-check'}) }}<span class="nowo-task-sr-only">{{ 'task_board.board.column_humans_only'|trans({}, 'NowoTaskBoardBundle') }}</span></span>
             {% endif %}
             <span
                 class="nowo-task-board__column-count nowo-task-column__count"
@@ -61,6 +61,20 @@
         </button>
         {% endif %}
         {% if _menuContext %}{{ include('@NowoTaskBoardBundle/manage/_column_menu.html.twig', {column: column, menuContext: _menuContext, taskContextMenu: taskContextMenu ?? false}, with_context: false) }}{% endif %}
+        {#- Since 3.14.0 (TB-WIDTH): drag, or press the arrow keys on, the right edge to resize every column of the board (saved per person and board). -#}
+        <span
+            class="nowo-task-board__column-resize"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="{{ 'task_board.board.resize_column'|trans({}, 'NowoTaskBoardBundle') }}"
+            aria-valuemin="224"
+            aria-valuemax="480"
+            tabindex="0"
+            draggable="false"
+            hidden
+            data-nowo-task-board-target="resizeHandle"
+            title="{{ 'task_board.board.resize_column_help'|trans({}, 'NowoTaskBoardBundle') }}"
+        ></span>
     </div>
 
     <ul class="nowo-task-board__task-list nowo-task-column__tasks" data-nowo-task-board-target="taskList">

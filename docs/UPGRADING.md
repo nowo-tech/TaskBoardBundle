@@ -4,6 +4,9 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 
 ## Table of contents
 
+- [To 3.14.0](#to-3140)
+  - [Schema change: the column width](#schema-change-the-column-width)
+  - [Board that fits the screen, pan, column width, humans-only icon](#board-that-fits-the-screen-pan-column-width-humans-only-icon)
 - [To 3.12.0](#to-3120)
   - [Jira Cloud provider (Beacon spec 195 T012)](#jira-cloud-provider-beacon-spec-195-t012)
 - [To 3.11.1](#to-3111)
@@ -262,6 +265,74 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
   - [Install](#install)
 - [Future 1.x releases](#future-1x-releases)
   - [FormKitBundle (admin forms)](#formkitbundle-admin-forms)
+
+## To 3.14.0
+
+```bash
+composer update nowo-tech/task-board-bundle
+```
+
+Both new options default to `false` and the column width default is unchanged (`280px`, no growing), so a board looks and
+behaves as before — except the humans-only mark, which is an icon now. The bundle ships its built assets; clear the cache.
+
+### Schema change: the column width
+
+One nullable column on the boards table (Beacon request 2026-12-01, TB-WIDTH). Run `doctrine:migrations:diff` or the SQL of
+your platform (change the table name if you set `table_prefix`); the demo ships it as
+`demo/symfony8/migrations/Version20261202100000.php`. Run it **before** the deploy (the new code selects the column):
+
+```sql
+ALTER TABLE task_board_boards ADD column_width VARCHAR(8) DEFAULT NULL;
+-- down
+ALTER TABLE task_board_boards DROP column_width;
+```
+
+| What | Column | Migration |
+|------|--------|-----------|
+| Column width of a board (`narrow`, `normal`, `wide`, or 224 to 480 pixels) | `task_board_boards.column_width` | `Version20261202100000` |
+
+### Board that fits the screen, pan, column width, humans-only icon
+
+```yaml
+nowo_task_board:
+    board:
+        fit_viewport: true            # TB-FIT: the board takes the room left under it, the columns scroll inside
+        pan: true                     # TB-PAN: drag the background to scroll sideways; the board is a focusable region
+        column_width_preference: App\Tasks\ColumnWidthPreference   # optional, see below
+```
+
+- **`board.fit_viewport`** sets `--nowo-task-board-height` on the board (at least `--nowo-task-board-min-height`, `18rem`);
+  the 1.15 `--nowo-task-column-max-height` / `--nowo-task-column-overflow` tokens still work when it is off. A host that
+  already measures the board (Beacon's `task_board_viewport_controller`) deletes that code and sets the option.
+- **`board.pan`** adds `tabindex="0"`, `role="region"` and `aria-label` (`task_board.board.scroller_label`) to the board.
+  Cards, links, buttons and fields inside the board are never pan handles; a focusable `<main>` around the board is not a
+  blocker. Delete a host-side pan and the `is-pannable` / `is-panning` / scrollbar CSS it carries.
+- **Column width.** `--nowo-task-column-width` (default `280px`, as before) is the width of a column and
+  `--nowo-task-column-grow` (default `0`) lets columns grow to fill spare room: Beacon sets `19rem` and `1`. (The request's
+  "14rem for BC" was a wrong reading of the old fixed 280 px; the default did not change.) A board's own width is the *Column
+  width* choice of its settings dialog (`TaskBoard::setColumnWidth()`; the Task API and the board creator do not set it).
+  A person's dragged width wins over it and is kept in the browser's local storage under
+  `nowo-task-board:column-width:<board id>:<opaque person key>`.
+- **Keep the dragged width in your own store (optional).** Implement
+  `Nowo\TaskBoardBundle\View\TaskBoardColumnWidthPreferenceInterface` (`columnWidth(object $user, string $boardId): ?int`,
+  pixels 224 to 480) and set `board.column_width_preference`. The bundle then reads the width when it draws the board and no
+  longer writes local storage; the browser fires a bubbling event on the board for you to save:
+
+  ```js
+  document.addEventListener('nowo-task-board:column-width', (event) => {
+      const { boardId, width } = event.detail; // width in pixels, null when the person reset it (double-click)
+      fetch(`/me/preferences/board-width/${boardId}`, { method: 'PUT', body: JSON.stringify({ width }) });
+  });
+  ```
+
+  The bundle adds no route for it (the route collection is unchanged); keep the implementation stateless.
+- **The humans-only mark** of a column header is an icon now: `ux_icon` hosts import `tabler:user-check`
+  (`php bin/console ux:icons:import tabler:user-check`). CSS that styled `.nowo-task-column__humans-only` as a text pill
+  (border, padding, `white-space: nowrap`) no longer finds text: the element holds the icon and a `nowo-task-sr-only` text.
+- **`TaskBoardFormData`** gains `withColumnWidth`, `columnWidth` and `columnWidthPx`; a caller of
+  `TaskBoardSettingsEditorInterface::update()` from before 3.14 leaves `withColumnWidth` false and the board's width is not
+  touched. `BoardSettingsDigest::ofValues()` takes an optional fifth argument; the digest of a board without a width is the
+  one of 3.13.
 
 ## To 3.12.0
 

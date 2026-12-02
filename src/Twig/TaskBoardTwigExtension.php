@@ -26,6 +26,7 @@ use Nowo\TaskBoardBundle\Question\TaskQuestionView;
 use Nowo\TaskBoardBundle\Recurrence\Entity\TaskRecurrence;
 use Nowo\TaskBoardBundle\Recurrence\TaskRecurrenceView;
 use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
+use Nowo\TaskBoardBundle\Support\BoardColumnWidth;
 use Nowo\TaskBoardBundle\Support\ColumnIcon;
 use Nowo\TaskBoardBundle\Support\IconNames;
 use Nowo\TaskBoardBundle\Support\SubtaskProgress;
@@ -41,6 +42,7 @@ use Nowo\TaskBoardBundle\Text\ReservedAttributeStripper;
 use Nowo\TaskBoardBundle\Text\TaskTextRendererInterface;
 use Nowo\TaskBoardBundle\Ui\TaskBoardPages;
 use Nowo\TaskBoardBundle\User\TaskBoardUsers;
+use Nowo\TaskBoardBundle\View\TaskBoardColumnWidthPreferenceInterface;
 use Nowo\UiKitBundle\Twig\ThemeExtension;
 use Nowo\UiKitBundle\View\Column;
 use Nowo\UiKitBundle\View\Label;
@@ -61,6 +63,7 @@ use function array_reverse;
 use function array_unshift;
 use function array_values;
 use function count;
+use function hash;
 use function htmlspecialchars;
 use function in_array;
 use function is_array;
@@ -75,6 +78,7 @@ use function sprintf;
 use function str_replace;
 use function strtolower;
 use function strtr;
+use function substr;
 use function trim;
 use function usort;
 
@@ -150,6 +154,10 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
         private readonly ?MemberBadges $memberBadges = null,
         // Since 2.23.0 (Beacon spec 242): set with `task_questions.enabled` only.
         private readonly ?TaskQuestionView $questions = null,
+        // Since 3.14.0 (Beacon 2026-12-01): `board.fit_viewport`, `board.pan` and `board.column_width_preference`.
+        private readonly bool $boardFitViewport = false,
+        private readonly bool $boardPan = false,
+        private readonly ?TaskBoardColumnWidthPreferenceInterface $columnWidthPreference = null,
     ) {
     }
 
@@ -459,6 +467,8 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
             new TwigFunction('nowo_task_board_can_copy', $this->canCopy(...)),
             // Since 3.11.0: the board settings and Delete board actions.
             new TwigFunction('nowo_task_board_can_manage_board', $this->canManageBoard(...)),
+            // Since 3.14.0 (TB-WIDTH).
+            new TwigFunction('nowo_task_board_column_width', $this->columnWidth(...)),
             new TwigFunction('nowo_task_board_manage_actions', $this->manageActions(...)),
             new TwigFunction('nowo_task_board_recurrence', $this->recurrence(...)),
             new TwigFunction('nowo_task_board_repeats', $this->repeats(...)),
@@ -747,6 +757,31 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
     }
 
     /**
+     * Since 3.14.0 (Beacon 2026-12-01, TB-WIDTH): what the board prints about its columns' width for the current person:
+     * `css`, the CSS length to print as `--nowo-task-column-width` (the person's stored width wins over the board's setting;
+     * null: the stylesheet default), `host` whether the host's preference port keeps the width (then the browser fires an
+     * event instead of writing local storage) and `userKey`, an opaque key of the person for the browser's storage
+     * (null without a person). Read per call from the token: no request state (FrankenPHP worker mode).
+     *
+     * @return array{css: ?string, host: bool, userKey: ?string}
+     */
+    public function columnWidth(TaskBoard $board): array
+    {
+        $user    = $this->tokenStorage?->getToken()?->getUser();
+        $css     = BoardColumnWidth::css($board->getColumnWidth());
+        $userKey = null;
+        if ($user instanceof UserInterface) {
+            $userKey = substr(hash('sha256', $user->getUserIdentifier()), 0, 16);
+            $stored  = $this->columnWidthPreference?->columnWidth($user, $board->getId());
+            if ($stored !== null && BoardColumnWidth::inRange($stored)) {
+                $css = $stored . 'px';
+            }
+        }
+
+        return ['css' => $css, 'host' => $this->columnWidthPreference instanceof TaskBoardColumnWidthPreferenceInterface, 'userKey' => $userKey];
+    }
+
+    /**
      * Since 1.19: user text (a plain-text description) through the configured text renderer (Twig nowo_task_board_text).
      */
     public function renderText(?string $text): string
@@ -846,7 +881,7 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
             // Since 2.0.0 (TB-3): templates.task_time_before.
             'nowo_task_board_task_time_before' => $this->taskTimeBefore,
             // Since 2.0.0 (TB-10): the switches of the chrome a host draws itself.
-            'nowo_task_board_ui' => ['page_header' => $this->pageHeader, 'board_toolbar' => $this->boardToolbar, 'panel_toolbar' => $this->panelToolbar],
+            'nowo_task_board_ui' => ['page_header' => $this->pageHeader, 'board_toolbar' => $this->boardToolbar, 'panel_toolbar' => $this->panelToolbar, 'board_fit_viewport' => $this->boardFitViewport, 'board_pan' => $this->boardPan],
         ];
     }
 }

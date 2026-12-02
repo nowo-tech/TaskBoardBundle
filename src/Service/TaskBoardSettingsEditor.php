@@ -16,6 +16,7 @@ use Nowo\TaskBoardBundle\Entity\TaskBoard;
 use Nowo\TaskBoardBundle\Event\BoardUpdatedEvent;
 use Nowo\TaskBoardBundle\Event\TaskBoardEvents;
 use Nowo\TaskBoardBundle\Exception\TaskBoardSettingsRefusedException;
+use Nowo\TaskBoardBundle\Support\BoardColumnWidth;
 use Nowo\TaskBoardBundle\Support\BoardSettingsDigest;
 use Nowo\TaskBoardBundle\Support\ExactKey;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
@@ -29,7 +30,7 @@ use function is_string;
 use function trim;
 
 /**
- * Since 3.11.0 (Beacon 2026-12-01): the board settings dialog's write — name, icon, description and slug — in one
+ * Since 3.11.0 (Beacon 2026-12-01): the board settings dialog's write — name, icon, description, slug and, since 3.14.0, the columns' width — in one
  * transaction on the locked board row (REQ-RUNTIME-003):
  *
  * - the row is read with a write lock and compared with the digest the dialog showed (`baseDigest`, rule 4): a board
@@ -59,6 +60,9 @@ final readonly class TaskBoardSettingsEditor implements TaskBoardSettingsEditorI
         $asked       = trim($data->slug);
         // A slug that cannot be matched exactly (REQ-SEC-006) or an empty one keeps the board's slug.
         $slug = $asked !== '' && ExactKey::isUsable($asked, 255) ? $asked : $board->getSlug();
+        // Since 3.14.0: the columns' width, only when the caller's data carries it (a caller from before keeps the board's); an
+        // invalid one keeps the board's.
+        $width = $data->withColumnWidth && BoardColumnWidth::isValid($data->storedColumnWidth()) ? BoardColumnWidth::normalize($data->storedColumnWidth()) : $board->getColumnWidth();
 
         $connection = $this->entityManager->getConnection();
         $level      = $connection->getTransactionNestingLevel();
@@ -69,14 +73,15 @@ final readonly class TaskBoardSettingsEditor implements TaskBoardSettingsEditorI
                 throw new TaskBoardSettingsRefusedException(TaskBoardSettingsRefusedException::SLUG_TAKEN);
             }
             $changed = array_keys(array_filter([
-                'name'        => $board->getName() !== $name,
-                'icon'        => $board->getIcon() !== $icon,
-                'description' => $board->getDescription() !== $description,
-                'slug'        => $board->getSlug() !== $slug,
+                'name'         => $board->getName() !== $name,
+                'icon'         => $board->getIcon() !== $icon,
+                'description'  => $board->getDescription() !== $description,
+                'slug'         => $board->getSlug() !== $slug,
+                'column_width' => $board->getColumnWidth() !== $width,
             ]));
             if ($changed !== []) {
                 // @igor-ignore - Request data: the row the caller passed, or the private manager's copy of it; not service state.
-                $board->setName($name)->setIcon($icon)->setDescription($description)->setSlug($slug);
+                $board->setName($name)->setIcon($icon)->setDescription($description)->setSlug($slug)->setColumnWidth($width);
                 RecoveringFlusher::flush($this->entityManager, $this->managerRegistry);
             }
             $connection->commit();
@@ -106,7 +111,7 @@ final readonly class TaskBoardSettingsEditor implements TaskBoardSettingsEditorI
     private function assertUnchanged(TaskBoard $board, ?string $baseDigest): void
     {
         $row = $this->entityManager->createQueryBuilder()
-            ->select('b.name', 'b.icon', 'b.description', 'b.slug')
+            ->select('b.name', 'b.icon', 'b.description', 'b.slug', 'b.columnWidth')
             ->from(TaskBoard::class, 'b')
             ->where('b.id = :id')
             ->setParameter('id', $board->getId())
@@ -116,7 +121,7 @@ final readonly class TaskBoardSettingsEditor implements TaskBoardSettingsEditorI
         if (!is_array($row)) {
             throw new TaskBoardSettingsRefusedException(TaskBoardSettingsRefusedException::CHANGED);
         }
-        $committed = BoardSettingsDigest::ofValues((string) $row['name'], is_string($row['icon']) ? $row['icon'] : null, is_string($row['description']) ? $row['description'] : null, (string) $row['slug']);
+        $committed = BoardSettingsDigest::ofValues((string) $row['name'], is_string($row['icon']) ? $row['icon'] : null, is_string($row['description']) ? $row['description'] : null, (string) $row['slug'], is_string($row['columnWidth']) ? $row['columnWidth'] : null);
         $loaded    = BoardSettingsDigest::of($board);
         if (!hash_equals($committed, $loaded) || ($baseDigest !== null && $baseDigest !== '' && !hash_equals($committed, $baseDigest))) {
             throw new TaskBoardSettingsRefusedException(TaskBoardSettingsRefusedException::CHANGED);

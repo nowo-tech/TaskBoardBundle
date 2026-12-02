@@ -412,6 +412,9 @@ nowo_task_board:
 | `web_ui.context_menus` | `null` | Since 2.22.0: the context menu of the board cards, list rows and column headers (right-click, Shift+F10 / ContextMenu key, long press) with the items of their «⋮» menu. `null` follows UiKit's `theme.context_menus`; `true` / `false` force it on or off for TaskBoard's pages (`true` also loads UiKit's `nowo-ui-context-menu.js` there). The «⋮» menus are always there. See [USAGE](USAGE.md#task-and-column-menus). |
 | `templates.page_header` | `true` | Since 2.0.0: `false` leaves the header out of the board, list, Gantt and import pages. |
 | `board.toolbar` | `true` | Since 2.0.0: `false` leaves the strip above the board out. |
+| `board.fit_viewport` | `false` | Since 3.14.0: `true` = the board takes the room left under it in its scroll container (`--nowo-task-board-height`, at least `--nowo-task-board-min-height`, `18rem`); the columns scroll inside themselves. |
+| `board.pan` | `false` | Since 3.14.0: `true` = dragging the board background with a mouse or pen pans it sideways (after 4 px); the board is a focusable `role="region"` the arrow keys scroll. |
+| `board.column_width_preference` | `null` | Since 3.14.0: service id of a `Nowo\TaskBoardBundle\View\TaskBoardColumnWidthPreferenceInterface` (the column width a person dragged on a board, pixels 224 to 480). `null` = the browser's local storage, per person and board. |
 | `task_panel.toolbar` | `true` | Since 2.0.0: `false` leaves the trail and actions out of the panel. The panel root keeps `data-nowo-task-can-edit` (since 2.6.0). |
 | `templates.index` | `@NowoTaskBoardBundle/manage/index.html.twig` | Boards index page. |
 | `templates.board` | `@NowoTaskBoardBundle/manage/board.html.twig` | Kanban board page. |

@@ -13,13 +13,68 @@
     padding-bottom: 0.5rem;
 }
 
+/*
+ * Since 3.14.0 (Beacon 2026-12-01, TB-FIT): board.fit_viewport. The board script sets --nowo-task-board-height to the room
+ * left under the board (never below --nowo-task-board-min-height); the column is a flex column that may shrink to it, its
+ * header, empty line and New task control stay, and the task list scrolls inside it. Off, the 1.15 tokens still apply.
+ */
+.nowo-task-board.is-viewport-fit {
+    height: var(--nowo-task-board-height, auto);
+    min-height: var(--nowo-task-board-min-height, 18rem);
+    align-items: stretch;
+}
+
+.nowo-task-board.is-viewport-fit .nowo-task-board__column {
+    display: flex;
+    flex-direction: column;
+    max-height: 100%;
+}
+
+.nowo-task-board.is-viewport-fit .nowo-task-board__column-header,
+.nowo-task-board.is-viewport-fit .nowo-task-column__empty,
+.nowo-task-board.is-viewport-fit .nowo-task-board__add-task-btn,
+.nowo-task-board.is-viewport-fit .nowo-task-column__add-task {
+    flex-shrink: 0;
+}
+
+.nowo-task-board.is-viewport-fit .nowo-task-board__task-list {
+    flex: 0 1 auto;
+    min-height: 3rem;
+    overflow-y: auto;
+}
+
+/* Since 3.14.0 (TB-PAN): board.pan. Drag the background to pan; a visible scrollbar; no animation. */
+.nowo-task-board.is-pannable {
+    cursor: grab;
+    scrollbar-width: auto;
+    scrollbar-color: var(--nowo-task-scrollbar, var(--nowo-ui-border)) transparent;
+}
+
+.nowo-task-board.is-panning {
+    cursor: grabbing;
+    user-select: none;
+}
+
+.nowo-task-board.is-panning * {
+    cursor: grabbing;
+}
+
+/*
+ * Since 3.14.0 (TB-WIDTH): --nowo-task-column-width (default 280px, as in 3.12) is the width of a column and
+ * --nowo-task-column-grow (default 0: a column does not grow) lets columns share spare room. A person's own width, set by
+ * dragging a column edge, is --nowo-task-column-width-user and wins (and stops the growing).
+ */
 .nowo-task-board__column {
-    flex: 0 0 280px;
-    min-width: 280px;
+    flex: var(--nowo-task-column-grow, 0) 0 var(--nowo-task-column-width-user, var(--nowo-task-column-width, 280px));
+    min-width: var(--nowo-task-column-width-user, var(--nowo-task-column-width, 280px));
     background: var(--nowo-task-surface-muted, var(--nowo-ui-surface-muted));
     padding: 0.75rem;
     border-radius: var(--nowo-task-radius, var(--nowo-ui-radius));
     border: 1px dashed transparent;
+}
+
+.nowo-task-board.is-sized .nowo-task-board__column {
+    flex-grow: 0;
 }
 
 .nowo-task-board__column.is-drop-target {
@@ -29,7 +84,7 @@
 
 .nowo-task-board__column-title {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: 0.5rem;
     font-size: 0.875rem;
     font-weight: 600;
@@ -40,23 +95,32 @@
     min-width: 0;
 }
 
+/* Since 3.14.0 (TB-WIDTH): a name wraps to two lines before the ellipsis; the icon, the mark and the count stay on the first. */
 .nowo-task-board__column-name {
+    min-width: 0;
     overflow: hidden;
+    overflow-wrap: anywhere;
     text-overflow: ellipsis;
-    white-space: nowrap;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
 }
 
-/* Since 2.16.0 (spec 234, FR-016): the humans-only tag of a column header. */
+.nowo-task-board__column-title > .nowo-task-column__icon,
+.nowo-task-board__column-title > .nowo-task-column__humans-only,
+.nowo-task-board__column-title > .nowo-task-board__column-count {
+    flex-shrink: 0;
+}
+
+/* Since 2.16.0 (spec 234, FR-016): the humans-only mark of a column header; since 3.14.0 an icon (the text is for screen readers). */
 .nowo-task-column__humans-only {
     display: inline-flex;
     align-items: center;
-    padding: 0 0.4rem;
-    border-radius: 999px;
-    border: 1px solid var(--nowo-task-border, var(--nowo-ui-border));
-    font-size: 0.65rem;
-    font-weight: 600;
+    justify-content: center;
+    flex-shrink: 0;
+    height: 1.35rem;
     line-height: 1.35rem;
-    white-space: nowrap;
     color: var(--nowo-task-muted, var(--nowo-ui-muted));
 }
 
@@ -78,6 +142,7 @@
 }
 
 .nowo-task-board__column-header {
+    position: relative;
     display: flex;
     align-items: center;
     gap: 0.35rem;
@@ -109,6 +174,22 @@
 .nowo-task-board__column-edit:hover {
     color: var(--nowo-task-accent, var(--nowo-ui-primary));
     background: var(--nowo-task-hover, var(--nowo-ui-surface-muted));
+}
+
+/* Since 3.14.0 (TB-WIDTH): the 6 px handle on the right edge of a column header (resizes every column of the board). */
+.nowo-task-board__column-resize {
+    position: absolute;
+    inset-block: -0.25rem;
+    inset-inline-end: -0.75rem;
+    width: 6px;
+    cursor: col-resize;
+    border-radius: 3px;
+    touch-action: none;
+}
+
+.nowo-task-board__column-resize:hover,
+.nowo-task-board__column-resize:focus-visible {
+    background: var(--nowo-task-accent, var(--nowo-ui-primary));
 }
 
 .nowo-task-board__column-header:active {

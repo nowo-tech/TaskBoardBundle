@@ -122,7 +122,9 @@ final class TaskBoardSettingsController extends AbstractController
         $data  = new TaskBoardFormData(name: $board->getName(), slug: $board->getSlug(), description: $board->getDescription(), icon: $board->getIcon());
         // The digest of the settings this form shows (REQ-RUNTIME-003 rule 4).
         $data->baseDigest = BoardSettingsDigest::of($board);
-        $form             = $this->settingsForm($board, $data, $request);
+        // Since 3.14.0 (TB-WIDTH): the columns' width is one of the settings.
+        $data->showColumnWidth($board->getColumnWidth());
+        $form = $this->settingsForm($board, $data, $request);
         $form->handleRequest($request);
 
         $status = Response::HTTP_OK;
