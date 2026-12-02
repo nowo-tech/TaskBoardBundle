@@ -1697,7 +1697,7 @@ final class Configuration implements ConfigurationInterface
     }
 
     /**
-     * Adds the `task_questions` to `restructure` settings.
+     * Adds the `task_questions` to `restructure` settings (since 3.13.0 also `time_entries`).
      */
     private function addTaskQuestionsToRestructureSections(ArrayNodeDefinition $rootNode): void
     {
@@ -1728,6 +1728,13 @@ final class Configuration implements ConfigurationInterface
                         ->booleanNode('enabled')->defaultFalse()->end()
                         ->integerNode('max_subtasks')->defaultValue(200)->min(0)->max(10000)->info('The most subtasks a move or a duplicate carries; above it the action is refused with the count.')->end()
                         ->scalarNode('targets')->defaultNull()->info('Service id of a Nowo\\TaskBoardBundle\\Move\\TaskBoardTargetIdsInterface: the boards offered as a target (any other answers 404). null = the active boards of the task\'s tenant the user may edit.')->end()
+                    ->end()
+                ->end()
+                ->arrayNode('time_entries')
+                    ->addDefaultsIfNotSet()
+                    ->info('Since 3.13.0 (Beacon spec 273, TB-1): where the task page\'s Log time (and the Task API\'s ManualTaskApiTimeEntries) writes.')
+                    ->children()
+                        ->scalarNode('host_store')->defaultNull()->info('Service id of a Nowo\\TaskBoardBundle\\Service\\TaskTimeHostStoreInterface: Log time writes into the host\'s store (no task_board_task_time_entries row), the Time section lists its rows beside the bundle\'s. null = the bundle\'s own manual entries (TaskTimeLogger).')->end()
                     ->end()
                 ->end()
                 ->arrayNode('restructure')

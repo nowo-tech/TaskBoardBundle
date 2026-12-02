@@ -7,6 +7,7 @@ namespace Nowo\TaskBoardBundle\Service;
 use DateTimeImmutable;
 use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Entity\TaskTimeEntry;
+use Nowo\TaskBoardBundle\Exception\TaskTimeLogRefusedException;
 
 /**
  * Since 2.10.0 (DDD audit G4): the port of {@see TaskTimeLogger}, which logs and removes manual time entries. A host's
@@ -20,6 +21,12 @@ use Nowo\TaskBoardBundle\Entity\TaskTimeEntry;
  */
 interface TaskTimeLoggerInterface
 {
+    /**
+     * Since 3.13.0 (Beacon spec 273, TB-1) the bundle's class refuses a day whose period is locked or waiting for approval
+     * ({@see TaskTimePeriodLockInterface}).
+     *
+     * @throws TaskTimeLogRefusedException `period_locked`
+     */
     public function log(Task $task, object $user, int $minutes, DateTimeImmutable $date, ?string $note = null): TaskTimeEntry;
 
     /**
