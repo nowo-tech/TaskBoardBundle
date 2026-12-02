@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\TaskBoardBundle\Tests\Functional\Trash;
 
 use DateTimeImmutable;
+use Doctrine\DBAL\Platforms\SQLitePlatform;
 use InvalidArgumentException;
 use Nowo\TaskBoardBundle\Dto\EraseCursor;
 use Nowo\TaskBoardBundle\Dto\EraseProgress;
@@ -499,6 +500,9 @@ final class TrashServiceTest extends FunctionalTestCase
 
     public function testALockConflictIsATransientFailureAndAnyOtherFailureIsRethrown(): void
     {
+        if (!$this->em->getConnection()->getDatabasePlatform() instanceof SQLitePlatform) {
+            self::markTestSkipped('Simulated on SQLite (its converter turns "database is locked" into a lock wait timeout).');
+        }
         $board = $this->board('Busy');
         $task  = $this->task($board, 'Busy task');
         $other = $this->task($this->board('Other'), 'Other task');

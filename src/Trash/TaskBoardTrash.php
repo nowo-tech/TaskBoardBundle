@@ -56,6 +56,7 @@ use function in_array;
 use function max;
 use function min;
 use function spl_object_id;
+use function usort;
 
 /**
  * Since 3.15.0 (Beacon spec 274 block A): the bundle's {@see TaskBoardTrashInterface}, registered with `trash.enabled`.
@@ -468,11 +469,14 @@ final readonly class TaskBoardTrash implements TaskBoardTrashInterface
         $rows = $this->entityManager->createQueryBuilder()
             ->select('DISTINCT e.tenantKey AS tenantKey')
             ->from(TaskBoardTrashEntry::class, 'e')
-            ->orderBy('e.tenantKey')
             ->getQuery()
             ->getArrayResult();
 
-        return array_map(static fn (array $row): ?string => $row['tenantKey'], $rows);
+        $keys = array_map(static fn (array $row): ?string => $row['tenantKey'], $rows);
+        // The same order on every platform (they sort NULL apart): the boards outside any tenant first, then by key.
+        usort($keys, static fn (?string $a, ?string $b): int => [$a !== null, (string) $a] <=> [$b !== null, (string) $b]);
+
+        return $keys;
     }
 
     /**
