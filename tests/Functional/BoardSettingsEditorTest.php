@@ -115,6 +115,19 @@ final class BoardSettingsEditorTest extends FunctionalTestCase
         self::assertNull($saved->getColumnWidth());
     }
 
+    public function testAnInvalidStoredWidthCountsAsNoneAndNeverThrows(): void
+    {
+        $board = $this->board();
+        $this->em->getConnection()->executeStatement("UPDATE task_board_boards SET column_width = 'bogus' WHERE id = ?", [$board->getId()]);
+        $this->em->clear();
+        $loaded = $this->em->find(TaskBoard::class, $board->getId());
+        self::assertInstanceOf(TaskBoard::class, $loaded);
+
+        // A caller from before 3.14 and a form that sends no width: the bad value is repaired to none.
+        self::assertSame(['column_width'], $this->editor()->update($loaded, new TaskBoardFormData(name: $loaded->getName(), slug: $loaded->getSlug()), $this->owner));
+        self::assertNull($loaded->getColumnWidth());
+    }
+
     public function testASettingsFormThatShowedAnotherWidthIsRefused(): void
     {
         $board = $this->board();

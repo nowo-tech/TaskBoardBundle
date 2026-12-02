@@ -12,7 +12,7 @@ use PHPUnit\Framework\TestCase;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorage;
 use Symfony\Component\Security\Core\Authentication\Token\UsernamePasswordToken;
 
-use function hash;
+use function hash_hmac;
 use function substr;
 
 /**
@@ -25,16 +25,18 @@ final class ColumnWidthTwigTest extends TestCase
         $off = (new TaskBoardTwigExtension())->getGlobals()['nowo_task_board_ui'];
         self::assertFalse($off['board_fit_viewport']);
         self::assertFalse($off['board_pan']);
+        self::assertFalse($off['board_column_resize']);
 
-        $on = (new TaskBoardTwigExtension(boardFitViewport: true, boardPan: true))->getGlobals()['nowo_task_board_ui'];
+        $on = (new TaskBoardTwigExtension(boardFitViewport: true, boardPan: true, boardColumnResize: true))->getGlobals()['nowo_task_board_ui'];
         self::assertTrue($on['board_fit_viewport']);
         self::assertTrue($on['board_pan']);
+        self::assertTrue($on['board_column_resize']);
     }
 
     public function testWithoutAPersonTheBoardsWidthIsPrinted(): void
     {
         $board = new TaskBoard('Sprint', 'sprint', new TestUser('1', 'owner@example.com'));
-        self::assertSame(['css' => null, 'host' => false, 'userKey' => null], (new TaskBoardTwigExtension())->columnWidth($board));
+        self::assertSame(['css' => null, 'user' => null, 'host' => false, 'userKey' => null], (new TaskBoardTwigExtension())->columnWidth($board));
 
         $board->setColumnWidth('normal');
         self::assertSame('19rem', (new TaskBoardTwigExtension())->columnWidth($board)['css']);
@@ -50,10 +52,12 @@ final class ColumnWidthTwigTest extends TestCase
         $token = new TokenStorage();
         $token->setToken(new UsernamePasswordToken($user, 'main', ['ROLE_USER']));
 
-        $none = (new TaskBoardTwigExtension(tokenStorage: $token))->columnWidth($board);
+        $none = (new TaskBoardTwigExtension(tokenStorage: $token, userKeySecret: 's3cret'))->columnWidth($board);
         self::assertSame('24rem', $none['css']);
+        self::assertNull($none['user']);
         self::assertFalse($none['host']);
-        self::assertSame(substr(hash('sha256', $user->getUserIdentifier()), 0, 16), $none['userKey']);
+        self::assertSame(substr(hash_hmac('sha256', $user->getUserIdentifier(), 's3cret'), 0, 16), $none['userKey']);
+        self::assertNotSame($none['userKey'], (new TaskBoardTwigExtension(tokenStorage: $token, userKeySecret: 'other'))->columnWidth($board)['userKey'], 'keyed by the secret');
         self::assertStringNotContainsString('someone', (string) $none['userKey']);
 
         $port = static fn (?int $width): TaskBoardColumnWidthPreferenceInterface => new class($width) implements TaskBoardColumnWidthPreferenceInterface {
@@ -68,10 +72,11 @@ final class ColumnWidthTwigTest extends TestCase
         };
 
         $stored = (new TaskBoardTwigExtension(tokenStorage: $token, columnWidthPreference: $port(300)))->columnWidth($board);
-        self::assertSame('300px', $stored['css']);
+        self::assertSame('24rem', $stored['css'], 'the board setting stays apart');
+        self::assertSame(300, $stored['user']);
         self::assertTrue($stored['host']);
 
-        self::assertSame('24rem', (new TaskBoardTwigExtension(tokenStorage: $token, columnWidthPreference: $port(null)))->columnWidth($board)['css']);
-        self::assertSame('24rem', (new TaskBoardTwigExtension(tokenStorage: $token, columnWidthPreference: $port(9000)))->columnWidth($board)['css'], 'out of range is ignored');
+        self::assertNull((new TaskBoardTwigExtension(tokenStorage: $token, columnWidthPreference: $port(null)))->columnWidth($board)['user']);
+        self::assertNull((new TaskBoardTwigExtension(tokenStorage: $token, columnWidthPreference: $port(9000)))->columnWidth($board)['user'], 'out of range is ignored');
     }
 }

@@ -12,6 +12,7 @@ import {
     WIDTH_EVENT,
     clampWidth,
     isPanTarget,
+    isResizeHandle,
     measureRoom,
     readStoredWidth,
     scrollContainer,
@@ -31,7 +32,7 @@ function html(): string {
 }
 
 function ptr(type: string, init: PointerEventInit & { clientX?: number } = {}): PointerEvent {
-    return new PointerEvent(type, { bubbles: true, cancelable: true, button: 0, pointerType: 'mouse', pointerId: 1, ...init });
+    return new PointerEvent(type, { bubbles: true, cancelable: true, button: 0, buttons: type === 'pointermove' ? 1 : 0, pointerType: 'mouse', pointerId: 1, ...init });
 }
 
 function size(el: HTMLElement, props: Record<string, number>): void {
@@ -241,13 +242,20 @@ describe('fit viewport (3.14.0, TB-FIT)', () => {
         expect(scrollContainer(board)).toBeNull();
     });
 
-    it('measures the room in the document: the window minus the board top and what follows', () => {
+    it('measures the room in the document, in document coordinates: scrolling does not change it', () => {
         board.getBoundingClientRect = () => ({ top: 400, bottom: 900, left: 0, right: 0, width: 0, height: 500, x: 0, y: 400, toJSON: () => '' });
         size(document.documentElement, { scrollHeight: 1100, clientHeight: 800 });
         Object.defineProperty(window, 'scrollY', { configurable: true, value: 0 });
         // 200 px follow the board (1100 - 900): 800 - 400 - 200.
         expect(measureRoom(board, null)).toBe(200);
 
+        // The page scrolled by 100: the board is 100 px higher in the viewport, the room is the same.
+        board.getBoundingClientRect = () => ({ top: 300, bottom: 800, left: 0, right: 0, width: 0, height: 500, x: 0, y: 300, toJSON: () => '' });
+        Object.defineProperty(window, 'scrollY', { configurable: true, value: 100 });
+        expect(measureRoom(board, null)).toBe(200);
+
+        Object.defineProperty(window, 'scrollY', { configurable: true, value: 0 });
+        board.getBoundingClientRect = () => ({ top: 400, bottom: 900, left: 0, right: 0, width: 0, height: 500, x: 0, y: 400, toJSON: () => '' });
         size(document.documentElement, { scrollHeight: 900, clientHeight: 800 });
         expect(measureRoom(board, null)).toBe(400);
 
@@ -256,13 +264,18 @@ describe('fit viewport (3.14.0, TB-FIT)', () => {
         expect(measureRoom(board, null)).toBe(0);
     });
 
-    it('measures the room in a scroll container', () => {
+    it('measures the room in a scroll container, whatever its scroll offset', () => {
         const scroller = document.getElementById('scroller')!;
         scroller.getBoundingClientRect = () => ({ top: 100, bottom: 700, left: 0, right: 0, width: 0, height: 600, x: 0, y: 100, toJSON: () => '' });
-        size(scroller, { scrollHeight: 900, scrollTop: 50 });
+        size(scroller, { scrollHeight: 900, scrollTop: 50, clientHeight: 600 });
         board.getBoundingClientRect = () => ({ top: 150, bottom: 600, left: 0, right: 0, width: 0, height: 450, x: 0, y: 150, toJSON: () => '' });
-        // Board bottom in the content: 600 - 100 + 50 = 550; following 900 - 550 = 350; room 700 - 150 - 350 = 200.
-        expect(measureRoom(board, scroller)).toBe(200);
+        // Board top in the content: 150 - 100 + 50 = 100; bottom 550; following 900 - 550 = 350; room 600 - 100 - 350 = 150.
+        expect(measureRoom(board, scroller)).toBe(150);
+
+        // Scrolled by 20 more: the board is 20 px higher in the viewport, the room is the same.
+        size(scroller, { scrollTop: 70 });
+        board.getBoundingClientRect = () => ({ top: 130, bottom: 580, left: 0, right: 0, width: 0, height: 450, x: 0, y: 130, toJSON: () => '' });
+        expect(measureRoom(board, scroller)).toBe(150);
     });
 
     it('sets the height variable, follows resizes and the observer, and cleans up', () => {
@@ -533,5 +546,209 @@ describe('ColumnResize (3.14.0, TB-WIDTH)', () => {
         resize.detach();
         handles[0]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
         expect(window.localStorage.getItem('w:b1:u')).toBe('316');
+    });
+});
+
+describe('BoardPan stale presses (3.14.0, ZHD-M1)', () => {
+    let board: HTMLElement;
+    let pan: BoardPan;
+    let seen: ReturnType<typeof vi.fn>;
+
+    beforeEach(() => {
+        vi.useFakeTimers();
+        document.body.innerHTML = html();
+        board = document.getElementById('board')!;
+        size(board, { scrollWidth: 2000, clientWidth: 500 });
+        board.setPointerCapture = vi.fn();
+        board.releasePointerCapture = vi.fn();
+        board.hasPointerCapture = vi.fn(() => true);
+        pan = new BoardPan(board);
+        pan.attach();
+        seen = vi.fn();
+        document.addEventListener('click', seen);
+    });
+
+    afterEach(() => {
+        document.removeEventListener('click', seen);
+        pan.detach();
+        vi.useRealTimers();
+    });
+
+    it('a button released outside the board ends the pan without owing a click: the next card click goes through', () => {
+        const empty = document.getElementById('empty')!;
+        empty.dispatchEvent(ptr('pointerdown', { clientX: 300 }));
+        empty.dispatchEvent(ptr('pointermove', { clientX: 200 }));
+        expect(board.classList.contains('is-panning')).toBe(true);
+
+        // The pointerup happened outside the window: the next move arrives with no button pressed.
+        empty.dispatchEvent(ptr('pointermove', { clientX: 150, buttons: 0 }));
+        expect(board.classList.contains('is-panning')).toBe(false);
+        expect(board.releasePointerCapture).toHaveBeenCalled();
+
+        document.getElementById('card')!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+        expect(seen).toHaveBeenCalledTimes(1);
+    });
+
+    it('a press that never became a pan is dropped when the button is already up', () => {
+        const empty = document.getElementById('empty')!;
+        empty.dispatchEvent(ptr('pointerdown', { clientX: 300 }));
+        empty.dispatchEvent(ptr('pointermove', { clientX: 299, buttons: 0 }));
+        empty.dispatchEvent(ptr('pointermove', { clientX: 100 }));
+        expect(board.classList.contains('is-panning')).toBe(false);
+        expect(board.scrollLeft).toBe(0);
+    });
+
+    it('a new press clears what an earlier one left, including a swallow flag', () => {
+        const empty = document.getElementById('empty')!;
+        empty.dispatchEvent(ptr('pointerdown', { clientX: 300 }));
+        empty.dispatchEvent(ptr('pointermove', { clientX: 200 }));
+        empty.dispatchEvent(ptr('pointerup', { clientX: 200 }));
+        // No click followed; a new press arrives before the timer: the flag is gone.
+        empty.dispatchEvent(ptr('pointerdown', { clientX: 300 }));
+        document.getElementById('card')!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+        expect(seen).toHaveBeenCalledTimes(1);
+    });
+
+    it('losing the pointer capture ends the pan like a pointerup, and detach stops listening for it', () => {
+        const empty = document.getElementById('empty')!;
+        empty.dispatchEvent(ptr('pointerdown', { clientX: 300 }));
+        empty.dispatchEvent(ptr('pointermove', { clientX: 200 }));
+        board.dispatchEvent(ptr('lostpointercapture'));
+        expect(board.classList.contains('is-panning')).toBe(false);
+
+        pan.detach();
+        empty.dispatchEvent(ptr('pointerdown', { clientX: 300 }));
+        empty.dispatchEvent(ptr('pointermove', { clientX: 200 }));
+        expect(board.classList.contains('is-panning')).toBe(false);
+    });
+});
+
+describe('ColumnResize host mode, cancel and the handle (3.14.0, ZHD-M2, ZHD-M3)', () => {
+    let board: HTMLElement;
+    let handles: HTMLElement[];
+    let events: { boardId: string; width: number | null }[];
+    let listener: (event: Event) => void;
+
+    function make(options: Partial<ConstructorParameters<typeof ColumnResize>[2]> = {}): ColumnResize {
+        const resize = new ColumnResize(board, handles, { storageKey: 'w:b1:u', host: false, storage: window.localStorage, ...options });
+        resize.attach();
+
+        return resize;
+    }
+
+    beforeEach(() => {
+        window.localStorage.clear();
+        document.body.innerHTML = html();
+        board = document.getElementById('board')!;
+        handles = [document.getElementById('h1')!, document.getElementById('h2')!];
+        events = [];
+        listener = (event) => events.push((event as CustomEvent).detail);
+        document.addEventListener(WIDTH_EVENT, listener);
+        document.querySelector<HTMLElement>('section')!.getBoundingClientRect = () => ({ top: 0, bottom: 0, left: 0, right: 0, width: 300, height: 0, x: 0, y: 0, toJSON: () => '' });
+        handles.forEach((handle) => {
+            handle.setPointerCapture = vi.fn();
+        });
+    });
+
+    afterEach(() => document.removeEventListener(WIDTH_EVENT, listener));
+
+    it('applies the width the host stored as the person width, over the board setting', () => {
+        board.setAttribute('data-nowo-task-vars', JSON.stringify({ '--nowo-task-column-width': '19rem' }));
+        make({ host: true, userWidth: 340 });
+        expect(board.style.getPropertyValue(USER_WIDTH_VAR)).toBe('340px');
+        expect(board.classList.contains('is-sized')).toBe(true);
+        expect(handles[0]!.getAttribute('aria-valuenow')).toBe('340');
+    });
+
+    it('ignores a host width that is missing or out of range', () => {
+        make({ host: true, userWidth: 0 });
+        expect(board.style.getPropertyValue(USER_WIDTH_VAR)).toBe('');
+        make({ host: true, userWidth: 9000 });
+        expect(board.style.getPropertyValue(USER_WIDTH_VAR)).toBe('');
+        make({ host: true });
+        expect(board.style.getPropertyValue(USER_WIDTH_VAR)).toBe('');
+    });
+
+    it('a click on the handle that moves nothing saves nothing and tells the host nothing', () => {
+        make({ host: true, userWidth: 340 });
+        handles[0]!.dispatchEvent(ptr('pointerdown', { clientX: 100 }));
+        handles[0]!.dispatchEvent(ptr('pointerup'));
+        expect(events).toHaveLength(0);
+        expect(board.style.getPropertyValue(USER_WIDTH_VAR)).toBe('340px');
+
+        make({ storageKey: 'w:b1:u' });
+        handles[1]!.dispatchEvent(ptr('pointerdown', { clientX: 100 }));
+        handles[1]!.dispatchEvent(ptr('pointerup'));
+        expect(events).toHaveLength(0);
+    });
+
+    it('a drag that ends where it began saves nothing either', () => {
+        make({ host: true, userWidth: 340 });
+        handles[0]!.dispatchEvent(ptr('pointerdown', { clientX: 100 }));
+        handles[0]!.dispatchEvent(ptr('pointermove', { clientX: 160 }));
+        handles[0]!.dispatchEvent(ptr('pointermove', { clientX: 100 }));
+        handles[0]!.dispatchEvent(ptr('pointerup'));
+        expect(events).toHaveLength(0);
+    });
+
+    it('a double click falls back to the board width and tells the host; with no person width it does nothing', () => {
+        board.setAttribute('data-nowo-task-vars', JSON.stringify({ '--nowo-task-column-width': '19rem' }));
+        make({ host: true, userWidth: 340 });
+        handles[0]!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
+        expect(board.style.getPropertyValue(USER_WIDTH_VAR)).toBe('');
+        expect(board.style.getPropertyValue('--nowo-task-column-width')).toBe('19rem');
+        expect(events).toEqual([{ boardId: 'b1', width: null }]);
+
+        handles[0]!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
+        expect(events).toHaveLength(1);
+    });
+
+    it('a cancelled press restores the width of the press start and saves nothing', () => {
+        make({ host: true, userWidth: 340 });
+        handles[0]!.dispatchEvent(ptr('pointerdown', { clientX: 100 }));
+        handles[0]!.dispatchEvent(ptr('pointermove', { clientX: 180 }));
+        expect(board.style.getPropertyValue(USER_WIDTH_VAR)).toBe('420px');
+        handles[0]!.dispatchEvent(ptr('pointercancel'));
+        expect(board.style.getPropertyValue(USER_WIDTH_VAR)).toBe('340px');
+        expect(events).toHaveLength(0);
+
+        // From no person width at all: the board's own width comes back.
+        const second = [document.getElementById('h2')!];
+        board.style.removeProperty(USER_WIDTH_VAR);
+        const bare = new ColumnResize(board, second, { storageKey: '', host: false });
+        bare.attach();
+        second[0]!.setPointerCapture = vi.fn();
+        second[0]!.dispatchEvent(ptr('pointerdown', { clientX: 100 }));
+        second[0]!.dispatchEvent(ptr('pointermove', { clientX: 150 }));
+        expect(board.classList.contains('is-sized')).toBe(true);
+        second[0]!.dispatchEvent(ptr('pointercancel'));
+        expect(board.classList.contains('is-sized')).toBe(false);
+        expect(board.style.getPropertyValue(USER_WIDTH_VAR)).toBe('');
+        // A cancel without a press is nothing.
+        second[0]!.dispatchEvent(ptr('pointercancel'));
+        expect(events).toHaveLength(0);
+    });
+
+    it('does not save a key press that clamps to the same width', () => {
+        make({ storageKey: '' });
+        for (let i = 0; i < 40; i++) {
+            handles[0]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+        }
+        const count = events.length;
+        handles[0]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+        expect(events).toHaveLength(count);
+    });
+
+    it('keeps one tab stop for the whole board', () => {
+        make();
+        expect(handles[0]!.tabIndex).toBe(0);
+        expect(handles[1]!.tabIndex).toBe(-1);
+    });
+
+    it('knows the resize handle, so a column drag never starts from it', () => {
+        expect(isResizeHandle(document.getElementById('h1'))).toBe(true);
+        expect(isResizeHandle(document.getElementById('header'))).toBe(false);
+        expect(isResizeHandle(null)).toBe(false);
+        expect(isResizeHandle(document)).toBe(false);
     });
 });

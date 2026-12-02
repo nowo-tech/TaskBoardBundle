@@ -109,8 +109,9 @@
             {% if _width.css is not null %}data-nowo-task-vars="{{ {'--nowo-task-column-width': _width.css}|json_encode }}"{% endif %}
             {% if _fit %}data-nowo-task-board-fit-viewport-value="true"{% endif %}
             {% if _pan %}data-nowo-task-board-pan-value="true" tabindex="0" role="region" aria-label="{{ 'task_board.board.scroller_label'|trans({}, 'NowoTaskBoardBundle') }}"{% endif %}
-            {% if _width.userKey is not null %}data-nowo-task-board-width-key-value="{{ 'nowo-task-board:column-width:' ~ board.id ~ ':' ~ _width.userKey }}"{% endif %}
-            {% if _width.host %}data-nowo-task-board-width-host-value="true"{% endif %}
+            {#- Only with board.column_resize: where the person's own width is kept (the browser's storage, or the host's port, whose value is printed apart from the board's). -#}
+            {% if nowo_task_board_ui.board_column_resize and _width.userKey is not null %}data-nowo-task-board-width-key-value="{{ 'nowo-task-board:column-width:' ~ board.id ~ ':' ~ _width.userKey }}"{% endif %}
+            {% if nowo_task_board_ui.board_column_resize and _width.host %}data-nowo-task-board-width-host-value="true"{% if _width.user is not null %} data-nowo-task-board-user-width-value="{{ _width.user }}"{% endif %}{% endif %}
             {%- if not nowo_task_board_ui.board_toolbar and (canEditBoard ?? true) and _manageColumns %} aria-describedby="nowo-task-board-reorder-hint"{% endif %}
             {#- Audit IM-I3: no reorder URL and token on a board whose columns the user may not manage. -#}
             {% if not ((canEditBoard ?? true) and not (canManageColumns ?? true)) %}

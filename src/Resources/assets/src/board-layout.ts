@@ -58,6 +58,7 @@ export class BoardPan {
         this.board.addEventListener('pointermove', this.onMove);
         this.board.addEventListener('pointerup', this.onEnd);
         this.board.addEventListener('pointercancel', this.onEnd);
+        this.board.addEventListener('lostpointercapture', this.onEnd);
         this.board.addEventListener('click', this.onClick, true);
     }
 
@@ -66,11 +67,15 @@ export class BoardPan {
         this.board.removeEventListener('pointermove', this.onMove);
         this.board.removeEventListener('pointerup', this.onEnd);
         this.board.removeEventListener('pointercancel', this.onEnd);
+        this.board.removeEventListener('lostpointercapture', this.onEnd);
         this.board.removeEventListener('click', this.onClick, true);
-        this.finish();
+        this.end(false);
     }
 
     private onDown = (event: PointerEvent): void => {
+        // Whatever an earlier press left (a pointerup outside the board never arrived) is dropped first.
+        this.end(false);
+        this.swallowClick = false;
         if (event.button !== 0 || (event.pointerType !== 'mouse' && event.pointerType !== 'pen')) {
             return;
         }
@@ -80,11 +85,16 @@ export class BoardPan {
         this.pointerId = event.pointerId;
         this.startX = event.clientX;
         this.startScroll = this.board.scrollLeft;
-        this.panning = false;
     };
 
     private onMove = (event: PointerEvent): void => {
         if (this.pointerId === null || event.pointerId !== this.pointerId) {
+            return;
+        }
+        // The button was released somewhere the board did not see: the press is over, and no click is owed.
+        if ((event.buttons & 1) === 0) {
+            this.end(false);
+
             return;
         }
         const dx = event.clientX - this.startX;
@@ -107,16 +117,18 @@ export class BoardPan {
         if (this.pointerId === null || event.pointerId !== this.pointerId) {
             return;
         }
-        this.finish();
+        this.end(true);
     };
 
-    /** The click that ends a pan is swallowed once; a timer drops the flag if no click follows. */
-    private finish(): void {
+    /** Ends the press. The click that ends a pan is swallowed once (a timer drops the flag if no click follows). */
+    private end(swallow: boolean): void {
         if (this.panning) {
-            this.swallowClick = true;
-            window.setTimeout(() => {
-                this.swallowClick = false;
-            }, 0);
+            if (swallow) {
+                this.swallowClick = true;
+                window.setTimeout(() => {
+                    this.swallowClick = false;
+                }, 0);
+            }
             try {
                 if (this.pointerId !== null && this.board.hasPointerCapture(this.pointerId)) {
                     this.board.releasePointerCapture(this.pointerId);
@@ -153,21 +165,24 @@ export function scrollContainer(element: HTMLElement): HTMLElement | null {
 }
 
 /**
- * The room left for the board: from its top to the bottom of the scroll container (or the window), minus what follows it in
- * the container. Never negative; the stylesheet's `min-height` (`--nowo-task-board-min-height`, 18rem) is the floor.
+ * The room left for the board, in document (or container content) coordinates, so scrolling never changes it: the viewport
+ * (or container) height, minus where the board starts in the content and what follows it. Never negative; the stylesheet's
+ * `min-height` (`--nowo-task-board-min-height`, 18rem) is the floor.
  */
 export function measureRoom(board: HTMLElement, container: HTMLElement | null): number {
     const box = board.getBoundingClientRect();
     if (container === null) {
         const root = document.documentElement;
+        const top = box.top + window.scrollY;
         const following = root.scrollHeight - (box.bottom + window.scrollY);
 
-        return Math.max(0, Math.floor(root.clientHeight - box.top - Math.max(0, following)));
+        return Math.max(0, Math.floor(root.clientHeight - top - Math.max(0, following)));
     }
     const area = container.getBoundingClientRect();
+    const top = box.top - area.top + container.scrollTop;
     const following = container.scrollHeight - (box.bottom - area.top + container.scrollTop);
 
-    return Math.max(0, Math.floor(area.bottom - box.top - Math.max(0, following)));
+    return Math.max(0, Math.floor(container.clientHeight - top - Math.max(0, following)));
 }
 
 /** `board.fit_viewport`: sets `--nowo-task-board-height` and keeps it current. */
@@ -261,12 +276,20 @@ export interface ColumnResizeOptions {
     storageKey: string;
     /** The host keeps the width (`board.column_width_preference`): only the event is fired, local storage is left alone. */
     host: boolean;
+    /** The person's width the host stored (pixels), or null/0 for none; used only with `host`. */
+    userWidth?: number | null;
     storage?: Storage | null;
+}
+
+/** Whether `target` is (inside) a column's resize handle, so a column drag must not start from it. */
+export function isResizeHandle(target: EventTarget | null): boolean {
+    return target instanceof Element && target.closest('.nowo-task-board__column-resize') !== null;
 }
 
 /**
  * Drag (or arrow keys) on the separator at the right edge of a column header: every column of the board gets the width.
  * The width is a user-level override (`--nowo-task-column-width-user`) of the board's setting; a double click clears it.
+ * Only a change is saved (or reported): a click that moves nothing leaves a stored width alone.
  */
 export class ColumnResize {
     private readonly storage: Storage | null;
@@ -275,9 +298,12 @@ export class ColumnResize {
 
     private startWidth = 0;
 
+    /** The width when the press began (null: the board's own), restored when the press is cancelled. */
+    private widthAtDown: number | null = null;
+
     private dragging: HTMLElement | null = null;
 
-    /** The width this instance last set; null while the board's own (or the host's) width is in force. */
+    /** The width this instance last set; null while the board's own width is in force. */
     private width: number | null = null;
 
     constructor(
@@ -289,18 +315,24 @@ export class ColumnResize {
     }
 
     attach(): void {
-        if (!this.options.host && this.options.storageKey !== '') {
-            const stored = readStoredWidth(this.options.storageKey, this.storage);
-            if (stored !== null) {
-                this.apply(stored);
-            }
+        let initial: number | null = null;
+        if (this.options.host) {
+            const hosted = this.options.userWidth ?? 0;
+            initial = hosted >= MIN_COLUMN_WIDTH && hosted <= MAX_COLUMN_WIDTH ? hosted : null;
+        } else if (this.options.storageKey !== '') {
+            initial = readStoredWidth(this.options.storageKey, this.storage);
         }
-        this.handles.forEach((handle) => {
+        if (initial !== null) {
+            this.apply(initial);
+        }
+        this.handles.forEach((handle, index) => {
             handle.hidden = false;
+            // One tab stop for the whole board (roving): every handle resizes every column.
+            handle.tabIndex = index === 0 ? 0 : -1;
             handle.addEventListener('pointerdown', this.onDown);
             handle.addEventListener('pointermove', this.onMove);
             handle.addEventListener('pointerup', this.onUp);
-            handle.addEventListener('pointercancel', this.onUp);
+            handle.addEventListener('pointercancel', this.onCancel);
             handle.addEventListener('keydown', this.onKey);
             handle.addEventListener('dblclick', this.onReset);
         });
@@ -312,7 +344,7 @@ export class ColumnResize {
             handle.removeEventListener('pointerdown', this.onDown);
             handle.removeEventListener('pointermove', this.onMove);
             handle.removeEventListener('pointerup', this.onUp);
-            handle.removeEventListener('pointercancel', this.onUp);
+            handle.removeEventListener('pointercancel', this.onCancel);
             handle.removeEventListener('keydown', this.onKey);
             handle.removeEventListener('dblclick', this.onReset);
         });
@@ -330,6 +362,23 @@ export class ColumnResize {
         this.board.style.setProperty(USER_WIDTH_VAR, `${width}px`);
         this.board.classList.add('is-sized');
         this.syncValue(width);
+    }
+
+    /** Back to the board's own width (the user variable goes, the board's `data-nowo-task-vars` stays in force). */
+    private clear(): void {
+        this.width = null;
+        this.board.style.removeProperty(USER_WIDTH_VAR);
+        this.board.classList.remove('is-sized');
+        applyCssVars(this.board);
+        this.syncValue(this.current());
+    }
+
+    private restore(width: number | null): void {
+        if (width === null) {
+            this.clear();
+        } else {
+            this.apply(width);
+        }
     }
 
     private syncValue(width: number): void {
@@ -354,6 +403,7 @@ export class ColumnResize {
         event.stopPropagation();
         this.dragging = event.currentTarget as HTMLElement;
         this.startX = event.clientX;
+        this.widthAtDown = this.width;
         this.startWidth = this.width ?? this.current();
         try {
             this.dragging.setPointerCapture(event.pointerId);
@@ -375,7 +425,18 @@ export class ColumnResize {
             return;
         }
         this.dragging = null;
-        this.save(this.width);
+        if (this.width !== this.widthAtDown) {
+            this.save(this.width);
+        }
+    };
+
+    /** A cancelled press (the browser took the pointer) changes nothing: the width of the press's start comes back. */
+    private onCancel = (): void => {
+        if (this.dragging === null) {
+            return;
+        }
+        this.dragging = null;
+        this.restore(this.widthAtDown);
     };
 
     private onKey = (event: KeyboardEvent): void => {
@@ -384,19 +445,20 @@ export class ColumnResize {
         }
         event.preventDefault();
         const step = event.key === 'ArrowRight' ? RESIZE_STEP : -RESIZE_STEP;
-        const width = clampWidth((this.width ?? this.current()) + step);
+        const before = this.width;
+        const width = clampWidth((before ?? this.current()) + step);
         this.apply(width);
-        this.save(width);
+        if (width !== before) {
+            this.save(width);
+        }
     };
 
     private onReset = (event: Event): void => {
         event.preventDefault();
-        this.board.style.removeProperty(USER_WIDTH_VAR);
-        this.board.classList.remove('is-sized');
-        this.width = null;
-        // The board's own setting (data-nowo-task-vars) stays in force.
-        applyCssVars(this.board);
-        this.syncValue(this.current());
-        this.save(null);
+        const had = this.width !== null;
+        this.clear();
+        if (had) {
+            this.save(null);
+        }
     };
 }

@@ -330,12 +330,22 @@ final class ManageTemplatesRenderingTest extends TestCase
         self::assertStringNotContainsString('data-nowo-task-board-fit-viewport-value', $html);
         self::assertStringNotContainsString('data-nowo-task-board-pan-value', $html);
         self::assertStringNotContainsString('--nowo-task-column-width', $html);
-        // The resize handle is a hidden separator the script shows; it needs no JavaScript to be harmless.
+        // Without board.column_resize there is no handle and no storage attribute.
+        self::assertStringNotContainsString('role="separator"', $html);
+        self::assertStringNotContainsString('resizeHandle', $html);
+        self::assertStringNotContainsString('data-nowo-task-board-width', $html);
+    }
+
+    /** Since 3.14.0 (ZHD-I1): `board.column_resize` adds the separator handle (hidden until the script runs). */
+    public function testTheResizeHandleIsOptIn(): void
+    {
+        $html = $this->twig(extra: ['boardColumnResize' => true, 'userKeySecret' => 'k'])->render('@NowoTaskBoardBundle/manage/board.html.twig', $this->boardContext(['tasks' => [$this->task]]));
         self::assertStringContainsString('role="separator"', $html);
         self::assertStringContainsString('aria-valuemin="224"', $html);
         self::assertStringContainsString('aria-valuemax="480"', $html);
-        self::assertStringContainsString('tabindex="0"', $html);
         self::assertStringContainsString('data-nowo-task-board-target="resizeHandle"', $html);
+        // No signed-in person in this render: no storage key.
+        self::assertStringNotContainsString('data-nowo-task-board-width-key-value', $html);
     }
 
     /** Since 3.14.0 (TB-FIT, TB-PAN, TB-WIDTH): the options, a scroll region with a name and the board's width. */
@@ -356,6 +366,17 @@ final class ManageTemplatesRenderingTest extends TestCase
         $this->todo->setHumansOnly(true);
         $html = $this->twig()->render('@NowoTaskBoardBundle/manage/_board_column.html.twig', $this->boardContext([]) + ['column' => $this->todo]);
         self::assertMatchesRegularExpression('#data-testid="nowo-task-column-humans-only" title="task_board.board.column_humans_only_help"><span class="nowo-task-icon" aria-hidden="true">.*user-check.*</span><span class="nowo-task-sr-only">task_board.board.column_humans_only</span></span>#s', $html);
+    }
+
+    /** Since 3.14.0 (ZHD-L2): without an icon set the mark keeps its visible text. */
+    public function testTheHumansOnlyMarkKeepsItsTextWithoutAnIconSet(): void
+    {
+        $this->todo->setHumansOnly(true);
+        $twig = $this->twig();
+        $twig->addGlobal('nowo_ui_kit_icon_set', 'none');
+        $html = $twig->render('@NowoTaskBoardBundle/manage/_board_column.html.twig', $this->boardContext([]) + ['column' => $this->todo]);
+        self::assertMatchesRegularExpression('#nowo-task-column__humans-only--text" data-testid="nowo-task-column-humans-only" title="task_board.board.column_humans_only_help">task_board.board.column_humans_only</span>#', $html);
+        self::assertStringNotContainsString('nowo-task-sr-only">task_board.board.column_humans_only', $html);
     }
 
     public function testBoardCardsShowTheSubtaskCounter(): void

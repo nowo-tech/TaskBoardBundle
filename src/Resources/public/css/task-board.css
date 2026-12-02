@@ -124,6 +124,16 @@
     color: var(--nowo-task-muted, var(--nowo-ui-muted));
 }
 
+.nowo-task-column__humans-only--text {
+    /* With icon_set: none there is no icon: the visible text mark of 3.13, which never shrinks the name. */
+    padding: 0 0.4rem;
+    border-radius: 999px;
+    border: 1px solid var(--nowo-task-border, var(--nowo-ui-border));
+    font-size: 0.65rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
 .nowo-task-board__column-count {
     display: inline-flex;
     align-items: center;

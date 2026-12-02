@@ -52,11 +52,13 @@ final class TextSearchExtensionTest extends TestCase
         $container = $this->load([]);
         self::assertFalse($container->getParameter('nowo_task_board.board.fit_viewport'));
         self::assertFalse($container->getParameter('nowo_task_board.board.pan'));
+        self::assertFalse($container->getParameter('nowo_task_board.board.column_resize'));
         self::assertArrayNotHasKey('$columnWidthPreference', $container->getDefinition(TaskBoardTwigExtension::class)->getArguments());
 
-        $container = $this->load(['board' => ['fit_viewport' => true, 'pan' => true, 'column_width_preference' => 'app.width']]);
+        $container = $this->load(['board' => ['fit_viewport' => true, 'pan' => true, 'column_resize' => true, 'column_width_preference' => 'app.width']]);
         self::assertTrue($container->getParameter('nowo_task_board.board.fit_viewport'));
         self::assertTrue($container->getParameter('nowo_task_board.board.pan'));
+        self::assertTrue($container->getParameter('nowo_task_board.board.column_resize'));
         self::assertSame('app.width', (string) $container->getDefinition(TaskBoardTwigExtension::class)->getArgument('$columnWidthPreference'));
     }
 

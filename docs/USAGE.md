@@ -1671,7 +1671,7 @@ final readonly class UserWeekStartResolver implements WeekStartResolverInterface
   (`aria-label` = `task_board.board.scroller_label`), so the arrow keys scroll it. Style the scrollbar with
   `--nowo-task-scrollbar`.
 - **Column width** (since 3.14.0): `--nowo-task-column-width` (default `280px`) and `--nowo-task-column-grow` (default `0`) on the board or an ancestor, or per board in
-  *Edit board* → *Column width* (`narrow` 14rem, `normal` 19rem, `wide` 24rem, or 224 to 480 px). Drag the right edge of a
+  *Edit board* → *Column width* (`narrow` 14rem, `normal` 19rem, `wide` 24rem, or 224 to 480 px). With `board.column_resize: true`, drag the right edge of a
   column header (or focus it and press `←` / `→`, 16 px a step; double-click resets) to resize every column for yourself:
   kept in local storage per person and board, or in your own store with `board.column_width_preference` and the
   `nowo-task-board:column-width` event (see UPGRADING "To 3.14.0"). Column names wrap to two lines before the ellipsis.

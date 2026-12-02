@@ -387,6 +387,7 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
         // Since 3.14.0 (Beacon 2026-12-01): the board fits the screen, pans by dragging, remembers a dragged column width.
         $container->setParameter('nowo_task_board.board.fit_viewport', $config['board']['fit_viewport']);
         $container->setParameter('nowo_task_board.board.pan', $config['board']['pan']);
+        $container->setParameter('nowo_task_board.board.column_resize', $config['board']['column_resize']);
         $container->setParameter('nowo_task_board.task_panel.toolbar', $config['task_panel']['toolbar']);
         $container->setParameter('nowo_task_board.templates.task_time_before', $config['templates']['task_time_before']);
         // Since 3.8.0: the host sections and tabs of the task page.

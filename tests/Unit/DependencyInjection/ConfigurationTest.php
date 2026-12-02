@@ -35,11 +35,13 @@ final class ConfigurationTest extends TestCase
         $board = (new Processor())->processConfiguration(new Configuration(), [['user_class' => User::class]])['board'];
         self::assertFalse($board['fit_viewport']);
         self::assertFalse($board['pan']);
+        self::assertFalse($board['column_resize']);
         self::assertNull($board['column_width_preference']);
 
-        $board = (new Processor())->processConfiguration(new Configuration(), [['user_class' => User::class, 'board' => ['fit_viewport' => true, 'pan' => true, 'column_width_preference' => 'app.width']]])['board'];
+        $board = (new Processor())->processConfiguration(new Configuration(), [['user_class' => User::class, 'board' => ['fit_viewport' => true, 'pan' => true, 'column_resize' => true, 'column_width_preference' => 'app.width']]])['board'];
         self::assertTrue($board['fit_viewport']);
         self::assertTrue($board['pan']);
+        self::assertTrue($board['column_resize']);
         self::assertSame('app.width', $board['column_width_preference']);
     }
 

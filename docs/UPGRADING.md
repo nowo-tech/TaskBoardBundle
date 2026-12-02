@@ -298,6 +298,7 @@ nowo_task_board:
     board:
         fit_viewport: true            # TB-FIT: the board takes the room left under it, the columns scroll inside
         pan: true                     # TB-PAN: drag the background to scroll sideways; the board is a focusable region
+        column_resize: true           # TB-WIDTH: the resize handle on each column header (default false: no handle)
         column_width_preference: App\Tasks\ColumnWidthPreference   # optional, see below
 ```
 
@@ -313,6 +314,10 @@ nowo_task_board:
   width* choice of its settings dialog (`TaskBoard::setColumnWidth()`; the Task API and the board creator do not set it).
   A person's dragged width wins over it and is kept in the browser's local storage under
   `nowo-task-board:column-width:<board id>:<opaque person key>`.
+- **`board.column_resize`** (default `false`, so the default render is unchanged) prints a `role="separator"` handle in each
+  column header. Only the first handle is a tab stop (the others are `tabindex="-1"`): every handle resizes every column.
+  A press that moves nothing, or a cancelled press, saves nothing. A host that styles the header may need room for the
+  6 px handle at the header's right edge.
 - **Keep the dragged width in your own store (optional).** Implement
   `Nowo\TaskBoardBundle\View\TaskBoardColumnWidthPreferenceInterface` (`columnWidth(object $user, string $boardId): ?int`,
   pixels 224 to 480) and set `board.column_width_preference`. The bundle then reads the width when it draws the board and no
@@ -325,8 +330,10 @@ nowo_task_board:
   });
   ```
 
-  The bundle adds no route for it (the route collection is unchanged); keep the implementation stateless.
-- **The humans-only mark** of a column header is an icon now: `ux_icon` hosts import `tabler:user-check`
+  The board's own width and the person's are printed apart: the person's width reaches the browser as
+  `data-nowo-task-board-user-width-value` and wins over the board's. The event fires only when the width changed
+  (`width: null` = reset). The bundle adds no route for it (the route collection is unchanged); keep the implementation stateless.
+- **The humans-only mark** of a column header is an icon now (with `icon_set: none` it stays a visible text pill): `ux_icon` hosts import `tabler:user-check`
   (`php bin/console ux:icons:import tabler:user-check`). CSS that styled `.nowo-task-column__humans-only` as a text pill
   (border, padding, `white-space: nowrap`) no longer finds text: the element holds the icon and a `nowo-task-sr-only` text.
 - **`TaskBoardFormData`** gains `withColumnWidth`, `columnWidth` and `columnWidthPx`; a caller of

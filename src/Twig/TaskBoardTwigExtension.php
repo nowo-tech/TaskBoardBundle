@@ -63,7 +63,7 @@ use function array_reverse;
 use function array_unshift;
 use function array_values;
 use function count;
-use function hash;
+use function hash_hmac;
 use function htmlspecialchars;
 use function in_array;
 use function is_array;
@@ -158,6 +158,9 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
         private readonly bool $boardFitViewport = false,
         private readonly bool $boardPan = false,
         private readonly ?TaskBoardColumnWidthPreferenceInterface $columnWidthPreference = null,
+        private readonly bool $boardColumnResize = false,
+        // Since 3.14.0: `%kernel.secret%`, the key of the opaque person key the browser stores a column width under.
+        private readonly string $userKeySecret = '',
     ) {
     }
 
@@ -758,27 +761,26 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
 
     /**
      * Since 3.14.0 (Beacon 2026-12-01, TB-WIDTH): what the board prints about its columns' width for the current person:
-     * `css`, the CSS length to print as `--nowo-task-column-width` (the person's stored width wins over the board's setting;
-     * null: the stylesheet default), `host` whether the host's preference port keeps the width (then the browser fires an
-     * event instead of writing local storage) and `userKey`, an opaque key of the person for the browser's storage
-     * (null without a person). Read per call from the token: no request state (FrankenPHP worker mode).
+     * `css`, the CSS length of the board's own setting to print as `--nowo-task-column-width` (null: the stylesheet default),
+     * `user`, the width in pixels the host's preference port stored for this person (null: none; the browser applies it
+     * over the board's), `host` whether that port is set (then the browser fires an event instead of writing local storage)
+     * and `userKey`, an opaque HMAC key of the person for the browser's storage (null without a person). Read per call from
+     * the token: no request state (FrankenPHP worker mode).
      *
-     * @return array{css: ?string, host: bool, userKey: ?string}
+     * @return array{css: ?string, user: ?int, host: bool, userKey: ?string}
      */
     public function columnWidth(TaskBoard $board): array
     {
         $user    = $this->tokenStorage?->getToken()?->getUser();
-        $css     = BoardColumnWidth::css($board->getColumnWidth());
         $userKey = null;
+        $userPx  = null;
         if ($user instanceof UserInterface) {
-            $userKey = substr(hash('sha256', $user->getUserIdentifier()), 0, 16);
+            $userKey = substr(hash_hmac('sha256', $user->getUserIdentifier(), $this->userKeySecret), 0, 16);
             $stored  = $this->columnWidthPreference?->columnWidth($user, $board->getId());
-            if ($stored !== null && BoardColumnWidth::inRange($stored)) {
-                $css = $stored . 'px';
-            }
+            $userPx  = $stored !== null && BoardColumnWidth::inRange($stored) ? $stored : null;
         }
 
-        return ['css' => $css, 'host' => $this->columnWidthPreference instanceof TaskBoardColumnWidthPreferenceInterface, 'userKey' => $userKey];
+        return ['css' => BoardColumnWidth::css($board->getColumnWidth()), 'user' => $userPx, 'host' => $this->columnWidthPreference instanceof TaskBoardColumnWidthPreferenceInterface, 'userKey' => $userKey];
     }
 
     /**
@@ -881,7 +883,7 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
             // Since 2.0.0 (TB-3): templates.task_time_before.
             'nowo_task_board_task_time_before' => $this->taskTimeBefore,
             // Since 2.0.0 (TB-10): the switches of the chrome a host draws itself.
-            'nowo_task_board_ui' => ['page_header' => $this->pageHeader, 'board_toolbar' => $this->boardToolbar, 'panel_toolbar' => $this->panelToolbar, 'board_fit_viewport' => $this->boardFitViewport, 'board_pan' => $this->boardPan],
+            'nowo_task_board_ui' => ['page_header' => $this->pageHeader, 'board_toolbar' => $this->boardToolbar, 'panel_toolbar' => $this->panelToolbar, 'board_fit_viewport' => $this->boardFitViewport, 'board_pan' => $this->boardPan, 'board_column_resize' => $this->boardColumnResize],
         ];
     }
 }

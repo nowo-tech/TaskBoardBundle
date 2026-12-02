@@ -62,7 +62,9 @@ final readonly class TaskBoardSettingsEditor implements TaskBoardSettingsEditorI
         $slug = $asked !== '' && ExactKey::isUsable($asked, 255) ? $asked : $board->getSlug();
         // Since 3.14.0: the columns' width, only when the caller's data carries it (a caller from before keeps the board's); an
         // invalid one keeps the board's.
-        $width = $data->withColumnWidth && BoardColumnWidth::isValid($data->storedColumnWidth()) ? BoardColumnWidth::normalize($data->storedColumnWidth()) : $board->getColumnWidth();
+        // A stored value that is not valid (written outside the setter) counts as none, so the setter below never throws.
+        $current = BoardColumnWidth::isValid($board->getColumnWidth()) ? BoardColumnWidth::normalize($board->getColumnWidth()) : null;
+        $width   = $data->withColumnWidth && BoardColumnWidth::isValid($data->storedColumnWidth()) ? BoardColumnWidth::normalize($data->storedColumnWidth()) : $current;
 
         $connection = $this->entityManager->getConnection();
         $level      = $connection->getTransactionNestingLevel();

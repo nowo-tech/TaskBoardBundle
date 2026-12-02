@@ -175,10 +175,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (a preset and a custom-pixels field), is part of the settings digest and of `BOARD_UPDATED`'s `changed` list
   (`column_width`) and is printed as `--nowo-task-column-width` on the board. New nullable column
   `task_board_boards.column_width VARCHAR(8)` (demo migration `Version20261202100000`). Dragging the right edge of a column
-  header (a 6 px `role="separator"` handle with `aria-valuenow`, `←` / `→` in 16 px steps, double-click resets) resizes every
-  column for that person: saved in the browser's local storage per person and board (every storage failure is ignored), or,
+  header (a 6 px `role="separator"` handle with `aria-valuenow`, `←` / `→` in 16 px steps, double-click resets; **opt-in** with
+  `board.column_resize: true`, default `false`, so a default board prints no handle) resizes every column for that person: saved in the browser's local storage per person and board (every storage failure is ignored), or,
   with the optional host port `board.column_width_preference` (`TaskBoardColumnWidthPreferenceInterface`), read from the host
-  and reported through the bubbling `nowo-task-board:column-width` event for the host to save. A column name wraps to two
+  and reported through the bubbling `nowo-task-board:column-width` event for the host to save (only when the width changed;
+  `width: null` means the person reset it). The storage key uses an HMAC of the person with `kernel.secret`. A column name wraps to two
   lines before its ellipsis; the icon, the humans-only mark and the count stay on the first line.
 - New translation keys in all 7 locales: `task_board.board.scroller_label`, `task_board.board.resize_column(_help)`,
   `task_board.form.board.column_width(_help|_default|_narrow|_normal|_wide|_px|_px_help)`.
