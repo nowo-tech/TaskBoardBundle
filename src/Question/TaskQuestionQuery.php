@@ -14,6 +14,7 @@ use Nowo\TaskBoardBundle\Entity\TaskBoard;
 use Nowo\TaskBoardBundle\Question\Entity\TaskQuestion;
 use Nowo\TaskBoardBundle\Question\Entity\TaskQuestionAnswer;
 use Nowo\TaskBoardBundle\Question\Entity\TaskQuestionRecipient;
+use Nowo\TaskBoardBundle\Question\Reminder\Entity\TaskQuestionReminderMark;
 use Nowo\TaskBoardBundle\Search\Header\TaskReference;
 use Nowo\TaskBoardBundle\Support\ActorId;
 use Nowo\TaskBoardBundle\Support\Like;
@@ -224,16 +225,25 @@ final readonly class TaskQuestionQuery
      * ordered by due date then id; at most `$limit` (1 – 500). For a host's reminders (or the bundle's own
      * `nowo:task-board:questions:remind`): it reads every tenant, the caller decides who is told.
      *
+     * `$notRemindedAs` (a `TaskQuestionDueEvent` kind, with `task_questions.reminders.enabled` only) leaves out the
+     * questions already reminded of that kind for their current due date, in the query (audit ZHX-L1: the limit counts
+     * only questions still to remind, so a window with more than `$limit` questions is worked through run after run).
+     *
      * @param int $limit 1 – 500
      *
      * @return list<TaskQuestionSnapshot>
      */
-    public function openDueBetween(DateTimeImmutable $from, DateTimeImmutable $to, int $limit = 500): array
+    public function openDueBetween(DateTimeImmutable $from, DateTimeImmutable $to, int $limit = 500, ?string $notRemindedAs = null): array
     {
+        $builder = $this->entityManager->createQueryBuilder()
+            ->select('q', 't', 'b')->from(TaskQuestion::class, 'q')->join('q.task', 't')->join('t.board', 'b');
+        if ($notRemindedAs !== null) {
+            $builder->andWhere('NOT EXISTS (SELECT m.id FROM ' . TaskQuestionReminderMark::class . ' m WHERE m.question = q AND m.kind = :remindedKind AND m.dueOn = q.dueOn)')
+                ->setParameter('remindedKind', $notRemindedAs);
+        }
         /** @var list<TaskQuestion> $questions */
-        $questions = $this->entityManager->createQueryBuilder()
-            ->select('q', 't', 'b')->from(TaskQuestion::class, 'q')->join('q.task', 't')->join('t.board', 'b')
-            ->where('q.state = :open')
+        $questions = $builder
+            ->andWhere('q.state = :open')
             ->andWhere('q.dueOn >= :from AND q.dueOn <= :to')
             ->andWhere('t.archivedAt IS NULL AND b.archivedAt IS NULL')
             ->andWhere(TrashedRows::live($this->entityManager, 't'))

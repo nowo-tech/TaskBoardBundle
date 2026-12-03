@@ -22,10 +22,6 @@ use Symfony\Component\Clock\NativeClock;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 use Throwable;
 
-use function array_chunk;
-use function array_map;
-use function in_array;
-use function is_string;
 use function max;
 use function min;
 
@@ -82,14 +78,12 @@ final readonly class TaskQuestionReminder
 
     private function run(string $kind, DateTimeImmutable $from, DateTimeImmutable $to, DateTimeImmutable $today, int $limit, bool $dryRun): int
     {
-        $questions = $this->query->openDueBetween($from, $to, $limit);
-        $sent      = $this->marked($kind, array_map(static fn (TaskQuestionSnapshot $question): string => $question->id, $questions));
-        $count     = 0;
-        foreach ($questions as $question) {
-            $dueOn = $question->dueOn;
-            if (!$dueOn instanceof DateTimeImmutable || in_array($question->id . '|' . $dueOn->format('Y-m-d'), $sent, true)) {
-                continue;
-            }
+        // Audit ZHX-L1: the questions already reminded of this kind for their due date are left out in the query, so the
+        // limit counts only those still to remind.
+        $count = 0;
+        foreach ($this->query->openDueBetween($from, $to, $limit, $kind) as $question) {
+            // Never null: the query asks for a due date in the window.
+            $dueOn = $question->dueOn ?? $from;
             if (!$dryRun) {
                 if (!$this->mark($question, $kind, $dueOn)) {
                     // Another run wrote the marker first: it announces this one.
@@ -101,37 +95,6 @@ final readonly class TaskQuestionReminder
         }
 
         return $count;
-    }
-
-    /**
-     * The markers of these questions for the kind, as `question id|due date` (ids compared exactly, REQ-SEC-006).
-     *
-     * @param list<string> $questionIds
-     *
-     * @return list<string>
-     */
-    private function marked(string $kind, array $questionIds): array
-    {
-        $keys = [];
-        foreach (array_chunk($questionIds, TaskQuestionQuery::CHUNK) as $chunk) {
-            /** @var list<array{questionId: mixed, dueOn: mixed}> $rows */
-            $rows = $this->entityManager->createQueryBuilder()
-                ->select('IDENTITY(m.question) AS questionId', 'm.dueOn AS dueOn')
-                ->from(TaskQuestionReminderMark::class, 'm')
-                ->where('m.kind = :kind')
-                ->andWhere('m.question IN (:questions)')
-                ->setParameter('kind', $kind)
-                ->setParameter('questions', $chunk)
-                ->getQuery()
-                ->getArrayResult();
-            foreach ($rows as $row) {
-                if (is_string($row['questionId']) && in_array($row['questionId'], $chunk, true) && $row['dueOn'] instanceof DateTimeImmutable) {
-                    $keys[] = $row['questionId'] . '|' . $row['dueOn']->format('Y-m-d');
-                }
-            }
-        }
-
-        return $keys;
     }
 
     /** Writes the marker; false when one with the same question, kind and due date exists (another run won). */

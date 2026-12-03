@@ -2742,8 +2742,9 @@ read it again; a write unit never replays it). `Question\TaskQuestionQuery` (pub
 decides). Since 3.17.0: `answeredOnBoards(list $boardIds, TaskQuestionDecisionFilter $filter, $limit, $afterId)` — the
 same across several boards (pass only those the viewer may read), newest answer first, with filters (answer date from /
 to, the task as `#123` / `PREFIX-123` or title text, the answerer's name) and `TaskQuestionDecisionSnapshot` rows (the
-snapshot, the task's number label, the board's name); `openDueBetween($from, $to, $limit)` — the open questions due
-between two dates on live, not archived tasks and boards. `answerAsSubject()` (2.24+) records the answerer label you
+snapshot, the task's number label, the board's name); `openDueBetween($from, $to, $limit, $notRemindedAs)` — the open questions due
+between two dates on live, not archived tasks and boards (with `$notRemindedAs`, a reminder kind, those not yet reminded of
+it for their due date — reminders on only). `answerAsSubject()` (2.24+) records the answerer label you
 pass (shown as *answered by* and matched by the decisions filter).
 
 **Due reminders (since 3.17.0).** With `task_questions.reminders.enabled: true` (a new table: run a migration),

@@ -168,7 +168,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `trash.page`). The tenant copies of these routes are marked too. Access checks run first (a denied person keeps the
   `404` / `403`, never a redirect), CSRF and redirects are unchanged, and a link followed inside the app keeps the form
   page (the no-JavaScript path). *New board* already opened its dialog on the index (`?new=1`). A board opened to
-  reopen a dialog keeps the board view (no default-view redirect).
+  reopen a dialog keeps the board view (no default-view redirect). **Caveat:** a host that overrides
+  `board.html.twig` or `board_fields.html.twig` without the dialog shells (`_dialog_shells.html.twig` with
+  `import: true`, the `nowo_ui_modals` block of the fields page) gets the redirect to a page that has no dialog to
+  open: add the shells, or opt out with `web_ui.dialog_direct_get: false` (the 3.16 answers).
 - **Trash a batch of tasks** (TB-TRASH-BATCH): `POST /v2/task/trash` (`task_ids`, at most 50, one list) and
   `TaskApiTaskOperations::trashMany()` move the tasks to the trash in one batch, all or nothing: every id is checked as
   `DELETE /v2/task/{id}` checks it (exact ids, REQ-SEC-006); any refusal (`BULK_001` with the failures by index, an
@@ -187,6 +190,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The Task API guard compares a task id exactly (audit ZHX-I1, REQ-SEC-006): every `/v2/task/{id}` route answers
+  `404 ACCESS_001` for an upper-cased alias of an id that a case-insensitive collation (MySQL, MariaDB) matched before.
+- `scripts/check-coverage.php` compares the raw covered and total counts for a 100 % threshold (a rounded 100.00 % with
+  one line uncovered fails).
 - `TaskBoardTrash::trashTasks()` counts a task named twice once, refuses the whole batch when one of the tasks is no
   longer live on the board under its lock, and writes the rows in id order (REQ-RUNTIME-003).
 

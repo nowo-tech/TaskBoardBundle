@@ -308,8 +308,26 @@ No BC break. Every new constructor argument is optional and appended (`TaskBoard
 ### Schema change when you turn question reminders on
 
 `task_questions.reminders.enabled: true` maps the table `task_board_task_question_reminders` (id, question_id →
-questions ON DELETE CASCADE, kind, due_on, sent_at; unique (question_id, kind, due_on)). Generate and run a migration
-(`doctrine:migrations:diff`). Then schedule the command (e.g. daily):
+questions ON DELETE CASCADE, kind, due_on, sent_at; unique (question_id, kind, due_on)). Run the migration **before**
+the deploy that turns the option on; `doctrine:migrations:diff` writes the same once it is on (replace the table names
+if you set `table_prefix`); the XML mapping (`database.mapping: xml`) maps it too.
+
+```sql
+-- MySQL 8 / 9 and MariaDB
+CREATE TABLE task_board_task_question_reminders (id VARCHAR(36) NOT NULL, kind VARCHAR(10) NOT NULL, due_on DATE NOT NULL, sent_at DATETIME NOT NULL, question_id VARCHAR(36) NOT NULL, UNIQUE INDEX uniq_task_board_task_question_reminders (question_id, kind, due_on), INDEX IDX_4FEB89781E27F6BF (question_id), PRIMARY KEY (id)) DEFAULT CHARACTER SET utf8mb4;
+ALTER TABLE task_board_task_question_reminders ADD CONSTRAINT FK_4FEB89781E27F6BF FOREIGN KEY (question_id) REFERENCES task_board_task_questions (id) ON DELETE CASCADE;
+-- PostgreSQL
+CREATE TABLE task_board_task_question_reminders (id VARCHAR(36) NOT NULL, kind VARCHAR(10) NOT NULL, due_on DATE NOT NULL, sent_at TIMESTAMP(0) WITHOUT TIME ZONE NOT NULL, question_id VARCHAR(36) NOT NULL, PRIMARY KEY (id));
+CREATE UNIQUE INDEX uniq_task_board_task_question_reminders ON task_board_task_question_reminders (question_id, kind, due_on);
+CREATE INDEX IDX_4FEB89781E27F6BF ON task_board_task_question_reminders (question_id);
+ALTER TABLE task_board_task_question_reminders ADD CONSTRAINT FK_4FEB89781E27F6BF FOREIGN KEY (question_id) REFERENCES task_board_task_questions (id) ON DELETE CASCADE NOT DEFERRABLE;
+-- SQLite
+CREATE TABLE task_board_task_question_reminders (id VARCHAR(36) NOT NULL, kind VARCHAR(10) NOT NULL, due_on DATE NOT NULL, sent_at DATETIME NOT NULL, question_id VARCHAR(36) NOT NULL, PRIMARY KEY (id), CONSTRAINT FK_4FEB89781E27F6BF FOREIGN KEY (question_id) REFERENCES task_board_task_questions (id) ON DELETE CASCADE NOT DEFERRABLE INITIALLY IMMEDIATE);
+CREATE UNIQUE INDEX uniq_task_board_task_question_reminders ON task_board_task_question_reminders (question_id, kind, due_on);
+CREATE INDEX IDX_4FEB89781E27F6BF ON task_board_task_question_reminders (question_id);
+```
+
+Down: `DROP TABLE task_board_task_question_reminders`. Then schedule the command (e.g. daily):
 
 ```bash
 php bin/console nowo:task-board:questions:remind --before=1 --after=1 --lookback=7

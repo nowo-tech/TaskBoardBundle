@@ -21,6 +21,7 @@ use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 
 use function array_map;
+use function sort;
 use function strlen;
 
 /**
@@ -165,6 +166,34 @@ final class TaskQuestionReminderTest extends QuestionTestCase
             self::assertSame(Command::INVALID, $tester->execute($options));
             self::assertStringContainsString('must be a whole number', $tester->getDisplay());
         }
+    }
+
+    public function testAWindowWithMoreQuestionsThanTheLimitIsWorkedThroughRunAfterRun(): void
+    {
+        $questions = [];
+        for ($i = 0; $i < 3; ++$i) {
+            $questions[] = $this->dueOn($this->ask(), '2026-12-03');
+        }
+        $today = new DateTimeImmutable('2026-12-03');
+        self::assertSame(['due_soon' => 2, 'overdue' => 0], $this->reminder()->remind($today, 0, 1, 0, 2));
+        self::assertSame(['due_soon' => 1, 'overdue' => 0], $this->reminder()->remind($today, 0, 1, 0, 2));
+        self::assertSame(['due_soon' => 0, 'overdue' => 0], $this->reminder()->remind($today, 0, 1, 0, 2));
+        $ids = array_map(static fn (TaskQuestion $question): string => $question->getId(), $questions);
+        sort($ids);
+        $announced = array_map(static fn (TaskQuestionDueEvent $event): string => $event->question->id, $this->due);
+        sort($announced);
+        self::assertSame($ids, $announced);
+    }
+
+    public function testTheMarkerEntity(): void
+    {
+        $question = $this->ask();
+        $mark     = new TaskQuestionReminderMark('mark-1', $question, TaskQuestionDueEvent::DUE_SOON, new DateTimeImmutable('2026-12-03'), new DateTimeImmutable('2026-12-03 08:00:00'));
+        self::assertSame('mark-1', $mark->getId());
+        self::assertSame($question, $mark->getQuestion());
+        self::assertSame(TaskQuestionDueEvent::DUE_SOON, $mark->getKind());
+        self::assertSame('2026-12-03', $mark->getDueOn()->format('Y-m-d'));
+        self::assertSame('08:00', $mark->getSentAt()->format('H:i'));
     }
 
     private function reminder(): TaskQuestionReminder

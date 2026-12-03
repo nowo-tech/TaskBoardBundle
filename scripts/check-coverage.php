@@ -52,7 +52,12 @@ echo sprintf(
     $elemPercent,
 );
 
-if ($stmtPercent < $minPercent || $elemPercent < $minPercent) {
+// Since 3.17.0 (audit ZHX-L3): 100 means every statement and element, compared on the raw counts (a rounded
+// 99.997 % is not 100 %).
+$below = $minPercent >= 100
+    ? $coveredStatements < $statements || $coveredElements < $elements
+    : $stmtPercent < $minPercent || $elemPercent < $minPercent;
+if ($below) {
     fwrite(\STDERR, sprintf("Coverage below %d%% threshold.\n", $minPercent));
     exit(1);
 }

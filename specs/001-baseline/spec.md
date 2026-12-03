@@ -398,7 +398,8 @@ the board.
   `TaskQuestionQuery::openDueBetween()`; `TaskQuestionReminder::remind()` and `nowo:task-board:questions:remind`
   dispatch `QUESTION_DUE` (`TaskQuestionDueEvent`, `due_soon` / `overdue`) at most once per question, kind and due date
   (marker table `task_board_task_question_reminders`, unique key; the marker is written first, a listener failure is
-  logged by class and not retried); archived or trashed tasks and boards are skipped; stateless (worker mode).
+  logged by class and not retried); the questions already reminded are left out in the query, so `--limit` counts only
+  those still to remind (audit ZHX-L1); archived or trashed tasks and boards are skipped; stateless (worker mode).
 
 ## Success Criteria
 
