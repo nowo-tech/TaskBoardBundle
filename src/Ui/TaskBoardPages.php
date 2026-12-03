@@ -42,6 +42,12 @@ final readonly class TaskBoardPages
     /** Id of the New board dialog of the index page. */
     public const BOARD_CREATE_DIALOG = 'nowo-task-board-create';
 
+    /** Since 3.17.0 (TB-MODAL-ONLY): id of the Import tasks dialog of the board page (filled from `board_import`). */
+    public const IMPORT_DIALOG = 'nowo-task-board-import-modal';
+
+    /** Since 3.17.0 (TB-MODAL-ONLY): id of the add / edit field dialog of the Custom fields page. */
+    public const FIELD_DIALOG = 'nowo-task-board-field-modal';
+
     /** A layout that defines this block renders the UiKit canonical blocks. */
     private const CANONICAL_BLOCK = 'nowo_ui_page_header';
 

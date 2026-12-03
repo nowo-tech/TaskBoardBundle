@@ -51,13 +51,18 @@ use function array_fill_keys;
 use function array_filter;
 use function array_keys;
 use function array_map;
+use function array_unique;
 use function array_values;
+use function count;
 use function implode;
 use function in_array;
 use function max;
 use function min;
+use function sort;
 use function spl_object_id;
 use function usort;
+
+use const SORT_STRING;
 
 /**
  * Since 3.15.0 (Beacon spec 274 block A): the bundle's {@see TaskBoardTrashInterface}, registered with `trash.enabled`.
@@ -177,7 +182,8 @@ final readonly class TaskBoardTrash implements TaskBoardTrashInterface
                 throw TaskBoardTrashException::alreadyTrashed();
             }
         }
-        $rootIds = array_map(static fn (Task $task): string => $task->getId(), $tasks);
+        // Since 3.17.0 (TB-TRASH-BATCH): a task named twice counts once.
+        $rootIds = array_values(array_unique(array_map(static fn (Task $task): string => $task->getId(), $tasks)));
         $checked = $this->withLiveSubtasks($rootIds, $board);
         $this->refuseLinkedTasks($checked);
         $now     = $this->now();
@@ -187,20 +193,24 @@ final readonly class TaskBoardTrash implements TaskBoardTrashInterface
 
         $entry = $this->unit(function () use ($board, $actor, $channel, $now, $batchId, $rootIds, $checked, $root, &$ids): TaskBoardTrashEntry {
             $this->lockBoard($board, true);
+            // Since 3.17.0 (TB-TRASH-BATCH): all or nothing — under the board's lock every task named is still live on this
+            // board, or nothing moves (another request trashed, erased or moved one of them meanwhile).
+            if ($this->liveRoots($rootIds, $board) !== count($rootIds)) {
+                throw TaskBoardTrashException::alreadyTrashed();
+            }
             // Since 3.15.0 (audit ZHJ-L2): the tree as it is under the board's lock (a move locks the board too), on this
             // board only; a subtask that joined it meanwhile is checked for provider links as well.
             $ids = $this->withLiveSubtasks($rootIds, $board);
             if (array_diff($ids, $checked) !== []) {
                 $this->refuseLinkedTasks($ids);
             }
+            // Since 3.17.0: the rows in id order, the same order in every request (REQ-RUNTIME-003, deadlock-safe).
+            sort($ids, SORT_STRING);
             $count = 0;
             foreach (array_chunk($ids, self::CHUNK) as $chunk) {
                 $count += $this->flagTasks($this->entityManager->createQueryBuilder()->update(Task::class, 't')->where('t.id IN (:ids)')->andWhere('t.board = :board')->setParameter('ids', $chunk)->setParameter('board', $board->getId()), $now, $batchId);
             }
-            // Another request trashed (or erased) them meanwhile.
-            if ($count === 0) {
-                throw TaskBoardTrashException::alreadyTrashed();
-            }
+            // Since 3.17.0 every root was checked live under the lock above: the count is at least one per root.
 
             return $this->store(new TaskBoardTrashEntry($batchId, $board, $board->getTenantKey(), TaskBoardTrashEntry::KIND_TASK, $root->getTitle(), $count, $now, $channel, $root->getId(), ActorId::of($actor)));
         });
@@ -510,7 +520,7 @@ final readonly class TaskBoardTrash implements TaskBoardTrashInterface
             return $progress;
         }
         $actorId = $actor === null ? null : ActorId::of($actor);
-        $this->saved(new TaskBoardTrashPurgedEvent($entry, $actorId, $actor === null ? self::CHANNEL_RETENTION : TaskBoardTrashEntry::CHANNEL_WEB, $boardId, $progress->taskIds, $progress->documentIds, $done, $done && $wholeBoard), TaskBoardEvents::PURGED);
+        $this->saved(new TaskBoardTrashPurgedEvent($entry, $actorId, $actor === null ? self::CHANNEL_RETENTION : TaskBoardTrashEntry::CHANNEL_WEB, $boardId, $progress->taskIds, $progress->documentIds, $done, $done && $wholeBoard, $progress->attachments), TaskBoardEvents::PURGED);
         $this->logger->info('TaskBoard trash purge', ['bundle' => 'nowo_task_board', 'board_id' => $boardId, 'batch_id' => $entry->getId(), 'tasks' => $progress->deleted, 'done' => $progress->done]);
 
         return $progress;
@@ -656,6 +666,37 @@ final readonly class TaskBoardTrash implements TaskBoardTrashInterface
         }
 
         return array_keys($seen);
+    }
+
+    /**
+     * Since 3.17.0 (TB-TRASH-BATCH): how many of the ids are live tasks of the board, compared exactly (REQ-SEC-006: a
+     * folding collation never makes a look-alike id count).
+     *
+     * @param list<string> $ids distinct
+     */
+    private function liveRoots(array $ids, TaskBoard $board): int
+    {
+        $live = [];
+        foreach (array_chunk($ids, self::CHUNK) as $chunk) {
+            /** @var list<array{id: string}> $rows */
+            $rows = $this->entityManager->createQueryBuilder()
+                ->select('t.id AS id')
+                ->from(Task::class, 't')
+                ->where('t.id IN (:ids)')
+                ->andWhere('t.board = :board')
+                ->andWhere('t.trashedAt IS NULL')
+                ->setParameter('ids', $chunk)
+                ->setParameter('board', $board->getId())
+                ->getQuery()
+                ->getArrayResult();
+            foreach ($rows as $row) {
+                if (in_array((string) $row['id'], $chunk, true)) {
+                    $live[(string) $row['id']] = true;
+                }
+            }
+        }
+
+        return count($live);
     }
 
     /** An UPDATE of the board's live tasks. */

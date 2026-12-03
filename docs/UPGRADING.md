@@ -4,6 +4,9 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 
 ## Table of contents
 
+- [To 3.17.0](#to-3170)
+  - [Schema change when you turn question reminders on](#schema-change-when-you-turn-question-reminders-on)
+  - [Beacon adoption (TB-MODAL-ONLY, TB-TRASH-BATCH, spec 242)](#beacon-adoption-tb-modal-only-tb-trash-batch-spec-242)
 - [To 3.16.0](#to-3160)
   - [Beacon adoption (TB-GANTT-FOLD, TB-SYNC-CREATOR, TB-DRAWER-STAY)](#beacon-adoption-tb-gantt-fold-tb-sync-creator-tb-drawer-stay)
 
@@ -276,6 +279,77 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
   - [Install](#install)
 - [Future 1.x releases](#future-1x-releases)
   - [FormKitBundle (admin forms)](#formkitbundle-admin-forms)
+
+## To 3.17.0
+
+No BC break. Every new constructor argument is optional and appended (`TaskBoardManageController`: `$dialogContent`;
+`TaskCustomFieldController`: `$remoteDialog`; `TaskApiTrashController`: `$tasks`; `EraseProgress` and
+`TaskBoardTrashPurgedEvent`: `$attachments = []`). No schema change unless you turn question reminders on.
+
+- **`web_ui.dialog_direct_get`** (default `true`): with UiKit installed, the bundle prepends
+  `nowo_ui_kit.remote_dialog.direct_get.routes` entries for its form dialog routes (each name as configured, and each
+  tenant copy). A direct top-level GET of `board_settings`, `board_delete`, `board_empty`, `board_import`,
+  `board_field_new`, `board_field_edit` or `board_trash_purge` now answers `302` to its page with `?_dialog[…]`, and
+  the page opens the dialog. Links inside the app (`Sec-Fetch-Site: same-origin`), dialog fetches and POSTs are
+  unchanged. A host entry for one of these routes replaces the bundle's; set the option to `false` to keep the 3.16
+  answers. A host template that overrides `board_fields.html.twig` or `board.html.twig` should render the dialog shell
+  (`nowo_ui_modals` block / `_dialog_shells.html.twig` with `import: true`) for the openers to work; without it the
+  links still open the form pages.
+- **`board_field.html.twig`** now includes `_board_field_fields.html.twig` (the fields of the form), shared with the
+  new `_board_field_dialog.html.twig`; an override of the page keeps working.
+- **`_import_dialog.html.twig`**: the footer is split (help on the left; *Import* first, then *Cancel*, UiKit
+  primary-first) and the help dialog is included.
+- **`TaskBoardTrash::trashTasks()`** refuses with `TaskBoardTrashException::alreadyTrashed()` when, under the board's
+  lock, one of the tasks is no longer live on the board (before, the others moved). A caller that passed tasks it had
+  not re-read may now see the refusal instead of a smaller batch.
+- **`TaskBoardTrashPurgedEvent::$attachments`**: a listener that deleted stored files from `TASK_ERASED`'s
+  `attachmentRefs` may read them here instead (both carry them).
+
+### Schema change when you turn question reminders on
+
+`task_questions.reminders.enabled: true` maps the table `task_board_task_question_reminders` (id, question_id →
+questions ON DELETE CASCADE, kind, due_on, sent_at; unique (question_id, kind, due_on)). Run the migration **before**
+the deploy that turns the option on; `doctrine:migrations:diff` writes the same once it is on (replace the table names
+if you set `table_prefix`); the XML mapping (`database.mapping: xml`) maps it too.
+
+```sql
+-- MySQL 8 / 9 and MariaDB
+CREATE TABLE task_board_task_question_reminders (id VARCHAR(36) NOT NULL, kind VARCHAR(10) NOT NULL, due_on DATE NOT NULL, sent_at DATETIME NOT NULL, question_id VARCHAR(36) NOT NULL, UNIQUE INDEX uniq_task_board_task_question_reminders (question_id, kind, due_on), INDEX IDX_4FEB89781E27F6BF (question_id), PRIMARY KEY (id)) DEFAULT CHARACTER SET utf8mb4;
+ALTER TABLE task_board_task_question_reminders ADD CONSTRAINT FK_4FEB89781E27F6BF FOREIGN KEY (question_id) REFERENCES task_board_task_questions (id) ON DELETE CASCADE;
+-- PostgreSQL
+CREATE TABLE task_board_task_question_reminders (id VARCHAR(36) NOT NULL, kind VARCHAR(10) NOT NULL, due_on DATE NOT NULL, sent_at TIMESTAMP(0) WITHOUT TIME ZONE NOT NULL, question_id VARCHAR(36) NOT NULL, PRIMARY KEY (id));
+CREATE UNIQUE INDEX uniq_task_board_task_question_reminders ON task_board_task_question_reminders (question_id, kind, due_on);
+CREATE INDEX IDX_4FEB89781E27F6BF ON task_board_task_question_reminders (question_id);
+ALTER TABLE task_board_task_question_reminders ADD CONSTRAINT FK_4FEB89781E27F6BF FOREIGN KEY (question_id) REFERENCES task_board_task_questions (id) ON DELETE CASCADE NOT DEFERRABLE;
+-- SQLite
+CREATE TABLE task_board_task_question_reminders (id VARCHAR(36) NOT NULL, kind VARCHAR(10) NOT NULL, due_on DATE NOT NULL, sent_at DATETIME NOT NULL, question_id VARCHAR(36) NOT NULL, PRIMARY KEY (id), CONSTRAINT FK_4FEB89781E27F6BF FOREIGN KEY (question_id) REFERENCES task_board_task_questions (id) ON DELETE CASCADE NOT DEFERRABLE INITIALLY IMMEDIATE);
+CREATE UNIQUE INDEX uniq_task_board_task_question_reminders ON task_board_task_question_reminders (question_id, kind, due_on);
+CREATE INDEX IDX_4FEB89781E27F6BF ON task_board_task_question_reminders (question_id);
+```
+
+Down: `DROP TABLE task_board_task_question_reminders`. Then schedule the command (e.g. daily):
+
+```bash
+php bin/console nowo:task-board:questions:remind --before=1 --after=1 --lookback=7
+```
+
+and listen to `nowo_task_board.question_due` (`TaskQuestionDueEvent`: `kind`, `question` snapshot with its recipients,
+`today`) to notify. Each question, kind and due date is announced at most once (a listener failure is logged, not
+retried).
+
+### Beacon adoption (TB-MODAL-ONLY, TB-TRASH-BATCH, spec 242)
+
+```yaml
+# config/packages/nowo_task_board.yaml
+nowo_task_board:
+    task_questions:
+        reminders:
+            enabled: true
+```
+
+Then e2e: open *Edit board*, *Delete board*, *Empty board*, *Import* and *Add field* from their buttons (dialogs) and
+by pasting their URLs (the page with the dialog open); trash several tasks with `POST /api/tasks/v2/task/trash`;
+list decisions with `answeredOnBoards()`.
 
 ## To 3.16.0
 

@@ -153,6 +153,8 @@ final readonly class TaskApiGuard
         $task = $this->tasks->findById($taskId);
         if (
             !$task instanceof Task
+            // Since 3.17.0 (audit ZHX-I1, REQ-SEC-006): a row a case- or accent-insensitive collation matched is another id.
+            || $task->getId() !== $taskId
             || !$this->reachesBoard($principal, $task->getBoard())
             || !$this->access->canViewTask($principal->user, $task)
             || ($principal->level === TaskApiLevel::MyTasks && !$this->isOwn($principal->user, $task))

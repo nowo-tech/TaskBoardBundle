@@ -59,6 +59,10 @@ interface TaskBoardTrashInterface
     /**
      * Moves tasks of one board, each with its live subtasks, to the trash as one batch.
      *
+     * Since 3.17.0 (TB-TRASH-BATCH): all or nothing — under the board row's lock every task named must still be live on that
+     * board, else nothing moves ({@see TaskBoardTrashException::ALREADY_TRASHED}); a task named twice counts once, and the
+     * rows are written in id order. The batch is named after the first task.
+     *
      * @param list<Task> $tasks of one board
      *
      * @throws AccessDeniedException when the actor may not manage the board

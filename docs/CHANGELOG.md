@@ -155,6 +155,48 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Modal-only form pages** (Beacon D-20261202-14, TB-MODAL-ONLY), on by default with the new
+  `web_ui.dialog_direct_get` (`true`; `false` = the 3.16 answers). The form pages of the bundle open as UiKit remote
+  dialogs where they are triggered, and a direct GET of one (the address bar, a bookmark, a link from another site)
+  answers a `302` to its page with the dialog open, through UiKit's `remote_dialog.direct_get` (2.73 list form, no
+  build-time mapping check). Converted: *Edit board* and *Delete board* / *Move to trash* (→ the board), *Empty board*
+  (→ the board, with `trash.enabled`), *Import* (→ the board; new dialog opener in the board header, help on the left
+  of the footer, *Import* first), *Add field* / *Edit field* (→ the *Custom fields* page; new dialog, `204` +
+  `X-Nowo-Redirect` on save, `422` fragment on an invalid post), *Delete for good* (→ the trash page, with
+  `trash.page`). The tenant copies of these routes are marked too. Access checks run first (a denied person keeps the
+  `404` / `403`, never a redirect), CSRF and redirects are unchanged, and a link followed inside the app keeps the form
+  page (the no-JavaScript path). *New board* already opened its dialog on the index (`?new=1`). A board opened to
+  reopen a dialog keeps the board view (no default-view redirect). **Caveat:** a host that overrides
+  `board.html.twig` or `board_fields.html.twig` without the dialog shells (`_dialog_shells.html.twig` with
+  `import: true`, the `nowo_ui_modals` block of the fields page) gets the redirect to a page that has no dialog to
+  open: add the shells, or opt out with `web_ui.dialog_direct_get: false` (the 3.16 answers).
+- **Trash a batch of tasks** (TB-TRASH-BATCH): `POST /v2/task/trash` (`task_ids`, at most 50, one list) and
+  `TaskApiTaskOperations::trashMany()` move the tasks to the trash in one batch, all or nothing: every id is checked as
+  `DELETE /v2/task/{id}` checks it (exact ids, REQ-SEC-006); any refusal (`BULK_001` with the failures by index, an
+  id twice → `INPUT_002`, two lists → `BULK_004`, over 50 → `BULK_003`) moves nothing, and under the board's lock a
+  task another request trashed meanwhile refuses the batch (`TRASH_001`). Rows are written in id order.
+- **`TaskBoardTrashPurgedEvent::$attachments`** (and `EraseProgress::$attachments`): the attachments erased with the
+  slice's tasks (`TaskBoardPurgedAttachment`: task id, link id, url, stored reference, name) — the attachment links and,
+  with sync, the stored copies' references the host deletes from its storage. `TASK_ERASED` of a purge carries the
+  stored references too.
+- **Decisions and question reminders** (Beacon spec 242 T003 / T004): `TaskQuestionQuery::answeredOnBoards()` (the
+  answered questions of the boards given, newest answer first, filters by answer date, task number / title and
+  answerer, keyset pages, with the task's number label and the board's name) and `openDueBetween()` (open questions
+  due between two dates). With `task_questions.reminders.enabled` (default `false`, a new table),
+  `nowo:task-board:questions:remind` (`--before`, `--after`, `--lookback`, `--limit`, `--dry-run`) dispatches
+  `TaskBoardEvents::QUESTION_DUE` (`TaskQuestionDueEvent`, `due_soon` / `overdue`) once per question, kind and due date.
+
+### Changed
+
+- The Task API guard compares a task id exactly (audit ZHX-I1, REQ-SEC-006): every `/v2/task/{id}` route answers
+  `404 ACCESS_001` for an upper-cased alias of an id that a case-insensitive collation (MySQL, MariaDB) matched before.
+- `scripts/check-coverage.php` compares the raw covered and total counts for a 100 % threshold (a rounded 100.00 % with
+  one line uncovered fails).
+- `TaskBoardTrash::trashTasks()` counts a task named twice once, refuses the whole batch when one of the tasks is no
+  longer live on the board under its lock, and writes the rows in id order (REQ-RUNTIME-003).
+
 ## [3.16.0] - 2026-12-02
 
 ### Added

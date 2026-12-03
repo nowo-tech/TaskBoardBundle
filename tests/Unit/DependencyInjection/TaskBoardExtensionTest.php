@@ -60,6 +60,7 @@ use Symfony\Component\DependencyInjection\Extension\Extension;
 use Symfony\Component\DependencyInjection\Reference;
 
 use function array_column;
+use function array_keys;
 
 final class TaskBoardExtensionTest extends TestCase
 {
@@ -460,8 +461,11 @@ final class TaskBoardExtensionTest extends TestCase
         self::assertSame('bootstrap', $formKit[0]['css_framework']);
         self::assertSame('NowoTaskBoardBundle', $formKit[0]['profiles']['task_board']['translation_domain']);
 
-        // Since 2.0.0 templates.css_framework is ignored: UiKit's own configuration decides.
-        self::assertSame([], $container->getExtensionConfig('nowo_ui_kit'));
+        // Since 2.0.0 templates.css_framework is ignored: UiKit's own configuration decides. Since 3.17.0 only the
+        // direct-GET entries of the bundle's form dialogs are prepended (web_ui.dialog_direct_get).
+        $uiKit = $container->getExtensionConfig('nowo_ui_kit');
+        self::assertCount(1, $uiKit);
+        self::assertSame(['remote_dialog'], array_keys($uiKit[0]));
     }
 
     public function testWebUiWinsOverTheDeprecatedTemplatesKeys(): void
@@ -492,7 +496,10 @@ final class TaskBoardExtensionTest extends TestCase
         (new TaskBoardExtension())->prepend($container);
 
         self::assertCount(1, $container->getExtensionConfig('nowo_form_kit'));
-        self::assertCount(1, $container->getExtensionConfig('nowo_ui_kit'));
+        // Since 3.17.0 the bundle's direct-GET entries go in front; the host's settings stay last (they win).
+        $uiKit = $container->getExtensionConfig('nowo_ui_kit');
+        self::assertCount(2, $uiKit);
+        self::assertSame(['css_framework' => 'tailwind', 'icon_set' => 'none'], $uiKit[1]);
     }
 
     public function testPrependSeedsTiptapTaskProfileWithHostDefaultFormTheme(): void

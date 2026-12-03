@@ -257,6 +257,12 @@ With `trash.enabled` (Beacon spec 274), *delete* moves to the trash:
 - `POST /v2/trash/{batch_id}/restore` (Full): the batch back. `404 ACCESS_001` for an unknown batch (or one the token
   does not reach); `409 TRASH_003` while its list is in the trash (restore the list first); `409 TRASH_004` when the host
   refuses it (`err`: its reason, e.g. a plan limit).
+- `POST /v2/task/trash` (since 3.17.0, Full): `{"task_ids": ["…", …]}` — 1 to 50 tasks of one list to the trash in one
+  batch, all or nothing. Each id is checked as `DELETE /v2/task/{id}` checks it (exact ids); any refusal answers
+  `409 BULK_001` with `failures` (`index`, `id`, `status`, `ECODE`, `err`) and moves nothing; an empty list or an id
+  given twice is `400 INPUT_002`, more than 50 `400 BULK_003`, tasks of two lists `400 BULK_004`, a task that follows a
+  provider `409 TASK_002`, a task another request trashed meanwhile `409 TRASH_001`. Answer: the batch (as a row of
+  `GET /v2/trash`); `Idempotency-Key` applies. In process: `TaskApiTaskOperations::trashMany()`.
 - **No purge.** Deleting for good is for people on the trash page only; batches go after their retention.
 
 Every list and read of the API leaves trashed lists and tasks out. In process (MCP), `TaskApiBoardOperations::trashBoard()`

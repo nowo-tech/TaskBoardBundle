@@ -1,0 +1,32 @@
+{#
+    Since 3.17.0 (TB-MODAL-ONLY): the fields of the add / edit custom field form, shared by the page (board_field.html.twig,
+    the no-JavaScript path) and the dialog (_board_field_dialog.html.twig). The type is chosen once; a dropdown lists its
+    options as rows (name, colour, remove) and takes new ones one per line. Variables: fieldForm, field (null when new).
+#}
+{% set _b = 'NowoTaskBoardBundle' %}
+{{ form_errors(fieldForm) }}
+{# MWG dialog: the first field gets the focus when the dialog opens. #}
+{{ form_row(fieldForm.name, {attr: {autofocus: true}}) }}
+{% if fieldForm.type is defined %}
+    {{ form_row(fieldForm.type) }}
+{% else %}
+    <p class="{{ nowo_ui_class('muted', _b) }}" data-testid="nowo-task-field-type">{{ 'task_board.custom_field.form.type'|trans({}, _b) }}: {{ ('task_board.custom_field.type.' ~ field.type.value)|trans({}, _b) }}</p>
+    {% if field.sourceRef %}<p class="{{ nowo_ui_class('muted', _b) }} nowo-task-small">{{ 'task_board.custom_field.imported_help'|trans({}, _b) }}</p>{% endif %}
+{% endif %}
+{% if field and field.options is not empty %}
+    <fieldset class="nowo-task-mb-3" data-testid="nowo-task-field-options">
+        <legend>{{ 'task_board.custom_field.options'|trans({}, _b) }}</legend>
+        {% for option in field.options %}
+            <div class="nowo-task-field-option-row" data-testid="nowo-task-field-option-row">
+                {{ form_row(fieldForm['o_' ~ loop.index0]) }}
+                {{ form_row(fieldForm['c_' ~ loop.index0]) }}
+                {{ form_row(fieldForm['r_' ~ loop.index0]) }}
+            </div>
+        {% endfor %}
+    </fieldset>
+{% endif %}
+{% for child in fieldForm %}
+    {% if not child.rendered %}
+        {{ form_row(child) }}
+    {% endif %}
+{% endfor %}

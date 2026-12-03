@@ -182,6 +182,23 @@ paths:
         '409': {$ref: '#/components/responses/Error'}
         '429': {$ref: '#/components/responses/Error'}
         '503': {$ref: '#/components/responses/Error'}
+  '/v2/task/trash':
+    post:
+      operationId: task_trash
+      summary: 'Since 3.17.0 (trash.enabled): move up to 50 tasks of one list to the trash in one batch, all or nothing'
+      description: 'Least level: Full (DeleteTask on every task). Each task goes with its subtasks. 400 INPUT_002 for an empty list or an id given twice, BULK_003 over 50 ids, BULK_004 for tasks of two lists; 409 BULK_001 (failures by index, nothing moved) when an id is unknown or out of reach, TASK_002 when a task follows a provider, TRASH_001 when one went to the trash meanwhile. The batch is named after the first task.'
+      parameters:
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      requestBody: {content: {application/json: {schema: {type: object, required: [task_ids], properties: {task_ids: {type: array, minItems: 1, maxItems: 50, items: {type: string}}}}}}}
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/TrashBatch'}}}}
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
   '/v2/trash':
     get:
       operationId: trash

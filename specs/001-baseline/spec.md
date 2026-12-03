@@ -371,6 +371,35 @@ the board.
 - **FR-SYNC-CREATOR-002** (3.16.0, TB-SYNC-CREATOR): `TaskCriteria::createdBy('person:<id>')` (`PERSON_PREFIX`, `creatorPersonId()`): `TaskBoardQueryInterface::findTasks()` / `countTasks()` return the imported tasks whose remote creator is that person, the id compared byte for byte after the database (REQ-SEC-006); nothing without the sync mapping or for an empty id.
 - **FR-DRAWER-STAY-001** (3.16.0, Beacon request TB-DRAWER-STAY 2026-12-02, `web_ui.drawer_stay`, default false): the task panel's links and forms carry `_drawer=1` (`Support\TaskDrawerStay`), passed on to the forms of every dialog they open (people add / remove, priority, import subtasks, log time, void / restore, add / edit / remove link, add dependency, the questions' answer / withdraw / publish); a write that carries it answers the page behind with `nowo_task` / `nowo_task_section`; a 422 is unchanged; the panel loaded with `_drawer=1` shows the write's flash.
 - **FR-DRAWER-STAY-002** (3.16.0, TB-DRAWER-STAY): `drawer-stay.ts` keeps a save of a dialog inside (or opened from) a drawer-stay panel in the panel — it cancels UiKit's `nowo-ui:remote-form:saved` when the save goes to this task or the page behind, loads `data-nowo-task-panel-url`, swaps the panel, opens and shows the `data-nowo-task-section` changed and focuses its heading, dispatches `nowo-task-board:drawer-refreshed`; on failure it goes where the dialog would have; a page loaded with `nowo_task` dispatches `nowo-task-board:drawer-reopen` and cleans its address.
+- **FR-MODAL-ONLY-001** (3.17.0, Beacon D-20261202-14, TB-MODAL-ONLY, `web_ui.dialog_direct_get`, default true): the form
+  pages *Edit board*, *Delete board* / *Move to trash*, *Empty board*, *Import*, *Add / Edit field* and *Delete for good*
+  open as UiKit remote dialogs where they are triggered (new: the *Import* opener and dialog shell on the board, the
+  field dialog on the *Custom fields* page with a `422` fragment and `204` + `X-Nowo-Redirect` on save); with UiKit the
+  extension prepends `nowo_ui_kit.remote_dialog.direct_get.routes` (each route as configured and each tenant copy, the
+  2.73 list form) so a direct top-level GET answers `302` to its page with `?_dialog[…]` after the controller's checks
+  (a denied person keeps the `404` / `403`); `Sec-Fetch-Site: same-origin` keeps the form page (no JavaScript); CSRF,
+  access checks and redirects unchanged; the board skips its default-view redirect while it reopens a dialog.
+- **FR-TRASH-002** (3.17.0, TB-TRASH-BATCH): `POST /v2/task/trash` (`task_ids`, 1 – 50, one list) and
+  `TaskApiTaskOperations::trashMany()`: every id checked as `DELETE /v2/task/{id}` (exact ids, REQ-SEC-006), any failure
+  `409 BULK_001` with the failures by index and nothing moved (`INPUT_002` empty / twice, `BULK_003` over 50, `BULK_004`
+  two lists, `TASK_002` a linked task); `TaskBoardTrash::trashTasks()` checks under the board's lock that every task named
+  is still live on the board (else `alreadyTrashed`, nothing moved), counts a task named twice once and writes the rows in
+  id order, in one transaction (REQ-RUNTIME-003).
+- **FR-TRASH-003** (3.17.0, TB-TRASH-BATCH): `TaskBoardTrashPurgedEvent::$attachments` / `EraseProgress::$attachments`
+  (`TaskBoardPurgedAttachment`: task id, link id, url, stored reference, name): the attachment links of the slice's tasks
+  and, with sync, the stored copies (merged into their link, else on their own); the sync attachment rows are deleted
+  with the slice and `TASK_ERASED` carries their references.
+- **FR-QUESTION-DECISIONS-001** (3.17.0, Beacon spec 242 T003, FR-008): `TaskQuestionQuery::answeredOnBoards()` — the
+  answered questions of the boards given (exact ids, live tasks and boards), newest answer first (answer time, id),
+  filters `TaskQuestionDecisionFilter` (answer from / to, task `#N` / `PREFIX-N` or title text, answerer name; LIKE
+  wildcards literal), keyset cursor ignored outside the boards, 1 – 500 a page, `TaskQuestionDecisionSnapshot` with the
+  task number label and board name.
+- **FR-QUESTION-REMIND-001** (3.17.0, Beacon spec 242 T004, FR-005, `task_questions.reminders.enabled`, default false):
+  `TaskQuestionQuery::openDueBetween()`; `TaskQuestionReminder::remind()` and `nowo:task-board:questions:remind`
+  dispatch `QUESTION_DUE` (`TaskQuestionDueEvent`, `due_soon` / `overdue`) at most once per question, kind and due date
+  (marker table `task_board_task_question_reminders`, unique key; the marker is written first, a listener failure is
+  logged by class and not retried); the questions already reminded are left out in the query, so `--limit` counts only
+  those still to remind (audit ZHX-L1); archived or trashed tasks and boards are skipped; stateless (worker mode).
 
 ## Success Criteria
 

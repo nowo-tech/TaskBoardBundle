@@ -23,6 +23,7 @@ and which tests prove it on which databases. Worker mode (kernel not reset) is c
 - [Tests](#tests)
 - [Voided time entries (3.9)](#voided-time-entries-39)
 - [Task totals from TimeTrack (3.9)](#task-totals-from-timetrack-39)
+- [Trash batch and question reminders (3.17)](#trash-batch-and-question-reminders-317)
 
 ## Databases tested
 
@@ -443,3 +444,18 @@ and rethrows. The erasure path (`forget()`, inside `detachUser()`) keeps its cal
   (probe P3b) and
   `TimeTrackRealStoreReconcileTest` (create, correct, void / unvoid, gone next to ownerless, epoch and out-of-order cases
   read through TimeTrack's real Doctrine read port and store, audit ZFT-v-I4) on every database.
+
+## Trash batch and question reminders (3.17)
+
+- **Trash batch** (`POST /v2/task/trash`, `TaskBoardTrash::trashTasks()`): the API checks every id first (nothing is
+  written on a refusal). The service then runs one unit (a savepoint inside a caller's transaction): it locks the board
+  row (`PESSIMISTIC_WRITE`, the lock every move and trash of that board takes, so batches of one board run one after the
+  other), checks that every task named is still live on the board — a task another request trashed, erased or moved
+  meanwhile refuses the whole batch (`TRASH_001`) — reads the trees again under the lock and flags the rows in id order
+  (the same order in every request). One lock per batch, never two boards: no lock-order cycle. Tests:
+  `TrashApiBatchTest::testARaceUnderTheLockRefusesTheWholeBatch` (a task trashed between the checks and the lock),
+  the all-or-nothing refusals and `TrashServiceTest` on every database.
+- **Question reminders**: the marker row (unique on question, kind, due date) is inserted first in its own statement (a
+  savepoint inside a caller's transaction); of two overlapping runs the one whose insert fails skips that reminder, so
+  it is announced once. The listener runs after the insert: a failure is logged, never retried (at most once). Test:
+  `TaskQuestionReminderTest::testTheOptionsAreBoundedAndAnOverlappingRunAnnouncesNothingTwice`.

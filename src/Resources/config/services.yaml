@@ -190,6 +190,8 @@ services:
             $drawerStay: '%nowo_task_board.web_ui.drawer_stay%'
             # Since 3.16.0 (TB-SYNC-CREATOR): set by the extension with sync.creator.on_list only (never autowired).
             $syncPeople: null
+            # Since 3.17.0 (TB-MODAL-ONLY): UiKit's direct-GET map (its reopen parameter name), when UiKit is installed.
+            $dialogContent: '@?nowo_ui_kit.remote_dialog_content_map'
 
     # Since 2.3.0 (audit IC-I3): task events of a copy or an occurrence are dispatched after its commit.
     # Since 2.20.0 (audit PX-L3): public, so a host that calls a port inside its own transaction holds the events until its commit.
@@ -382,6 +384,7 @@ services:
             $routes: '%nowo_task_board.routes%'
             $templates: '%nowo_task_board.templates%'
             $logger: '@?logger'
+            $remoteDialog: '@?Nowo\UiKitBundle\Dialog\RemoteDialogResponder'
 
     # Since 3.11.0: the board settings and Delete board dialogs.
     Nowo\TaskBoardBundle\Controller\TaskBoardSettingsController:
