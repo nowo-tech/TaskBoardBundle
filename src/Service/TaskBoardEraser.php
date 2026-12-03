@@ -16,6 +16,8 @@ use Nowo\TaskBoardBundle\Entity\BoardColumn;
 use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
 use Nowo\TaskBoardBundle\Entity\TaskDocument;
+use Nowo\TaskBoardBundle\Entity\TaskLink;
+use Nowo\TaskBoardBundle\Enum\TaskLinkType;
 use Nowo\TaskBoardBundle\Event\BoardErasedEvent;
 use Nowo\TaskBoardBundle\Event\TaskBoardEvents;
 use Nowo\TaskBoardBundle\Event\TaskErasedEvent;
@@ -27,6 +29,7 @@ use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncAttachment;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncItem;
 use Nowo\TaskBoardBundle\Sync\TaskBoardSyncService;
 use Nowo\TaskBoardBundle\Trash\Entity\TaskBoardTrashEntry;
+use Nowo\TaskBoardBundle\Trash\TaskBoardPurgedAttachment;
 use Nowo\TaskBoardBundle\Trash\TaskBoardTrash;
 use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
@@ -45,6 +48,7 @@ use function array_intersect_key;
 use function array_keys;
 use function array_map;
 use function array_merge;
+use function array_values;
 use function bin2hex;
 use function count;
 use function is_scalar;
@@ -370,6 +374,8 @@ final readonly class TaskBoardEraser implements TaskBoardEraserInterface
         $remaining = 0;
         $taskIds   = [];
         $documents = [];
+        // Since 3.17.0 (TB-TRASH-BATCH): the attachments of the tasks a purge of the trash erases.
+        $attachments = [];
 
         if ($phase === EraseCursor::PHASE_TASKS) {
             if (!$trash && $actor !== null) {
@@ -379,7 +385,7 @@ final readonly class TaskBoardEraser implements TaskBoardEraserInterface
                 // Since 3.11.1 (audit ZGN-I8): each batch reads and deletes its leaves under the board row's write lock, so
                 // two runs on one board (a double delete, a delete during a continuation) take turns and never erase or
                 // announce the same task twice. A board another run deleted meanwhile ends this run, with no event.
-                $batch = $this->locked($board, $trashEntry, $deleteBoard, function () use ($board, $batchSize, $boardId, $trash, $batchId, &$refs, &$taskIds, &$documents): array {
+                $batch = $this->locked($board, $trashEntry, $deleteBoard, function () use ($board, $batchSize, $boardId, $trash, $batchId, &$refs, &$taskIds, &$documents, &$attachments): array {
                     if ($batchId !== null) {
                         $this->detachForeignSubtasks($batchId);
                     }
@@ -387,6 +393,14 @@ final readonly class TaskBoardEraser implements TaskBoardEraserInterface
                     if ($trash && $leaves !== []) {
                         $taskIds   = [...$taskIds, ...array_map(static fn (Task $task): string => $task->getId(), $leaves)];
                         $documents = [...$documents, ...$this->documentIdsOf($leaves)];
+                        // Since 3.17.0: read before the rows go (the database cascade removes them with the tasks); the
+                        // storage keys of synced files also reach each TASK_ERASED, as for a live erase.
+                        foreach ($this->attachmentsOf($leaves) as $attachment) {
+                            $attachments[] = $attachment;
+                            if ($attachment->storedRef !== null) {
+                                $refs[$attachment->taskId][] = $attachment->storedRef;
+                            }
+                        }
                     }
                     $events = [];
                     foreach ($leaves as $task) {
@@ -406,7 +420,7 @@ final readonly class TaskBoardEraser implements TaskBoardEraserInterface
                     return $events;
                 });
                 if ($batch === null) {
-                    return new EraseProgress($deleted, 0, true, null, $taskIds, $documents, $trash);
+                    return new EraseProgress($deleted, 0, true, null, $taskIds, $documents, $trash, $attachments);
                 }
                 if ($batch === []) {
                     $phase = $deleteBoard ? EraseCursor::PHASE_COLUMNS : EraseCursor::PHASE_BOARD;
@@ -426,13 +440,13 @@ final readonly class TaskBoardEraser implements TaskBoardEraserInterface
         if ($phase !== EraseCursor::PHASE_BOARD && $phase !== EraseCursor::PHASE_COLUMNS) {
             $next = new EraseCursor($phase, $tasks, $columns, $refs, null, $runId, $this->clock->now()->getTimestamp(), $this->anchor($board, $batchId));
 
-            return new EraseProgress($deleted, $remaining, false, $this->cursorSigner->sign($next, $signedFor, $actorId, $deleteBoard), $taskIds, $documents);
+            return new EraseProgress($deleted, $remaining, false, $this->cursorSigner->sign($next, $signedFor, $actorId, $deleteBoard), $taskIds, $documents, attachments: $attachments);
         }
         if ($batchId !== null) {
             // Since 3.15.0: a batch of the trash is not the board: no board event.
             $this->logger->info('TaskBoard trash batch erased', ['bundle' => 'nowo_task_board', 'board_id' => $boardId, 'tasks' => $tasks, 'run_id' => $runId]);
 
-            return new EraseProgress($deleted, 0, true, null, $taskIds, $documents);
+            return new EraseProgress($deleted, 0, true, null, $taskIds, $documents, attachments: $attachments);
         }
 
         if ($deleteBoard) {
@@ -454,14 +468,14 @@ final readonly class TaskBoardEraser implements TaskBoardEraserInterface
                 return $count;
             });
             if ($removed === null) {
-                return new EraseProgress($deleted, 0, true, null, $taskIds, $documents, $trash);
+                return new EraseProgress($deleted, 0, true, null, $taskIds, $documents, $trash, $attachments);
             }
             $columns += $removed;
         }
         $this->eventDispatcher?->dispatch(new BoardErasedEvent($boardId, $tasks, $columns, $deleteBoard, $actorId, $runId), $deleteBoard ? TaskBoardEvents::BOARD_DELETED : TaskBoardEvents::BOARD_EMPTIED);
         $this->logger->info('TaskBoard board erased', ['bundle' => 'nowo_task_board', 'board_id' => $boardId, 'tasks' => $tasks, 'columns' => $columns, 'board_deleted' => $deleteBoard, 'run_id' => $runId]);
 
-        return new EraseProgress($deleted, 0, true, null, $taskIds, $documents);
+        return new EraseProgress($deleted, 0, true, null, $taskIds, $documents, attachments: $attachments);
     }
 
     /**
@@ -715,6 +729,65 @@ final readonly class TaskBoardEraser implements TaskBoardEraserInterface
             ->getArrayResult();
 
         return array_map(static fn (array $row): string => (string) $row['id'], $rows);
+    }
+
+    /**
+     * Since 3.17.0 (TB-TRASH-BATCH): the attachments of the tasks — every attachment link (id, URL, name) and, with sync
+     * wired, every file a sync stored for them (its storage key, merged into its link when it has one) — in id order. The
+     * sync rows are removed as {@see self::storedRefsOf()} does (a database that does not enforce the foreign key keeps them).
+     *
+     * @param list<Task> $tasks
+     *
+     * @return list<TaskBoardPurgedAttachment>
+     */
+    private function attachmentsOf(array $tasks): array
+    {
+        /** @var list<array{id: string, taskId: string, url: string, label: string|null}> $links */
+        $links = $this->entityManager->createQueryBuilder()
+            ->select('l.id AS id', 'IDENTITY(l.task) AS taskId', 'l.url AS url', 'l.label AS label')
+            ->from(TaskLink::class, 'l')
+            ->where('l.task IN (:tasks)')
+            ->andWhere('l.linkType = :attachment')
+            ->setParameter('tasks', $tasks)
+            ->setParameter('attachment', TaskLinkType::Attachment)
+            ->orderBy('l.id')
+            ->getQuery()
+            ->getArrayResult();
+        $found = [];
+        foreach ($links as $link) {
+            $found[(string) $link['id']] = new TaskBoardPurgedAttachment((string) $link['taskId'], (string) $link['id'], (string) $link['url'], null, $link['label']);
+        }
+        $unlinked = [];
+        if ($this->syncService instanceof TaskBoardSyncService) {
+            /** @var list<array{taskId: string, ref: string, url: string, name: string, linkId: string|null}> $stored */
+            $stored = $this->entityManager->createQueryBuilder()
+                ->select('IDENTITY(a.task) AS taskId', 'a.storedRef AS ref', 'a.storedUrl AS url', 'a.name AS name', 'IDENTITY(a.link) AS linkId')
+                ->from(TaskSyncAttachment::class, 'a')
+                ->where('a.task IN (:tasks)')
+                ->setParameter('tasks', $tasks)
+                ->orderBy('a.id')
+                ->getQuery()
+                ->getArrayResult();
+            foreach ($stored as $row) {
+                $linkId = $row['linkId'] === null ? null : (string) $row['linkId'];
+                $link   = $linkId === null ? null : ($found[$linkId] ?? null);
+                if ($link instanceof TaskBoardPurgedAttachment && $link->taskId === (string) $row['taskId']) {
+                    $found[$linkId] = new TaskBoardPurgedAttachment($link->taskId, $link->linkId, $link->url, (string) $row['ref'], $link->name);
+                } else {
+                    $unlinked[] = new TaskBoardPurgedAttachment((string) $row['taskId'], null, (string) $row['url'], (string) $row['ref'], (string) $row['name']);
+                }
+            }
+            if ($stored !== []) {
+                TaskBoardSavepoint::write($this->entityManager, fn (): mixed => $this->entityManager->createQueryBuilder()
+                    ->delete(TaskSyncAttachment::class, 'a')
+                    ->where('a.task IN (:tasks)')
+                    ->setParameter('tasks', $tasks)
+                    ->getQuery()
+                    ->execute());
+            }
+        }
+
+        return [...array_values($found), ...$unlinked];
     }
 
     private function idOf(object $user): ?string

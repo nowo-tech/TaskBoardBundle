@@ -137,6 +137,8 @@ use Nowo\TaskBoardBundle\Provenance\ScopedWriteProvenance;
 use Nowo\TaskBoardBundle\Provenance\WriteChannelScope;
 use Nowo\TaskBoardBundle\Provenance\WriteProvenanceProviderInterface;
 use Nowo\TaskBoardBundle\Question\DefaultTaskQuestionRecipientResolver;
+use Nowo\TaskBoardBundle\Question\Reminder\Command\TaskQuestionRemindCommand;
+use Nowo\TaskBoardBundle\Question\Reminder\TaskQuestionReminder;
 use Nowo\TaskBoardBundle\Question\TaskQuestionManager;
 use Nowo\TaskBoardBundle\Question\TaskQuestionQuery;
 use Nowo\TaskBoardBundle\Question\TaskQuestionRecipientResolverInterface;
@@ -269,6 +271,7 @@ use Nowo\TaskBoardBundle\Trash\TaskBoardTrashRetentionInterface;
 use Nowo\TaskBoardBundle\Tree\TaskTreeStoreInterface;
 use Nowo\TaskBoardBundle\Twig\TaskBoardTrashTwigExtension;
 use Nowo\TaskBoardBundle\Twig\TaskBoardTwigExtension;
+use Nowo\TaskBoardBundle\Ui\TaskBoardPages;
 use Nowo\TaskBoardBundle\User\TaskBoardUserDirectoryInterface;
 use Nowo\TaskBoardBundle\User\TaskBoardUsers;
 use Nowo\TaskBoardBundle\View\NullTaskBoardDefaultViewResolver;
@@ -953,6 +956,8 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
             $container->register(TaskApiTrashOperations::class, TaskApiTrashOperations::class)->setAutowired(true)->setPublic(true);
             $container->register(TaskApiTrashController::class, TaskApiTrashController::class)->setAutowired(true)->setPublic(true)
                 ->setArgument('$maxBodyBytes', '%nowo_task_board.api.max_body_bytes%')
+                // Since 3.17.0 (TB-TRASH-BATCH): `POST /v2/task/trash`.
+                ->setArgument('$tasks', new Reference(TaskApiTaskOperations::class))
                 ->addTag('controller.service_arguments');
             $operations = new Reference(TaskApiTrashOperations::class);
             $container->getDefinition(TaskApiManagementController::class)->setArgument('$trash', $operations);
@@ -1011,6 +1016,17 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
             ->setArgument('$managerRegistry', new Reference('doctrine', ContainerInterface::NULL_ON_INVALID_REFERENCE))
             ->setArgument('$recipients', new Reference(TaskQuestionRecipientResolverInterface::class));
         $container->getDefinition(TaskQuestionQuery::class)->setArgument('$entityManager', $manager);
+        // Since 3.17.0 (Beacon spec 242 T004): the due reminders, only with task_questions.reminders.enabled.
+        if ((bool) $questions['reminders']['enabled']) {
+            $container->register(TaskQuestionReminder::class, TaskQuestionReminder::class)
+                ->setAutowired(true)
+                ->setPublic(true)
+                ->setArgument('$entityManager', $manager)
+                ->setArgument('$logger', new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE));
+            $container->register(TaskQuestionRemindCommand::class, TaskQuestionRemindCommand::class)
+                ->setAutowired(true)
+                ->addTag('console.command', ['command' => 'nowo:task-board:questions:remind']);
+        }
         if (is_string($questions['decision_publisher']) && $questions['decision_publisher'] !== '') {
             $container->getDefinition(TaskQuestionManager::class)->setArgument('$publisher', new Reference($questions['decision_publisher']));
         }
@@ -1770,6 +1786,22 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
     }
 
     /**
+     * Since 3.17.0: whether `task_questions.reminders.enabled` ends up true (the last config that sets it wins).
+     */
+    private function questionRemindersEnabled(ContainerBuilder $container): bool
+    {
+        $enabled = false;
+        foreach ($container->getExtensionConfig(Configuration::ALIAS) as $config) {
+            $reminders = is_array($config['task_questions'] ?? null) ? ($config['task_questions']['reminders'] ?? null) : null;
+            if (is_array($reminders) && array_key_exists('enabled', $reminders)) {
+                $enabled = $reminders['enabled'] === true;
+            }
+        }
+
+        return $enabled;
+    }
+
+    /**
      * Whether `api.enabled` ends up true, as the merged configuration will say: the last config that sets it wins, so
      * `enabled: true` in a base file and `false` in a `when@prod` override is off (audit IA-L8).
      */
@@ -1834,6 +1866,7 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
     public function prepend(ContainerBuilder $container): void
     {
         $this->prependFormKitDefaults($container);
+        $this->prependDialogDirectGet($container);
         if ($container->hasExtension('framework')) {
             $container->prependExtensionConfig('framework', [
                 'assets' => [
@@ -1970,6 +2003,22 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
             ]);
         }
 
+        // Since 3.17.0 (Beacon spec 242 T004): the reminder markers, only with task_questions.enabled and its reminders.
+        if ($container->hasExtension('doctrine') && $this->optionEnabled($container, 'task_questions') && $this->questionRemindersEnabled($container)) {
+            $container->prependExtensionConfig('doctrine', [
+                'orm' => [
+                    'mappings' => [
+                        'TaskBoardQuestionReminder' => $this->xmlMapping($container) ? $this->xmlMappingOf('question-reminder', 'Nowo\\TaskBoardBundle\\Question\\Reminder\\Entity') : [
+                            'type'      => 'attribute',
+                            'is_bundle' => false,
+                            'dir'       => __DIR__ . '/../Question/Reminder/Entity',
+                            'prefix'    => 'Nowo\\TaskBoardBundle\\Question\\Reminder\\Entity',
+                        ],
+                    ],
+                ],
+            ]);
+        }
+
         // Since 2.1.0 (spec 214): the counter and the ledger are mapped only with task_numbers.enabled.
         if ($container->hasExtension('doctrine') && $this->optionEnabled($container, 'task_numbers')) {
             $container->prependExtensionConfig('doctrine', [
@@ -2037,6 +2086,89 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
         }
 
         $container->prependExtensionConfig(self::TIPTAP_EXTENSION, ['profiles' => $profiles]);
+    }
+
+    /**
+     * Since 3.17.0 (TB-MODAL-ONLY, Beacon D-20261202-14, `web_ui.dialog_direct_get`, default true): marks the bundle's form
+     * dialog routes as UiKit remote dialog content (`nowo_ui_kit.remote_dialog.direct_get`), so a direct GET of one (the
+     * address bar, a bookmark, a link from another site) answers a 302 to its page with the dialog open — the board for Edit
+     * board, Delete board, Empty board and Import, the Custom fields page for Add / Edit field, the trash page for Delete
+     * for good — after the controller's own access checks. Each route as configured (`routes.<key>.name`) and each tenant copy
+     * (`<name_prefix><name>`, with `{tenantSlug}` carried to the page). The 2.73 list form only: no page_defaults, map or
+     * resolver, so UiKit's build-time mapping check stays off and a route the host turned off makes no redirect (the
+     * page route keeps its own answer). A host entry for one of these routes replaces the bundle's; `<route>: false`
+     * unmarks it. Read from the raw configuration (the last value set wins), as the other prepends.
+     */
+    private function prependDialogDirectGet(ContainerBuilder $container): void
+    {
+        if (!$container->hasExtension('nowo_ui_kit')) {
+            return;
+        }
+        $enabled  = true;
+        $fields   = true;
+        $trash    = false;
+        $page     = true;
+        $tenancy  = false;
+        $names    = [];
+        $prefixes = [];
+        foreach ($container->getExtensionConfig(Configuration::ALIAS) as $config) {
+            $webUi = is_array($config['web_ui'] ?? null) ? $config['web_ui'] : [];
+            if (array_key_exists('dialog_direct_get', $webUi)) {
+                $enabled = $webUi['dialog_direct_get'] !== false;
+            }
+            $fields      = array_key_exists('custom_fields_page', $webUi) ? $webUi['custom_fields_page'] !== false : $fields;
+            $trashConfig = is_array($config['trash'] ?? null) ? $config['trash'] : [];
+            $trash       = array_key_exists('enabled', $trashConfig) ? $trashConfig['enabled'] === true : $trash;
+            $page        = array_key_exists('page', $trashConfig) ? $trashConfig['page'] !== false : $page;
+            foreach (is_array($config['routes'] ?? null) ? $config['routes'] : [] as $key => $route) {
+                if (is_string($key) && is_array($route) && is_string($route['name'] ?? null) && $route['name'] !== '') {
+                    $names[$key] = $route['name'];
+                }
+            }
+            $tenancyConfig = is_array($config['tenancy'] ?? null) ? $config['tenancy'] : [];
+            $tenancy       = array_key_exists('enabled', $tenancyConfig) ? $tenancyConfig['enabled'] === true : $tenancy;
+            foreach (is_array($tenancyConfig['tenant_paths'] ?? null) ? $tenancyConfig['tenant_paths'] : [] as $tenantPath) {
+                if (is_array($tenantPath) && is_string($tenantPath['name_prefix'] ?? null) && $tenantPath['name_prefix'] !== '') {
+                    $prefixes[$tenantPath['name_prefix']] = true;
+                }
+            }
+        }
+        if (!$enabled) {
+            return;
+        }
+        // dialog route key => [owning page key, dialog id, page parameters]
+        $dialogs = [
+            'board_settings' => ['board', TaskBoardSettingsController::SETTINGS_DIALOG, ['boardId']],
+            'board_delete'   => ['board', TaskBoardSettingsController::DELETE_DIALOG, ['boardId']],
+            'board_import'   => ['board', TaskBoardPages::IMPORT_DIALOG, ['boardId']],
+        ];
+        if ($fields) {
+            $dialogs['board_field_new']  = ['board_fields', TaskBoardPages::FIELD_DIALOG, ['boardId']];
+            $dialogs['board_field_edit'] = ['board_fields', TaskBoardPages::FIELD_DIALOG, ['boardId']];
+        }
+        if ($trash) {
+            $dialogs['board_empty'] = ['board', TaskBoardSettingsController::DELETE_DIALOG, ['boardId']];
+            if ($page) {
+                $dialogs['board_trash_purge'] = ['board_trash', TaskBoardSettingsController::DELETE_DIALOG, []];
+            }
+        }
+        $copies = ['' => []];
+        if ($tenancy) {
+            foreach (array_keys($prefixes) as $prefix) {
+                $copies[(string) $prefix] = ['tenantSlug'];
+            }
+        }
+        $routes = [];
+        foreach ($dialogs as $key => [$pageKey, $dialog, $parameters]) {
+            foreach ($copies as $prefix => $extra) {
+                $routes[$prefix . ($names[$key] ?? 'nowo_task_board_' . $key)] = [
+                    'page'            => $prefix . ($names[$pageKey] ?? 'nowo_task_board_' . $pageKey),
+                    'dialog'          => $dialog,
+                    'page_parameters' => [...$extra, ...$parameters],
+                ];
+            }
+        }
+        $container->prependExtensionConfig('nowo_ui_kit', ['remote_dialog' => ['direct_get' => ['routes' => $routes]]]);
     }
 
     /**

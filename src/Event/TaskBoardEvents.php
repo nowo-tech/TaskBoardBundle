@@ -284,7 +284,14 @@ final class TaskBoardEvents
     /**
      * Since 3.15.0 (spec 274): {@see TaskBoardTrashPurgedEvent} after each slice of a purge (a person's *Delete for good* or
      * the retention purge), with the ids of the tasks and documents it erased so the host drops its files; `done` on the
-     * last one. Tracked time is kept, detached.
+     * last one. Tracked time is kept, detached. Since 3.17.0 (TB-TRASH-BATCH) also with the erased attachments' stored
+     * references (`attachments`), so the host deletes those files at once.
      */
     public const PURGED = 'nowo_task_board.purged';
+
+    /**
+     * Since 3.17.0 (Beacon spec 242 T004, `task_questions.reminders.enabled`): {@see TaskQuestionDueEvent}, once per open
+     * question, kind (`due_soon` / `overdue`) and due date, from `nowo:task-board:questions:remind` (snapshots only).
+     */
+    public const QUESTION_DUE = 'nowo_task_board.question_due';
 }

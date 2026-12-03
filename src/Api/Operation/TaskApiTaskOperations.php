@@ -95,6 +95,9 @@ final readonly class TaskApiTaskOperations
     /** Since 2.16.0 (spec 234, FR-021): at most this many tasks in one bulk update. */
     public const BULK_MAX = 50;
 
+    /** Since 3.17.0 (TB-TRASH-BATCH): the most tasks one trash batch of the API names. */
+    public const TRASH_MAX = 50;
+
     /** The task form's tag field takes at most 20. */
     public const MAX_TAGS = 20;
 
@@ -673,6 +676,75 @@ final readonly class TaskApiTaskOperations
         $this->audit->requireListener();
 
         return $this->moveToTrash($principal, $this->guard->task($principal, $taskId, TaskApiCapability::DeleteTask));
+    }
+
+    /**
+     * Since 3.17.0 (TB-TRASH-BATCH, Beacon 2026-12-02): up to {@see self::TRASH_MAX} tasks of ONE list (board) to the trash in
+     * one batch (`POST /v2/task/trash`, Beacon's MCP `task_trash`), each with its subtasks — all or nothing. Every id is
+     * checked first as `DELETE /v2/task/{id}` checks it (the task's reach and `DeleteTask`; an unknown id, a task of another
+     * space or one the caller may not see is the same `404`); any failure refuses the whole call (`BULK_001` with the
+     * failures by index), as does an id given twice (`INPUT_002`) or tasks of two lists (`BULK_004`). Then one access check
+     * and one board row lock in one transaction ({@see TaskBoardTrash::trashTasks()}): a task another request trashed,
+     * erased or moved meanwhile refuses the batch (`TRASH_001`), nothing moves. The batch's title is the first task's.
+     *
+     * @param list<string> $taskIds in the caller's order (the first names the batch)
+     *
+     * @throws TaskApiRefusal
+     */
+    public function trashMany(TaskApiPrincipal $principal, array $taskIds): TaskBoardTrashEntry
+    {
+        $this->audit->requireListener();
+        $trash = $this->trash ?? throw TaskApiRefusal::notFound();
+        if ($taskIds === []) {
+            throw new TaskApiRefusal(400, 'INPUT_002', 'Invalid task_ids: at least one');
+        }
+        if (count($taskIds) > self::TRASH_MAX) {
+            throw new TaskApiRefusal(400, 'BULK_003', 'At most ' . self::TRASH_MAX . ' tasks in one trash batch');
+        }
+        $failures = [];
+        $tasks    = [];
+        $seen     = [];
+        foreach (array_values($taskIds) as $index => $id) {
+            try {
+                if ($id === '') {
+                    throw new TaskApiRefusal(400, 'INPUT_002', 'Invalid id');
+                }
+                // Byte for byte (REQ-SEC-006): `ABC` and `abc` are two ids, as the guard compares them.
+                if (isset($seen[$id])) {
+                    throw new TaskApiRefusal(400, 'INPUT_002', 'Invalid id: twice in one trash batch');
+                }
+                $seen[$id]     = true;
+                $tasks[$index] = $this->guard->task($principal, $id, TaskApiCapability::DeleteTask);
+            } catch (TaskApiRefusal $refusal) {
+                $failures[$index] = $this->failure($index, $id, $refusal);
+            }
+        }
+        if ($failures !== []) {
+            ksort($failures);
+
+            throw new TaskApiRefusal(409, 'BULK_001', 'Trash batch refused: nothing was moved', ['failures' => array_values($failures)]);
+        }
+        $tasks = array_values($tasks);
+        $board = $tasks[0]->getBoard();
+        foreach ($tasks as $task) {
+            if ($task->getBoard()->getId() !== $board->getId()) {
+                throw new TaskApiRefusal(400, 'BULK_004', 'A trash batch stays within one list');
+            }
+        }
+        try {
+            $entry = $trash->trashTasks($tasks, $principal->user, TaskApiTrashOperations::channel($principal));
+        } catch (TaskLinkedToProviderException) {
+            throw new TaskApiRefusal(409, 'TASK_002', 'A task follows a provider: unlink its board first');
+        } catch (TaskBoardTrashException $refused) {
+            throw TaskApiTrashOperations::refused($refused);
+        }
+        // Each task as `DELETE /v2/task/{id}` reports it, then the batch's bulk event (the host's audit sees one call).
+        foreach ($tasks as $task) {
+            $this->audit->written($principal, 'task.trash', $board, $task->getId(), ['batch' => $entry->getId()]);
+        }
+        $this->audit->bulkWritten($principal, $board->getTenantKey(), array_map(static fn (Task $task): string => $task->getId(), $tasks));
+
+        return $entry;
     }
 
     /**

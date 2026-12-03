@@ -153,6 +153,7 @@ use Nowo\TaskBoardBundle\Twig\TaskBoardTwigExtension;
 use Nowo\TaskBoardBundle\Ui\TaskBoardPages;
 use Nowo\TaskBoardBundle\Validation\TaskConstraints;
 use Nowo\TransactionDoctrine\Symfony\Conflict\ConflictResponsePolicy;
+use Nowo\UiKitBundle\Dialog\RemoteDialogContentMap;
 use Nowo\UiKitBundle\Dialog\RemoteDialogResponder;
 use Nowo\UiKitBundle\Dialog\RemoteDialogTarget;
 use Nowo\UiKitBundle\View\Action;
@@ -382,6 +383,8 @@ final class TaskBoardManageController extends AbstractController
         private readonly bool $drawerStay = false,
         // Since 3.16.0 (TB-SYNC-CREATOR): set with `sync.enabled` and `sync.creator.on_list` only — the list's Created by.
         private readonly ?SyncPeopleViewProvider $syncPeople = null,
+        // Since 3.17.0 (TB-MODAL-ONLY): a board opened to reopen one of its dialogs (UiKit's direct GET, `?_dialog=`) keeps the board view.
+        private readonly ?RemoteDialogContentMap $dialogContent = null,
     ) {
     }
 
@@ -3356,6 +3359,7 @@ final class TaskBoardManageController extends AbstractController
             || !$request instanceof Request
             || !$request->isMethod(Request::METHOD_GET)
             || $request->query->has('view')
+            || ($this->dialogContent instanceof RemoteDialogContentMap && $request->query->has($this->dialogContent->parameter))
             || $request->isXmlHttpRequest()
             || $this->mainRequest() !== $request
         ) {

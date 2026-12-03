@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\TaskBoardBundle\Api\Controller;
 
 use Nowo\TaskBoardBundle\Api\Operation\TaskApiBoardOperations;
+use Nowo\TaskBoardBundle\Api\Operation\TaskApiTaskOperations;
 use Nowo\TaskBoardBundle\Api\Operation\TaskApiTrashOperations;
 use Nowo\TaskBoardBundle\Api\Security\TaskApiActors;
 use Nowo\TaskBoardBundle\Api\Security\TaskApiIdempotencyListener;
@@ -37,6 +38,8 @@ final readonly class TaskApiTrashController
         private TaskApiTrashOperations $trash,
         private int $maxBodyBytes,
         private ?TaskApiActors $actors = null,
+        // Since 3.17.0 (TB-TRASH-BATCH): `POST /v2/task/trash`; null in a hand-built controller (the route then answers 404).
+        private ?TaskApiTaskOperations $tasks = null,
     ) {
     }
 
@@ -46,6 +49,21 @@ final readonly class TaskApiTrashController
     {
         $input = $this->input($request);
         $entry = $this->boards->emptyBoard($this->principal($request), $listId);
+        TaskApiIdempotencyListener::target($request, $entry->getBoard());
+
+        return $this->answer($this->trash->row($entry), $input);
+    }
+
+    /**
+     * Since 3.17.0 (TB-TRASH-BATCH): `POST /v2/task/trash` with `{"task_ids": [...]}` — up to 50 tasks of one list to the
+     * trash in one batch, each with its subtasks, all or nothing ({@see TaskApiTaskOperations::trashMany()}); the answer is
+     * the batch.
+     */
+    #[Route('/v2/task/trash', name: 'nowo_task_board_api_task_trash', methods: ['POST'])]
+    public function trashTasks(Request $request): JsonResponse
+    {
+        $input = $this->input($request);
+        $entry = ($this->tasks ?? throw TaskApiRefusal::notFound())->trashMany($this->principal($request), $input->strings('task_ids'));
         TaskApiIdempotencyListener::target($request, $entry->getBoard());
 
         return $this->answer($this->trash->row($entry), $input);

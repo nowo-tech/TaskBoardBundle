@@ -4,7 +4,8 @@
     here) and the board's own (edit, delete). A field an import created shows its provenance. Delete is a disclosure with
     its own CSRF form and the definition's version (works without JavaScript). Vars: page (ShowPage), board, fields
     (TaskCustomField, the board's order), deleteForms (field id => form view, the board's own fields only), deleted (since
-    the audit ZCF-L2: list of {tombstone, form}, the imported fields deleted here).
+    the audit ZCF-L2: list of {tombstone, form}, the imported fields deleted here). Since 3.17.0 (TB-MODAL-ONLY) Add field
+    and Edit open the field dialog of this page (loaded on open; the links stay the no-JavaScript path).
 #}
 
 {% block nowo_ui_styles %}
@@ -51,7 +52,8 @@
                                     <td>
                                         {% if deleteForms[field.id] is defined %}
                                             <div class="nowo-task-flex nowo-task-wrap nowo-task-gap">
-                                                <a class="{{ nowo_ui_class('btn_secondary', _b) }} {{ nowo_ui_class('btn_sm', _b) }}" href="{{ path(nowo_task_board_route('board_field_edit'), {boardId: board.id, fieldId: field.id}) }}" data-testid="nowo-task-field-edit">{{ 'task_board.custom_field.edit'|trans({}, _b) }}<span class="visually-hidden"> {{ field.name }}</span></a>
+                                                {% set _edit = path(nowo_task_board_route('board_field_edit'), {boardId: board.id, fieldId: field.id}) %}
+                                                <a class="{{ nowo_ui_class('btn_secondary', _b) }} {{ nowo_ui_class('btn_sm', _b) }}" href="{{ _edit }}" data-testid="nowo-task-field-edit" aria-haspopup="dialog" {{ nowo_ui_html_attrs(nowo_ui_remote_form_opener(constant('Nowo\\TaskBoardBundle\\Ui\\TaskBoardPages::FIELD_DIALOG'), 'task_board.custom_field.edit_title'|trans({}, _b), false, _edit)) }}>{{ 'task_board.custom_field.edit'|trans({}, _b) }}<span class="visually-hidden"> {{ field.name }}</span></a>
                                                 <details class="nowo-task-field-delete" data-testid="nowo-task-field-delete">
                                                     <summary class="{{ nowo_ui_class('btn_secondary', _b) }} {{ nowo_ui_class('btn_sm', _b) }}">{{ 'task_board.custom_field.delete'|trans({}, _b) }}<span class="visually-hidden"> {{ field.name }}</span></summary>
                                                     {{ form_start(deleteForms[field.id], {attr: {class: 'nowo-task-field-delete__form'}}) }}
@@ -87,4 +89,16 @@
             {% endif %}
         </div>
     </section>
+{% endblock %}
+
+{% block nowo_ui_modals %}
+    {{ parent() }}
+    {#- Since 3.17.0 (TB-MODAL-ONLY): the add / edit field dialog, filled from the GET of the opener's route when it opens. -#}
+    {{ include(nowo_ui_partial('remote_form_dialog', 'NowoTaskBoardBundle'), {
+        id: constant('Nowo\\TaskBoardBundle\\Ui\\TaskBoardPages::FIELD_DIALOG'),
+        title: 'task_board.custom_field.title'|trans({}, 'NowoTaskBoardBundle'),
+        size: 'md',
+        bundle: 'NowoTaskBoardBundle',
+        attr: {'data-testid': 'nowo-task-field-dialog'},
+    }, false) }}
 {% endblock %}

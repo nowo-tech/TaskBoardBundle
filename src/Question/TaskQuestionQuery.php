@@ -5,13 +5,18 @@ declare(strict_types=1);
 namespace Nowo\TaskBoardBundle\Question;
 
 use DateTimeImmutable;
+use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\Query\Expr\Join;
 use Doctrine\ORM\QueryBuilder;
 use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
 use Nowo\TaskBoardBundle\Question\Entity\TaskQuestion;
+use Nowo\TaskBoardBundle\Question\Entity\TaskQuestionAnswer;
 use Nowo\TaskBoardBundle\Question\Entity\TaskQuestionRecipient;
+use Nowo\TaskBoardBundle\Search\Header\TaskReference;
 use Nowo\TaskBoardBundle\Support\ActorId;
+use Nowo\TaskBoardBundle\Support\Like;
 use Nowo\TaskBoardBundle\Trash\TrashedRows;
 use Nowo\TaskBoardBundle\User\TaskBoardUsers;
 use SortDirection;
@@ -19,6 +24,7 @@ use SortDirection;
 use function array_chunk;
 use function array_filter;
 use function array_intersect;
+use function array_keys;
 use function array_map;
 use function array_values;
 use function count;
@@ -26,7 +32,11 @@ use function implode;
 use function in_array;
 use function is_string;
 use function max;
+use function mb_strtolower;
 use function min;
+use function str_starts_with;
+use function strval;
+use function trim;
 
 /**
  * Since 2.23.0 (Beacon spec 242, `task_questions.enabled`): the reads of the questions — a task's questions (its page,
@@ -124,6 +134,133 @@ final readonly class TaskQuestionQuery
         $this->hydrate($questions);
 
         return array_map(TaskQuestionSnapshot::of(...), $questions);
+    }
+
+    /**
+     * Since 3.17.0 (Beacon spec 242 T003, FR-008): the answered questions of several boards (withdrawn ones left out), newest
+     * answer first — the time of the answer in force descending, then id descending — each with its options, recipients
+     * and answers and with its task's readable number and its board's name. For a host's *Decisions* page and export: the
+     * caller passes only the boards the viewer may read (and still checks each row's task when it needs to); a board or task
+     * in the trash and the boards outside `$boardIds` never show, whatever the database's collation (REQ-SEC-006: the ids
+     * are compared exactly). Keyset pages: `$afterId` is the last question of the previous page; a cursor of a board not in
+     * `$boardIds` (or not answered) is ignored, so its answer time never shows through the page (audit TE-L3). One query for
+     * the page and one per collection, whatever the number of rows.
+     *
+     * @param list<string> $boardIds
+     * @param int $limit 1 – 500
+     *
+     * @return list<TaskQuestionDecisionSnapshot>
+     */
+    public function answeredOnBoards(array $boardIds, TaskQuestionDecisionFilter $filter = new TaskQuestionDecisionFilter(), int $limit = 100, ?string $afterId = null): array
+    {
+        $boards = [];
+        foreach ($boardIds as $boardId) {
+            if ($boardId !== '') {
+                $boards[$boardId] = true;
+            }
+        }
+        if ($boards === []) {
+            return [];
+        }
+        $boardIds = array_keys($boards);
+        $builder  = $this->entityManager->createQueryBuilder()
+            ->select('q', 't', 'b')->from(TaskQuestion::class, 'q')->join('q.task', 't')->join('t.board', 'b')
+            ->where('q.state = :answered')
+            ->andWhere(TrashedRows::live($this->entityManager, 't'))
+            ->andWhere(TrashedRows::live($this->entityManager, 'b'))
+            ->setParameter('answered', TaskQuestionState::Answered->value)
+            ->orderBy('q.answeredAt', SortDirection::Descending)->addOrderBy('q.id', SortDirection::Descending)
+            ->setMaxResults(max(1, min($limit, 500)));
+        $builder->andWhere($this->inLists($builder, 'IDENTITY(t.board)', array_map(strval(...), $boardIds), 'boards'));
+        if ($filter->answeredFrom instanceof DateTimeImmutable) {
+            $builder->andWhere('q.answeredAt >= :answeredFrom')->setParameter('answeredFrom', $filter->answeredFrom);
+        }
+        if ($filter->answeredTo instanceof DateTimeImmutable) {
+            $builder->andWhere('q.answeredAt <= :answeredTo')->setParameter('answeredTo', $filter->answeredTo);
+        }
+        $reference = $this->taskReference($filter->taskText);
+        $taskText  = trim((string) $filter->taskText);
+        if ($reference instanceof TaskReference) {
+            $builder->andWhere('t.number = :number')->setParameter('number', $reference->number);
+            if ($reference->prefix !== null) {
+                $builder->andWhere('b.numberPrefix = :prefix')->setParameter('prefix', $reference->prefix);
+            }
+        } elseif ($taskText !== '') {
+            $builder->andWhere("LOWER(t.title) LIKE :taskText ESCAPE '!'")->setParameter('taskText', '%' . Like::literal(mb_strtolower($taskText)) . '%');
+        }
+        $answererText = trim((string) $filter->answererText);
+        if ($answererText !== '') {
+            $builder->join(TaskQuestionAnswer::class, 'ca', Join::WITH, 'ca.id = q.currentAnswerId')
+                ->andWhere("LOWER(ca.answeredByName) LIKE :answerer ESCAPE '!'")
+                ->setParameter('answerer', '%' . Like::literal(mb_strtolower($answererText)) . '%');
+        }
+        $after = $afterId === null || $afterId === '' ? null : $this->entityManager->find(TaskQuestion::class, $afterId);
+        if ($after instanceof TaskQuestion && $after->getId() === $afterId && isset($boards[$after->getTask()->getBoard()->getId()]) && $after->isAnswered() && $after->getAnsweredAt() instanceof DateTimeImmutable) {
+            $builder->andWhere('q.answeredAt < :afterAt OR (q.answeredAt = :afterAt AND q.id < :afterId)')
+                ->setParameter('afterAt', $after->getAnsweredAt())
+                ->setParameter('afterId', $after->getId());
+        }
+        /** @var list<TaskQuestion> $questions */
+        $questions = $builder->getQuery()->getResult();
+        $questions = array_values(array_filter($questions, static fn (TaskQuestion $question): bool => isset($boards[$question->getTask()->getBoard()->getId()]) && (!$reference instanceof TaskReference || $reference->namesByNumber($question->getTask()))));
+        $this->hydrate($questions);
+
+        return array_map(static function (TaskQuestion $question): TaskQuestionDecisionSnapshot {
+            $task   = $question->getTask();
+            $board  = $task->getBoard();
+            $number = $task->getNumber();
+
+            return new TaskQuestionDecisionSnapshot(
+                TaskQuestionSnapshot::of($question),
+                $number === null ? null : ($board->getNumberPrefix() !== null ? $board->getNumberPrefix() . '-' . $number : '#' . $number),
+                $board->getName(),
+            );
+        }, $questions);
+    }
+
+    /**
+     * Since 3.17.0 (Beacon spec 242 T004, FR-005): the open questions whose due date is between `$from` and `$to` (dates,
+     * inclusive), on tasks and boards neither archived nor in the trash, with their recipients (and options and answers),
+     * ordered by due date then id; at most `$limit` (1 – 500). For a host's reminders (or the bundle's own
+     * `nowo:task-board:questions:remind`): it reads every tenant, the caller decides who is told.
+     *
+     * @param int $limit 1 – 500
+     *
+     * @return list<TaskQuestionSnapshot>
+     */
+    public function openDueBetween(DateTimeImmutable $from, DateTimeImmutable $to, int $limit = 500): array
+    {
+        /** @var list<TaskQuestion> $questions */
+        $questions = $this->entityManager->createQueryBuilder()
+            ->select('q', 't', 'b')->from(TaskQuestion::class, 'q')->join('q.task', 't')->join('t.board', 'b')
+            ->where('q.state = :open')
+            ->andWhere('q.dueOn >= :from AND q.dueOn <= :to')
+            ->andWhere('t.archivedAt IS NULL AND b.archivedAt IS NULL')
+            ->andWhere(TrashedRows::live($this->entityManager, 't'))
+            ->andWhere(TrashedRows::live($this->entityManager, 'b'))
+            ->setParameter('open', TaskQuestionState::Open->value)
+            ->setParameter('from', $from, Types::DATE_IMMUTABLE)
+            ->setParameter('to', $to, Types::DATE_IMMUTABLE)
+            ->orderBy('q.dueOn', SortDirection::Ascending)->addOrderBy('q.id', SortDirection::Ascending)
+            ->setMaxResults(max(1, min($limit, 500)))
+            ->getQuery()->getResult();
+        $this->hydrate($questions);
+
+        return array_map(TaskQuestionSnapshot::of(...), $questions);
+    }
+
+    /**
+     * Since 3.17.0: the task number a decision filter names — `#123` or `PREFIX-123` only (a bare `123` is title text).
+     */
+    private function taskReference(?string $text): ?TaskReference
+    {
+        $text      = trim((string) $text);
+        $reference = $text === '' ? null : TaskReference::parse($text);
+        if (!$reference instanceof TaskReference || $reference->number === null) {
+            return null;
+        }
+
+        return $reference->prefix !== null || str_starts_with($text, '#') ? new TaskReference($reference->number, $reference->prefix) : null;
     }
 
     /**

@@ -1372,7 +1372,7 @@ default 30; `trash.retention_resolver` per tenant) are purged by `nowo:task-boar
 |------|-----|
 | `TaskBoardEvents::TRASHED`, `RESTORED` (`TaskBoardTrashEvent`) | The audit trail: the batch entry, the actor, the channel (`web`, `api`, `mcp`) |
 | `TaskBoardEvents::RESTORE_CHECK` (`TaskBoardTrashRestoreCheckEvent`) | `refuse($reason)`: a plan limit; nothing restored |
-| `TaskBoardEvents::PURGED` (`TaskBoardTrashPurgedEvent`) | Per slice: the erased `taskIds` and `documentIds` (drop your files), `done`, `boardDeleted` |
+| `TaskBoardEvents::PURGED` (`TaskBoardTrashPurgedEvent`) | Per slice: the erased `taskIds` and `documentIds` (drop your files), `done`, `boardDeleted`; since 3.17.0 `attachments` (`TaskBoardPurgedAttachment`: task id, link id, url, the stored copy's `storedRef` to delete from your storage, name) |
 | `trash.retention_resolver` | `TaskBoardTrashRetentionInterface::retentionDays($tenantKey)`: days per project / organisation |
 | `trash.purge_permission` | `TaskBoardTrashPurgePermissionInterface::canPurge($actor, $entry)` |
 | `templates.board_empty`, `templates.board_trash`, `templates.board_trashed` | The full pages |
@@ -2739,7 +2739,19 @@ locks the question's row and compares its version (`TaskQuestionConflictExceptio
 read it again; a write unit never replays it). `Question\TaskQuestionQuery` (public): `forTask()`, `openCounts()`,
 `answeredOnBoard($boardId, $since, $limit, $afterId)` — the answered questions of a board as
 `TaskQuestionSnapshot`s (a *Decisions* view, an export), keyset-paginated, with no permission decision (the caller
-decides).
+decides). Since 3.17.0: `answeredOnBoards(list $boardIds, TaskQuestionDecisionFilter $filter, $limit, $afterId)` — the
+same across several boards (pass only those the viewer may read), newest answer first, with filters (answer date from /
+to, the task as `#123` / `PREFIX-123` or title text, the answerer's name) and `TaskQuestionDecisionSnapshot` rows (the
+snapshot, the task's number label, the board's name); `openDueBetween($from, $to, $limit)` — the open questions due
+between two dates on live, not archived tasks and boards. `answerAsSubject()` (2.24+) records the answerer label you
+pass (shown as *answered by* and matched by the decisions filter).
+
+**Due reminders (since 3.17.0).** With `task_questions.reminders.enabled: true` (a new table: run a migration),
+schedule `php bin/console nowo:task-board:questions:remind` (e.g. daily; `--before=1` days before the due date,
+`--after=1` days after it, `--lookback=7` more days back for a missed run, `--limit=500`, `--dry-run`) and listen to
+`TaskBoardEvents::QUESTION_DUE` (`TaskQuestionDueEvent`: `kind` `due_soon` / `overdue`, the `question` snapshot with its
+recipients, `today`) to notify the recipients. Each question, kind and due date is announced at most once (two
+overlapping runs included); a new due date reminds again; a listener failure is logged and not retried.
 
 **External answers (signed links).** `answerUrl(TaskQuestionSnapshot, $subjectId): ?string` gives the link where an
 external recipient (`TaskQuestionRecipientCandidate::$external`) answers; the card shows *Copy answer link* to the asker

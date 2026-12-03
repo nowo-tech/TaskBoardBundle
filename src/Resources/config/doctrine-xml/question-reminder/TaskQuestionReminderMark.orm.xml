@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Generated from the ORM attributes by scripts/generate-xml-mapping.php (2.15.0, REQ-ARCH-001 rule 2). Do not edit. -->
+<doctrine-mapping xmlns="http://doctrine-project.org/schemas/orm/doctrine-mapping"
+                  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                  xsi:schemaLocation="http://doctrine-project.org/schemas/orm/doctrine-mapping https://www.doctrine-project.org/schemas/orm/doctrine-mapping.xsd">
+    <entity name="Nowo\TaskBoardBundle\Question\Reminder\Entity\TaskQuestionReminderMark" table="task_board_task_question_reminders">
+        <unique-constraints>
+            <unique-constraint name="uniq_task_board_task_question_reminders" columns="question_id,kind,due_on"/>
+        </unique-constraints>
+        <id name="id" type="string" length="36"/>
+        <field name="kind" type="string" length="10"/>
+        <field name="dueOn" type="date_immutable" column="due_on"/>
+        <field name="sentAt" type="datetime_immutable" column="sent_at"/>
+        <many-to-one field="question" target-entity="Nowo\TaskBoardBundle\Question\Entity\TaskQuestion">
+            <join-column name="question_id" nullable="false" on-delete="CASCADE"/>
+        </many-to-one>
+    </entity>
+</doctrine-mapping>

@@ -24,6 +24,8 @@ $groups = [
     'template'   => ['dir' => $root . '/src/Template/Entity', 'namespace' => 'Nowo\\TaskBoardBundle\\Template\\Entity'],
     'question'   => ['dir' => $root . '/src/Question/Entity', 'namespace' => 'Nowo\\TaskBoardBundle\\Question\\Entity'],
     'trash'      => ['dir' => $root . '/src/Trash/Entity', 'namespace' => 'Nowo\\TaskBoardBundle\\Trash\\Entity'],
+    // Since 3.17.0 (task_questions.reminders.enabled).
+    'question-reminder' => ['dir' => $root . '/src/Question/Reminder/Entity', 'namespace' => 'Nowo\\TaskBoardBundle\\Question\\Reminder\\Entity'],
 ];
 
 /** @return list<object> */

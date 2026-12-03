@@ -22,6 +22,8 @@ use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
 use Nowo\TaskBoardBundle\Tenancy\TaskBoardTenantContext;
 use Nowo\TaskBoardBundle\Twig\TaskBoardTwigExtension;
 use Nowo\TaskBoardBundle\Ui\TaskBoardPages;
+use Nowo\UiKitBundle\Dialog\RemoteDialogResponder;
+use Nowo\UiKitBundle\Twig\ThemeExtension;
 use Nowo\UiKitBundle\View\Action;
 use Nowo\UiKitBundle\View\Crumb;
 use Nowo\UiKitBundle\View\FormPage;
@@ -83,6 +85,8 @@ final class TaskCustomFieldController extends AbstractController
         private readonly ?TaskBoardTenantContext $tenantContext = null,
         private readonly TaskBoardPages $pages = new TaskBoardPages(),
         private readonly LoggerInterface $logger = new NullLogger(),
+        // Since 3.17.0 (TB-MODAL-ONLY, Beacon D-20261202-14): Add field and Edit open as UiKit remote dialogs on the page.
+        private readonly ?RemoteDialogResponder $remoteDialog = null,
     ) {
     }
 
@@ -134,13 +138,13 @@ final class TaskCustomFieldController extends AbstractController
                 $this->log('custom_field_create', $board, $field);
                 $this->addFlash('success', $this->translator->trans('task_board.custom_field.flash.created', [], 'NowoTaskBoardBundle'));
 
-                return $this->toList($board);
+                return $this->saved($request, $board);
             } catch (TaskCustomFieldRefusedException $exception) {
                 $form->addError(new FormError($this->refusal($exception)));
             }
         }
 
-        return $this->renderForm($board, null, $form);
+        return $this->renderForm($request, $board, null, $form);
     }
 
     #[Route('/tools/task-board/board/{boardId}/fields/{fieldId}', name: 'nowo_task_board_board_field_edit', requirements: ['fieldId' => self::FIELD_ID], methods: ['GET', 'POST'])]
@@ -159,13 +163,13 @@ final class TaskCustomFieldController extends AbstractController
                 $this->log('custom_field_update', $board, $field);
                 $this->addFlash('success', $this->translator->trans('task_board.custom_field.flash.saved', [], 'NowoTaskBoardBundle'));
 
-                return $this->toList($board);
+                return $this->saved($request, $board);
             } catch (TaskCustomFieldRefusedException $exception) {
                 $form->addError(new FormError($this->refusal($exception)));
             }
         }
 
-        return $this->renderForm($board, $field, $form);
+        return $this->renderForm($request, $board, $field, $form);
     }
 
     #[Route('/tools/task-board/board/{boardId}/fields/{fieldId}/delete', name: 'nowo_task_board_board_field_delete', requirements: ['fieldId' => self::FIELD_ID], methods: ['POST'])]
@@ -235,9 +239,18 @@ final class TaskCustomFieldController extends AbstractController
     /**
      * @param FormInterface<array<string, mixed>|null> $form
      */
-    private function renderForm(TaskBoard $board, ?TaskCustomField $field, FormInterface $form): Response
+    private function renderForm(Request $request, TaskBoard $board, ?TaskCustomField $field, FormInterface $form): Response
     {
-        $view = $form->createView();
+        $view   = $form->createView();
+        $status = $form->isSubmitted() ? Response::HTTP_UNPROCESSABLE_ENTITY : Response::HTTP_OK;
+        // Since 3.17.0 (TB-MODAL-ONLY): UiKit's remote dialog gets the form alone (422 in place with its errors).
+        if ($this->remoteDialog?->isDialog($request) === true) {
+            // The answer holds the person's values: never stored by a cache.
+            return $this->remoteDialog->fragment($this->render('@NowoTaskBoardBundle/manage/dialog/fragment.html.twig', [
+                'dialog_template' => '@NowoTaskBoardBundle/manage/_board_field_dialog.html.twig',
+                'dialog_vars'     => ['board' => $board, 'field' => $field, 'fieldForm' => $view],
+            ], new Response(status: $status, headers: ['Cache-Control' => 'no-store, private'])));
+        }
         $twig = $this->container->get('twig');
         $list = $this->generateUrl($this->routes['board_fields']['name'], ['boardId' => $board->getId()]);
 
@@ -261,19 +274,21 @@ final class TaskCustomFieldController extends AbstractController
             'board'     => $board,
             'field'     => $field,
             'fieldForm' => $view,
-        ], new Response(status: $form->isSubmitted() ? Response::HTTP_UNPROCESSABLE_ENTITY : Response::HTTP_OK));
+        ], new Response(status: $status));
     }
 
     private function showPage(TaskBoard $board): ShowPage
     {
         $twig = $this->container->get('twig');
+        // Since 3.17.0 (TB-MODAL-ONLY): Add field opens the field dialog of the page (the link stays the no-JS path).
+        $add = $this->generateUrl($this->routes['board_field_new']['name'], ['boardId' => $board->getId()]);
 
         return new ShowPage(
             new PageHeader(
                 TaskBoardPages::label('task_board.custom_field.title'),
                 TaskBoardTwigExtension::boardLabel($board),
                 [
-                    new Action(label: TaskBoardPages::label('task_board.custom_field.add'), href: $this->generateUrl($this->routes['board_field_new']['name'], ['boardId' => $board->getId()]), attributes: ['data-testid' => 'nowo-task-field-add']),
+                    new Action(label: TaskBoardPages::label('task_board.custom_field.add'), href: $add, attributes: ThemeExtension::remoteFormOpener(TaskBoardPages::FIELD_DIALOG, $this->translator->trans('task_board.custom_field.new_title', [], TaskBoardPages::DOMAIN), false, $add) + ['aria-haspopup' => 'dialog', 'data-testid' => 'nowo-task-field-add']),
                     Action::route('custom', $this->routes['board']['name'], ['boardId' => $board->getId()], TaskBoardPages::label('task_board.view.back_board')),
                 ],
                 [new Crumb(TaskBoardTwigExtension::boardLabel($board), $this->generateUrl($this->routes['board']['name'], ['boardId' => $board->getId()]))],
@@ -338,6 +353,16 @@ final class TaskCustomFieldController extends AbstractController
     private function refusal(TaskCustomFieldRefusedException $exception): string
     {
         return $this->translator->trans('task_board.custom_field.refusal.' . $exception->reason, [], 'NowoTaskBoardBundle');
+    }
+
+    /** Since 3.17.0: after a save, the list — `204` + the redirect header for the dialog, a `302` otherwise. */
+    private function saved(Request $request, TaskBoard $board): Response
+    {
+        if ($this->remoteDialog?->isDialog($request) === true) {
+            return $this->remoteDialog->redirect($this->generateUrl($this->routes['board_fields']['name'], ['boardId' => $board->getId()]), request: $request);
+        }
+
+        return $this->toList($board);
     }
 
     private function toList(TaskBoard $board): RedirectResponse

@@ -172,6 +172,8 @@ final class TaskBoardRouteLoader extends Loader
         'board_empty'   => TaskApiTrashController::class . '::emptyBoard',
         'trash'         => TaskApiTrashController::class . '::trash',
         'trash_restore' => TaskApiTrashController::class . '::restore',
+        // Since 3.17.0 (TB-TRASH-BATCH): several tasks of one list in one batch.
+        'task_trash' => TaskApiTrashController::class . '::trashTasks',
     ];
 
     /** Since 2.16.0 (Beacon spec 234, FR-061): with `task_templates.enabled` only. */
