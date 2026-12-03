@@ -713,8 +713,10 @@ final readonly class TaskApiTaskOperations
                 if (isset($seen[$id])) {
                     throw new TaskApiRefusal(400, 'INPUT_002', 'Invalid id: twice in one trash batch');
                 }
-                $seen[$id]     = true;
-                $tasks[$index] = $this->guard->task($principal, $id, TaskApiCapability::DeleteTask);
+                $seen[$id] = true;
+                $task      = $this->guard->task($principal, $id, TaskApiCapability::DeleteTask);
+                // REQ-SEC-006: a row a case- or accent-insensitive collation matched is another id (no task named twice).
+                $tasks[$index] = $task->getId() === $id ? $task : throw TaskApiRefusal::notFound();
             } catch (TaskApiRefusal $refusal) {
                 $failures[$index] = $this->failure($index, $id, $refusal);
             }
