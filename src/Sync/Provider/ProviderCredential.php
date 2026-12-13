@@ -26,7 +26,7 @@ final readonly class ProviderCredential
      *                              only `__debugInfo()` redacts `email`. Put nothing secret there (the secret is the first argument only).
      * @param array<string, scalar> $options non-secret options; since 3.1.0 `scheme` is {@see CredentialScheme}
      *                                       (`personal` when missing, `oauth`; since 3.12.0 `basic` with `site` and
-     *                                       `email`)
+     *                                       `email`; since 3.19.0 `key_token` with `api_key`)
      */
     public function __construct(
         #[SensitiveParameter]
@@ -66,8 +66,11 @@ final readonly class ProviderCredential
     {
         // Since 3.12.0: the account e-mail of a Basic credential is personal data: redacted like the secret.
         $options = $this->options;
-        if (array_key_exists(CredentialScheme::OPTION_EMAIL, $options)) {
-            $options[CredentialScheme::OPTION_EMAIL] = '[redacted]';
+        // Since 3.19.0: so is the API key of a Key / token (Trello) credential.
+        foreach ([CredentialScheme::OPTION_EMAIL, CredentialScheme::OPTION_API_KEY] as $redacted) {
+            if (array_key_exists($redacted, $options)) {
+                $options[$redacted] = '[redacted]';
+            }
         }
 
         return ['connectionRef' => $this->connectionRef, 'secret' => '[redacted]', 'options' => $options];

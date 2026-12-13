@@ -26,8 +26,8 @@ final class ClickUpAuthorization
         return match ($credential->scheme()) {
             CredentialScheme::Personal => $credential->reveal(),
             CredentialScheme::OAuth    => 'Bearer ' . $credential->reveal(),
-            // Since 3.12.0: a Basic (Jira) credential is not one ClickUp takes.
-            CredentialScheme::Basic, null => throw new ProviderException(ProviderErrorCode::UnsupportedCredential),
+            // Since 3.12.0: a Basic (Jira) credential is not one ClickUp takes; since 3.19.0 neither is a Key / token (Trello) one.
+            CredentialScheme::Basic, CredentialScheme::KeyToken, null => throw new ProviderException(ProviderErrorCode::UnsupportedCredential),
         };
     }
 }

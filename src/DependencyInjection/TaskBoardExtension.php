@@ -242,6 +242,8 @@ use Nowo\TaskBoardBundle\Sync\Provider\ClickUp\ClickUpTaskProvider;
 use Nowo\TaskBoardBundle\Sync\Provider\Jira\JiraIssueMapper;
 use Nowo\TaskBoardBundle\Sync\Provider\Jira\JiraTaskProvider;
 use Nowo\TaskBoardBundle\Sync\Provider\TaskProviderInterface as SyncTaskProviderInterface;
+use Nowo\TaskBoardBundle\Sync\Provider\Trello\TrelloCardMapper;
+use Nowo\TaskBoardBundle\Sync\Provider\Trello\TrelloTaskProvider;
 use Nowo\TaskBoardBundle\Sync\Repository\ImportPlanStore;
 use Nowo\TaskBoardBundle\Sync\SyncChecklistWriter;
 use Nowo\TaskBoardBundle\Sync\SyncTaskDetailsWriter;
@@ -1344,6 +1346,16 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
                 ->setArgument('$mapper', new Definition(JiraIssueMapper::class, ['$maxDescriptionLength' => $sync['max_description_length']]))
                 ->setArgument('$attachmentHosts', array_values($sync['providers']['jira']['attachment_hosts']))
                 ->setArgument('$maxComments', $sync['max_comments_per_task'])
+                ->addTag('nowo_task_board.task_provider'));
+        }
+        if ($sync['providers']['trello']['enabled']) {
+            // Since 3.19.0: Trello (API key + token in the Authorization header); stateless, like the ClickUp adapter.
+            $container->setDefinition(TrelloTaskProvider::class, (new Definition(TrelloTaskProvider::class))
+                ->setAutowired(true)
+                ->setArgument('$mapper', new Definition(TrelloCardMapper::class, ['$maxDescriptionLength' => $sync['max_description_length']]))
+                ->setArgument('$attachmentHosts', array_values($sync['providers']['trello']['attachment_hosts']))
+                ->setArgument('$maxComments', $sync['max_comments_per_task'])
+                ->setArgument('$includeArchived', (bool) $sync['import_archived'])
                 ->addTag('nowo_task_board.task_provider'));
         }
         $this->registerSyncPeople($container, $sync);
