@@ -18,6 +18,7 @@ mapping of the sync tables and no header change.
   - [Storing the token and the app credentials](#storing-the-token-and-the-app-credentials)
   - [Security notes and residual risk](#security-notes-and-residual-risk)
 - [Jira Cloud (since 3.12.0)](#jira-cloud-since-3120)
+- [Trello (since 3.19.0)](#trello-since-3190)
   - [Credential and site guard](#credential-and-site-guard)
   - [Tree, tasks and refresh](#tree-tasks-and-refresh)
   - [People, comments, attachments and worklogs](#people-comments-attachments-and-worklogs)
@@ -516,6 +517,68 @@ Never log or flash the grant, the refresh token or the response; the exceptions 
   nothing.
 - Unconfirmed against the live API (validated by Beacon with the owner's Atlassian app): the revoke endpoint, the
   Agile granular scopes, the attachment address under OAuth.
+
+## Trello (since 3.19.0)
+
+`sync.providers.trello.enabled` (off by default) registers the Trello adapter (id `trello`, REST API v1). It reads only
+(GET); it never writes to Trello.
+
+### Credential
+
+A `key_token` credential: the **user token is the secret**, the **API key** is the non-secret option `api_key`.
+
+```php
+new ProviderCredential($userToken, $connectionRef, [
+    CredentialScheme::OPTION         => CredentialScheme::KeyToken->value, // 'scheme' => 'key_token'
+    CredentialScheme::OPTION_API_KEY => $apiKey,                           // 'api_key'
+]);
+```
+
+Both travel in the header `Authorization: OAuth oauth_consumer_key="<key>", oauth_token="<token>"` to
+`https://api.trello.com/1` only. The `key` / `token` query parameters of Trello's documentation are never used, so
+neither value can reach a logged address, an exception message, a stored address or a redirect target. A key or token
+that is not made of letters, digits, `_` and `-` (so it could break the header) is `unsupported_credential`. Connect
+dialog fields for the host: *API key* and *API token* (the key from the Power-Up admin page, the token from Trello's
+authorize link).
+
+### Tree, tasks and refresh
+
+- Tree: your workspaces (their 24-hex id) → each workspace's open boards (`f:<board id>`, selectable: every list of the
+  board, like a ClickUp folder) → each board's open lists (the plain list id, selectable). Boards outside any workspace
+  are not listed. `findContainer()` takes a list id, `f:<board id>` or a `https://trello.com/b/<short link>` address.
+- A task is a **card** (24-hex id; the import scope is `trello`, the scope of the Trello JSON import: the cards of an
+  export are adopted by a sync because the ids are the same). Its **list is its status** (column); labels are tags
+  (an unnamed label is its colour); members are the assignees (Trello gives no e-mail: matched by name and Trello id);
+  `start` and `due`; description and comments as safe Markdown; `closed` is archived (board sources read archived
+  cards when `sync.import_archived` is true); the card number is the custom id (`#12`).
+- **Checklists** become `RemoteChecklist` (each item a sub-task); **uploaded files** are attachments (link attachments
+  are not downloaded). Files, checklists and members come with the card rows: no detail call is needed.
+- Trello has **no change filter** on card lists: every run reads the whole list or board (pages of 200 cards by the
+  smallest card id, `before=`) and the upsert skips what did not move (`dateLastActivity`). The deletions scan reads
+  open card ids (pages of 1 000) and fails rather than look complete.
+- People: workspace members with their role (admin, normal, observer). There is no tracked time and no watchers list.
+
+### Attachments and the allow-list
+
+An uploaded file is read from the card's own download path on `api.trello.com` with the credential, without following
+the redirect; the redirect's target is downloaded **without** the credential if it is an https address on
+`sync.providers.trello.attachment_hosts` (default `trello.com`, `api.trello.com`, `trello-attachments.s3.amazonaws.com`,
+`d2k1ftgv7pobq7.cloudfront.net`; the host may extend it). Any other address (an external image of a description) is
+downloaded as it is, through the same allow-list and the usual SSRF checks.
+
+### Rate limits
+
+429 and `Retry-After` go through the bundle's HTTP client (inline wait up to `sync.http.max_inline_wait`, else the run
+pauses) and the shared per-token budget (`sync.rate_limit`; Trello allows 100 requests per 10 s per token and 300 per key:
+a Trello host may raise `default_limit`). `ReplyBudget` is ClickUp's comment-thread budget and is not used.
+
+### Unconfirmed against the live API
+
+Written from the documentation (see `tests/Fixtures/Trello/README.md`); Beacon validates them with the owner's test
+account: the `Authorization: OAuth …` header, `limit` / `before` on card lists and boards, `before=<action id>` on
+comments, the redirect of the attachment download path, the `memberships` answer, and the nested card parameters.
+
+Test double: `InMemoryTaskProvider::trello()` (id `trello`, `key_token` credentials checked like the adapter).
 
 ## Guided import from ClickUp: import plans (since 3.2.0)
 

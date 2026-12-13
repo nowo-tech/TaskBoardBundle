@@ -29,6 +29,14 @@ final class AttachmentHostsConfigTest extends TestCase
         } catch (InvalidConfigurationException) {
         }
 
+        // Since 3.19.0: Trello's hosts, the same rule; off by default.
+        self::assertSame([false, ['trello.com', 'api.trello.com', 'trello-attachments.s3.amazonaws.com', 'd2k1ftgv7pobq7.cloudfront.net']], [$defaults['sync']['providers']['trello']['enabled'], $defaults['sync']['providers']['trello']['attachment_hosts']]);
+        try {
+            (new Processor())->processConfiguration(new Configuration(), [['user_class' => User::class, 'sync' => ['providers' => ['trello' => ['attachment_hosts' => ['*.com']]]]]]);
+            self::fail('a bare TLD');
+        } catch (InvalidConfigurationException) {
+        }
+
         $this->expectException(InvalidConfigurationException::class);
         (new Processor())->processConfiguration(new Configuration(), [['user_class' => User::class, 'sync' => ['providers' => ['clickup' => ['attachment_hosts' => ['*.com']]]]]]);
     }

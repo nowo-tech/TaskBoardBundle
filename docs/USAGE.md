@@ -1934,6 +1934,11 @@ credential source returns a start route from `connectUrl($board, 'jira', $return
 `https://api.atlassian.com/ex/jira/<cloud id>` with a Bearer token; API-token connections keep working unchanged.
 Recipe: [sync.md](sync.md#connecting-jira-with-oauth-since-3180).
 
+**Trello (since 3.19.0).** With `sync.providers.trello.enabled`, the connection page lists *Trello*: the host's token page
+stores a Trello connection (API key + user token) and its credential source gives it as a `key_token` credential. A board
+then follows a Trello list or a whole Trello board (each list a column), read only; checklists become sub-tasks. Setup and
+mapping: [sync.md](sync.md#trello-since-3190).
+
 **Import from ClickUp (since 3.2.0).** With `sync.plans.enabled`, users granted `import_plan` (default:
 `security.manage_roles`) see *Import from ClickUp* on the board index: a guided import of several ClickUp lists of
 one workspace into boards of the tenant — connect, workspace, tree, boards, statuses, fields, people, preview with a

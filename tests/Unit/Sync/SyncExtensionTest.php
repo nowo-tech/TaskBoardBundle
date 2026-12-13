@@ -25,6 +25,8 @@ use Nowo\TaskBoardBundle\Sync\OAuth\JiraOAuthClient;
 use Nowo\TaskBoardBundle\Sync\Provider\ClickUp\ClickUpTaskProvider;
 use Nowo\TaskBoardBundle\Sync\Provider\Jira\JiraIssueMapper;
 use Nowo\TaskBoardBundle\Sync\Provider\Jira\JiraTaskProvider;
+use Nowo\TaskBoardBundle\Sync\Provider\Trello\TrelloCardMapper;
+use Nowo\TaskBoardBundle\Sync\Provider\Trello\TrelloTaskProvider;
 use Nowo\TaskBoardBundle\Twig\TaskBoardTwigExtension;
 use PHPUnit\Framework\TestCase;
 use Symfony\Bundle\SecurityBundle\SecurityBundle;
@@ -127,7 +129,23 @@ final class SyncExtensionTest extends TestCase
         self::assertFalse($defaults->hasDefinition(ClickUpTaskProvider::class));
         self::assertFalse($defaults->hasDefinition(ClickUpOAuthClient::class));
         self::assertFalse($container->hasDefinition(JiraTaskProvider::class), 'since 3.12.0: Jira is opt-in');
+        self::assertFalse($container->hasDefinition(TrelloTaskProvider::class), 'since 3.19.0: Trello is opt-in');
         self::assertFalse($container->hasDefinition(JiraOAuthClient::class), 'since 3.18.0: with the Jira provider only');
+    }
+
+    /** Since 3.19.0: `sync.providers.trello.enabled` registers the Trello adapter with its hosts and the sync limits. */
+    public function testTrelloIsRegisteredOnRequest(): void
+    {
+        $container = $this->load(['enabled' => true, 'credential_resolver' => 'app.credentials', 'max_comments_per_task' => 40, 'max_description_length' => 5000, 'import_archived' => false, 'providers' => ['trello' => ['enabled' => true, 'attachment_hosts' => ['trello.com', 'files.example.com']]]]);
+        $trello    = $container->getDefinition(TrelloTaskProvider::class);
+        self::assertTrue($trello->hasTag('nowo_task_board.task_provider'));
+        self::assertTrue($trello->isAutowired());
+        self::assertSame(['trello.com', 'files.example.com'], $trello->getArgument('$attachmentHosts'));
+        self::assertSame([40, false], [$trello->getArgument('$maxComments'), $trello->getArgument('$includeArchived')]);
+        $mapper = $trello->getArgument('$mapper');
+        self::assertInstanceOf(Definition::class, $mapper);
+        self::assertSame([TrelloCardMapper::class, ['$maxDescriptionLength' => 5000]], [$mapper->getClass(), $mapper->getArguments()]);
+        self::assertFalse($container->hasDefinition(JiraTaskProvider::class), 'Jira stays off');
     }
 
     /** Since 3.12.0: `sync.providers.jira.enabled` registers the Jira Cloud adapter with its hosts and the sync limits. */

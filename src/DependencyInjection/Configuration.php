@@ -19,6 +19,7 @@ use Nowo\TaskBoardBundle\Sync\File\HostAllowlist;
 use Nowo\TaskBoardBundle\Sync\File\RemoteFileFetcher;
 use Nowo\TaskBoardBundle\Sync\Provider\ClickUp\ClickUpTaskProvider;
 use Nowo\TaskBoardBundle\Sync\Provider\Jira\JiraTaskProvider;
+use Nowo\TaskBoardBundle\Sync\Provider\Trello\TrelloTaskProvider;
 use Symfony\Component\Config\Definition\Builder\ArrayNodeDefinition;
 use Symfony\Component\Config\Definition\Builder\TreeBuilder;
 use Symfony\Component\Config\Definition\ConfigurationInterface;
@@ -1879,6 +1880,24 @@ final class Configuration implements ConfigurationInterface
                                     ->end()
                                     ->defaultValue(JiraTaskProvider::DEFAULT_ATTACHMENT_HOSTS)
                                     ->info('Hosts Jira attachments may be downloaded from (the site, then its media host).')
+                                ->end()
+                            ->end()
+                        ->end()
+                        // Since 3.19.0: Trello (API key + token, `key_token` credentials). Off by default: a host turns it on once its
+                        // credential source builds Trello credentials (the token as the secret, the key as the `api_key` option).
+                        ->arrayNode('trello')
+                            ->addDefaultsIfNotSet()
+                            ->children()
+                                ->booleanNode('enabled')->defaultFalse()->info('Since 3.19.0: register the Trello provider (id "trello"; the host\'s credential source must give key_token credentials: the token as the secret, the API key as the api_key option).')->end()
+                                ->arrayNode('attachment_hosts')
+                                    ->scalarPrototype()
+                                        ->validate()
+                                            ->ifTrue(static fn (mixed $pattern): bool => !is_string($pattern) || !HostAllowlist::isValidPattern($pattern))
+                                            ->thenInvalid('An attachment host must be a host name of two labels at least, optionally behind "*." (not "*.com"): %s')
+                                        ->end()
+                                    ->end()
+                                    ->defaultValue(TrelloTaskProvider::DEFAULT_ATTACHMENT_HOSTS)
+                                    ->info('Hosts Trello attachments may be downloaded from (Trello\'s own hosts and its attachment storage).')
                                 ->end()
                             ->end()
                         ->end()

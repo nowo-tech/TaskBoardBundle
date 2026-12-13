@@ -27,6 +27,9 @@ enum CredentialScheme: string
      */
     public const OPTION_CLOUD_ID = 'cloud_id';
 
+    /** Since 3.19.0 (Trello): the option holding the API key of a {@see self::KeyToken} credential (redacted in debug output). */
+    public const OPTION_API_KEY = 'api_key';
+
     /** A personal API token pasted by a user (ClickUp: `pk_…`, sent as is in `Authorization`). */
     case Personal = 'personal';
 
@@ -41,4 +44,11 @@ enum CredentialScheme: string
      * non-secret options {@see self::OPTION_SITE} and {@see self::OPTION_EMAIL} name the site and the account.
      */
     case Basic = 'basic';
+
+    /**
+     * Since 3.19.0 (Trello): an API key plus a user token. The token is the credential's secret; the key is the non-secret
+     * option {@see self::OPTION_API_KEY}. The Trello adapter sends both in the `Authorization: OAuth oauth_consumer_key="…",
+     * oauth_token="…"` header — never as query parameters, so neither can reach a logged URL.
+     */
+    case KeyToken = 'key_token';
 }

@@ -783,6 +783,9 @@ nowo_task_board:
                                       # JiraOAuthClient service (no key: the Atlassian app's id / secret live in the host); see sync.md
                 enabled: false
                 attachment_hosts: ['*.atlassian.net', 'api.media.atlassian.com']
+            trello:                   # since 3.19.0: Trello with an API key + token (`key_token` credentials); see sync.md
+                enabled: false
+                attachment_hosts: ['trello.com', 'api.trello.com', 'trello-attachments.s3.amazonaws.com', 'd2k1ftgv7pobq7.cloudfront.net']
         http:
             client: ~                 # an untraced HttpClientInterface service (proxy); null = the bundle's own client
             timeout: 10               # idle seconds per API call

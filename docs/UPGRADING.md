@@ -23,6 +23,8 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 - [To 3.13.0](#to-3130)
   - [Log time and the period lock (every host)](#log-time-and-the-period-lock-every-host)
   - [Log time into a host store (optional)](#log-time-into-a-host-store-optional)
+- [To 3.19.0](#to-3190)
+  - [Trello provider (Beacon spec 195 T012)](#trello-provider-beacon-spec-195-t012)
 - [To 3.12.0](#to-3120)
   - [Jira Cloud provider (Beacon spec 195 T012)](#jira-cloud-provider-beacon-spec-195-t012)
 - [To 3.11.1](#to-3111)
@@ -647,6 +649,53 @@ No schema change, no BC break.
 - A host row's `voidUrl` / `billableUrl` are GET routes of the host that answer its dialog; only path-absolute or
   same-origin http(s) URLs are rendered.
 - Translations: `task_board.time.locked` and `task_board.time.error.<code>` (override them in your catalogue if needed).
+
+## To 3.19.0
+
+No schema change and no BC break: the Trello provider is off by default, and nothing changes for ClickUp or Jira.
+
+### Trello provider (Beacon spec 195 T012)
+
+1. **Turn it on** (the connect dialog then lists *Trello*; its token step is your `credentialFormUrl($board, 'trello')`):
+
+   ```yaml
+   nowo_task_board:
+       sync:
+           providers:
+               trello:
+                   enabled: true
+                   # attachment_hosts: ['trello.com', 'api.trello.com', 'trello-attachments.s3.amazonaws.com', 'd2k1ftgv7pobq7.cloudfront.net']
+   ```
+
+2. **Build Trello credentials** in your credential source for the connections of provider `trello` (connect dialog fields:
+   *API key* and *API token*):
+
+   ```php
+   new ProviderCredential($userToken, $connectionRef, [
+       CredentialScheme::OPTION         => CredentialScheme::KeyToken->value, // 'scheme' => 'key_token'
+       CredentialScheme::OPTION_API_KEY => $apiKey,                           // 'api_key'
+   ]);
+   ```
+
+   A missing or malformed key, a token with other characters than letters, digits, `_` and `-`, or another scheme is
+   `unsupported_credential`, before any request. Neither value is ever put in an address (header only).
+3. **Container ids** stored on a linked board: a list is its 24-hex id, a whole board is `f:<board id>`; the tree's
+   workspaces are their 24-hex ids. Tasks are cards by id; the import scope is `trello` — the scope of the Trello JSON
+   import — so a board filled from an export adopts its cards on the first sync.
+4. **`CredentialScheme` has a new case, `KeyToken`.** Host code with an exhaustive `match` over `CredentialScheme` (no
+   `default` arm) throws `UnhandledMatchError` on a `key_token` credential: add the case. `ConnectionChoice::$kind` may be
+   `KeyToken` for a Trello connection. `ProviderCredential::$options` is public: put no secret in it (the API key is
+   redacted in debug output only).
+5. **Allow-list**: add the hosts your Trello attachments are served from to `sync.providers.trello.attachment_hosts` if
+   they differ from the defaults.
+6. **e2e suites** replace the adapter with the stand-in: `InMemoryTaskProvider::trello()` as a service tagged
+   `nowo_task_board.task_provider`, with `providers: { trello: { enabled: false } }` (see Jira's recipe in *To 3.12.0*).
+7. Trello has no change filter on card lists: each run reads the whole list or board; hosts with large boards may raise
+   `sync.rate_limit.default_limit` (Trello: 100 requests per 10 s per token).
+
+**Unconfirmed against the live API** (written from the documentation; validated with the owner's test account): the
+`Authorization: OAuth …` header, `limit` / `before` on card lists, `before=<action id>` on comments, the redirect of the
+attachment download path, the `memberships` answer. See `tests/Fixtures/Trello/README.md`.
 
 ## To 3.12.0
 
