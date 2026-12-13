@@ -1870,7 +1870,7 @@ final class Configuration implements ConfigurationInterface
                         ->arrayNode('jira')
                             ->addDefaultsIfNotSet()
                             ->children()
-                                ->booleanNode('enabled')->defaultFalse()->info('Since 3.12.0: register the Jira Cloud provider (id "jira"; the host\'s credential source must give basic credentials with the site and e-mail options).')->end()
+                                ->booleanNode('enabled')->defaultFalse()->info('Since 3.12.0: register the Jira Cloud provider (id "jira"; the host\'s credential source gives basic credentials with the site and e-mail options, or since 3.18.0 oauth credentials with the site and cloud_id options) and, since 3.18.0, the JiraOAuthClient helper.')->end()
                                 ->arrayNode('attachment_hosts')
                                     ->scalarPrototype()
                                         ->validate()

@@ -1927,6 +1927,13 @@ the host's token page stores a Jira Cloud connection (site `https://<name>.atlas
 and its credential source gives it as a `basic` credential. A board then follows a Jira project or one of its boards,
 read only. Setup and mapping: [sync.md](sync.md#jira-cloud-since-3120).
 
+**Connect with Jira (since 3.18.0).** Besides an API token, a host can connect Jira Cloud by OAuth 2.0 (3LO): its
+credential source returns a start route from `connectUrl($board, 'jira', $returnTo)`, the connection page shows
+*Connect with Jira*, and the host's own routes use `JiraOAuthClient` (consent, code exchange, site choice with
+`resolveSite()`, refresh) and store the tokens encrypted. The board then reads Jira through
+`https://api.atlassian.com/ex/jira/<cloud id>` with a Bearer token; API-token connections keep working unchanged.
+Recipe: [sync.md](sync.md#connecting-jira-with-oauth-since-3180).
+
 **Trello (since 3.19.0).** With `sync.providers.trello.enabled`, the connection page lists *Trello*: the host's token page
 stores a Trello connection (API key + user token) and its credential source gives it as a `key_token` credential. A board
 then follows a Trello list or a whole Trello board (each list a column), read only; checklists become sub-tasks. Setup and

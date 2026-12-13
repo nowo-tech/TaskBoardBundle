@@ -26,7 +26,6 @@ use Symfony\Component\HttpClient\Response\MockResponse;
 use function array_filter;
 use function array_map;
 use function file_get_contents;
-use function in_array;
 use function json_encode;
 use function parse_url;
 use function preg_match;
@@ -204,7 +203,7 @@ final class TrelloSyncTest extends SyncFunctionalTestCase
      */
     private function titles(TaskBoard $board): array
     {
-        $titles = array_map(static fn (Task $task): string => $task->getTitle(), array_filter($this->tasksOf($board), static fn (Task $task): bool => $task->getParent() === null));
+        $titles = array_map(static fn (Task $task): string => $task->getTitle(), array_filter($this->tasksOf($board), static fn (Task $task): bool => !$task->getParent() instanceof Task));
         sort($titles);
 
         return $titles;
@@ -254,7 +253,7 @@ final class TrelloSyncTest extends SyncFunctionalTestCase
                 ['id' => '5f1a2b3c0000000000002001', 'type' => 'commentCard', 'date' => '2026-11-02T09:15:00.000Z', 'data' => ['text' => 'First'], 'memberCreator' => ['id' => '5f1a2b3c0000000000000e01', 'fullName' => 'Alex Example']],
                 ['id' => '5f1a2b3c0000000000002002', 'type' => 'commentCard', 'date' => '2026-11-03T09:15:00.000Z', 'data' => ['text' => 'Second'], 'memberCreator' => ['id' => '5f1a2b3c0000000000000e01', 'fullName' => 'Alex Example']],
             ])),
-            in_array($path, ['/1/members/me/organizations'], true)                                          => new MockResponse('[]'),
+            $path === '/1/members/me/organizations'                                                         => new MockResponse('[]'),
             preg_match('#^/1/cards/[a-f0-9]{24}/actions$#', $path) === 1                                    => new MockResponse('[]'),
             $path === '/1/cards/' . self::CARD . '/attachments/5f1a2b3c0000000000001001/download/chart.png' => new MockResponse('', ['http_code' => 302, 'response_headers' => ['location' => self::STORAGE]]),
             default                                                                                         => new MockResponse('{"message": "not found"}', ['http_code' => 404]),

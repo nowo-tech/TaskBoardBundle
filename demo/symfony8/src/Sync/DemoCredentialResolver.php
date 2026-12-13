@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Sync;
 
 use App\Controller\DemoClickUpOAuthController;
+use App\Controller\DemoJiraOAuthController;
 use DateTimeImmutable;
 use Nowo\TaskBoardBundle\Sync\Hook\ConnectionChoice;
 use Nowo\TaskBoardBundle\Sync\Hook\OAuthConnectionStartInterface;
@@ -23,6 +24,7 @@ use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
  *
  * Since 3.1.0 it also offers *Connect with ClickUp* (OAuth): {@see DemoClickUpOAuthController} plays the host's
  * start and callback routes without calling ClickUp, and the "connected" OAuth connection lives in the session.
+ * Since 3.18.0 *Connect with Jira* links {@see DemoJiraOAuthController} the same way.
  *
  * Since 3.2.0 it answers per tenant too (the demo has none: one connection for the whole site), for the guided import.
  */
@@ -66,7 +68,7 @@ final readonly class DemoCredentialResolver implements ProviderCredentialSourceI
 
     public function connectUrl(TaskBoardSnapshot $board, string $provider, string $returnTo): ?string
     {
-        return $provider === 'clickup' ? $this->urls->generate('app_demo_clickup_oauth_start', ['returnTo' => $returnTo]) : null;
+        return $this->demoConnectUrl($provider, $returnTo);
     }
 
     public function tenantConnectionsFor(TenantRef $tenant, object $user, string $provider): array
@@ -86,7 +88,17 @@ final readonly class DemoCredentialResolver implements ProviderCredentialSourceI
 
     public function tenantConnectUrl(TenantRef $tenant, string $provider, string $returnTo): ?string
     {
-        return $provider === 'clickup' ? $this->urls->generate('app_demo_clickup_oauth_start', ['returnTo' => $returnTo]) : null;
+        return $this->demoConnectUrl($provider, $returnTo);
+    }
+
+    /** Since 3.18.0: Jira's stub start route next to ClickUp's (see DemoJiraOAuthController). */
+    private function demoConnectUrl(string $provider, string $returnTo): ?string
+    {
+        return match ($provider) {
+            'clickup' => $this->urls->generate('app_demo_clickup_oauth_start', ['returnTo' => $returnTo]),
+            'jira'    => $this->urls->generate('app_demo_jira_oauth_start', ['returnTo' => $returnTo]),
+            default   => null,
+        };
     }
 
     /** The demo's connections do not depend on the board: any snapshot will do. */

@@ -23,6 +23,11 @@ mapping of the sync tables and no header change.
   - [Tree, tasks and refresh](#tree-tasks-and-refresh)
   - [People, comments, attachments and worklogs](#people-comments-attachments-and-worklogs)
   - [Jira security notes](#jira-security-notes)
+- [Connecting Jira with OAuth (since 3.18.0)](#connecting-jira-with-oauth-since-3180)
+  - [What the bundle ships for Jira OAuth](#what-the-bundle-ships-for-jira-oauth)
+  - [Host recipe: Jira start, site choice and callback](#host-recipe-jira-start-site-choice-and-callback)
+  - [Refreshing Jira tokens](#refreshing-jira-tokens)
+  - [Jira OAuth security notes](#jira-oauth-security-notes)
 - [Guided import from ClickUp: import plans (since 3.2.0)](#guided-import-from-clickup-import-plans-since-320)
   - [Turning it on](#turning-it-on)
   - [The steps](#the-steps)
@@ -313,7 +318,8 @@ under ClickUp's *Settings → Apps*.
 `PeopleProviderInterface`, `TimeEntryProviderInterface`, `SourceProviderInterface`, `TaskDetailProviderInterface`,
 `TaskTypeProviderInterface`, `WorkspaceScopeProviderInterface`, `FieldCoverageProviderInterface`,
 `ProviderApiGapsInterface` and `AttachmentUrlResolverInterface`. The connect dialog lists it next to ClickUp; its token
-step is the host's `credentialFormUrl($board, 'jira')` (there is no OAuth for Jira yet: D-20261130-24, API token first).
+step is the host's `credentialFormUrl($board, 'jira')` (D-20261130-24, API token first); since 3.18.0 the host may also
+offer *Connect with Jira* by OAuth 2.0 (3LO): [Connecting Jira with OAuth](#connecting-jira-with-oauth-since-3180).
 
 ### Credential and site guard
 
@@ -411,6 +417,106 @@ new ProviderCredential($apiToken, $connectionRef, [
   directory is per tenant and site.
 - The adapter keeps no state between calls (FrankenPHP worker mode); unexpected answer shapes are logged at debug level
   with their keys only.
+
+## Connecting Jira with OAuth (since 3.18.0)
+
+TB-JIRA-OAUTH (Beacon request 2026-12-03). A host can offer **Connect with Jira** (Atlassian OAuth 2.0 (3LO),
+authorization code) next to the API-token form. The contract is the ClickUp one: the host's routes, session and
+encrypted store; the bundle ships a stateless helper and the `oauth` credential scheme for Jira. API-token (`basic`)
+connections are unchanged.
+
+### What the bundle ships for Jira OAuth
+
+| Piece | What it does |
+| --- | --- |
+| `Sync\OAuth\JiraOAuthClient` (service, autowirable, only with `sync.providers.jira.enabled`) | `authorizationUrl($clientId, $redirectUri, OAuthState $state, ?array $scopes = null)`: `https://auth.atlassian.com/authorize` with `audience=api.atlassian.com`, `response_type=code`, `prompt=consent`, the scopes (`DEFAULT_SCOPES`; `offline_access` always added). `exchange($clientId, $clientSecret, $code, $redirectUri)` and `refresh($clientId, $clientSecret, $refreshToken)`: `POST https://auth.atlassian.com/oauth/token`, parameters in the JSON body, no redirects, 10 s, 64 KiB cap; both return an `OAuthGrant` with the access token, `expiresAt` and the (rotated) refresh token. An exchange without a refresh token, or a `token_type` other than `Bearer`, is refused (`oauth_exchange_failed`); a missing or unusable `expires_in` counts as one hour `revoke($clientId, $clientSecret, $token)`: best effort, `bool`. `accessibleSites(ProviderCredential)`: `GET https://api.atlassian.com/oauth/token/accessible-resources`, the Jira sites (`JiraCloudSite`: cloud id, site URL, name, scopes). `resolveSite(ProviderCredential, $site)`: the accessible site matching the chosen `https://<name>.atlassian.net` (else `oauth_site_not_accessible`). `describe(ProviderCredential)`: `GET https://api.atlassian.com/me` + the sites, as an `OAuthIdentity` (account id, name; never the e-mail) |
+| `Sync\OAuth\JiraCloudSite` | one accessible site; `credentialOptions()` gives `['site' => …, 'cloud_id' => …]` for `OAuthGrant::toCredential()` |
+| `ProviderCredential` scheme `oauth` for Jira | options `site` (`https://<name>.atlassian.net`, as for `basic`) and `cloud_id` (`CredentialScheme::OPTION_CLOUD_ID`, a UUID from `resolveSite()`). The adapter sends `Authorization: Bearer <token>` to `https://api.atlassian.com/ex/jira/<cloud id>/rest/...` only; a missing or malformed cloud id is `unsupported_credential` before a request |
+| `OAuthGrant::expiresWithin($now, $marginSeconds = 300)` | whether the access token must be refreshed before a run (false when the expiry is unknown, as with ClickUp) |
+| `OAuthErrorCode` | three new codes, with translations `task_board.sync.oauth.error.<code>` in the 7 locales: `oauth_refresh_rejected` (Atlassian `invalid_grant`: connect again), `oauth_refresh_failed` (transport / server error / bad answer: retry later), `oauth_site_not_accessible` |
+| `OAuthConnectionStartInterface::connectUrl($board, 'jira', $returnTo)` | unchanged: return the host's Jira start route and the connection page shows *Connect with Jira* (and *Connect again* after `auth_failed` / `forbidden`) |
+
+The Atlassian app (registered by the owner in the developer console, *OAuth 2.0 integration*) needs the callback URL
+and the scopes of `JiraOAuthClient::DEFAULT_SCOPES`: `read:jira-work`, `read:jira-user`,
+`read:board-scope:jira-software`, `read:project:jira` (Agile boards; granular scopes, unconfirmed against the live API),
+`read:me` and `offline_access`. Its client id and secret are instance runtime settings of the host (the secret
+encrypted), passed on each call, never in the repository, a fixture or CI.
+
+### Host recipe: Jira start, site choice and callback
+
+The start and callback routes are the ClickUp ones of [Host recipe: start and callback routes](#host-recipe-start-and-callback-routes)
+(the same authorization, state, purpose, actor, tenant and `returnTo` checks), with these differences:
+
+```php
+use Nowo\TaskBoardBundle\Sync\OAuth\JiraOAuthClient;
+use Nowo\TaskBoardBundle\Sync\Provider\CredentialScheme;
+use Nowo\TaskBoardBundle\Sync\Provider\ProviderCredential;
+
+// Start: the consent URL also needs the callback URL in the exchange, so build it once.
+$callback = $this->generateUrl('app_jira_oauth_callback', [], UrlGeneratorInterface::ABSOLUTE_URL);
+return $this->redirect($this->jira->authorizationUrl($this->clientId(), $callback, $state));
+
+// Callback (after the state, actor, tenant and board checks of the ClickUp recipe):
+try {
+    $grant    = $this->jira->exchange($this->clientId(), $this->clientSecret(), $code, $callback);
+    $token    = $grant->toCredential('pending');                    // scheme oauth, no cloud id yet
+    $identity = $this->jira->describe($token);                      // account id + the Jira sites the user authorised
+    // One site: take it. Several: keep the grant encrypted server side (never in the browser) and show a picker of
+    // $identity->workspaces; the picker POST (CSRF) sends the site URL, never a cloud id.
+    $site     = $this->jira->resolveSite($token, $chosenSiteUrl);   // oauth_site_not_accessible when it is not one of them
+} catch (OAuthException $exception) {
+    return $this->failed($exception->errorCode);
+} catch (ProviderException) {
+    return $this->failed(OAuthErrorCode::ExchangeFailed);
+}
+// One connection per (tenant, Atlassian account, site): encrypt $grant->accessToken() and $grant->refreshToken(), keep
+// $grant->expiresAt, $site->url, $site->cloudId, $identity->userId and $grant->lastFour().
+$this->connections->storeJiraOAuth($board->getTenantKey(), $identity, $site, $grant);
+
+// credentialFor() then gives, for that connection (after refreshing when needed, below):
+new ProviderCredential($accessToken, $ref, [CredentialScheme::OPTION => CredentialScheme::OAuth->value] + $site->credentialOptions());
+```
+
+*Disconnect* calls `revoke()` (best effort: Atlassian documents no revoke endpoint for 3LO apps), deletes the stored
+tokens whatever it answers, and tells the user to remove the app under *Connected apps* of their Atlassian account.
+
+### Refreshing Jira tokens
+
+Atlassian access tokens last one hour; the refresh token **rotates**: each refresh returns a new one and disables the
+one sent (after a 10-minute leeway; a refresh token idle for 90 days expires). The bundle never refreshes by itself: the
+host does it in `credentialFor()` / `tenantCredentialFor()` before it hands a credential to a run slice, so a long
+import plan gets a fresh token per slice. REQ-RUNTIME-003 duties of the host:
+
+1. `if ($stored->expiresWithin($now))` (an `OAuthGrant` rebuilt from the store, or the same test on the stored expiry),
+   take a **lock per connection reference** (Symfony Lock, `SELECT … FOR UPDATE`, or an advisory lock) with a TTL
+   above `JiraOAuthClient::EXCHANGE_TIMEOUT`.
+2. Inside the lock, **re-read** the stored tokens: another worker may have refreshed already; if the access token is
+   no longer expiring, use it and release the lock.
+3. Call `refresh()` with the stored refresh token, then write the new access token, `refreshToken() ?? the old one`
+   and `expiresAt` in **one statement**, conditioned on the refresh token read in step 2 (compare-and-swap); zero rows
+   updated means another writer won: re-read and use its token.
+4. `oauth_refresh_rejected` marks the connection as needing *Connect again* (the board's runs fail with `auth_failed`
+   until then); `oauth_refresh_failed` and `oauth_rate_limited` keep the stored tokens and retry on the next slice.
+
+Never log or flash the grant, the refresh token or the response; the exceptions carry a code and a status only.
+
+### Jira OAuth security notes
+
+- Hosts: `auth.atlassian.com` and `api.atlassian.com` only, as constants, plus the `basic` sites as before; no redirect
+  is followed. The cloud id comes from Atlassian's `accessible-resources` answer for the chosen site, never from a form
+  field or query parameter; a resource whose id is not a UUID, whose URL is not `https://<name>.atlassian.net` or which
+  has no Jira scope (Confluence-only) is left out.
+- Attachments: for an `oauth` credential the attachment address may name the site or the gateway; either way the
+  adapter reads the redirect on `https://api.atlassian.com/ex/jira/<cloud id>/rest/api/3/attachment/content/<id>` with
+  the Bearer token, and the download carries no credential (unconfirmed against the live API which address Jira writes).
+- The interactive calls (`exchange`, `refresh`, `revoke`: 10 s; `describe`, `accessibleSites`, `resolveSite`: one or
+  two GETs of 5 s) never retry or wait; a 429 is `oauth_rate_limited` at once. Run calls keep `Retry-After` handling
+  and the per-connection budget of `ProviderHttpClient` (the budget key is the connection reference, so it survives
+  token rotation).
+- Worker mode: no state in the helper or the value objects; the refresh race is the host's (above), the bundle writes
+  nothing.
+- Unconfirmed against the live API (validated by Beacon with the owner's Atlassian app): the revoke endpoint, the
+  Agile granular scopes, the attachment address under OAuth.
 
 ## Trello (since 3.19.0)
 

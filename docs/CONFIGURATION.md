@@ -778,7 +778,9 @@ nowo_task_board:
             clickup:
                 enabled: true
                 attachment_hosts: ['*.clickup-attachments.com', 'attachments.clickup.com', 'attachments2.clickup.com']
-            jira:                     # since 3.12.0: Jira Cloud with an API token (`basic` credentials); see sync.md
+            jira:                     # since 3.12.0: Jira Cloud with an API token (`basic` credentials); since 3.18.0 also
+                                      # OAuth 2.0 (3LO, `oauth` credentials with `site` + `cloud_id`) and the
+                                      # JiraOAuthClient service (no key: the Atlassian app's id / secret live in the host); see sync.md
                 enabled: false
                 attachment_hosts: ['*.atlassian.net', 'api.media.atlassian.com']
             trello:                   # since 3.19.0: Trello with an API key + token (`key_token` credentials); see sync.md

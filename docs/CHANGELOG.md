@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+- [[3.18.0] - 2026-12-13](#3180---2026-12-13)
 - [[3.17.0] - 2026-12-03](#3170---2026-12-03)
 - [[3.16.0] - 2026-12-02](#3160---2026-12-02)
 - [[3.15.0] - 2026-12-02](#3150---2026-12-02)
@@ -177,6 +178,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with the credential; the download itself carries none and passes the fetcher's checks and the host allow-list
   (`sync.providers.trello.attachment_hosts`, host-extendable). Paging is bounded and a deletions scan that does not advance
   is refused. ClickUp and Jira refuse a `key_token` credential with `unsupported_credential`.
+
+## [3.18.0] - 2026-12-13
+
+### Added
+
+- **Jira Cloud OAuth 2.0 (3LO)** (TB-JIRA-OAUTH, Beacon request 2026-12-03): `Sync\OAuth\JiraOAuthClient` (service with
+  `sync.providers.jira.enabled`), the stateless helper for the host's own start / callback routes on the ClickUp OAuth
+  contract — `authorizationUrl()` (`auth.atlassian.com`, `audience=api.atlassian.com`, `prompt=consent`, read-only scopes
+  plus `offline_access`, single-use `OAuthState`), `exchange()`, `refresh()` (rotating refresh tokens), best-effort
+  `revoke()`, `accessibleSites()` / `resolveSite()` (the cloud id from `accessible-resources` for the chosen site) and
+  `describe()` (`/me` + sites). New value object `Sync\OAuth\JiraCloudSite`.
+- The Jira adapter takes `oauth` credentials with the options `site` and `cloud_id` (`CredentialScheme::OPTION_CLOUD_ID`):
+  calls go to `https://api.atlassian.com/ex/jira/<cloud id>/rest/...` with `Authorization: Bearer`; links, the workspace
+  and the import scope still name the site (a site moving from an API token to OAuth keeps its tasks). `basic` is
+  unchanged. `JiraAuthorization::apiBase()`, `cloudId()` and `normalizeSite()`.
+- `OAuthGrant::expiresWithin()`; `OAuthErrorCode::RefreshRejected` (`oauth_refresh_rejected`), `RefreshFailed`
+  (`oauth_refresh_failed`) and `SiteNotAccessible` (`oauth_site_not_accessible`) with translations in the 7 locales.
+- Demo: `DemoJiraOAuthController` (stub start / callback, no network) and *Connect with Jira* in the demo credential
+  source.
+
+### Security
+
+- Jira OAuth calls only `auth.atlassian.com` and `api.atlassian.com` (constants), never follow a redirect, put the
+  client secret, code and refresh token in the JSON body (never the query string), and raise exceptions with a code and
+  the HTTP status only. The cloud id is never taken from the request: only from Atlassian's answer for the chosen site,
+  and it must be a UUID. The interactive calls never retry or wait (429 = `oauth_rate_limited`). The host's refresh duty
+  (lock per connection, re-read, compare-and-swap write of the rotated tokens) is documented in docs/sync.md
+  ("Refreshing Jira tokens").
+- Token answers are strict (audit ZID-2): a code exchange without a refresh token (`offline_access` not granted) is
+  `oauth_exchange_failed`; a `token_type` other than `Bearer` (any case) is refused; a missing or unusable `expires_in`
+  counts as one hour (`JiraOAuthClient::DEFAULT_EXPIRES_IN`), so `expiresAt` is always set and the host refreshes in time.
 
 ## [3.17.0] - 2026-12-03
 
@@ -4852,7 +4884,7 @@ First stable release of **TaskBoard Bundle**.
 - Doctrine ORM ^2.15 || ^3.0
 - `nowo-tech/time-track-bundle` ^1.0 (required in 1.0.x; optional from 1.1.0)
 
-[Unreleased]: https://github.com/nowo-tech/TaskBoardBundle/compare/v3.17.0...HEAD
+[Unreleased]: https://github.com/nowo-tech/TaskBoardBundle/compare/v3.18.0...HEAD
 [1.9.0]: https://github.com/nowo-tech/TaskBoardBundle/compare/v1.8.4...v1.9.0
 [1.8.4]: https://github.com/nowo-tech/TaskBoardBundle/compare/v1.8.3...v1.8.4
 [1.8.3]: https://github.com/nowo-tech/TaskBoardBundle/compare/v1.8.2...v1.8.3

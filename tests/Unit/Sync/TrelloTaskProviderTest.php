@@ -15,11 +15,14 @@ use Nowo\TaskBoardBundle\Sync\Provider\ContainerType;
 use Nowo\TaskBoardBundle\Sync\Provider\CredentialScheme;
 use Nowo\TaskBoardBundle\Sync\Provider\ProviderCredential;
 use Nowo\TaskBoardBundle\Sync\Provider\RemoteAttachment;
+use Nowo\TaskBoardBundle\Sync\Provider\RemoteChecklist;
+use Nowo\TaskBoardBundle\Sync\Provider\RemoteChecklistItem;
 use Nowo\TaskBoardBundle\Sync\Provider\RemoteComment;
 use Nowo\TaskBoardBundle\Sync\Provider\RemoteContainer;
 use Nowo\TaskBoardBundle\Sync\Provider\RemoteLocation;
 use Nowo\TaskBoardBundle\Sync\Provider\RemoteLocationKind;
 use Nowo\TaskBoardBundle\Sync\Provider\RemotePerson;
+use Nowo\TaskBoardBundle\Sync\Provider\RemotePersonRef;
 use Nowo\TaskBoardBundle\Sync\Provider\RemoteRole;
 use Nowo\TaskBoardBundle\Sync\Provider\RemoteSource;
 use Nowo\TaskBoardBundle\Sync\Provider\RemoteStatus;
@@ -99,18 +102,19 @@ final class TrelloTaskProviderTest extends TestCase
         self::assertNull($this->provider(['members/me' => new MockResponse('{"id": "x"}')])->timeAccess($this->credential(), self::ORG)->tokenUserId);
 
         foreach ([
-            'a personal token' => new ProviderCredential(self::TOKEN, 'c'),
-            'oauth'            => new ProviderCredential(self::TOKEN, 'c', [CredentialScheme::OPTION => 'oauth', CredentialScheme::OPTION_API_KEY => self::KEY]),
-            'basic'            => new ProviderCredential(self::TOKEN, 'c', [CredentialScheme::OPTION => 'basic', CredentialScheme::OPTION_API_KEY => self::KEY]),
-            'unknown'          => new ProviderCredential(self::TOKEN, 'c', [CredentialScheme::OPTION => 'nope']),
-            'no key'           => new ProviderCredential(self::TOKEN, 'c', [CredentialScheme::OPTION => 'key_token']),
-            'key not string'   => $this->credential(key: null),
-            'short key'        => $this->credential(key: 'abc'),
-            'key with quote'   => $this->credential(key: 'placeholderkey0001"placeholderkey0001'),
-            'short token'      => $this->credential(token: 'abc'),
-            'empty token'      => $this->credential(token: ''),
-            'header injection' => $this->credential(token: "placeholder-token-00\r\nX-Evil: 1"),
-            'token with space' => $this->credential(token: 'placeholder token 0001'),
+            'a personal token'       => new ProviderCredential(self::TOKEN, 'c'),
+            'oauth'                  => new ProviderCredential(self::TOKEN, 'c', [CredentialScheme::OPTION => 'oauth', CredentialScheme::OPTION_API_KEY => self::KEY]),
+            'oauth with a Jira site' => new ProviderCredential(self::TOKEN, 'c', [CredentialScheme::OPTION => 'oauth', CredentialScheme::OPTION_API_KEY => self::KEY, 'site' => 'https://x.atlassian.net', CredentialScheme::OPTION_CLOUD_ID => '11111111-2222-3333-4444-555555555555']),
+            'basic'                  => new ProviderCredential(self::TOKEN, 'c', [CredentialScheme::OPTION => 'basic', CredentialScheme::OPTION_API_KEY => self::KEY]),
+            'unknown'                => new ProviderCredential(self::TOKEN, 'c', [CredentialScheme::OPTION => 'nope']),
+            'no key'                 => new ProviderCredential(self::TOKEN, 'c', [CredentialScheme::OPTION => 'key_token']),
+            'key not string'         => $this->credential(key: null),
+            'short key'              => $this->credential(key: 'abc'),
+            'key with quote'         => $this->credential(key: 'placeholderkey0001"placeholderkey0001'),
+            'short token'            => $this->credential(token: 'abc'),
+            'empty token'            => $this->credential(token: ''),
+            'header injection'       => $this->credential(token: "placeholder-token-00\r\nX-Evil: 1"),
+            'token with space'       => $this->credential(token: 'placeholder token 0001'),
         ] as $case => $credential) {
             $this->assertRefused(ProviderErrorCode::UnsupportedCredential, static fn (): ContainerPage => $provider->listContainers($credential), $case);
             $this->assertRefused(ProviderErrorCode::UnsupportedCredential, static fn (): string => $provider->importScope($credential), $case);
@@ -261,10 +265,10 @@ final class TrelloTaskProviderTest extends TestCase
         self::assertSame('2026-11-20T12:00:00+00:00', $first->task->dueAt?->format('c'));
         self::assertSame('2026-11-10T08:00:00+00:00', $first->task->startAt?->format('c'));
         self::assertSame('2026-11-02T09:15:00+00:00', $first->remoteUpdatedAt->format('c'));
-        self::assertSame(self::created(self::CARD), $first->task->createdAt?->format('c'), 'from the first eight hex characters of the id');
+        self::assertSame($this->created(self::CARD), $first->task->createdAt?->format('c'), 'from the first eight hex characters of the id');
         self::assertFalse($first->archived);
         self::assertSame(['Alex Example', 'second_user'], $first->task->assigneeNames);
-        self::assertSame(['5f1a2b3c0000000000000e01', '5f1a2b3c0000000000000e02'], array_map(static fn ($ref): string => $ref->providerUserId, $first->task->assigneeRefs));
+        self::assertSame(['5f1a2b3c0000000000000e01', '5f1a2b3c0000000000000e02'], array_map(static fn (RemotePersonRef $ref): string => $ref->providerUserId, $first->task->assigneeRefs));
         self::assertNull($first->task->assigneeRefs[0]->email, 'Trello gives no e-mail');
         self::assertTrue($first->watchersKnown && $first->checklistsKnown && $first->attachmentsKnown);
         self::assertSame([], $first->watchers);
@@ -280,16 +284,16 @@ final class TrelloTaskProviderTest extends TestCase
         self::assertSame('2026-11-01T10:00:00+00:00', $first->attachments[0]->updatedAt?->format('c'));
 
         // Checklists in `pos` order, items in `pos` order (a missing position last), the member named by the card's members.
-        self::assertSame([['5f1a2b3c0000000000001101', 'Checklist', 0], ['5f1a2b3c0000000000001102', 'Second', 1]], array_map(static fn ($c): array => [$c->id, $c->name, $c->position], $first->checklists));
+        self::assertSame([['5f1a2b3c0000000000001101', 'Checklist', 0], ['5f1a2b3c0000000000001102', 'Second', 1]], array_map(static fn (RemoteChecklist $c): array => [$c->id, $c->name, $c->position], $first->checklists));
         $items = $first->checklists[0]->items;
-        self::assertSame([['Write it', true, null], ['Ship it', false, '5f1a2b3c0000000000000e01'], ['No position', false, null]], array_map(static fn ($i): array => [$i->name, $i->resolved, $i->assignee?->providerUserId], $items), 'a bad id and an empty name are left out');
-        self::assertSame([0, 1, 2], array_map(static fn ($i): int => $i->position, $items));
+        self::assertSame([['Write it', true, null], ['Ship it', false, '5f1a2b3c0000000000000e01'], ['No position', false, null]], array_map(static fn (RemoteChecklistItem $i): array => [$i->name, $i->resolved, $i->assignee?->providerUserId], $items), 'a bad id and an empty name are left out');
+        self::assertSame([0, 1, 2], array_map(static fn (RemoteChecklistItem $i): int => $i->position, $items));
 
         $archived = $page->tasks[1];
         self::assertTrue($archived->archived);
         self::assertSame([null, null, null, 'Archived card'], [$archived->task->status, $archived->status, $archived->task->sourceUrl, $archived->task->title]);
         self::assertNull($archived->details?->customId);
-        self::assertSame(self::created('5f1a2b3c0000000000000d02'), $archived->remoteUpdatedAt->format('c'), 'an out-of-range activity date falls back to the creation time');
+        self::assertSame($this->created('5f1a2b3c0000000000000d02'), $archived->remoteUpdatedAt->format('c'), 'an out-of-range activity date falls back to the creation time');
         self::assertSame([], $archived->checklists);
         self::assertFalse($archived->checklistsKnown);
         self::assertFalse($archived->attachmentsKnown);
@@ -376,9 +380,7 @@ final class TrelloTaskProviderTest extends TestCase
         [...$provider->fetchComments($this->credential(), self::CARD)];
         self::assertSame($small, $calls[1]['before']);
 
-        $all = $this->provider(['lists/' . self::LIST1 . '/cards' => static function (array $query) use ($ids): MockResponse {
-            return new MockResponse((string) json_encode(isset($query['before']) ? [] : array_map(static fn (string $id): array => ['id' => $id, 'name' => 'c'], $ids(TrelloTaskProvider::ID_PAGE_SIZE))));
-        }]);
+        $all = $this->provider(['lists/' . self::LIST1 . '/cards' => static fn (array $query): MockResponse => new MockResponse((string) json_encode(isset($query['before']) ? [] : array_map(static fn (string $id): array => ['id' => $id, 'name' => 'c'], $ids(TrelloTaskProvider::ID_PAGE_SIZE))))]);
         self::assertCount(TrelloTaskProvider::ID_PAGE_SIZE, [...$all->existingTaskIds($this->credential(), self::LIST1)]);
         self::assertSame($small, $this->requests[count($this->requests) - 1]['query']['before']);
     }
@@ -467,7 +469,7 @@ final class TrelloTaskProviderTest extends TestCase
         self::assertSame(sprintf('5f1a2b3c4d5e6f7a8b%06x', 0xFFFFF - 99), $calls[1]['before']);
         self::assertCount(100 + 2, $comments);
         self::assertSame(['5f1a2b3c00000000b0000003', '5f1a2b3c00000000b0000001'], [$comments[0]->id, $comments[1]->id], 'oldest first');
-        self::assertSame(self::created('5f1a2b3c00000000b0000003'), $comments[0]->createdAt->format('c'), 'no valid date: the id\'s time');
+        self::assertSame($this->created('5f1a2b3c00000000b0000003'), $comments[0]->createdAt->format('c'), 'no valid date: the id\'s time');
         self::assertSame('', $comments[0]->body);
         self::assertNull($comments[0]->author);
         self::assertInstanceOf(RemoteComment::class, $comments[1]);
@@ -699,7 +701,7 @@ final class TrelloTaskProviderTest extends TestCase
         }
     }
 
-    private static function created(string $id): string
+    private function created(string $id): string
     {
         return (new DateTimeImmutable('@' . hexdec(substr($id, 0, 8))))->format('c');
     }

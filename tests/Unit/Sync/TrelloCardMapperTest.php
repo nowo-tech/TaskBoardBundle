@@ -7,6 +7,7 @@ namespace Nowo\TaskBoardBundle\Tests\Unit\Sync;
 use Nowo\TaskBoardBundle\Sync\Exception\ProviderErrorCode;
 use Nowo\TaskBoardBundle\Sync\Exception\ProviderException;
 use Nowo\TaskBoardBundle\Sync\Provider\ProviderCredential;
+use Nowo\TaskBoardBundle\Sync\Provider\RemoteChecklist;
 use Nowo\TaskBoardBundle\Sync\Provider\RemotePersonRef;
 use Nowo\TaskBoardBundle\Sync\Provider\Trello\TrelloAuthorization;
 use Nowo\TaskBoardBundle\Sync\Provider\Trello\TrelloCardMapper;
@@ -108,7 +109,7 @@ final class TrelloCardMapperTest extends TestCase
             ['id' => '5f1a2b3c0000000000001103', 'name' => 'C', 'pos' => 'x'],
             ['id' => '5f1a2b3c0000000000001104', 'name' => 'D'],
         ]], []);
-        self::assertSame(['A', 'B', 'C', 'D'], array_map(static fn ($c): string => $c->name, $odd?->checklists ?? []));
+        self::assertSame(['A', 'B', 'C', 'D'], array_map(static fn (RemoteChecklist $c): string => $c->name, $odd?->checklists ?? []));
         self::assertSame([], $mapper->task(['id' => self::ID, 'name' => 'x', 'checklists' => 'nope'], [])?->checklists);
     }
 

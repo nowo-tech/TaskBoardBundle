@@ -84,9 +84,11 @@ use const PHP_URL_HOST;
 
 /**
  * Since 3.12.0 (Beacon spec 195 T012): Jira Cloud, REST API v3 and Agile API 1.0, with an API token
- * ({@see JiraAuthorization}: `basic` credentials only). The adapter calls only the credential's site
+ * ({@see JiraAuthorization}: `basic` credentials). The adapter calls only the credential's site
  * (`https://<name>.atlassian.net`, checked before every request), only with GET, never follows a redirect, and leaves
  * paging, rate limits (429 + `Retry-After`), timeouts and size caps to {@see ProviderHttpClient}. It never writes to Jira.
+ * Since 3.18.0 (TB-JIRA-OAUTH) an `oauth` credential is taken too: the same calls go to
+ * `https://api.atlassian.com/ex/jira/<cloud id>` with a Bearer token (the site still names links and the workspace).
  *
  * Tree: the site (`w:<name>`) → its projects (`p:<project id>`) → the project's issues (selectable: the plain project
  * id) and its boards (selectable: `board-<board id>`, the issues of the board's filter). A task is an issue by numeric id;
@@ -653,12 +655,16 @@ final readonly class JiraTaskProvider implements TaskProviderInterface, PeoplePr
     public function resolveAttachmentUrl(ProviderCredential $credential, RemoteAttachment $attachment): ?string
     {
         $site = JiraAuthorization::site($credential);
+        $base = JiraAuthorization::apiBase($credential);
         // Audit ZGV-L1: only a file of the site needs the credential; any other address (an external inline image of a
-        // description) is downloaded as it is, through the allowlist, without it.
-        if (preg_match(self::ID_PATTERN, $attachment->id) !== 1 || !str_starts_with($attachment->url, $site . '/rest/api/3/attachment/content/')) {
+        // description) is downloaded as it is, through the allowlist, without it. Since 3.18.0 an OAuth credential's
+        // answers name the file on its API base (`https://api.atlassian.com/ex/jira/<cloud id>`; unconfirmed against
+        // the live API which of the two Jira writes): both are the site's file, read on the API base.
+        $path = '/rest/api/3/attachment/content/';
+        if (preg_match(self::ID_PATTERN, $attachment->id) !== 1 || (!str_starts_with($attachment->url, $site . $path) && !str_starts_with($attachment->url, $base . $path))) {
             return $attachment->url;
         }
-        $location = $this->http->redirectLocation($site . '/rest/api/3/attachment/content/' . $attachment->id, ['redirect' => 'true'], ['Authorization' => JiraAuthorization::header($credential)], $this->budgetKey($credential));
+        $location = $this->http->redirectLocation($base . $path . $attachment->id, ['redirect' => 'true'], ['Authorization' => JiraAuthorization::header($credential)], $this->budgetKey($credential));
         $host     = $location === null ? null : parse_url($location, PHP_URL_HOST);
         if (!is_string($host) || !str_starts_with((string) $location, 'https://') || !HostAllowlist::allows($this->attachmentHosts, $host)) {
             return null;
@@ -929,7 +935,8 @@ final readonly class JiraTaskProvider implements TaskProviderInterface, PeoplePr
     }
 
     /**
-     * One GET on the credential's site (checked first), with its Basic header and the token's shared budget.
+     * One GET on the credential's site (checked first), with its Basic header and the token's shared budget; since
+     * 3.18.0 an OAuth credential's GET goes to its API base with a Bearer header.
      *
      * @param array<string, scalar> $query
      *
@@ -937,7 +944,7 @@ final readonly class JiraTaskProvider implements TaskProviderInterface, PeoplePr
      */
     private function get(ProviderCredential $credential, string $path, array $query = []): array
     {
-        return $this->http->getJson(JiraAuthorization::site($credential) . '/' . $path, $query, ['Authorization' => JiraAuthorization::header($credential)], $this->budgetKey($credential));
+        return $this->http->getJson(JiraAuthorization::apiBase($credential) . '/' . $path, $query, ['Authorization' => JiraAuthorization::header($credential)], $this->budgetKey($credential));
     }
 
     /** The token's budget key: the connection reference, never the token. */
