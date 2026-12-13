@@ -113,7 +113,10 @@ final class OAuthValueObjectsTest extends TestCase
         // Since 3.12.0 `basic` is a known scheme (Jira Cloud), and ClickUp still refuses it.
         $basic = new ProviderCredential('x', 'c', ['scheme' => 'basic', 'site' => 'https://example.atlassian.net', 'email' => 'user1@example.test']);
         self::assertSame(CredentialScheme::Basic, $basic->scheme());
-        foreach ([$unknown, $basic] as $credential) {
+        // Since 3.19.0 `key_token` is a known scheme (Trello), and ClickUp refuses it too.
+        $keyToken = new ProviderCredential('x', 'c', ['scheme' => 'key_token', 'api_key' => 'placeholderkey0001']);
+        self::assertSame(CredentialScheme::KeyToken, $keyToken->scheme());
+        foreach ([$unknown, $basic, $keyToken] as $credential) {
             try {
                 ClickUpAuthorization::header($credential);
                 self::fail('unknown scheme');

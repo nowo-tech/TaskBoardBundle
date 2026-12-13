@@ -156,6 +156,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Trello sync provider** (Beacon spec 195 T012, TB-PROVIDERS block 1): `Sync\Provider\Trello\TrelloTaskProvider` (id `trello`,
+  opt-in with `sync.providers.trello.enabled`) on the ClickUp contract — tree workspace → board (`f:<id>`, every list) → list;
+  cards with the list as status, labels as tags, members as assignees, start / due, archived cards of a board source,
+  checklists as `RemoteChecklist`, uploaded files as attachments, comments, people with their role, statuses, URL lookup
+  (`trello.com/b/…`), board search, card detail, completeness report. Import scope `trello` (shared with the Trello JSON
+  import). Trello has no change filter on card lists: every run reads the whole source.
+- `CredentialScheme::KeyToken` (`key_token`) with the non-secret option `api_key` (`CredentialScheme::OPTION_API_KEY`); the
+  user token is the secret. `ProviderCredential::__debugInfo()` redacts `api_key`.
+- `InMemoryTaskProvider::trello()`: a Trello stand-in for e2e suites that checks the credential like the adapter.
+- `task_board.sync.provider.trello` in the 7 catalogues; provisional fixtures `tests/Fixtures/Trello`.
+
+### Security
+
+- The Trello adapter calls only `https://api.trello.com/1`, GET only, no redirect followed. The API key and the token travel
+  in the `Authorization: OAuth …` header only, never as `key` / `token` query parameters: they cannot reach a logged address,
+  an exception message, a stored address or a redirect target. Attachments are resolved from the card's own download path
+  with the credential; the download itself carries none and passes the fetcher's checks and the host allow-list
+  (`sync.providers.trello.attachment_hosts`, host-extendable). Paging is bounded and a deletions scan that does not advance
+  is refused. ClickUp and Jira refuse a `key_token` credential with `unsupported_credential`.
+
 ## [3.17.0] - 2026-12-03
 
 ### Added

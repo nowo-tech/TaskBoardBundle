@@ -9,6 +9,7 @@
 - [ClickUp OAuth connection (since 3.1.0)](#clickup-oauth-connection-since-310)
 - [ClickUp import plans (since 3.2.0)](#clickup-import-plans-since-320)
 - [Jira Cloud provider (since 3.12.0)](#jira-cloud-provider-since-3120)
+- [Trello provider (since 3.19.0)](#trello-provider-since-3190)
 - [Sync writes by e-mail (fixed in 1.28.0)](#sync-writes-by-e-mail-fixed-in-1280)
 - [New board scope step (since 1.30)](#new-board-scope-step-since-130)
 - [Unmatched columns (since 1.28.0)](#unmatched-columns-since-1280)
@@ -569,6 +570,25 @@ See [.github/SECURITY.md](../.github/SECURITY.md) for coordinated disclosure.
 - Debug output of a credential redacts the token and the e-mail; logs of unexpected answers hold keys only.
 - Residual risk: a token is the user's full Jira access (Atlassian API tokens have no read-only scope); read-only is the
   bundle's guarantee (GET only). Unconfirmed points against the live API are listed in UPGRADING (To 3.12.0).
+
+## Trello provider (since 3.19.0)
+
+- Opt-in (`sync.providers.trello.enabled`). Only `key_token` credentials (user token as the secret, `api_key` option). Every
+  call goes to the constant `https://api.trello.com/1`, GET only, no redirect followed, with the usual timeouts, size cap,
+  JSON depth and per-token budget.
+- **The key and the token never leave the `Authorization` header** (`OAuth oauth_consumer_key=…, oauth_token=…`): Trello's
+  `key` / `token` query parameters are not used, so they cannot appear in a logged request address, an exception message
+  (fixed sentences, nothing chained), a stored address or a redirect `Location`. Debug output redacts the token and the key;
+  logs of unexpected answers hold keys only.
+- Attachments: the credential is used once per uploaded file, on the card's own download path (built from validated ids),
+  to read the redirect; the download carries no credential and passes the fetcher's checks (https, host allow-list —
+  Trello's hosts and attachment storage, host-extendable —, no IP literal, private networks refused, size and sniffed
+  type). Link attachments are never downloaded; an address that is not the card's download path is never called with the
+  credential.
+- Paging is bounded; a deletions scan that does not advance or an answer that is no list is refused, so a partial scan
+  never archives. Texts are sanitized like every provider's; names are one clean line.
+- Residual risk: a Trello token is the user's access (scopes `read` or `read,write` at authorization); read-only is the
+  bundle's guarantee (GET only). Unconfirmed points are listed in UPGRADING (To 3.19.0).
 
 ## ClickUp import plans (since 3.2.0)
 
