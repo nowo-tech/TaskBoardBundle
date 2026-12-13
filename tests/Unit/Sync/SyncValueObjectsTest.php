@@ -73,6 +73,25 @@ final class SyncValueObjectsTest extends TestCase
         self::assertSame([], InMemoryTaskProvider::jira('other', 10)->listContainers($basic('other'))->items);
     }
 
+    /** Since 3.19.0: the Trello stand-in for e2e suites checks the credential like the adapter. */
+    public function testTheTrelloStub(): void
+    {
+        $stub = InMemoryTaskProvider::trello();
+        self::assertSame(['trello', 'task_board.sync.provider.trello', 'trello'], [$stub->id(), $stub->labelKey(), $stub->importScope(new ProviderCredential('x', 'c'))], 'the scope is the provider id (the Trello JSON import writes it too)');
+        self::assertSame(['trello.com', 'api.trello.com', 'trello-attachments.s3.amazonaws.com', 'd2k1ftgv7pobq7.cloudfront.net'], $stub->capabilities()->attachmentHosts);
+        $keyToken = static fn (string $secret, ?string $key = '0123456789abcdef0123456789abcdef'): ProviderCredential => new ProviderCredential($secret, 'c', ['scheme' => 'key_token'] + ($key === null ? [] : ['api_key' => $key]));
+        self::assertSame([], $stub->listContainers($keyToken('trello_test_token_0123456789abcdef'))->items);
+        foreach ([[new ProviderCredential('trello_test_token_0123456789abcdef', 'c'), ProviderErrorCode::UnsupportedCredential], [$keyToken('trello_test_token_0123456789abcdef', null), ProviderErrorCode::UnsupportedCredential], [$keyToken('short'), ProviderErrorCode::UnsupportedCredential], [$keyToken('trello_wrong_token_0123456789abcdef'), ProviderErrorCode::AuthFailed]] as [$credential, $code]) {
+            try {
+                $stub->listContainers($credential);
+                self::fail($code->value);
+            } catch (ProviderException $exception) {
+                self::assertSame($code, $exception->errorCode);
+            }
+        }
+        self::assertSame([], InMemoryTaskProvider::trello('trello_other_token_0123456789abcdef', 10)->listContainers($keyToken('trello_other_token_0123456789abcdef'))->items);
+    }
+
     public function testACredentialNeverShowsItsSecret(): void
     {
         $credential = new ProviderCredential('pk_secret_1234', 'conn-1', ['scheme' => 'personal']);
@@ -92,6 +111,15 @@ final class SyncValueObjectsTest extends TestCase
         self::assertStringNotContainsString('user1@example.test', $dump);
         self::assertStringNotContainsString('jira_secret', $dump);
         self::assertSame('user1@example.test', $basic->options['email'], 'the adapter still reads it');
+        // Since 3.19.0: so is the API key of a Key / token (Trello) credential.
+        $keyToken = new ProviderCredential('trello_secret_token_0123', 'conn-3', ['scheme' => 'key_token', 'api_key' => '0123456789abcdef0123456789abcdef']);
+        self::assertSame(['connectionRef' => 'conn-3', 'secret' => '[redacted]', 'options' => ['scheme' => 'key_token', 'api_key' => '[redacted]']], $keyToken->__debugInfo());
+        ob_start();
+        var_dump($keyToken);
+        $dump = ob_get_clean() . print_r($keyToken, true);
+        self::assertStringNotContainsString('0123456789abcdef', $dump);
+        self::assertStringNotContainsString('trello_secret_token', $dump);
+        self::assertSame('0123456789abcdef0123456789abcdef', $keyToken->options['api_key'], 'the adapter still reads it');
 
         try {
             serialize($credential);

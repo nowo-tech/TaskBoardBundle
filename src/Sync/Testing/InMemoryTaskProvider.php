@@ -35,6 +35,8 @@ use Nowo\TaskBoardBundle\Sync\Provider\TimeAccess;
 use Nowo\TaskBoardBundle\Sync\Provider\TimeAccessMode;
 use Nowo\TaskBoardBundle\Sync\Provider\TimeEntryProviderInterface;
 use Nowo\TaskBoardBundle\Sync\Provider\TimeEntryQuery;
+use Nowo\TaskBoardBundle\Sync\Provider\Trello\TrelloAuthorization;
+use Nowo\TaskBoardBundle\Sync\Provider\Trello\TrelloTaskProvider;
 use Nowo\TaskBoardBundle\Sync\Provider\WorkspaceScopeProviderInterface;
 
 use function array_filter;
@@ -62,7 +64,8 @@ use function usort;
  * and statuses ({@see self::withStatuses()}). The `people` / `timeEntries` capabilities are on only once a workspace
  * or time entries are set, so a 1.23 script keeps 1.23 behaviour. Since 3.2.0 it also scripts the custom field
  * definitions of a source ({@see self::withFieldDefinitions()}). Since 3.12.0 {@see self::jira()} stands in for the Jira
- * Cloud provider (id `jira`, `basic` credentials checked like the adapter does).
+ * Cloud provider (id `jira`, `basic` credentials checked like the adapter does); since 3.19.0 {@see self::trello()} does the
+ * same for Trello (id `trello`, `key_token` credentials, scope `trello`).
  *
  * @final
  */
@@ -129,6 +132,9 @@ class InMemoryTaskProvider implements TaskProviderInterface, PeopleProviderInter
         // Since 3.12.0: also check the credential as the Jira adapter does (`basic` scheme, an Atlassian Cloud `site`, an
         // `email`): unsupported_credential / unsafe_url before anything else.
         private readonly bool $basicCredential = false,
+        // Since 3.19.0: also check the credential as the Trello adapter does (`key_token` scheme, an `api_key` and a token
+        // made of the characters Trello issues): unsupported_credential before anything else.
+        private readonly bool $keyTokenCredential = false,
     ) {
         $this->timeAccess = new TimeAccess(TimeAccessMode::Admin);
     }
@@ -140,6 +146,15 @@ class InMemoryTaskProvider implements TaskProviderInterface, PeopleProviderInter
     public static function jira(string $acceptedSecret = 'jira_test_token', int $pageSize = 100): self
     {
         return new self(JiraTaskProvider::ID, $acceptedSecret, $pageSize, JiraTaskProvider::DEFAULT_ATTACHMENT_HOSTS, true);
+    }
+
+    /**
+     * Since 3.19.0: a stand-in for the Trello provider (id `trello`, Trello's attachment hosts) for e2e suites — it takes
+     * only a `key_token` credential (the `api_key` option and a well-formed token) whose secret is `$acceptedSecret`.
+     */
+    public static function trello(string $acceptedSecret = 'trello_test_token_0123456789abcdef', int $pageSize = 100): self
+    {
+        return new self(TrelloTaskProvider::ID, $acceptedSecret, $pageSize, TrelloTaskProvider::DEFAULT_ATTACHMENT_HOSTS, false, true);
     }
 
     /**
@@ -571,6 +586,9 @@ class InMemoryTaskProvider implements TaskProviderInterface, PeopleProviderInter
         }
         if ($this->basicCredential) {
             JiraAuthorization::header($credential);
+        }
+        if ($this->keyTokenCredential) {
+            TrelloAuthorization::header($credential);
         }
         if ($credential->reveal() !== $this->acceptedSecret) {
             throw new ProviderException(ProviderErrorCode::AuthFailed);

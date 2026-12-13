@@ -2,6 +2,10 @@
 
 TaskBoard imports the standard **Trello board JSON** export (`trello_json`). This is the native format Trello produces when you export a board as JSON.
 
+> **Since 3.19.0** a board can also follow a Trello list or board live (no export): see
+> [sync.md](../sync.md#trello-since-3190). The sync uses the same scope as this import (`trello`), so cards imported from an
+> export are adopted by the first sync.
+
 ## Table of contents
 
 - [Export from Trello](#export-from-trello)

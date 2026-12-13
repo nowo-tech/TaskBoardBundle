@@ -1,0 +1,59 @@
+[
+  {
+    "id": "5f1a2b3c4d5e6f7a8b9c0d01",
+    "name": "Design the board",
+    "desc": "Plan **everything**.\n\n[bad](javascript:alert(1)) and ![chart](https://example.test/chart.png)",
+    "due": "2026-11-20T12:00:00.000Z",
+    "dueComplete": false,
+    "start": "2026-11-10T08:00:00.000Z",
+    "closed": false,
+    "idList": "5f1a2b3c4d5e6f7a8b9c0a01",
+    "idBoard": "5f1a2b3c4d5e6f7a8b9c0b01",
+    "idMembers": ["5f1a2b3c4d5e6f7a8b9c0e01"],
+    "idShort": 12,
+    "shortLink": "AbCd1234",
+    "labels": [{"id": "5f1a2b3c4d5e6f7a8b9c0f01", "name": "bug", "color": "red"}, {"id": "5f1a2b3c4d5e6f7a8b9c0f02", "name": "", "color": "green"}, {"id": "5f1a2b3c4d5e6f7a8b9c0f03", "name": "", "color": null}, "not a label"],
+    "dateLastActivity": "2026-11-02T09:15:00.000Z",
+    "members": [
+      {"id": "5f1a2b3c4d5e6f7a8b9c0e01", "fullName": "Alex Example", "username": "alex_example"},
+      {"id": "5f1a2b3c4d5e6f7a8b9c0e02", "fullName": "", "username": "second_user"},
+      {"id": "5f1a2b3c4d5e6f7a8b9c0e01", "fullName": "Alex Example", "username": "alex_example"},
+      {"id": "not-an-id", "fullName": "Nobody"},
+      "not a member"
+    ],
+    "attachments": [
+      {"id": "5f1a2b3c4d5e6f7a8b9c1001", "name": "chart.png", "bytes": null, "mimeType": "image/png", "isUpload": true, "date": "2026-11-01T10:00:00.000Z", "url": "https://trello.com/1/cards/5f1a2b3c4d5e6f7a8b9c0d01/attachments/5f1a2b3c4d5e6f7a8b9c1001/download/chart.png"},
+      {"id": "5f1a2b3c4d5e6f7a8b9c1002", "name": "A link", "bytes": null, "mimeType": "", "isUpload": false, "url": "https://example.test/page"},
+      {"id": "5f1a2b3c4d5e6f7a8b9c1003", "name": "Forged", "bytes": 1, "mimeType": "text/plain", "isUpload": true, "url": "https://evil.test/1/cards/5f1a2b3c4d5e6f7a8b9c0d01/attachments/5f1a2b3c4d5e6f7a8b9c1003/download/x.txt"},
+      {"id": "not-an-id", "name": "Bad id", "isUpload": true, "url": "https://trello.com/1/cards/5f1a2b3c4d5e6f7a8b9c0d01/attachments/5f1a2b3c4d5e6f7a8b9c1004/download/y.txt"},
+      "not a file"
+    ],
+    "checklists": [
+      {"id": "5f1a2b3c4d5e6f7a8b9c1102", "name": "Second", "pos": 20000, "checkItems": []},
+      {"id": "5f1a2b3c4d5e6f7a8b9c1101", "name": "", "pos": "1000", "checkItems": [
+        {"id": "5f1a2b3c4d5e6f7a8b9c1202", "name": "Ship it", "pos": 2, "state": "incomplete", "idMember": "5f1a2b3c4d5e6f7a8b9c0e01"},
+        {"id": "5f1a2b3c4d5e6f7a8b9c1201", "name": "Write it", "pos": 1, "state": "complete", "idMember": "5f1a2b3c4d5e6f7a8b9c0e09"},
+        {"id": "5f1a2b3c4d5e6f7a8b9c1203", "name": "No position", "state": "incomplete"},
+        {"id": "bad", "name": "Bad item", "pos": 3},
+        {"id": "5f1a2b3c4d5e6f7a8b9c1204", "name": "", "pos": 4}
+      ]},
+      {"id": "bad", "name": "Bad list", "pos": 1},
+      "not a checklist"
+    ]
+  },
+  {
+    "id": "5f1a2b3c4d5e6f7a8b9c0d02",
+    "name": "Archived card",
+    "desc": "",
+    "due": "nonsense",
+    "closed": true,
+    "idList": "5f1a2b3c4d5e6f7a8b9c0a99",
+    "shortLink": "bad",
+    "idShort": "x",
+    "dateLastActivity": "1999-01-01T00:00:00.000Z",
+    "labels": []
+  },
+  {"id": "5f1a2b3c4d5e6f7a8b9c0d03", "name": "", "idList": "5f1a2b3c4d5e6f7a8b9c0a01"},
+  {"id": "5f1a2b3c4d5e6f7a8b9c0d04", "name": "Second list card", "idList": "5f1a2b3c4d5e6f7a8b9c0a02", "dateLastActivity": "2026-11-03T09:15:00.000Z"},
+  "not a card"
+]
