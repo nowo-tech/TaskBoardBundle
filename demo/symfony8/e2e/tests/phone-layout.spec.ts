@@ -150,3 +150,72 @@ test('task page: a nested subtask indents by a small step on a phone', async ({ 
     expect(step).toBeGreaterThanOrEqual(32);
   }
 });
+
+/**
+ * Since 3.19.1 (TB-NARROW, Beacon UX audit v1.200) at 390, 360 and 320 px: the task page head holds a 40-character status
+ * name and a 120-character title without any horizontal overflow, the title wraps in its own field, the column edit button
+ * measures 44 × 44 and the column quick add keeps its icon, box and button on one row.
+ */
+test('task page: a long status name and title never overflow; the title wraps', async ({ page }, testInfo) => {
+  test.skip(!testInfo.project.name.startsWith('phone-'), 'the phone projects (Chromium and WebKit) only');
+  await page.goto('/tools/task-board');
+  await page.getByRole('link', { name: /Platform Squad/ }).first().click();
+  await expect(page.locator('.nowo-task-board')).toBeVisible();
+  await page.goto((await page.locator('.nowo-task-card a[href*="/task/"]').first().getAttribute('href')) ?? '/');
+  await expect(page.locator('.nowo-task-page')).toBeVisible();
+  await page.locator('.nowo-task-detail__status-label').first().evaluate((el) => {
+    el.textContent = 'Pendiente de descomposicion y reparto';
+  });
+  const title = page.locator('textarea.nowo-task-detail__title-input');
+  await title.fill('Una tarea con un titulo muy largo '.repeat(4).slice(0, 120));
+
+  for (const width of [390, 360, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    const m = await page.evaluate(() => {
+      const head = document.querySelector('.nowo-task-detail__head') as HTMLElement;
+      const bar = document.querySelector('.nowo-task-detail__status-bar') as HTMLElement;
+      const field = document.querySelector('textarea.nowo-task-detail__title-input') as HTMLTextAreaElement;
+      return {
+        scroll: document.documentElement.scrollWidth,
+        client: document.documentElement.clientWidth,
+        headScroll: head.scrollWidth,
+        headClient: head.clientWidth,
+        barRight: bar.getBoundingClientRect().right,
+        headRight: head.getBoundingClientRect().right,
+        fieldScrollW: field.scrollWidth,
+        fieldClientW: field.clientWidth,
+        offender: [...document.querySelectorAll('body *')].filter((el) => el.getBoundingClientRect().right > document.documentElement.clientWidth + 0.5).slice(0, 4).map((el) => `${el.tagName}.${String(el.className).slice(0, 60)}`).join(' | '),
+        lines: Math.round(field.getBoundingClientRect().height / parseFloat(getComputedStyle(field).lineHeight)),
+      };
+    });
+    // The page itself must not scroll sideways at 390; the narrower widths check the head, which is what TB-NARROW fixes.
+    if (width === 390) {
+      expect(m.scroll, `page at ${width}: ${m.offender}`).toBeLessThanOrEqual(m.client);
+    }
+    expect(m.headScroll, `head at ${width}`).toBeLessThanOrEqual(m.headClient);
+    expect(m.barRight, `status bar at ${width}`).toBeLessThanOrEqual(m.headRight + 1);
+    expect(m.fieldScrollW, `title scrolls sideways at ${width}`).toBeLessThanOrEqual(m.fieldClientW);
+    expect(m.lines, `title wraps at ${width}`).toBeGreaterThan(1);
+  }
+});
+
+test('board: the column edit button is 44 x 44 and the quick add stays on one row', async ({ page }, testInfo) => {
+  test.skip(!testInfo.project.name.startsWith('phone-'), 'the phone projects (Chromium and WebKit) only');
+  await openBoard(page);
+  for (const width of [390, 360, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    const edit = page.locator('.nowo-task-board__column-edit').first();
+    await edit.scrollIntoViewIfNeeded();
+    const box = await edit.boundingBox();
+    expect(box?.width, `edit width at ${width}`).toBeGreaterThanOrEqual(44);
+    expect(box?.height, `edit height at ${width}`).toBeGreaterThanOrEqual(44);
+    const rows = await page.locator('.nowo-task-inline-add--task').first().evaluate((form) =>
+      ['.nowo-task-inline-add__icon', '.nowo-task-inline-add__input', '.nowo-task-inline-add__submit'].map((selector) => {
+        const box = (form.querySelector(selector) as HTMLElement).getBoundingClientRect();
+        return { top: box.top, bottom: box.bottom };
+      }),
+    );
+    // One row: every box overlaps the vertical span shared by all (centred items differ in height, not in row).
+    expect(Math.max(...rows.map((r) => r.top)), `quick add on one row at ${width}`).toBeLessThan(Math.min(...rows.map((r) => r.bottom)));
+  }
+});

@@ -34,6 +34,24 @@ use Symfony\Component\Validator\Validation;
 
 final class FormTypesTest extends TestCase
 {
+    public function testTaskFormWrapTitleIsAOneRowTextareaThatFlattensLineBreaks(): void
+    {
+        $form = $this->factory()->create(TaskFormType::class, new TaskFormData(), ['rich_description' => false, 'tag_input' => false, 'wrap_title' => true]);
+
+        self::assertInstanceOf(TextareaType::class, $form->get('title')->getConfig()->getType()->getInnerType());
+        self::assertSame(1, $form->get('title')->getConfig()->getOption('attr')['rows']);
+
+        $form->submit(['title' => "  One\r\n two\n\nthree  ", 'description' => '', 'priority' => 'normal', 'tags' => '']);
+
+        /** @var TaskFormData $data */
+        $data = $form->getData();
+        self::assertSame('One two three', $data->title);
+
+        $form = $this->factory()->create(TaskFormType::class, new TaskFormData(), ['rich_description' => false, 'tag_input' => false, 'wrap_title' => true]);
+        $form->submit(['title' => ['array'], 'description' => '', 'priority' => 'normal', 'tags' => '']);
+        self::assertFalse($form->isValid());
+    }
+
     public function testTaskFormFallsBackToPlainTypesWithoutOptionalBundles(): void
     {
         $form = $this->factory()->create(TaskFormType::class, new TaskFormData(), [

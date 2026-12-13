@@ -26,6 +26,8 @@ use Symfony\Component\Form\Extension\Core\Type\NumberType;
 use Symfony\Component\Form\Extension\Core\Type\TextareaType;
 use Symfony\Component\Form\Extension\Core\Type\TextType;
 use Symfony\Component\Form\FormBuilderInterface;
+use Symfony\Component\Form\FormEvent;
+use Symfony\Component\Form\FormEvents;
 use Symfony\Component\Form\FormInterface;
 use Symfony\Component\OptionsResolver\OptionsResolver;
 use Symfony\Component\Validator\Constraints\Callback;
@@ -34,6 +36,7 @@ use Symfony\Component\Validator\Context\ExecutionContextInterface;
 use function array_keys;
 use function array_map;
 use function class_exists;
+use function is_string;
 
 /**
  * @extends AbstractType<TaskFormData>
@@ -63,6 +66,20 @@ final class TaskFormType extends AbstractType
                 // Since 3.11.1 (audit ZGN-I5): the raw text is bounded in the browser too.
                 'attr' => ['rows' => 1, 'maxlength' => TaskConstraints::QUICK_ADD_MAX_LENGTH],
             ]);
+        } elseif ((bool) $options['wrap_title']) {
+            // Since 3.19.1 (TB-NARROW): the task page's title wraps (a one-row textarea that grows); a line break is a space.
+            $this->addWithDefaults($builder, 'title', TextareaType::class, [
+                'empty_data'  => '',
+                'label'       => 'task_board.form.task.title',
+                'constraints' => TaskConstraints::taskTitle(),
+                'attr'        => ['rows' => 1, 'maxlength' => self::TITLE_MAX],
+            ]);
+            $builder->get('title')->addEventListener(FormEvents::PRE_SUBMIT, static function (FormEvent $event): void {
+                $value = $event->getData();
+                if (is_string($value)) {
+                    $event->setData(trim(preg_replace('/\s*\R\s*/u', ' ', $value) ?? $value));
+                }
+            });
         } else {
             $this->addText($builder, 'title', [
                 // Since 1.21: an empty or missing title is a NotBlank error, not a TypeError on the DTO (string).
@@ -240,10 +257,13 @@ final class TaskFormType extends AbstractType
             'base_digest' => false,
             // Since 3.11.0: the quick add's title takes one task per line (with `compact`).
             'multi_line' => false,
+            // Since 3.19.1 (TB-NARROW): the title is a wrapping textarea (the task page and panel).
+            'wrap_title' => false,
             // Since 3.11.0: the parents the add task dialog offers, task id => label ([] = no parent field).
             'parent_choices' => [],
         ]);
         $resolver->setAllowedTypes('multi_line', 'bool');
+        $resolver->setAllowedTypes('wrap_title', 'bool');
         $resolver->setAllowedTypes('parent_choices', 'array');
         $resolver->setAllowedTypes('custom_fields', 'array');
         $resolver->setAllowedTypes('shown_column', 'bool');
