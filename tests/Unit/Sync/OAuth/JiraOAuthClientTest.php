@@ -141,12 +141,29 @@ final class JiraOAuthClientTest extends TestCase
         self::assertSame(10.0, $this->requests[0]['options']['timeout']);
         self::assertSame(10.0, $this->requests[0]['options']['max_duration']);
 
-        // Without offline_access Atlassian sends no refresh token; an unusable expires_in leaves the expiry unknown.
-        foreach ([null, 0, -5, '3600', 31_536_001] as $expiresIn) {
-            $plain = $this->client([$this->json(['access_token' => 'access_placeholder', 'expires_in' => $expiresIn])])->exchange(self::CLIENT_ID, self::SECRET, 'code_placeholder', self::CALLBACK);
-            self::assertNull($plain->refreshToken());
-            self::assertNull($plain->expiresAt);
-            self::assertFalse($plain->expiresWithin(new DateTimeImmutable('2100-01-01')));
+        // Audit ZID-2: a missing or unusable expires_in counts as one hour (refresh in time, never "never expires").
+        foreach ([null, 0, -5, '3600', 1.5, 31_536_001] as $expiresIn) {
+            $answer = ['access_token' => 'access_placeholder', 'refresh_token' => 'refresh_placeholder_1'] + ($expiresIn === null ? [] : ['expires_in' => $expiresIn]);
+            $plain  = $this->client([$this->json($answer)])->exchange(self::CLIENT_ID, self::SECRET, 'code_placeholder', self::CALLBACK);
+            self::assertSame('2026-12-03T11:00:00+00:00', $plain->expiresAt?->format(DATE_ATOM), (string) json_encode($expiresIn));
+            self::assertSame(JiraOAuthClient::DEFAULT_EXPIRES_IN, 3600);
+        }
+        // token_type Bearer is accepted in any case.
+        foreach (['bearer', 'BEARER', 'Bearer'] as $type) {
+            self::assertSame('access_placeholder', $this->client([$this->json(['access_token' => 'access_placeholder', 'refresh_token' => 'r', 'token_type' => $type])])->exchange(self::CLIENT_ID, self::SECRET, 'code_placeholder', self::CALLBACK)->accessToken());
+        }
+    }
+
+    /** Audit ZID-2: without offline_access Atlassian sends no refresh token; the exchange refuses such a grant. */
+    public function testAnExchangeWithoutRefreshTokenFails(): void
+    {
+        try {
+            $this->client([$this->json(['access_token' => 'access_placeholder', 'expires_in' => 3600])])->exchange(self::CLIENT_ID, self::SECRET, 'code_placeholder', self::CALLBACK);
+            self::fail('no refresh token');
+        } catch (OAuthException $exception) {
+            self::assertSame(OAuthErrorCode::ExchangeFailed, $exception->errorCode);
+            self::assertSame(200, $exception->httpStatus);
+            self::assertStringNotContainsString('access_placeholder', $exception->getMessage());
         }
     }
 
@@ -196,6 +213,10 @@ final class JiraOAuthClientTest extends TestCase
         yield 'numeric refresh token' => [new MockResponse('{"access_token": "a", "refresh_token": 5}'), 200];
         yield 'refresh token with a newline' => [new MockResponse('{"access_token": "a", "refresh_token": "r\\nx"}'), 200];
         yield 'too deep' => [new MockResponse(str_repeat('[', 20) . str_repeat(']', 20)), 200];
+        // Audit ZID-2: a token type other than Bearer.
+        yield 'mac token type' => [new MockResponse('{"access_token": "a", "refresh_token": "r", "token_type": "mac"}'), 200];
+        yield 'numeric token type' => [new MockResponse('{"access_token": "a", "refresh_token": "r", "token_type": 1}'), 200];
+        yield 'empty token type' => [new MockResponse('{"access_token": "a", "refresh_token": "r", "token_type": ""}'), 200];
     }
 
     #[DataProvider('failedTokenAnswers')]
@@ -231,8 +252,10 @@ final class JiraOAuthClientTest extends TestCase
         $dump = print_r($grant, true);
         self::assertStringNotContainsString('placeholder', $dump);
 
-        // No refresh token in the answer: the host keeps the one it has.
-        self::assertNull($this->client([$this->json(['access_token' => 'access_placeholder_3'])])->refresh(self::CLIENT_ID, self::SECRET, 'refresh_placeholder_1')->refreshToken());
+        // No refresh token in the answer: the host keeps the one it has; no expires_in: one hour.
+        $kept = $this->client([$this->json(['access_token' => 'access_placeholder_3', 'token_type' => 'bearer'])])->refresh(self::CLIENT_ID, self::SECRET, 'refresh_placeholder_1');
+        self::assertNull($kept->refreshToken());
+        self::assertSame('2026-12-03T11:00:00+00:00', $kept->expiresAt?->format(DATE_ATOM));
     }
 
     /**
@@ -250,6 +273,7 @@ final class JiraOAuthClientTest extends TestCase
         yield 'transport' => [new MockResponse([new TransportException('boom refresh_placeholder_1')]), OAuthErrorCode::RefreshFailed, null];
         yield 'not json' => [new MockResponse('<html>'), OAuthErrorCode::RefreshFailed, 200];
         yield 'no access token' => [new MockResponse('{"refresh_token": "refresh_placeholder_2"}'), OAuthErrorCode::RefreshFailed, 200];
+        yield 'not a Bearer token (audit ZID-2)' => [new MockResponse('{"access_token": "a", "refresh_token": "r", "token_type": "mac"}'), OAuthErrorCode::RefreshFailed, 200];
     }
 
     #[DataProvider('failedRefreshes')]

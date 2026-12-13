@@ -115,6 +115,12 @@ final readonly class JiraOAuthClient
     /** The longest token lifetime taken from `expires_in` (one year; Atlassian's access tokens last one hour). */
     public const MAX_EXPIRES_IN = 31_536_000;
 
+    /**
+     * Since audit ZID-2: the lifetime assumed when `expires_in` is missing or unusable (Atlassian's one hour), so the
+     * host refreshes in time rather than treating the token as never expiring.
+     */
+    public const DEFAULT_EXPIRES_IN = 3600;
+
     private const CLIENT_ID_PATTERN = '/^[A-Za-z0-9_-]{1,128}$/D';
 
     /** An authorization code, an access token or a refresh token: 1-8192 printable ASCII characters (no space). */
@@ -178,7 +184,8 @@ final readonly class JiraOAuthClient
      * @param string $redirectUri the same callback URL as in {@see self::authorizationUrl()} (Atlassian compares them)
      *
      * @throws InvalidArgumentException for a malformed client id or redirect URI, or an empty client secret
-     * @throws OAuthException `oauth_exchange_failed` (malformed code, refused code, transport error, bad answer)
+     * @throws OAuthException `oauth_exchange_failed` (malformed code, refused code, transport error, bad answer —
+     *                        since audit ZID-2 also an answer without a refresh token: `offline_access` was not granted)
      */
     public function exchange(string $clientId, #[SensitiveParameter] string $clientSecret, #[SensitiveParameter] string $code, string $redirectUri): OAuthGrant
     {
@@ -191,6 +198,7 @@ final readonly class JiraOAuthClient
         return $this->token(
             ['grant_type' => 'authorization_code', 'client_id' => $clientId, 'client_secret' => $clientSecret, 'code' => $code, 'redirect_uri' => $redirectUri],
             static fn (?int $status): OAuthException => new OAuthException(OAuthErrorCode::ExchangeFailed, $status),
+            true,
         );
     }
 
@@ -324,12 +332,14 @@ final readonly class JiraOAuthClient
     }
 
     /**
-     * One POST to the token endpoint and the grant of its answer.
+     * One POST to the token endpoint and the grant of its answer. Since audit ZID-2: a `token_type` other than
+     * `Bearer` (any case) is refused, a missing or unusable `expires_in` counts as {@see self::DEFAULT_EXPIRES_IN}, and
+     * with `$requireRefresh` (the code exchange) an answer without a refresh token is refused.
      *
      * @param array<string, string> $body
      * @param callable(?int): OAuthException $failure the exception of a failed step (the HTTP status, or null)
      */
-    private function token(array $body, callable $failure): OAuthGrant
+    private function token(array $body, callable $failure, bool $requireRefresh = false): OAuthGrant
     {
         try {
             $response = $this->client->request('POST', self::TOKEN_URI, [
@@ -357,18 +367,20 @@ final readonly class JiraOAuthClient
         } catch (JsonException) {
             throw $failure($status);
         }
-        $access  = is_array($data) ? ($data['access_token'] ?? null) : null;
-        $refresh = is_array($data) ? ($data['refresh_token'] ?? null) : null;
+        $data      = is_array($data) ? $data : [];
+        $access    = $data['access_token'] ?? null;
+        $refresh   = $data['refresh_token'] ?? null;
+        $tokenType = $data['token_type'] ?? null;
         if (!is_string($access) || preg_match(self::OPAQUE_PATTERN, $access) !== 1
-            || ($refresh !== null && (!is_string($refresh) || preg_match(self::OPAQUE_PATTERN, $refresh) !== 1))) {
+            || ($refresh !== null && (!is_string($refresh) || preg_match(self::OPAQUE_PATTERN, $refresh) !== 1))
+            || ($refresh === null && $requireRefresh)
+            || ($tokenType !== null && (!is_string($tokenType) || strtolower($tokenType) !== 'bearer'))) {
             throw $failure($status);
         }
-        $expiresIn = is_array($data) ? ($data['expires_in'] ?? null) : null;
-        $expiresAt = is_int($expiresIn) && $expiresIn > 0 && $expiresIn <= self::MAX_EXPIRES_IN
-            ? $this->clock->now()->add(new DateInterval('PT' . $expiresIn . 'S'))
-            : null;
+        $expiresIn = $data['expires_in'] ?? null;
+        $expiresIn = is_int($expiresIn) && $expiresIn > 0 && $expiresIn <= self::MAX_EXPIRES_IN ? $expiresIn : self::DEFAULT_EXPIRES_IN;
 
-        return new OAuthGrant($access, $expiresAt, $refresh);
+        return new OAuthGrant($access, $this->clock->now()->add(new DateInterval('PT' . $expiresIn . 'S')), $refresh);
     }
 
     /**

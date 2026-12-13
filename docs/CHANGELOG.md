@@ -181,6 +181,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and it must be a UUID. The interactive calls never retry or wait (429 = `oauth_rate_limited`). The host's refresh duty
   (lock per connection, re-read, compare-and-swap write of the rotated tokens) is documented in docs/sync.md
   ("Refreshing Jira tokens").
+- Token answers are strict (audit ZID-2): a code exchange without a refresh token (`offline_access` not granted) is
+  `oauth_exchange_failed`; a `token_type` other than `Bearer` (any case) is refused; a missing or unusable `expires_in`
+  counts as one hour (`JiraOAuthClient::DEFAULT_EXPIRES_IN`), so `expiresAt` is always set and the host refreshes in time.
 
 ## [3.17.0] - 2026-12-03
 
