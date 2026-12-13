@@ -336,8 +336,10 @@ final class TrelloTaskProviderTest extends TestCase
         self::assertSame($first->nextCursor, $this->requests[count($this->requests) - 1]['query']['before']);
         self::assertNotNull($second->nextCursor);
         // A page whose smallest id is the cursor itself does not advance: no next page (the sync reports it).
-        $stuck = $this->provider(['lists/' . self::LIST1 . '/cards' => static fn (): MockResponse => new MockResponse((string) json_encode(array_map(static fn (int $i): array => ['id' => sprintf('5f1a2b3c4d5e6f7a8b%06x', 0xFFFFF - $i), 'name' => 'c', 'idList' => self::LIST1], range(0, 199)))), 'lists/' . self::LIST1 => new MockResponse('{"id": "' . self::LIST1 . '", "name": "To Do", "idBoard": "' . self::BOARD . '"}')]);
-        self::assertNull($stuck->fetchTasks($this->credential(), self::LIST1, null, '5f1a2b3c4d5e6f7a8b' . sprintf('%06x', 0xFFFFF - 199))->nextCursor);
+        $stuck  = $this->provider(['lists/' . self::LIST1 . '/cards' => static fn (): MockResponse => new MockResponse((string) json_encode(array_map(static fn (int $i): array => ['id' => sprintf('5f1a2b3c4d5e6f7a8b%06x', 0xFFFFF - $i), 'name' => 'c', 'idList' => self::LIST1], range(0, 199)))), 'lists/' . self::LIST1 => new MockResponse('{"id": "' . self::LIST1 . '", "name": "To Do", "idBoard": "' . self::BOARD . '"}')]);
+        $cursor = '5f1a2b3c4d5e6f7a8b' . sprintf('%06x', 0xFFFFF - 199);
+        $same   = $stuck->fetchTasks($this->credential(), self::LIST1, null, $cursor);
+        self::assertSame([$cursor, false], [$same->nextCursor, $same->lastPage], 'Trello ignored `before`: the cursor is handed back so the sync reports paging_stopped');
         // Without any valid id on a full page there is no cursor either.
         $blank = $this->provider(['lists/' . self::LIST1 . '/cards' => new MockResponse((string) json_encode(array_fill(0, 200, ['id' => 'x', 'name' => 'c']))), 'lists/' . self::LIST1 => new MockResponse('{}', ['http_code' => 404])]);
         self::assertNull($blank->fetchTasks($this->credential(), self::LIST1, null, null)->nextCursor);
@@ -345,6 +347,40 @@ final class TrelloTaskProviderTest extends TestCase
         $this->assertRefused(ProviderErrorCode::InvalidResponse, fn (): mixed => $provider->fetchTasks($this->credential(), self::LIST1, null, 'not-a-cursor'), 'a stored cursor is checked');
         $this->assertRefused(ProviderErrorCode::NotFound, fn (): mixed => $provider->fetchTasks($this->credential(), 'bad', null, null), 'a bad container id');
         $this->assertRefused(ProviderErrorCode::NotFound, fn (): mixed => $provider->fetchTasks($this->credential(), 'f:bad', null, null), 'a bad board id');
+    }
+
+    /** Audit ZIE-3: ids are compared as strings; all-digit and `\d+e\d+` ids are numeric strings for `<`. */
+    public function testIdsAreComparedAsStringsNotNumbers(): void
+    {
+        $small = '000000000000000000001e10';
+        $other = '000000000000000000002e01';
+        $ids   = static function (int $count) use ($small, $other): array {
+            $ids = [$small, $other];
+            for ($i = 0; count($ids) < $count; ++$i) {
+                $ids[] = sprintf('ffffffff%016x', $i);
+            }
+
+            return $ids;
+        };
+        $calls    = [];
+        $provider = $this->provider([
+            'lists/' . self::LIST1 . '/cards'  => static fn (): MockResponse => new MockResponse((string) json_encode(array_map(static fn (string $id): array => ['id' => $id, 'name' => 'c', 'idList' => self::LIST1], $ids(TrelloTaskProvider::PAGE_SIZE)))),
+            'lists/' . self::LIST1             => new MockResponse('{"id": "' . self::LIST1 . '", "name": "To Do", "idBoard": "' . self::BOARD . '"}'),
+            'cards/' . self::CARD . '/actions' => static function (array $query) use ($ids, &$calls): MockResponse {
+                $calls[] = $query;
+
+                return new MockResponse((string) json_encode(isset($query['before']) ? [] : array_map(static fn (string $id): array => ['id' => $id, 'type' => 'commentCard', 'date' => '2026-11-02T09:15:00.000Z', 'data' => ['text' => 'c']], $ids(TrelloTaskProvider::COMMENT_PAGE_SIZE))));
+            },
+        ]);
+        self::assertSame($small, $provider->fetchTasks($this->credential(), self::LIST1, null, null)->nextCursor);
+        [...$provider->fetchComments($this->credential(), self::CARD)];
+        self::assertSame($small, $calls[1]['before']);
+
+        $all = $this->provider(['lists/' . self::LIST1 . '/cards' => static function (array $query) use ($ids): MockResponse {
+            return new MockResponse((string) json_encode(isset($query['before']) ? [] : array_map(static fn (string $id): array => ['id' => $id, 'name' => 'c'], $ids(TrelloTaskProvider::ID_PAGE_SIZE))));
+        }]);
+        self::assertCount(TrelloTaskProvider::ID_PAGE_SIZE, [...$all->existingTaskIds($this->credential(), self::LIST1)]);
+        self::assertSame($small, $this->requests[count($this->requests) - 1]['query']['before']);
     }
 
     public function testAnAnswerThatIsNoListIsRefusedAndLoggedByKeysOnly(): void

@@ -7,6 +7,9 @@ namespace Nowo\TaskBoardBundle\Tests\Functional\Sync;
 use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
 use Nowo\TaskBoardBundle\Entity\TaskComment;
+use Nowo\TaskBoardBundle\Import\TaskImportOrchestrator;
+use Nowo\TaskBoardBundle\Import\TaskImportSource;
+use Nowo\TaskBoardBundle\Sync\Dto\SyncError;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncOptions;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncStatus;
 use Nowo\TaskBoardBundle\Sync\Exception\ProviderErrorCode;
@@ -28,6 +31,7 @@ use function json_encode;
 use function parse_url;
 use function preg_match;
 use function sort;
+use function sprintf;
 use function str_ends_with;
 use function strlen;
 use function substr;
@@ -61,6 +65,8 @@ final class TrelloSyncTest extends SyncFunctionalTestCase
 
     /** @var list<array{url: string, authorization: string|null}> */
     private array $calls = [];
+
+    private bool $ignoreBefore = false;
 
     protected static function syncConfig(): array
     {
@@ -145,6 +151,40 @@ final class TrelloSyncTest extends SyncFunctionalTestCase
         self::assertSame('f:' . self::BOARD, $this->connectionOf($board)?->getContainerId());
     }
 
+    /** Audit ZIE-2: a Trello that ignores `before` hands the same page again: the sync reports paging_stopped. */
+    public function testAListThatIgnoresTheCursorIsReportedAsStopped(): void
+    {
+        $board              = $this->board('Stuck', ['To Do']);
+        $provider           = $this->trelloProvider();
+        $this->ignoreBefore = true;
+
+        $report = $this->service()->run($this->freshBoard($board), $provider, $this->credential(), self::LIST1, new SyncOptions(actor: $this->owner));
+        self::assertContains('paging_stopped', array_map(static fn (SyncError $warning): string => $warning->code, $report->warnings));
+        self::assertSame(2, $report->pagesDone);
+    }
+
+    /** Audit ZIE-4: cards of the Trello JSON import are adopted by the first sync (same global card ids), not duplicated. */
+    public function testTheFirstSyncAdoptsCardsOfTheJsonImport(): void
+    {
+        $board  = $this->board('Imported', ['To Do', 'Doing', 'Done']);
+        $export = (string) json_encode([
+            'lists' => [['id' => self::LIST1, 'name' => 'To Do'], ['id' => self::LIST2, 'name' => 'Doing']],
+            'cards' => [['id' => self::CARD, 'name' => 'Design the board', 'idList' => self::LIST1], ['id' => '5f1a2b3c0000000000000d04', 'name' => 'Second list card', 'idList' => self::LIST2]],
+        ]);
+        $result = self::getContainer()->get(TaskImportOrchestrator::class)->import($board, TaskImportSource::TrelloJson, $export, 'board.json', $this->owner);
+        self::assertSame(2, $result->created);
+        $this->em->clear();
+        $before = $this->taskTitled('Design the board')->getId();
+
+        $report = $this->service()->run($this->freshBoard($board), $this->trelloProvider(), $this->credential(), self::LIST1, new SyncOptions(actor: $this->owner));
+        self::assertSame(SyncStatus::Succeeded, $report->status, (string) json_encode($report->errors));
+        $this->em->clear();
+        self::assertCount(1, $this->em->getRepository(Task::class)->findBy(['title' => 'Design the board']), 'adopted, not duplicated');
+        self::assertSame($before, $this->taskTitled('Design the board')->getId());
+        self::assertCount(1, $this->em->getRepository(Task::class)->findBy(['title' => 'Second list card']));
+        self::assertCount(6, $this->em->getRepository(Task::class)->findAll(), 'two imported cards, the list\'s archived card and the three checklist items: no copy of an imported card');
+    }
+
     public function testAnInvalidCredentialIsRefusedBeforeAnyRequest(): void
     {
         $board    = $this->board('Refused', ['To Do']);
@@ -199,7 +239,9 @@ final class TrelloSyncTest extends SyncFunctionalTestCase
         if (($parts['host'] ?? '') === 'trello-attachments.s3.amazonaws.com') {
             return new MockResponse(FixtureHttpClient::PNG, ['response_headers' => ['content-type' => 'image/png']]);
         }
-        $cards = static fn (): MockResponse => new MockResponse((string) file_get_contents(self::FIXTURES . 'cards_page.json'));
+        $cards = fn (): MockResponse => new MockResponse($this->ignoreBefore
+            ? (string) json_encode(array_map(static fn (int $i): array => ['id' => sprintf('5f1a2b3c%016x', 0xFFFFF - $i), 'name' => 'Card ' . $i, 'idList' => self::LIST1], range(0, TrelloTaskProvider::PAGE_SIZE - 1)))
+            : (string) file_get_contents(self::FIXTURES . 'cards_page.json'));
 
         return match (true) {
             $path === '/1/lists/' . self::LIST1                  => new MockResponse((string) json_encode(['id' => self::LIST1, 'name' => 'To Do', 'idBoard' => self::BOARD, 'board' => ['name' => 'Roadmap']])),

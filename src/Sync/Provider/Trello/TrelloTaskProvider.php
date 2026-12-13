@@ -64,6 +64,7 @@ use function preg_replace;
 use function sprintf;
 use function str_contains;
 use function str_starts_with;
+use function strcmp;
 use function strlen;
 use function strtolower;
 use function substr;
@@ -278,11 +279,11 @@ final readonly class TrelloTaskProvider implements TaskProviderInterface, People
                 $tasks[] = $task;
             }
             $cardId = $this->mapper->id($card['id'] ?? null);
-            if ($cardId !== null && ($min === null || $cardId < $min)) {
+            if ($cardId !== null && ($min === null || strcmp($cardId, $min) < 0)) {
                 $min = $cardId;
             }
         }
-        $next = count($rows) >= self::PAGE_SIZE && $min !== null && $min !== $cursor ? $min : null;
+        $next = count($rows) >= self::PAGE_SIZE && $min !== null ? $min : null; // min === cursor: `before` was ignored, the sync sees no new task and reports paging_stopped
 
         return new RemoteTaskPage($tasks, $next, $next === null);
     }
@@ -310,7 +311,7 @@ final readonly class TrelloTaskProvider implements TaskProviderInterface, People
                     $comments[$comment->id] = $comment;
                 }
                 $actionId = $this->mapper->id($row['id'] ?? null);
-                if ($actionId !== null && ($min === null || $actionId < $min)) {
+                if ($actionId !== null && ($min === null || strcmp($actionId, $min) < 0)) {
                     $min = $actionId;
                 }
             }
@@ -351,7 +352,7 @@ final readonly class TrelloTaskProvider implements TaskProviderInterface, People
                     ++$fresh;
                     yield $cardId;
                 }
-                if ($min === null || $cardId < $min) {
+                if ($min === null || strcmp($cardId, $min) < 0) {
                     $min = $cardId;
                 }
             }
