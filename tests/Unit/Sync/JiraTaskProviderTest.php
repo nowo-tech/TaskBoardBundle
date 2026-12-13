@@ -47,11 +47,13 @@ use function iterator_to_array;
 use function json_encode;
 use function parse_str;
 use function parse_url;
+use function preg_replace;
 use function range;
 use function sha1;
 use function str_repeat;
 use function str_replace;
 use function strlen;
+use function strtoupper;
 use function substr;
 
 use const DATE_ATOM;
@@ -65,6 +67,8 @@ final class JiraTaskProviderTest extends TestCase
     private const FIXTURES = __DIR__ . '/../../Fixtures/Jira/';
 
     private const SITE = 'https://example.atlassian.net';
+
+    private const CLOUD_ID = '11111111-2222-4333-8444-555555555555';
 
     /** @var list<array{url: string, path: string, query: array<string, mixed>, headers: array<string, string>}> */
     private array $requests = [];
@@ -562,6 +566,72 @@ final class JiraTaskProviderTest extends TestCase
         $this->assertRefused(ProviderErrorCode::NotFound, static fn (): ?string => $provider->resolveAttachmentUrl($credential, $file('20009')), 'a missing file');
     }
 
+    /**
+     * Since 3.18.0 (TB-JIRA-OAUTH): an `oauth` credential sends a Bearer token to Atlassian's API gateway of its cloud id
+     * only; links, the workspace and the import scope still name the site; `basic` is unchanged.
+     */
+    public function testAnOAuthCredentialCallsTheGatewayOfItsCloudIdWithABearerToken(): void
+    {
+        $provider = $this->provider([
+            'rest/api/3/myself'     => 'myself.json',
+            'rest/api/3/search/jql' => static fn (array $query): MockResponse => new MockResponse((string) file_get_contents(self::FIXTURES . 'search_jql_page0.json')),
+        ]);
+        $oauth = $this->oauthCredential();
+
+        self::assertSame($provider->importScope($this->credential()), $provider->importScope($oauth), 'the same site keeps its tasks when it moves to OAuth');
+        self::assertSame('w:example', $provider->listContainers($oauth)->items[0]->id);
+        self::assertSame([], $this->requests, 'the site level needs no call');
+
+        $provider->timeAccess($oauth, 'example');
+        self::assertSame('https://api.atlassian.com/ex/jira/' . self::CLOUD_ID . '/rest/api/3/myself', $this->requests[0]['url']);
+        self::assertSame('Bearer jira_oauth_access', $this->requests[0]['headers']['authorization']);
+
+        $page = $provider->fetchTasks($oauth, '10000', null, null);
+        self::assertStringStartsWith('https://api.atlassian.com/ex/jira/' . self::CLOUD_ID . '/rest/api/3/search/jql?', $this->requests[1]['url']);
+        self::assertSame(self::SITE . '/browse/DEV-1', $page->tasks[0]->task->sourceUrl, 'links name the site, never the gateway');
+        foreach ($this->requests as $request) {
+            self::assertStringStartsWith('https://api.atlassian.com/ex/jira/' . self::CLOUD_ID . '/', $request['url']);
+        }
+
+        // A cloud id is upper-case tolerant; a missing or malformed one, a token that cannot be sent and a foreign site
+        // are refused before a request.
+        $this->requests = [];
+        self::assertSame(TimeAccessMode::Admin, $provider->timeAccess($this->oauthCredential(cloudId: strtoupper(self::CLOUD_ID)), 'example')->mode);
+        self::assertSame('https://api.atlassian.com/ex/jira/' . self::CLOUD_ID . '/rest/api/3/myself', $this->requests[0]['url']);
+        $this->requests = [];
+        foreach (['', 'not-a-uuid', self::CLOUD_ID . '/../x', '../' . self::CLOUD_ID] as $cloudId) {
+            $this->assertRefused(ProviderErrorCode::UnsupportedCredential, fn (): TimeAccess => $provider->timeAccess($this->oauthCredential(cloudId: $cloudId), 'example'), 'cloud id ' . $cloudId);
+        }
+        $this->assertRefused(ProviderErrorCode::UnsupportedCredential, static fn (): TimeAccess => $provider->timeAccess(new ProviderCredential('t', 'c', [CredentialScheme::OPTION => 'oauth', 'site' => self::SITE, 'cloud_id' => 7]), 'example'), 'not a string');
+        $this->assertRefused(ProviderErrorCode::UnsupportedCredential, fn (): TimeAccess => $provider->timeAccess($this->oauthCredential(token: "a\nb"), 'example'), 'header injection');
+        $this->assertRefused(ProviderErrorCode::UnsupportedCredential, fn (): TimeAccess => $provider->timeAccess($this->oauthCredential(token: ''), 'example'), 'empty token');
+        $this->assertRefused(ProviderErrorCode::UnsafeUrl, fn (): TimeAccess => $provider->timeAccess($this->oauthCredential(site: 'https://evil.test'), 'example'), 'foreign site');
+        self::assertSame([], $this->requests, 'nothing refused was sent');
+    }
+
+    public function testOAuthAttachmentsAreResolvedOnTheGateway(): void
+    {
+        $provider = $this->provider([
+            'rest/api/3/attachment/content/20001' => new MockResponse('', ['http_code' => 303, 'response_headers' => ['location' => 'https://api.media.atlassian.com/file/00000000-0000-4000-8000-0000000000aa/binary']]),
+        ]);
+        $oauth   = $this->oauthCredential();
+        $gateway = 'https://api.atlassian.com/ex/jira/' . self::CLOUD_ID . '/rest/api/3/attachment/content/';
+        foreach ([self::SITE . '/rest/api/3/attachment/content/', $gateway] as $prefix) {
+            $this->requests = [];
+            self::assertSame('https://api.media.atlassian.com/file/00000000-0000-4000-8000-0000000000aa/binary', $provider->resolveAttachmentUrl($oauth, new RemoteAttachment('20001', 'spec.pdf', 4, 'application/pdf', $prefix . '20001')));
+            self::assertSame($gateway . '20001?redirect=true', $this->requests[0]['url']);
+            self::assertSame('Bearer jira_oauth_access', $this->requests[0]['headers']['authorization']);
+        }
+        // Another cloud id's file keeps its address: no call, no credential (and the gateway is not an attachment host).
+        $this->requests = [];
+        $foreign        = 'https://api.atlassian.com/ex/jira/66666666-7777-4888-9999-aaaaaaaaaaaa/rest/api/3/attachment/content/20001';
+        self::assertSame($foreign, $provider->resolveAttachmentUrl($oauth, new RemoteAttachment('20001', 'spec.pdf', 4, 'application/pdf', $foreign)));
+        self::assertSame([], $this->requests);
+        // Basic keeps the 3.12 rule: a gateway address is not the site's file.
+        self::assertSame($gateway . '20001', $provider->resolveAttachmentUrl($this->credential(), new RemoteAttachment('20001', 'spec.pdf', 4, 'application/pdf', $gateway . '20001')));
+        self::assertSame([], $this->requests);
+    }
+
     public function testRateLimitsPauseTheRun(): void
     {
         $provider = $this->provider(['rest/api/3/myself' => new MockResponse('', ['http_code' => 429, 'response_headers' => ['retry-after' => '120', 'x-ratelimit-limit' => '350']])]);
@@ -587,6 +657,11 @@ final class JiraTaskProviderTest extends TestCase
         }
     }
 
+    private function oauthCredential(string $site = self::SITE, string $cloudId = self::CLOUD_ID, string $token = 'jira_oauth_access'): ProviderCredential
+    {
+        return new ProviderCredential($token, 'conn-jira', [CredentialScheme::OPTION => CredentialScheme::OAuth->value, CredentialScheme::OPTION_SITE => $site, CredentialScheme::OPTION_CLOUD_ID => $cloudId]);
+    }
+
     private function credential(string $site = self::SITE, string $email = 'user1@example.test', string $token = 'jira_test_token'): ProviderCredential
     {
         return new ProviderCredential($token, 'conn-jira', [CredentialScheme::OPTION => CredentialScheme::Basic->value, CredentialScheme::OPTION_SITE => $site, CredentialScheme::OPTION_EMAIL => $email]);
@@ -601,7 +676,8 @@ final class JiraTaskProviderTest extends TestCase
         $this->requests = [];
         $client         = new MockHttpClient(function (string $method, string $url, array $options): MockResponse {
             $parts = parse_url($url);
-            $path  = substr((string) ($parts['path'] ?? ''), 1);
+            // Since 3.18.0: an OAuth credential's calls carry the gateway prefix; routes name the API path only.
+            $path = (string) preg_replace('#^ex/jira/[0-9a-f-]{36}/#', '', substr((string) ($parts['path'] ?? ''), 1));
             parse_str((string) ($parts['query'] ?? ''), $query);
             $headers = [];
             foreach ($options['normalized_headers'] ?? [] as $name => $values) {

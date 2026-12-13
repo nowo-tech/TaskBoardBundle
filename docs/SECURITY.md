@@ -9,6 +9,7 @@
 - [ClickUp OAuth connection (since 3.1.0)](#clickup-oauth-connection-since-310)
 - [ClickUp import plans (since 3.2.0)](#clickup-import-plans-since-320)
 - [Jira Cloud provider (since 3.12.0)](#jira-cloud-provider-since-3120)
+- [Jira OAuth 2.0 (3LO) (since 3.18.0)](#jira-oauth-20-3lo-since-3180)
 - [Sync writes by e-mail (fixed in 1.28.0)](#sync-writes-by-e-mail-fixed-in-1280)
 - [New board scope step (since 1.30)](#new-board-scope-step-since-130)
 - [Unmatched columns (since 1.28.0)](#unmatched-columns-since-1280)
@@ -569,6 +570,35 @@ See [.github/SECURITY.md](../.github/SECURITY.md) for coordinated disclosure.
 - Debug output of a credential redacts the token and the e-mail; logs of unexpected answers hold keys only.
 - Residual risk: a token is the user's full Jira access (Atlassian API tokens have no read-only scope); read-only is the
   bundle's guarantee (GET only). Unconfirmed points against the live API are listed in UPGRADING (To 3.12.0).
+
+## Jira OAuth 2.0 (3LO) (since 3.18.0)
+
+- Same contract as ClickUp OAuth: the bundle has no callback route and stores no token and no client secret; the host's
+  start / callback routes authorize the user for the board (deny path 404), keep the single-use `OAuthState` bound to
+  session, actor, tenant and purpose (TTL 600 s), and store the tokens encrypted. Atlassian documents no PKCE for 3LO:
+  the protection is the confidential client plus the state.
+- SSRF: `JiraOAuthClient` calls only `auth.atlassian.com` (consent, token, revoke) and `api.atlassian.com`
+  (`/oauth/token/accessible-resources`, `/me`), constants; the adapter calls only
+  `https://api.atlassian.com/ex/jira/<cloud id>` for an `oauth` credential (the cloud id must be a UUID, so it cannot add
+  a path) and the `https://<name>.atlassian.net` site for `basic`, as before. `max_redirects: 0` on every call; a
+  redirect is an error, never followed to another host.
+- Cloud id: never taken from the request. `resolveSite($credential, $site)` matches the site the user chose against the
+  token's accessible resources and returns Atlassian's cloud id for it (`oauth_site_not_accessible` otherwise); the
+  host stores that pair and never builds it from form input. The adapter trusts the stored pair (no extra call per
+  run); the site keeps naming links, the workspace and the import scope, and a relinked site is refused as before
+  (`foreign_workspace`).
+- Tokens: access token (1 hour) and rotating refresh token returned as an `OAuthGrant` (redacted dumps, not
+  serializable). Exceptions carry a code and the HTTP status only — never a body, a token, the code or the secret,
+  never a chained HTTP client exception. The token endpoint parameters go in the JSON body, never the query string.
+- Refresh races (REQ-RUNTIME-003): rotation disables the refresh token sent. The host refreshes under a lock per
+  connection, re-reads the stored grant inside the lock (another worker may have refreshed already), and writes the new
+  access token, refresh token and expiry in one statement (compare-and-swap on the old refresh token). See
+  [sync.md](sync.md#refreshing-jira-tokens).
+- Rate limits: the interactive helper fails a 429 at once (`oauth_rate_limited`); the adapter's calls keep
+  `ProviderHttpClient`'s `Retry-After` handling and the per-connection request budget.
+- Scopes: read-only (`read:jira-work`, `read:jira-user`, `read:board-scope:jira-software`, `read:project:jira`, `read:me`,
+  `offline_access`); the adapter sends GET only. Revocation is best effort (Atlassian documents no revoke endpoint):
+  the host deletes the stored tokens and points the user to *Connected apps* in their Atlassian account.
 
 ## ClickUp import plans (since 3.2.0)
 

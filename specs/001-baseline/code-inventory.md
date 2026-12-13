@@ -2,7 +2,7 @@
 
 **Baseline spec**: [`spec.md`](spec.md)  
 **Package**: `nowo-tech/task-board-bundle`  
-**Last audited**: 2026-12-03 (3.17.0: modal-only form pages, trash batch, question decisions and reminders — 10 files; FR-MODAL-ONLY-001, FR-TRASH-002, FR-TRASH-003, FR-QUESTION-DECISIONS-001, FR-QUESTION-REMIND-001); 2026-12-02 (3.16.0: Gantt / List fold, the remote creator on cards and rows, the panel that stays open — 9 files; FR-TREE-FOLD-001/002, FR-SYNC-CREATOR-001/002, FR-DRAWER-STAY-001/002); 2026-12-02 (3.15.0: trash — audits ZHF, ZHJ, ZHR; `Move/MoveBoardLock.php` and the `Trash/` files; FR-TRASH-001); 2026-12-02 (3.14.0: 5 files — board fit, pan, column width, channel icons; FR-BOARD-FIT-001, FR-BOARD-PAN-001, FR-BOARD-WIDTH-001, FR-HUMANS-ICON-001, FR-VIA-ICON-001); 2026-12-01 (3.12.0: 5 files — Jira Cloud provider, attachment URL resolver port; FR-SYNC-018); 2026-12-01 (3.11.1: 1 file — client API question recipients by public id; FR-CLIENT-008); 2026-12-01 (3.11.0: 20 files — board management UI, quick add of several tasks; FR-BOARD-MANAGE-001, FR-BOARD-MANAGE-002); 2026-11-30 (3.9.0: 14 files — voided time entries, task totals follow TimeTrack; FR-TIME-003, FR-TIME-004); 2026-11-28 (3.7.0: 13 files of 3.3.0–3.7.0 added, `add-column-modal-controller.ts` row removed; 3.4.0: client API v1, personal-data export, Forget this person, token page way back; FR-CLIENT-001, FR-PD-001, FR-SYNC-016, FR-SYNC-017); 2026-11-26 (3.3.0: native custom fields from the import and the Custom fields page, FR-FIELD-002); 2026-11-25 (3.2.0: ClickUp import plans, FR-SYNC-015); 2026-11-25 (3.1.0: ClickUp OAuth, FR-SYNC-014); 2026-11-24 (3.0.0: every tracked file of `src/`, releases 1.10–3.0; 2026-11-22: v2.30.0)
+**Last audited**: 2026-12-13 (3.18.0: Jira OAuth 2.0 (3LO) — 2 files; FR-SYNC-019); 2026-12-03 (3.17.0: modal-only form pages, trash batch, question decisions and reminders — 10 files; FR-MODAL-ONLY-001, FR-TRASH-002, FR-TRASH-003, FR-QUESTION-DECISIONS-001, FR-QUESTION-REMIND-001); 2026-12-02 (3.16.0: Gantt / List fold, the remote creator on cards and rows, the panel that stays open — 9 files; FR-TREE-FOLD-001/002, FR-SYNC-CREATOR-001/002, FR-DRAWER-STAY-001/002); 2026-12-02 (3.15.0: trash — audits ZHF, ZHJ, ZHR; `Move/MoveBoardLock.php` and the `Trash/` files; FR-TRASH-001); 2026-12-02 (3.14.0: 5 files — board fit, pan, column width, channel icons; FR-BOARD-FIT-001, FR-BOARD-PAN-001, FR-BOARD-WIDTH-001, FR-HUMANS-ICON-001, FR-VIA-ICON-001); 2026-12-01 (3.12.0: 5 files — Jira Cloud provider, attachment URL resolver port; FR-SYNC-018); 2026-12-01 (3.11.1: 1 file — client API question recipients by public id; FR-CLIENT-008); 2026-12-01 (3.11.0: 20 files — board management UI, quick add of several tasks; FR-BOARD-MANAGE-001, FR-BOARD-MANAGE-002); 2026-11-30 (3.9.0: 14 files — voided time entries, task totals follow TimeTrack; FR-TIME-003, FR-TIME-004); 2026-11-28 (3.7.0: 13 files of 3.3.0–3.7.0 added, `add-column-modal-controller.ts` row removed; 3.4.0: client API v1, personal-data export, Forget this person, token page way back; FR-CLIENT-001, FR-PD-001, FR-SYNC-016, FR-SYNC-017); 2026-11-26 (3.3.0: native custom fields from the import and the Custom fields page, FR-FIELD-002); 2026-11-25 (3.2.0: ClickUp import plans, FR-SYNC-015); 2026-11-25 (3.1.0: ClickUp OAuth, FR-SYNC-014); 2026-11-24 (3.0.0: every tracked file of `src/`, releases 1.10–3.0; 2026-11-22: v2.30.0)
 
 Production scope excludes Vitest sources (`*.test.ts`).
 
@@ -1435,6 +1435,13 @@ removed (their rows are gone).
 | `Resources/views/manage/_board_field_dialog.html.twig` | Add / Edit field dialog fragment (3.17.0) | FR-MODAL-ONLY-001 |
 | `Resources/views/manage/_board_field_fields.html.twig` | The fields of the custom field form, page and dialog (3.17.0) | FR-MODAL-ONLY-001 |
 
+## Additions 3.18.0 (Jira OAuth 2.0 (3LO))
+
+| Source file | Spec section | Requirement IDs |
+| --- | --- | --- |
+| `Sync/OAuth/JiraOAuthClient.php` | Stateless Jira OAuth 2.0 (3LO) helper: consent URL, exchange, refresh (rotating), revoke, accessible sites, identity (3.18.0) | FR-SYNC-019 |
+| `Sync/OAuth/JiraCloudSite.php` | One accessible Jira site (cloud id, URL, name, scopes) and its credential options (3.18.0) | FR-SYNC-019 |
+
 ## Coverage summary
 
 | Section | Rows |
@@ -1462,10 +1469,11 @@ removed (their rows are gone).
 | Additions 3.15.0 (trash of boards and tasks) | 25 |
 | Additions 3.16.0 (Gantt / List fold, remote creator on cards and rows, panel that stays open) | 9 |
 | Additions 3.17.0 (modal-only form pages, trash batch, question decisions and reminders) | 10 |
-| **Rows in this file** | **1301** |
+| Additions 3.18.0 (Jira OAuth 2.0 (3LO)) | 2 |
+| **Rows in this file** | **1303** |
 
-Production files under `src/` (everything tracked except co-located Vitest files): **1301**, all named in this inventory, one row per file (rows = production files; the co-located Vitest files below have no row).
+Production files under `src/` (everything tracked except co-located Vitest files): **1303**, all named in this inventory, one row per file (rows = production files; the co-located Vitest files below have no row).
 
 Excluded (29 co-located Vitest files, test artifacts): `Resources/assets/src/anchor-utils.test.ts`, `Resources/assets/src/board-layout.test.ts`, `Resources/assets/src/drawer-stay.test.ts`, `Resources/assets/src/tree-fold.test.ts`, `Resources/assets/src/board-manage-utils.test.ts`, `Resources/assets/src/ask-confirm.test.ts`, `Resources/assets/src/board-create-steps-controller.test.ts`, `Resources/assets/src/board-openers.test.ts`, `Resources/assets/src/calendar-utils.test.ts`, `Resources/assets/src/column-collapse.test.ts`, `Resources/assets/src/css-vars.test.ts`, `Resources/assets/src/edit-column-current-icon.test.ts`, `Resources/assets/src/edit-column-delete-warning.test.ts`, `Resources/assets/src/edit-column-humans-only.test.ts`, `Resources/assets/src/filter-fold.test.ts`, `Resources/assets/src/gantt-scale.test.ts`, `Resources/assets/src/list-filter-utils.test.ts`, `Resources/assets/src/list-sort-utils.test.ts`, `Resources/assets/src/logger.test.ts`, `Resources/assets/src/mention-utils.test.ts`, `Resources/assets/src/option-filter-utils.test.ts`, `Resources/assets/src/storage.test.ts`, `Resources/assets/src/sync-utils.test.ts`, `Resources/assets/src/task-board-css.test.ts`, `Resources/assets/src/task-board.test.ts`, `Resources/assets/src/task-menu-shared.test.ts`, `Resources/assets/src/task-nav-utils.test.ts`, `Resources/assets/src/task-questions.test.ts`, `Resources/assets/src/time-utils.test.ts`.
 
-Audit command: `git ls-files src | wc -l` → **1330** (2026-12-03, 3.17.0); `git ls-files src | grep -vc '\.test\.ts$'` → **1301** production files.
+Audit command: `git ls-files src | wc -l` → **1332** (2026-12-13, 3.18.0); `git ls-files src | grep -vc '\.test\.ts$'` → **1303** production files.

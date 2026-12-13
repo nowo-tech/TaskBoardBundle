@@ -20,10 +20,20 @@ enum CredentialScheme: string
     /** Since 3.12.0: the option holding the account e-mail of a {@see self::Basic} credential (redacted in debug output). */
     public const OPTION_EMAIL = 'email';
 
+    /**
+     * Since 3.18.0 (TB-JIRA-OAUTH): the option holding the Jira Cloud id of an {@see self::OAuth} Jira credential (a UUID
+     * the host got from `JiraOAuthClient::resolveSite()`, never typed by a user); the credential keeps
+     * {@see self::OPTION_SITE} too.
+     */
+    public const OPTION_CLOUD_ID = 'cloud_id';
+
     /** A personal API token pasted by a user (ClickUp: `pk_…`, sent as is in `Authorization`). */
     case Personal = 'personal';
 
-    /** An OAuth 2 access token (sent as `Authorization: Bearer <token>`). */
+    /**
+     * An OAuth 2 access token (sent as `Authorization: Bearer <token>`). Since 3.18.0 Jira takes it too, with the
+     * options {@see self::OPTION_SITE} and {@see self::OPTION_CLOUD_ID}.
+     */
     case OAuth = 'oauth';
 
     /**

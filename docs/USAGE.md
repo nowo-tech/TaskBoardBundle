@@ -1927,6 +1927,13 @@ the host's token page stores a Jira Cloud connection (site `https://<name>.atlas
 and its credential source gives it as a `basic` credential. A board then follows a Jira project or one of its boards,
 read only. Setup and mapping: [sync.md](sync.md#jira-cloud-since-3120).
 
+**Connect with Jira (since 3.18.0).** Besides an API token, a host can connect Jira Cloud by OAuth 2.0 (3LO): its
+credential source returns a start route from `connectUrl($board, 'jira', $returnTo)`, the connection page shows
+*Connect with Jira*, and the host's own routes use `JiraOAuthClient` (consent, code exchange, site choice with
+`resolveSite()`, refresh) and store the tokens encrypted. The board then reads Jira through
+`https://api.atlassian.com/ex/jira/<cloud id>` with a Bearer token; API-token connections keep working unchanged.
+Recipe: [sync.md](sync.md#connecting-jira-with-oauth-since-3180).
+
 **Import from ClickUp (since 3.2.0).** With `sync.plans.enabled`, users granted `import_plan` (default:
 `security.manage_roles`) see *Import from ClickUp* on the board index: a guided import of several ClickUp lists of
 one workspace into boards of the tenant — connect, workspace, tree, boards, statuses, fields, people, preview with a

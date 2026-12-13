@@ -226,6 +226,7 @@ use Nowo\TaskBoardBundle\Sync\Hook\SyncRunnerInterface;
 use Nowo\TaskBoardBundle\Sync\Http\ProviderHttpClient;
 use Nowo\TaskBoardBundle\Sync\Http\ProviderRateBudget;
 use Nowo\TaskBoardBundle\Sync\OAuth\ClickUpOAuthClient;
+use Nowo\TaskBoardBundle\Sync\OAuth\JiraOAuthClient;
 use Nowo\TaskBoardBundle\Sync\People\PeopleMappingService;
 use Nowo\TaskBoardBundle\Sync\People\TaskSyncPeopleReassigner;
 use Nowo\TaskBoardBundle\Sync\People\TaskSyncPeopleScanner;
@@ -1345,6 +1346,12 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
                 ->setArgument('$attachmentHosts', array_values($sync['providers']['jira']['attachment_hosts']))
                 ->setArgument('$maxComments', $sync['max_comments_per_task'])
                 ->addTag('nowo_task_board.task_provider'));
+            // Since 3.18.0 (TB-JIRA-OAUTH): the stateless Jira OAuth 2.0 (3LO) helper for the host's own routes, on the
+            // bundle's own client like the ClickUp one (never the profiler-traced `http_client`: it records bodies).
+            $container->setDefinition(JiraOAuthClient::class, (new Definition(JiraOAuthClient::class))
+                ->setAutowired(true)
+                ->setArgument('$client', new Reference('nowo_task_board.sync.api_client'))
+                ->setArgument('$allowLoopbackRedirect', '%kernel.debug%'));
         }
         $this->registerSyncPeople($container, $sync);
         $this->registerSyncPlans($container, $sync);

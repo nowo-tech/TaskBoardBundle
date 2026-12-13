@@ -16,9 +16,9 @@ use function mb_substr;
  * Since 3.1.0 (CU-1): what a code exchange returns, for the host to encrypt and store. Like {@see ProviderCredential}
  * it is never stored, logged or dispatched by the bundle: debug output is redacted and serialization throws.
  *
- * ClickUp tokens do not expire today and come without a refresh token. {@see self::$expiresAt} and
- * {@see self::refreshToken()} exist so that a future ClickUp change lands as a minor (Q-CU-16); the bundle fills
- * neither and has no refresh code.
+ * ClickUp tokens do not expire today and come without a refresh token: {@see ClickUpOAuthClient} fills neither
+ * {@see self::$expiresAt} nor {@see self::refreshToken()} (Q-CU-16). Since 3.18.0 {@see JiraOAuthClient} fills both
+ * (Atlassian access tokens last one hour; refresh tokens rotate on every refresh).
  */
 final readonly class OAuthGrant
 {
@@ -37,10 +37,22 @@ final readonly class OAuthGrant
         return $this->accessToken;
     }
 
-    /** Always null with ClickUp today (no refresh tokens). */
+    /**
+     * Always null with ClickUp today (no refresh tokens). Since 3.18.0, with Jira: the refresh token to store (in the
+     * same write as the access token: the one sent to a refresh no longer works), or null when Atlassian sent none.
+     */
     public function refreshToken(): ?string
     {
         return $this->refreshToken;
+    }
+
+    /**
+     * Since 3.18.0: whether the access token expires within `$marginSeconds` of `$now` (false when the expiry is not
+     * known: ClickUp), for the host to refresh before it hands the credential to a run.
+     */
+    public function expiresWithin(DateTimeImmutable $now, int $marginSeconds = 300): bool
+    {
+        return $this->expiresAt instanceof DateTimeImmutable && $this->expiresAt->getTimestamp() - $now->getTimestamp() <= $marginSeconds;
     }
 
     /** The last four characters, for the UI ("…a1b2"). */
@@ -51,7 +63,8 @@ final readonly class OAuthGrant
 
     /**
      * The credential of this token (scheme `oauth`, whatever `$options` says), e.g. to call
-     * {@see ClickUpOAuthClient::describe()} right after the exchange.
+     * {@see ClickUpOAuthClient::describe()} right after the exchange. Since 3.18.0 a Jira credential passes
+     * {@see JiraCloudSite::credentialOptions()} (`site` and `cloud_id`).
      *
      * @param array<string, scalar> $options other non-secret options
      */

@@ -21,6 +21,7 @@ use Nowo\TaskBoardBundle\Sync\Hook\NullTaskAttachmentStorage;
 use Nowo\TaskBoardBundle\Sync\Hook\SyncActorProviderInterface;
 use Nowo\TaskBoardBundle\Sync\Hook\SyncRunnerInterface;
 use Nowo\TaskBoardBundle\Sync\OAuth\ClickUpOAuthClient;
+use Nowo\TaskBoardBundle\Sync\OAuth\JiraOAuthClient;
 use Nowo\TaskBoardBundle\Sync\Provider\ClickUp\ClickUpTaskProvider;
 use Nowo\TaskBoardBundle\Sync\Provider\Jira\JiraIssueMapper;
 use Nowo\TaskBoardBundle\Sync\Provider\Jira\JiraTaskProvider;
@@ -126,6 +127,7 @@ final class SyncExtensionTest extends TestCase
         self::assertFalse($defaults->hasDefinition(ClickUpTaskProvider::class));
         self::assertFalse($defaults->hasDefinition(ClickUpOAuthClient::class));
         self::assertFalse($container->hasDefinition(JiraTaskProvider::class), 'since 3.12.0: Jira is opt-in');
+        self::assertFalse($container->hasDefinition(JiraOAuthClient::class), 'since 3.18.0: with the Jira provider only');
     }
 
     /** Since 3.12.0: `sync.providers.jira.enabled` registers the Jira Cloud adapter with its hosts and the sync limits. */
@@ -135,6 +137,11 @@ final class SyncExtensionTest extends TestCase
         $jira      = $container->getDefinition(JiraTaskProvider::class);
         self::assertTrue($jira->hasTag('nowo_task_board.task_provider'));
         self::assertTrue($jira->isAutowired());
+        // Since 3.18.0 (TB-JIRA-OAUTH): the stateless Jira OAuth helper, on the bundle's own client like ClickUp's.
+        $oauth = $container->getDefinition(JiraOAuthClient::class);
+        self::assertTrue($oauth->isAutowired());
+        self::assertSame('nowo_task_board.sync.api_client', (string) $oauth->getArgument('$client'));
+        self::assertSame('%kernel.debug%', $oauth->getArgument('$allowLoopbackRedirect'));
         self::assertSame(['*.atlassian.net', 'media.example.com'], $jira->getArgument('$attachmentHosts'));
         self::assertSame(40, $jira->getArgument('$maxComments'));
         $mapper = $jira->getArgument('$mapper');

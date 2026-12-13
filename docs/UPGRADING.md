@@ -4,6 +4,8 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 
 ## Table of contents
 
+- [To 3.18.0](#to-3180)
+  - [Beacon adoption (TB-JIRA-OAUTH)](#beacon-adoption-tb-jira-oauth)
 - [To 3.17.0](#to-3170)
   - [Schema change when you turn question reminders on](#schema-change-when-you-turn-question-reminders-on)
   - [Beacon adoption (TB-MODAL-ONLY, TB-TRASH-BATCH, spec 242)](#beacon-adoption-tb-modal-only-tb-trash-batch-spec-242)
@@ -279,6 +281,31 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
   - [Install](#install)
 - [Future 1.x releases](#future-1x-releases)
   - [FormKitBundle (admin forms)](#formkitbundle-admin-forms)
+
+## To 3.18.0
+
+No BC break, no schema change, no new configuration key. `basic` (API token) Jira credentials, ClickUp OAuth and
+personal tokens behave as before. With `sync.providers.jira.enabled`, `JiraOAuthClient` is registered (autowirable).
+
+- `JiraAuthorization::site()` / `header()` now also accept an `oauth` credential with a valid `cloud_id`; an `oauth`
+  credential without one is still `unsupported_credential`.
+- `OAuthErrorCode` has three new cases (`oauth_refresh_rejected`, `oauth_refresh_failed`, `oauth_site_not_accessible`):
+  a host `match` over it without a `default` arm must handle them.
+- `JiraOAuthClient` constructor: `$client`, `$sanitizer`, `$allowLoopbackRedirect`, `$clock` (all but the first
+  optional).
+
+### Beacon adoption (TB-JIRA-OAUTH)
+
+1. Register an Atlassian *OAuth 2.0 integration* app (owner) with the callback URL and the scopes of
+   `JiraOAuthClient::DEFAULT_SCOPES`; keep its client id / secret as instance runtime settings (secret encrypted).
+2. Reuse the ClickUp OAuth routes and storage: start → `authorizationUrl()`; callback → state checks, `exchange()`
+   (with the same callback URL), `describe()`, the site choice, `resolveSite()`; store the access token, refresh token,
+   expiry, site URL and cloud id encrypted. `connectUrl($board, 'jira', $returnTo)` shows *Connect with Jira*.
+3. `credentialFor()` returns `new ProviderCredential($access, $ref, ['scheme' => 'oauth', 'site' => $url, 'cloud_id' =>
+   $cloudId])`, refreshing first when `expiresWithin()` under a lock per connection with a compare-and-swap write of the
+   rotated refresh token (docs/sync.md, "Refreshing Jira tokens"). `oauth_refresh_rejected` → *Connect again*.
+4. *Disconnect*: `revoke()` (best effort), delete the tokens, point the user to Atlassian *Connected apps*.
+5. Validate against the live API: the revoke endpoint, the Agile granular scopes, the attachment address under OAuth.
 
 ## To 3.17.0
 

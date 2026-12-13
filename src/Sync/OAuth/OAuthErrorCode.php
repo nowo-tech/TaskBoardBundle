@@ -25,14 +25,29 @@ enum OAuthErrorCode: string
     /** Since ZBT-L2: the provider asked to slow down while connecting (HTTP 429); nothing waits, the user retries later. */
     case RateLimited = 'oauth_rate_limited';
 
+    /**
+     * Since 3.18.0 (Jira OAuth): the provider refused the refresh token (Atlassian `invalid_grant`: unknown, expired
+     * after 90 idle days, already rotated, or the user removed the app). The user connects again.
+     */
+    case RefreshRejected = 'oauth_refresh_rejected';
+
+    /** Since 3.18.0 (Jira OAuth): the refresh did not complete (transport, server error, bad answer); retry later. */
+    case RefreshFailed = 'oauth_refresh_failed';
+
+    /** Since 3.18.0 (Jira OAuth): the token cannot reach the chosen Jira site (not among its accessible resources). */
+    case SiteNotAccessible = 'oauth_site_not_accessible';
+
     public function message(): string
     {
         return match ($this) {
-            self::Denied         => 'The connection was not authorised.',
-            self::StateInvalid   => 'The connection request expired or was not started here.',
-            self::ExchangeFailed => 'The provider did not complete the connection.',
-            self::TokenRejected  => 'The provider refused the connection token.',
-            self::RateLimited    => 'The provider is busy. Try connecting again in a minute.',
+            self::Denied            => 'The connection was not authorised.',
+            self::StateInvalid      => 'The connection request expired or was not started here.',
+            self::ExchangeFailed    => 'The provider did not complete the connection.',
+            self::TokenRejected     => 'The provider refused the connection token.',
+            self::RateLimited       => 'The provider is busy. Try connecting again in a minute.',
+            self::RefreshRejected   => 'The provider no longer accepts this connection. Connect again.',
+            self::RefreshFailed     => 'The provider did not renew the connection. Try again later.',
+            self::SiteNotAccessible => 'The connection cannot reach this site.',
         };
     }
 }
