@@ -54,9 +54,9 @@ final class TrelloTaskProviderTest extends TestCase
 {
     private const FIXTURES = __DIR__ . '/../../Fixtures/Trello/';
 
-    private const KEY = '0123456789abcdef0123456789abcdef';
+    private const KEY = 'placeholderkey0001';
 
-    private const TOKEN = 'trello_test_token_0123456789abcdef';
+    private const TOKEN = 'placeholder-token-0001';
 
     private const ORG = '5f1a2b3c4d5e6f7a8b9c0c01';
 
@@ -106,11 +106,11 @@ final class TrelloTaskProviderTest extends TestCase
             'no key'           => new ProviderCredential(self::TOKEN, 'c', [CredentialScheme::OPTION => 'key_token']),
             'key not string'   => $this->credential(key: null),
             'short key'        => $this->credential(key: 'abc'),
-            'key with quote'   => $this->credential(key: '0123456789abcdef"0123456789abcdef'),
+            'key with quote'   => $this->credential(key: 'placeholderkey0001"placeholderkey0001'),
             'short token'      => $this->credential(token: 'abc'),
             'empty token'      => $this->credential(token: ''),
-            'header injection' => $this->credential(token: "trello_test_token_01234567\r\nX-Evil: 1"),
-            'token with space' => $this->credential(token: 'trello_test_token 0123456789abcdef'),
+            'header injection' => $this->credential(token: "placeholder-token-00\r\nX-Evil: 1"),
+            'token with space' => $this->credential(token: 'placeholder token 0001'),
         ] as $case => $credential) {
             $this->assertRefused(ProviderErrorCode::UnsupportedCredential, static fn (): ContainerPage => $provider->listContainers($credential), $case);
             $this->assertRefused(ProviderErrorCode::UnsupportedCredential, static fn (): string => $provider->importScope($credential), $case);

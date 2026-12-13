@@ -104,7 +104,7 @@ final class JiraTaskProviderTest extends TestCase
         $this->assertRefused(ProviderErrorCode::UnsafeUrl, static fn (): ContainerPage => $provider->listContainers(new ProviderCredential('t', 'c', [CredentialScheme::OPTION => 'basic', 'site' => 7])), 'not a string');
         $this->assertRefused(ProviderErrorCode::UnsupportedCredential, static fn (): ContainerPage => $provider->listContainers(new ProviderCredential('t', 'c')), 'a personal token');
         $this->assertRefused(ProviderErrorCode::UnsupportedCredential, static fn (): ContainerPage => $provider->listContainers(new ProviderCredential('t', 'c', [CredentialScheme::OPTION => 'oauth', 'site' => self::SITE])), 'oauth');
-        $this->assertRefused(ProviderErrorCode::UnsupportedCredential, static fn (): ContainerPage => $provider->listContainers(new ProviderCredential('t', 'c', [CredentialScheme::OPTION => 'key_token', 'api_key' => '0123456789abcdef', 'site' => self::SITE])), 'a Trello credential');
+        $this->assertRefused(ProviderErrorCode::UnsupportedCredential, static fn (): ContainerPage => $provider->listContainers(new ProviderCredential('t', 'c', [CredentialScheme::OPTION => 'key_token', 'api_key' => 'placeholderkey0001', 'site' => self::SITE])), 'a Trello credential');
         $this->assertRefused(ProviderErrorCode::UnsupportedCredential, static fn (): ContainerPage => $provider->listContainers(new ProviderCredential('t', 'c', [CredentialScheme::OPTION => 'nope'])), 'unknown');
         foreach (['', 'not-an-email', 'a:b@example.test', str_repeat('a', 250) . '@example.test'] as $email) {
             $this->assertRefused(ProviderErrorCode::UnsupportedCredential, fn (): TimeAccess => $provider->timeAccess($this->credential(email: $email), 'example'), $email);

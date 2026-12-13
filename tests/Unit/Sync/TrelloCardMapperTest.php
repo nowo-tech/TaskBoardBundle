@@ -114,17 +114,17 @@ final class TrelloCardMapperTest extends TestCase
 
     public function testTheAuthorizationHeader(): void
     {
-        $credential = new ProviderCredential('trello_test_token_0123456789abcdef', 'c', ['scheme' => 'key_token', 'api_key' => '0123456789abcdef0123456789abcdef']);
-        self::assertSame('OAuth oauth_consumer_key="0123456789abcdef0123456789abcdef", oauth_token="trello_test_token_0123456789abcdef"', TrelloAuthorization::header($credential));
+        $credential = new ProviderCredential('placeholder-token-0001', 'c', ['scheme' => 'key_token', 'api_key' => 'placeholderkey0001']);
+        self::assertSame('OAuth oauth_consumer_key="placeholderkey0001", oauth_token="placeholder-token-0001"', TrelloAuthorization::header($credential));
         // The new-style token (`ATTA` + 64 hex) fits.
         self::assertStringContainsString('ATTA' . str_repeat('a1', 32), TrelloAuthorization::header(new ProviderCredential('ATTA' . str_repeat('a1', 32), 'c', ['scheme' => 'key_token', 'api_key' => str_repeat('ab', 16)])));
-        foreach ([new ProviderCredential('x', 'c'), new ProviderCredential('trello_test_token_0123456789abcdef', 'c', ['scheme' => 'key_token'])] as $bad) {
+        foreach ([new ProviderCredential('x', 'c'), new ProviderCredential('placeholder-token-0001', 'c', ['scheme' => 'key_token'])] as $bad) {
             try {
                 TrelloAuthorization::header($bad);
                 self::fail('refused');
             } catch (ProviderException $exception) {
                 self::assertSame(ProviderErrorCode::UnsupportedCredential, $exception->errorCode);
-                self::assertStringNotContainsString('trello_test_token', $exception->getMessage());
+                self::assertStringNotContainsString('placeholder-token', $exception->getMessage());
             }
         }
     }

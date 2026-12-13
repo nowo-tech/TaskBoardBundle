@@ -114,7 +114,7 @@ final class OAuthValueObjectsTest extends TestCase
         $basic = new ProviderCredential('x', 'c', ['scheme' => 'basic', 'site' => 'https://example.atlassian.net', 'email' => 'user1@example.test']);
         self::assertSame(CredentialScheme::Basic, $basic->scheme());
         // Since 3.19.0 `key_token` is a known scheme (Trello), and ClickUp refuses it too.
-        $keyToken = new ProviderCredential('x', 'c', ['scheme' => 'key_token', 'api_key' => '0123456789abcdef0123456789abcdef']);
+        $keyToken = new ProviderCredential('x', 'c', ['scheme' => 'key_token', 'api_key' => 'placeholderkey0001']);
         self::assertSame(CredentialScheme::KeyToken, $keyToken->scheme());
         foreach ([$unknown, $basic, $keyToken] as $credential) {
             try {

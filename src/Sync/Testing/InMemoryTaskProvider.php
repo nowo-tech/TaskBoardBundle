@@ -152,7 +152,7 @@ class InMemoryTaskProvider implements TaskProviderInterface, PeopleProviderInter
      * Since 3.19.0: a stand-in for the Trello provider (id `trello`, Trello's attachment hosts) for e2e suites — it takes
      * only a `key_token` credential (the `api_key` option and a well-formed token) whose secret is `$acceptedSecret`.
      */
-    public static function trello(string $acceptedSecret = 'trello_test_token_0123456789abcdef', int $pageSize = 100): self
+    public static function trello(string $acceptedSecret = 'placeholder-token-0001', int $pageSize = 100): self
     {
         return new self(TrelloTaskProvider::ID, $acceptedSecret, $pageSize, TrelloTaskProvider::DEFAULT_ATTACHMENT_HOSTS, false, true);
     }

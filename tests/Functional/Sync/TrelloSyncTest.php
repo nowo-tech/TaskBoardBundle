@@ -45,9 +45,9 @@ final class TrelloSyncTest extends SyncFunctionalTestCase
 
     private const FIXTURES = __DIR__ . '/../../Fixtures/Trello/';
 
-    private const KEY = '0123456789abcdef0123456789abcdef';
+    private const KEY = 'placeholderkey0001';
 
-    private const TOKEN = 'trello_test_token_0123456789abcdef';
+    private const TOKEN = 'placeholder-token-0001';
 
     private const LIST1 = '5f1a2b3c4d5e6f7a8b9c0a01';
 

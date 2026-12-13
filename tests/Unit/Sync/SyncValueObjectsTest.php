@@ -79,9 +79,9 @@ final class SyncValueObjectsTest extends TestCase
         $stub = InMemoryTaskProvider::trello();
         self::assertSame(['trello', 'task_board.sync.provider.trello', 'trello'], [$stub->id(), $stub->labelKey(), $stub->importScope(new ProviderCredential('x', 'c'))], 'the scope is the provider id (the Trello JSON import writes it too)');
         self::assertSame(['trello.com', 'api.trello.com', 'trello-attachments.s3.amazonaws.com', 'd2k1ftgv7pobq7.cloudfront.net'], $stub->capabilities()->attachmentHosts);
-        $keyToken = static fn (string $secret, ?string $key = '0123456789abcdef0123456789abcdef'): ProviderCredential => new ProviderCredential($secret, 'c', ['scheme' => 'key_token'] + ($key === null ? [] : ['api_key' => $key]));
-        self::assertSame([], $stub->listContainers($keyToken('trello_test_token_0123456789abcdef'))->items);
-        foreach ([[new ProviderCredential('trello_test_token_0123456789abcdef', 'c'), ProviderErrorCode::UnsupportedCredential], [$keyToken('trello_test_token_0123456789abcdef', null), ProviderErrorCode::UnsupportedCredential], [$keyToken('short'), ProviderErrorCode::UnsupportedCredential], [$keyToken('trello_wrong_token_0123456789abcdef'), ProviderErrorCode::AuthFailed]] as [$credential, $code]) {
+        $keyToken = static fn (string $secret, ?string $key = 'placeholderkey0001'): ProviderCredential => new ProviderCredential($secret, 'c', ['scheme' => 'key_token'] + ($key === null ? [] : ['api_key' => $key]));
+        self::assertSame([], $stub->listContainers($keyToken('placeholder-token-0001'))->items);
+        foreach ([[new ProviderCredential('placeholder-token-0001', 'c'), ProviderErrorCode::UnsupportedCredential], [$keyToken('placeholder-token-0001', null), ProviderErrorCode::UnsupportedCredential], [$keyToken('short'), ProviderErrorCode::UnsupportedCredential], [$keyToken('placeholder-wrong-0003'), ProviderErrorCode::AuthFailed]] as [$credential, $code]) {
             try {
                 $stub->listContainers($credential);
                 self::fail($code->value);
@@ -89,7 +89,7 @@ final class SyncValueObjectsTest extends TestCase
                 self::assertSame($code, $exception->errorCode);
             }
         }
-        self::assertSame([], InMemoryTaskProvider::trello('trello_other_token_0123456789abcdef', 10)->listContainers($keyToken('trello_other_token_0123456789abcdef'))->items);
+        self::assertSame([], InMemoryTaskProvider::trello('placeholder-other-0002', 10)->listContainers($keyToken('placeholder-other-0002'))->items);
     }
 
     public function testACredentialNeverShowsItsSecret(): void
@@ -112,14 +112,14 @@ final class SyncValueObjectsTest extends TestCase
         self::assertStringNotContainsString('jira_secret', $dump);
         self::assertSame('user1@example.test', $basic->options['email'], 'the adapter still reads it');
         // Since 3.19.0: so is the API key of a Key / token (Trello) credential.
-        $keyToken = new ProviderCredential('trello_secret_token_0123', 'conn-3', ['scheme' => 'key_token', 'api_key' => '0123456789abcdef0123456789abcdef']);
+        $keyToken = new ProviderCredential('placeholder-secret-0004', 'conn-3', ['scheme' => 'key_token', 'api_key' => 'placeholderkey0001']);
         self::assertSame(['connectionRef' => 'conn-3', 'secret' => '[redacted]', 'options' => ['scheme' => 'key_token', 'api_key' => '[redacted]']], $keyToken->__debugInfo());
         ob_start();
         var_dump($keyToken);
         $dump = ob_get_clean() . print_r($keyToken, true);
-        self::assertStringNotContainsString('0123456789abcdef', $dump);
-        self::assertStringNotContainsString('trello_secret_token', $dump);
-        self::assertSame('0123456789abcdef0123456789abcdef', $keyToken->options['api_key'], 'the adapter still reads it');
+        self::assertStringNotContainsString('placeholderkey0001', $dump);
+        self::assertStringNotContainsString('placeholder-secret', $dump);
+        self::assertSame('placeholderkey0001', $keyToken->options['api_key'], 'the adapter still reads it');
 
         try {
             serialize($credential);
