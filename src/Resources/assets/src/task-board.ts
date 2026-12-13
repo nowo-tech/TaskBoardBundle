@@ -24,6 +24,7 @@ import BoardCreateStepsController from './board-create-steps-controller';
 import FilterFoldController from './filter-fold-controller';
 import CalendarController from './calendar-controller';
 import QuickAddController from './quick-add-controller';
+import TitleFieldController from './title-field-controller';
 import DeleteConfirmController from './delete-confirm-controller';
 import TreeFoldController from './tree-fold-controller';
 import { installDrawerStay } from './drawer-stay';
@@ -73,6 +74,8 @@ application.register('nowo-task-board-sync-progress', SyncProgressController);
 application.register('nowo-task-board-select-anchor', SelectAnchorController);
 // Since 3.11.0 (Beacon 2026-12-01): the quick add of a column (one task per line) and Delete board's typed name.
 application.register('nowo-task-board-quick-add', QuickAddController);
+// Since 3.19.1 (TB-NARROW): the task title is a wrapping textarea; Enter saves, a line break becomes a space.
+application.register('nowo-task-board-title-field', TitleFieldController);
 application.register('nowo-task-board-delete-confirm', DeleteConfirmController);
 // Since 3.16.0 (TB-GANTT-FOLD, web_ui.tree_fold): subtasks fold in the Gantt and the List.
 application.register('nowo-task-board-tree-fold', TreeFoldController);

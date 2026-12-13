@@ -158,6 +158,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **The task panel and page at narrow widths, and the column buttons** (Beacon UX audit v1.200 #2 and #27, TB-NARROW; Beacon
+  overrides E1c and E1d can go): `.nowo-task-detail__head` has one `minmax(0, 1fr)` track and its children `min-width: 0`, so a long
+  status name (the label ellipsises) no longer widens the panel past a 390 px phone; the title of the task page and panel is a
+  one-row `<textarea>` with `field-sizing: content` that wraps (Enter saves, a line break becomes a space, new form option
+  `wrap_title`, Stimulus `nowo-task-board-title-field`); `.nowo-task-board__column-edit` and the column menu toggle are square
+  at `--nowo-task-icon-button-size` (`1.75rem`, `2.75rem` under `(pointer: coarse), (max-width: 640px)`); the column quick add
+  keeps its icon, box and button on one row (`flex: 1 1 0`). Phone e2e at 390, 360 and 320 px.
+
 ## [3.19.0] - 2026-12-13
 
 ### Added

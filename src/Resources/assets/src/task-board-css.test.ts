@@ -75,12 +75,30 @@ describe('task-board.css', () => {
 
   it('gives phone tap targets at least 32px', () => {
     // The tap-target phone block (since 2.8.0 the MUX phone block comes after it, at the end of the file).
-    const phone = css.slice(css.lastIndexOf('@media (max-width: 640px)', css.indexOf('    .nowo-task-board__column-edit {')));
-    for (const selector of ['.nowo-task-board__column-edit', '.nowo-ui-dialog__close']) {
+    const phone = css.slice(css.lastIndexOf('@media (max-width: 640px)', css.indexOf('    .nowo-task-detail .tagify__tag__removeBtn {')));
+    for (const selector of ['.nowo-ui-dialog__close']) {
       expect(phone).toMatch(new RegExp(`\\${selector}\\s*\\{\\s*min-width:\\s*2rem;\\s*min-height:\\s*2rem;`));
     }
     expect(phone).toMatch(/\.nowo-task-detail \.tagify__tag__removeBtn\s*\{\s*width:\s*2rem;\s*height:\s*2rem;/);
     expect(rules('.nowo-task-dialog--native .nowo-task-dialog__actions .nowo-ui-btn')).toMatch(/min-height:\s*2rem/);
+  });
+
+  it('keeps the task panel head inside its container (3.19.1, TB-NARROW)', () => {
+    expect(rules('.nowo-task-detail__head')).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\)/);
+    expect(rules('.nowo-task-detail__head-meta > *')).toMatch(/min-width:\s*0;\s*max-width:\s*100%/);
+    expect(rules('.nowo-task-detail__status-current')).toMatch(/min-width:\s*0;\s*max-width:\s*100%/);
+    expect(rules('.nowo-task-detail__status-label')).toMatch(/overflow:\s*hidden;[^}]*text-overflow:\s*ellipsis;[^}]*white-space:\s*nowrap/);
+    expect(rules('textarea.nowo-task-detail__title-input')).toMatch(/field-sizing:\s*content/);
+  });
+
+  it('gives the column icon buttons a square token size, 44px on coarse pointers and phones (3.19.1)', () => {
+    expect(rules('.nowo-task-board__column-edit')).toMatch(/inline-size:\s*var\(--nowo-task-icon-button-size, 1\.75rem\);\s*block-size:\s*var\(--nowo-task-icon-button-size, 1\.75rem\)/);
+    expect(css).toMatch(/@media \(pointer: coarse\), \(max-width: 640px\)\s*\{\s*:where\(:root\)\s*\{\s*--nowo-task-icon-button-size:\s*2\.75rem/);
+    expect(rules('.nowo-task-column__menu .nowo-task-menu__toggle')).toMatch(/min-inline-size:\s*var\(--nowo-task-icon-button-size/);
+  });
+
+  it('keeps the quick add on one row with its icon and button at any width (3.19.1)', () => {
+    expect(rules('textarea.nowo-task-inline-add__input.form-control')).toMatch(/flex:\s*1 1 0/);
   });
 
   it('keeps the backdrop tokens hosts set (2.0)', () => {

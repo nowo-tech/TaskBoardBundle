@@ -119,6 +119,8 @@
                         attr: {
                             maxlength: 255,
                             class: 'form-control nowo-task-detail__title-input',
+                            'data-controller': 'nowo-task-board-title-field',
+                            'data-action': 'keydown->nowo-task-board-title-field#keydown input->nowo-task-board-title-field#flatten',
                             placeholder: 'task_board.form.task.title'|trans({}, 'NowoTaskBoardBundle'),
                         },
                     }) }}

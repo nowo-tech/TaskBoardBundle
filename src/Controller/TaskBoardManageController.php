@@ -2876,6 +2876,7 @@ final class TaskBoardManageController extends AbstractController
             'column_choices' => $this->buildColumnChoices($task->getBoard()),
             'shown_column'   => true,
             'base_digest'    => true,
+            'wrap_title'     => true,
             // Since 2.19.0 (FR-028): a row per custom field of the board.
             'custom_fields' => $this->customFieldForm?->options($task->getBoard(), $task) ?? [],
         ]);
