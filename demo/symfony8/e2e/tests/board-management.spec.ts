@@ -60,7 +60,9 @@ test('index: the row kebab, the card header and axe', async ({ page }) => {
   await expect(page.getByTestId('nowo-task-board-index-header').getByRole('heading', { name: 'Boards' })).toBeVisible();
   // Beacon CARD-PRIMARY: New board in the page actions and, as the same action, at the top right of the card.
   await expect(page.getByTestId('nowo-task-board-new')).toBeVisible();
-  await expect(page.getByTestId('nowo-task-board-index-header').getByTestId('nowo-task-board-new-card')).toBeVisible();
+  const cardNew = page.locator('[data-nowo-ui-region="table"] [data-testid="nowo-task-board-index-header"]').getByTestId('nowo-task-board-new-card');
+  await expect(cardNew).toBeVisible();
+  await expect(cardNew).toHaveAttribute('data-nowo-ui-card-primary', /.*/);
 
   const toggle = row.getByTestId('nowo-task-board-row-menu').locator('button').first();
   await toggle.focus();

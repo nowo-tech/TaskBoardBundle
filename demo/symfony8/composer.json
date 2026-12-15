@@ -22,7 +22,7 @@
         "nowo-tech/tag-input-bundle": "^1.0",
         "nowo-tech/task-board-bundle": "*",
         "nowo-tech/tiptap-editor-bundle": "^1.0",
-        "nowo-tech/ui-kit-bundle": "^2.74.1",
+        "nowo-tech/ui-kit-bundle": "^2.86",
         "php": ">=8.4,<8.6",
         "symfony/asset": "8.2.*",
         "symfony/console": "8.2.*",

@@ -4,7 +4,8 @@
     Also boards, boardForm, dashboardRoute, tenant, canCreateBoard, boardFormFallback (the <noscript> form) and openCreateBoard
     (the dialog opens on load: ?new=1, or an invalid submission answered 422 with its values and errors).
     Blocks: nowo_ui_list_row (one board, `row` and `loop` in context), nowo_ui_list_after, nowo_ui_modals.
-    Since 3.20.0 (Beacon 2026-12-15): boardListActions (New board and Trash (N) of the card header), boardSummaries (View\BoardIndexSummary
+    Since 3.20.0 (Beacon 2026-12-15): boardCardActions (Trash (N) of the card header; New board is the page's card-primary
+    action, UiKit 2.86), boardSummaries (View\BoardIndexSummary
     by board id) and trashCount; the blocks nowo_ui_list_head (headings for screen readers) and nowo_ui_list_filters (the
     Undo toast and the card header).
 #}
@@ -39,13 +40,16 @@
 {% block nowo_ui_list_filters %}
     {#- Since 3.15.0 (spec 274): Undo after a board went to the trash; since 3.20.0 a toast. -#}
     {% if nowo_task_board_trash_enabled|default(false) %}{{ include('@NowoTaskBoardBundle/manage/_trash_undo.html.twig', {toast: true}) }}{% endif %}
-    {#-
-        Since 3.20.0 (Beacon 2026-12-15): the boards' card header — the title and, on the right, New board (when there are
-        boards; the empty state has its own) and the quiet Trash (N) (trash.enabled and trash.page): boardListActions, the
-        same definition as the page header's actions (both show them or neither does).
-    -#}
-    {{ include('@NowoTaskBoardBundle/manage/_board_list_card_header.html.twig', {actions: boardListActions|default([]), bundle: page.bundle}, false) }}
     {{ parent() }}
+{% endblock %}
+
+{#-
+    Since 3.20.0 (Beacon 2026-12-15, CARD-PRIMARY): the header row of the boards' card — inside the list card (also when
+    there are no boards): the title, then at the top right the quiet Trash (N) and New board, the page header's own action
+    drawn again by UiKit 2.86 (same instance: one gate, one dialog; test id `<testid>-card`).
+-#}
+{% block nowo_ui_list_card_header %}
+    {{- include('@NowoTaskBoardBundle/manage/_board_list_card_header.html.twig', {actions: boardCardActions|default([]), primary: nowo_ui_card_primary_actions(page), bundle: page.bundle}, with_context: false) -}}
 {% endblock %}
 
 {% block nowo_ui_list_after %}

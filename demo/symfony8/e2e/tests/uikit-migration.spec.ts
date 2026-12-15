@@ -48,6 +48,16 @@ test('index: list scaffold and the New board dialog', async ({ page }) => {
   await expect(dialog).toBeHidden();
   await expect(opener).toBeFocused();
 
+
+  // CARD-PRIMARY (UiKit 2.86): the card's copy of New board opens the same dialog.
+  const cardOpener = page.getByTestId('nowo-task-board-new-card');
+  await expect(cardOpener).toBeVisible();
+  await cardOpener.click();
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(cardOpener).toBeFocused();
+
   // ?new=1 opens it on load.
   await page.goto('/tools/task-board?new=1');
   await expect(dialog).toBeVisible();

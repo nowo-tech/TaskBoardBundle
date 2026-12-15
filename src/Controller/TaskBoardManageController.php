@@ -151,7 +151,6 @@ use Nowo\TaskBoardBundle\Trash\TaskBoardTrash;
 use Nowo\TaskBoardBundle\Trash\TaskBoardTrashedException;
 use Nowo\TaskBoardBundle\Tree\TaskTreeRefusedException;
 use Nowo\TaskBoardBundle\Twig\TaskBoardTwigExtension;
-use Nowo\TaskBoardBundle\Ui\CardPrimaryAction;
 use Nowo\TaskBoardBundle\Ui\TaskBoardPages;
 use Nowo\TaskBoardBundle\Validation\TaskConstraints;
 use Nowo\TaskBoardBundle\View\BoardIndexSummary;
@@ -271,11 +270,6 @@ final class TaskBoardManageController extends AbstractController
     /** Route variables never forwarded from the query by the default-view redirect (audit EX-L1). */
     /** Since 3.20.0: the board index's "Trash (N)" counts at most this many batches (then "N+"). */
     public const TRASH_COUNT_CAP = 50;
-
-    /** Since 3.20.0: where the board list's own actions go (boardListActions()). */
-    private const PLACE_PAGE = 'page';
-
-    private const PLACE_CARD = 'card';
 
     private const DEFAULT_VIEW_DROPPED_KEYS = ['boardId', 'board', 'tenantSlug', 'taskId'];
 
@@ -3217,9 +3211,9 @@ final class TaskBoardManageController extends AbstractController
 
         return $this->render($this->templates['index'], [
             'page' => $this->indexPage($boards, $canCreate, $this->importPlansRoute !== null && $this->resourceAccessChecker->canImportPlan($user, $tenant?->key), $trashCount),
-            // Since 3.20.0 (Beacon 2026-12-15): New board and Trash (N) of the list's card header — the same definition as
-            // the page header's (boardListActions()), so both show or neither does — and the rows' meta line.
-            'boardListActions' => $this->boardListActions($canCreate, $boards !== [], $trashCount, self::PLACE_CARD),
+            // Since 3.20.0 (Beacon 2026-12-15): the quiet Trash (N) of the list's card header (New board is the page's
+            // card-primary action, drawn there by UiKit 2.86) and the rows' meta line.
+            'boardCardActions' => $this->trashAction($trashCount, true),
             'boardSummaries'   => $this->boardSummaries($user, $boards),
             'trashCount'       => $trashCount,
             'boards'           => $boards,
@@ -3242,9 +3236,14 @@ final class TaskBoardManageController extends AbstractController
      */
     private function indexPage(array $boards, bool $canCreate, bool $canImportPlans = false, ?int $trashCount = null): ListPage
     {
-        // Since 3.20.0 (Beacon 2026-12-15): New board and Trash (N) are both in the page's actions and in the list's card
-        // header, from one definition (boardListActions()); the empty state keeps its own New board.
-        $actions = $this->boardListActions($canCreate, $boards !== [], $trashCount, self::PLACE_PAGE);
+        // Since 3.20.0 (Beacon 2026-12-15, CARD-PRIMARY): New board is the page's action AND, as the same instance, the
+        // list card's (UiKit 2.86 `cardPrimary`); Trash (N) sits in both headers. The empty state has the hint only: the
+        // card's New board is its action.
+        $actions = [];
+        if ($canCreate) {
+            $actions[] = $this->newBoardAction('nowo-task-board-new')->withCardPrimary();
+        }
+        $actions = [...$actions, ...$this->trashAction($trashCount, false)];
         if ($canImportPlans && $this->importPlansRoute !== null) {
             $actions[] = new Action(label: TaskBoardPages::label('task_board.import_plan.index_action'), href: $this->generateUrl($this->importPlansRoute), attributes: ['data-testid' => 'nowo-task-board-import-plans']);
         }
@@ -3259,47 +3258,38 @@ final class TaskBoardManageController extends AbstractController
             empty: new EmptyState(
                 TaskBoardPages::label('task_board.index.no_boards'),
                 $canCreate ? TaskBoardPages::label('task_board.index.empty_hint') : null,
-                $canCreate ? $this->newBoardAction('nowo-task-board-new-empty') : null,
             ),
             bundle: TaskBoardPages::BUNDLE,
             layout: $this->pageLayout(),
             attributes: ['class' => 'nowo-task-board-index', 'data-testid' => 'nowo-task-board-index'],
             rowAttributes: static fn (): array => ['data-testid' => 'nowo-task-board-list-item'],
+            cardPrimaryAction: true,
+            emptyEmbedded: true,
         );
     }
 
     /**
-     * Since 3.20.0 (Beacon 2026-12-15, owner rule): the board list's own actions — New board (whoever may create a board,
-     * when there are boards: the empty state has its own) and Trash (N) (`trash.enabled` and `trash.page`) — for the page
-     * header (`PLACE_PAGE`) and the list's card header (`PLACE_CARD`). One definition for both places: same routes, same
-     * gates, so both show them or neither does; only the test ids and Trash's look differ. A host's page actions (its
-     * header slot, its own page) are never replaced.
+     * Since 3.20.0 (Beacon 2026-12-15): Trash (N) (`trash.enabled` and `trash.page`) for the page header (secondary
+     * button) and the list card's header (quiet link): same route and gate, so both show it or neither does.
      *
      * @return list<Action>
      */
-    private function boardListActions(bool $canCreate, bool $hasBoards, ?int $trashCount, string $place): array
+    private function trashAction(?int $trashCount, bool $card): array
     {
-        $card    = $place === self::PLACE_CARD;
-        $actions = [];
-        if ($canCreate && $hasBoards) {
-            // Beacon CARD-PRIMARY (D-20261215-10): the card shows the page's New board itself (testid `<testid>-card`).
-            $newBoard  = $this->newBoardAction('nowo-task-board-new');
-            $actions[] = $card ? CardPrimaryAction::copyOf($newBoard) : $newBoard;
+        if (!$this->trash instanceof TaskBoardTrash || !$this->trashPage || !isset($this->routes['board_trash'])) {
+            return [];
         }
-        if ($this->trash instanceof TaskBoardTrash && $this->trashPage && isset($this->routes['board_trash'])) {
-            $label = $trashCount !== null && $trashCount > 0
-                ? TaskBoardPages::label('task_board.trash.link_count', ['%count%' => $trashCount > self::TRASH_COUNT_CAP ? self::TRASH_COUNT_CAP . '+' : (string) $trashCount])
-                : TaskBoardPages::label('task_board.trash.link');
-            $actions[] = new Action(
-                label: $label,
-                href: $this->generateUrl($this->routes['board_trash']['name']),
-                icon: $this->iconName('trash'),
-                variant: $card ? 'link' : 'secondary',
-                attributes: ['data-testid' => $card ? 'nowo-task-board-trash-link' : 'nowo-task-board-trash-action'] + ($card ? ['class' => 'nowo-task-board-index__trash'] : []),
-            );
-        }
+        $label = $trashCount !== null && $trashCount > 0
+            ? TaskBoardPages::label('task_board.trash.link_count', ['%count%' => $trashCount > self::TRASH_COUNT_CAP ? self::TRASH_COUNT_CAP . '+' : (string) $trashCount])
+            : TaskBoardPages::label('task_board.trash.link');
 
-        return $actions;
+        return [new Action(
+            label: $label,
+            href: $this->generateUrl($this->routes['board_trash']['name']),
+            icon: $this->iconName('trash'),
+            variant: $card ? 'link' : 'secondary',
+            attributes: ['data-testid' => $card ? 'nowo-task-board-trash-link' : 'nowo-task-board-trash-action'] + ($card ? ['class' => 'nowo-task-board-index__trash'] : []),
+        )];
     }
 
     /** A Tabler icon name for the configured icon set (`tabler:` for ux_icon). */

@@ -290,7 +290,7 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 
 ## To 3.20.0
 
-No schema change and no BC break. Requires `nowo-tech/ui-kit-bundle` `^2.84`.
+No schema change and no BC break. Requires `nowo-tech/ui-kit-bundle` `^2.86` (the floor was `^2.84`): run `composer update nowo-tech/task-board-bundle nowo-tech/ui-kit-bundle`, then `assets:install`.
 
 Two behaviour notes for client API consumers: the task detail's `webUrl` is now null on plain `http://` (https only), and
 a `GET tasks/{id}/subtasks` cursor issued by 3.19 or older answers `400 invalid_cursor` once (its order gained
@@ -340,8 +340,11 @@ The index markup changed (see the CHANGELOG): a host stylesheet or e2e that targ
 open the row's kebab (`[data-testid="nowo-task-board-row-menu"] button`) before clicking `nowo-task-board-row-settings`,
 `-row-delete` or `-row-empty`; the testids themselves are kept. New board and Trash are in the page header and in the
 list's card header (`nowo-task-board-new-card`, `nowo-task-board-trash-link`; page: `nowo-task-board-new`,
-`nowo-task-board-trash-action`). A host that builds its own index page keeps its page actions; the card header renders
-`boardListActions`.
+`nowo-task-board-trash-action`). New board is the page's action marked `cardPrimary` (UiKit 2.86): the card draws the same
+instance again, so its gate and dialog are the page's. The empty list sits inside the card and has no button of its own:
+a host or e2e that clicked `nowo-task-board-new-empty` uses `nowo-task-board-new-card`. A host that builds its own index
+page keeps its page actions; the card header renders `boardCardActions` (Trash (N)) and the card-primary copies of
+`nowo_ui_card_primary_actions(page)`; `boardListActions` is gone.
 
 ## To 3.18.0
 

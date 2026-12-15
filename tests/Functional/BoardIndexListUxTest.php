@@ -64,10 +64,10 @@ final class BoardIndexListUxTest extends FunctionalTestCase
         self::assertSame('Empty board “Roadmap”', $menu->filter('[data-testid="nowo-task-board-row-empty"]')->attr('data-nowo-ui-dialog-title'));
         self::assertCount(0, $row->filter('.nowo-task-board-list__manage'));
 
-        // The card header: the title, then New board and Trash.
+        // The card header: the title, then Trash and, at the top right, New board.
         $header = $crawler->filter('[data-testid="nowo-task-board-index-header"]');
         self::assertSame('Boards', $header->filter('h2')->text());
-        self::assertSame(['nowo-task-board-new-card', 'nowo-task-board-trash-link'], $header->filter('.nowo-task-board-index__actions [data-testid]')->each(static fn (Crawler $a): ?string => $a->attr('data-testid')));
+        self::assertSame(['nowo-task-board-trash-link', 'nowo-task-board-new-card'], $header->filter('.nowo-task-board-index__actions [data-testid]')->each(static fn (Crawler $a): ?string => $a->attr('data-testid')));
         self::assertSame('Trash', $header->filter('[data-testid="nowo-task-board-trash-link"]')->text());
     }
 

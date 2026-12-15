@@ -183,11 +183,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tasks: UiKit `avatar_group`), the views as one group of icons with tooltips and accessible names (the default view
   marked, no *Views* heading), and Edit, Move to trash (neutral, undone from the Undo toast) and Empty board (red, behind
   its confirm naming the board and its task count) in the row's kebab (UiKit `kebab`, popover menu, bottom sheet on a
-  phone); nothing red inline. The list has a card header: *Boards*, *New board* and a quiet *Trash (N)* — the same
-  actions as the page header's, from one definition, so both show them or neither does; host page actions are never
-  replaced. *New board* follows Beacon's CARD-PRIMARY rule (D-20261215-10): the page's action itself at the top right of
-  the card, test id `<testid>-card` (`nowo-task-board-new-card`), drawn by `manage/_board_list_card_header.html.twig`
-  until UiKit's shared card-primary contract ships. The Undo notice is a persistent UiKit toast. The meta comes from three queries for the whole page
+  phone); nothing red inline. The list has a card header: *Boards*, a quiet *Trash (N)* (also in the page header, from one definition,
+  so both show it or neither does) and *New board*. *New board* follows UiKit 2.86's CARD-PRIMARY contract: the page's
+  action is marked `cardPrimary` and the same `View\Action` instance is drawn again at the top right of the list card
+  (`ListPage::$cardPrimaryAction`), test id `nowo-task-board-new-card`; the permission is asked once and both open the
+  same dialog. An empty list sits inside the card (`emptyEmbedded`), whose header keeps *New board*: the empty state
+  no longer carries its own button (`nowo-task-board-new-empty` is gone). The Undo notice is a persistent UiKit toast. The meta comes from three queries for the whole page
   (`Repository\BoardIndexSummaries`), whatever the number of boards. Existing test ids kept; new ones:
   `nowo-task-board-row-menu`, `-row-meta`, `-row-tasks`, `-row-activity`, `-row-people`, `-index-header`, `-new-card`,
   `-trash-action`. The Move to trash dialog's submit is neutral.
@@ -196,7 +197,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   client API (`GET tasks/{id}` checklists, `GET tasks/{id}/subtasks`, the anchors of `beforeTaskId` / `afterTaskId`), the
   task page and panel (`Task::$children`), the board's task lists. A `GET tasks/{id}/subtasks` cursor of 3.19 or older
   answers `400 invalid_cursor` (start the list again); the board list cursors are unchanged.
-- `nowo-tech/ui-kit-bundle` constraint `^2.84` (was `^2.74.1`).
+- `nowo-tech/ui-kit-bundle` constraint `^2.86` (was `^2.74.1`): `View\Action::$cardPrimary`, the card copy and the embedded empty state.
 
 ### Fixed
 

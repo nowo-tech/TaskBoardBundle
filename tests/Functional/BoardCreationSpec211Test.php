@@ -74,8 +74,8 @@ final class BoardCreationSpec211Test extends FunctionalTestCase
         ScriptedBoardScopes::$offered = ['personal'];
         $crawler                      = $this->client->request('GET', '/tools/task-board');
         self::assertResponseIsSuccessful();
-        self::assertCount(1, $crawler->filter('[data-nowo-ui-region="empty"] [data-testid="nowo-task-board-new-empty"]'));
-        self::assertCount(1, $crawler->filter('[data-nowo-ui-dialog-open="nowo-task-board-create"]'));
+        self::assertCount(1, $crawler->filter('[data-nowo-ui-list-card] [data-testid="nowo-task-board-new-card"]'));
+        self::assertCount(2, $crawler->filter('[data-nowo-ui-dialog-open="nowo-task-board-create"]'));
 
         // The provider's way out: no scope, so the check refuses the button and the create route.
         ScriptedBoardScopes::$offered = [];
