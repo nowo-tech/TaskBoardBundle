@@ -358,7 +358,8 @@ final readonly class TaskClientReader
     }
 
     /**
-     * `GET tasks/{id}/subtasks?cursor=`: one level, board order.
+     * `GET tasks/{id}/subtasks?cursor=`: one level, board order (since 3.20.0 then creation, then id: a cursor of 3.19 or
+     * older is `400 invalid_cursor`, start again).
      *
      * @return array<string, mixed>
      */
@@ -367,7 +368,7 @@ final readonly class TaskClientReader
         $task  = $this->taskOf($call, $taskId);
         $kind  = 's' . $task->getId();
         $limit = TaskClientInput::limit($request, 50);
-        $rows  = $this->queries->boardPage($task->getBoard()->getId(), 'position', ['parent' => $task->getId()], $this->cursor($request, $kind, 3), $limit);
+        $rows  = $this->queries->boardPage($task->getBoard()->getId(), TaskClientQueries::SORT_SUBTASKS, ['parent' => $task->getId()], $this->cursor($request, $kind, 4), $limit);
         $more  = count($rows) > $limit;
         $rows  = array_slice($rows, 0, $limit);
         $ids   = $this->visible($call, array_map(static fn (array $row): string => $row['id'], $rows), false);

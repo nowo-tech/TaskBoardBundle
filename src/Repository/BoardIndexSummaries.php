@@ -130,14 +130,13 @@ final readonly class BoardIndexSummaries
         $shown  = [];
         $counts = [];
         foreach ($rows as $row) {
-            $user = $row['userId'] instanceof TaskBoardUserRef ? $row['userId']->id : $row['userId'];
-            if (!is_scalar($user) || (string) $user === '') {
-                continue;
-            }
-            $board          = (string) $row['boardId'];
-            $counts[$board] = ($counts[$board] ?? 0) + 1;
-            if (count($shown[$board] ?? []) < self::MEMBERS_SHOWN) {
-                $shown[$board][] = (string) $user;
+            $user  = self::userId($row['userId']);
+            $board = (string) $row['boardId'];
+            if ($user !== null) {
+                $counts[$board] = ($counts[$board] ?? 0) + 1;
+                if (count($shown[$board] ?? []) < self::MEMBERS_SHOWN) {
+                    $shown[$board][] = $user;
+                }
             }
         }
 
@@ -181,6 +180,14 @@ final readonly class BoardIndexSummaries
         }
 
         return $people;
+    }
+
+    /** A member's user id as a string (a reference in the id mode, a scalar otherwise); null for none. */
+    private static function userId(mixed $value): ?string
+    {
+        $user = $value instanceof TaskBoardUserRef ? $value->id : $value;
+
+        return is_scalar($user) && (string) $user !== '' ? (string) $user : null;
     }
 
     private static function date(mixed $value): ?DateTimeImmutable

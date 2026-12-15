@@ -51,6 +51,12 @@ final readonly class TaskClientQueries
     /** The sorts of a board's list (`sort=`), each a keyset over these expressions, the task id last. */
     public const SORTS = ['position', 'due', 'priority', 'updated', 'number'];
 
+    /**
+     * Since 3.20.0 (Beacon 2026-12-14): the internal sort of `GET tasks/{id}/subtasks` — board order, then creation, then id,
+     * so checklist items and subtasks that share a position read the same everywhere (not a `sort=` value; 4 cursor keys).
+     */
+    public const SORT_SUBTASKS = 'subtasks';
+
     /** A far date for "no due date" in a sort (after every real one). */
     private const NO_DATE = '9999-12-31 23:59:59';
 
@@ -202,7 +208,7 @@ final readonly class TaskClientQueries
     }
 
     /**
-     * The ids of the tasks of a column (not archived, under the same parent), by position then id, without `$except`:
+     * The ids of the tasks of a column (not archived, under the same parent), by position, creation then id (since 3.20.0), without `$except`:
      * where a move puts a task before or after another one.
      *
      * @return list<string>
@@ -217,7 +223,8 @@ final readonly class TaskClientQueries
             ->andWhere('t.archivedAt IS NULL')
             ->andWhere(TrashedRows::live($this->entityManager, 't'))
             ->andWhere('t.id <> :except')->setParameter('except', $except)
-            ->orderBy('t.position', 'ASC')->addOrderBy('t.id', 'ASC');
+            // Since 3.20.0: the order every list shows (position, creation, id), so an anchor's index is the one the client saw.
+            ->orderBy('t.position', 'ASC')->addOrderBy('t.createdAt', 'ASC')->addOrderBy('t.id', 'ASC');
         if ($parentId === null) {
             $builder->andWhere('t.parent IS NULL');
         } else {
@@ -269,11 +276,12 @@ final readonly class TaskClientQueries
     private function sortKeys(string $sort, bool $oneColumn): array
     {
         return match ($sort) {
-            'due'      => [["COALESCE(t.dueAt, '" . self::NO_DATE . "')", 'ASC'], ['t.id', 'ASC']],
-            'priority' => [[self::PRIORITY_RANK, 'ASC'], ['t.id', 'ASC']],
-            'updated'  => [['t.updatedAt', 'DESC'], ['t.id', 'DESC']],
-            'number'   => [['COALESCE(t.number, 0)', 'ASC'], ['t.id', 'ASC']],
-            default    => $oneColumn ? [['t.position', 'ASC'], ['t.id', 'ASC']] : [['COALESCE(col.position, -1)', 'ASC'], ['t.position', 'ASC'], ['t.id', 'ASC']],
+            'due'               => [["COALESCE(t.dueAt, '" . self::NO_DATE . "')", 'ASC'], ['t.id', 'ASC']],
+            'priority'          => [[self::PRIORITY_RANK, 'ASC'], ['t.id', 'ASC']],
+            'updated'           => [['t.updatedAt', 'DESC'], ['t.id', 'DESC']],
+            'number'            => [['COALESCE(t.number, 0)', 'ASC'], ['t.id', 'ASC']],
+            self::SORT_SUBTASKS => [['COALESCE(col.position, -1)', 'ASC'], ['t.position', 'ASC'], ['t.createdAt', 'ASC'], ['t.id', 'ASC']],
+            default             => $oneColumn ? [['t.position', 'ASC'], ['t.id', 'ASC']] : [['COALESCE(col.position, -1)', 'ASC'], ['t.position', 'ASC'], ['t.id', 'ASC']],
         };
     }
 

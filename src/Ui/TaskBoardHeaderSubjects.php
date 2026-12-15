@@ -20,8 +20,4 @@ final class TaskBoardHeaderSubjects
 
     /** Every subject type of the bundle. */
     public const ALL = [self::TASK, self::BOARD];
-
-    private function __construct()
-    {
-    }
 }

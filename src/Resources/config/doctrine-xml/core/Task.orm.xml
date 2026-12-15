@@ -75,7 +75,14 @@
                 <cascade-remove/>
             </cascade>
         </one-to-many>
-        <one-to-many field="children" target-entity="Nowo\TaskBoardBundle\Entity\Task" mapped-by="parent"/>
+        <!-- Since 3.20.0: a stable order among subtasks and checklist items that share a position. -->
+        <one-to-many field="children" target-entity="Nowo\TaskBoardBundle\Entity\Task" mapped-by="parent">
+            <order-by>
+                <order-by-field name="position" direction="ASC"/>
+                <order-by-field name="createdAt" direction="ASC"/>
+                <order-by-field name="id" direction="ASC"/>
+            </order-by>
+        </one-to-many>
         <one-to-many field="documents" target-entity="Nowo\TaskBoardBundle\Entity\TaskDocument" mapped-by="task" orphan-removal="true">
             <cascade>
                 <cascade-persist/>

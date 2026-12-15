@@ -44,12 +44,7 @@
         boards; the empty state has its own) and the quiet Trash (N) (trash.enabled and trash.page): boardListActions, the
         same definition as the page header's actions (both show them or neither does).
     -#}
-    <header class="nowo-task-board-index__header" data-testid="nowo-task-board-index-header">
-        <h2 class="nowo-task-board-index__title">{{ 'task_board.index.boards'|trans({}, 'NowoTaskBoardBundle') }}</h2>
-        <div class="nowo-task-board-index__actions">
-            {%- for _action in boardListActions|default([]) %}{{ include(nowo_ui_partial('action', page.bundle), {action: _action, context: 'toolbar', bundle: page.bundle}, false) }}{% endfor -%}
-        </div>
-    </header>
+    {{ include('@NowoTaskBoardBundle/manage/_board_list_card_header.html.twig', {actions: boardListActions|default([]), bundle: page.bundle}, false) }}
     {{ parent() }}
 {% endblock %}
 

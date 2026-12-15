@@ -287,8 +287,9 @@ Since 3.20.0 boards (`GET boards`, `GET boards/{id}`), task cards (every task li
   so U+202E, U+2028, U+0085, U+00A0), invalid UTF-8, `%` in the host, user info. A client opens it in the browser and
   never uses it for API calls.
 - The checklist items and subtasks of a task are in `position`, `created_at`, `id` order (3.20.0: a checked item takes
-  the done column's next free position, so siblings may share one; the client keyset still pages by id after the sort
-  keys).
+  the done column's next free position, so siblings may share one). `GET tasks/{id}/subtasks` pages over the same keys
+  (a cursor from 3.19 or older is `400 invalid_cursor`: start again); a board's task lists keep their `position`, `id`
+  keyset.
 
 ## Writes, revisions and idempotency
 

@@ -151,6 +151,7 @@ use Nowo\TaskBoardBundle\Trash\TaskBoardTrash;
 use Nowo\TaskBoardBundle\Trash\TaskBoardTrashedException;
 use Nowo\TaskBoardBundle\Tree\TaskTreeRefusedException;
 use Nowo\TaskBoardBundle\Twig\TaskBoardTwigExtension;
+use Nowo\TaskBoardBundle\Ui\CardPrimaryAction;
 use Nowo\TaskBoardBundle\Ui\TaskBoardPages;
 use Nowo\TaskBoardBundle\Validation\TaskConstraints;
 use Nowo\TaskBoardBundle\View\BoardIndexSummary;
@@ -3281,7 +3282,9 @@ final class TaskBoardManageController extends AbstractController
         $card    = $place === self::PLACE_CARD;
         $actions = [];
         if ($canCreate && $hasBoards) {
-            $actions[] = $this->newBoardAction($card ? 'nowo-task-board-card-new' : 'nowo-task-board-new');
+            // Beacon CARD-PRIMARY (D-20261215-10): the card shows the page's New board itself (testid `<testid>-card`).
+            $newBoard  = $this->newBoardAction('nowo-task-board-new');
+            $actions[] = $card ? CardPrimaryAction::copyOf($newBoard) : $newBoard;
         }
         if ($this->trash instanceof TaskBoardTrash && $this->trashPage && isset($this->routes['board_trash'])) {
             $label = $trashCount !== null && $trashCount > 0
@@ -3369,7 +3372,7 @@ final class TaskBoardManageController extends AbstractController
             return null;
         }
         $count = 0;
-        foreach ($this->trash->entries([$tenant?->key ?? ''], 0, self::TRASH_COUNT_CAP + 1) as $entry) {
+        foreach ($this->trash->entries([$tenant->key ?? ''], 0, self::TRASH_COUNT_CAP + 1) as $entry) {
             if ($this->resourceAccessChecker->canManageBoard($user, $entry->getBoard())) {
                 ++$count;
             }

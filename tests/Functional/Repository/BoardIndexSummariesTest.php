@@ -60,7 +60,7 @@ final class BoardIndexSummariesTest extends FunctionalTestCase
         }
         $this->em->flush();
         $this->em->clear();
-        $boards = array_map(fn ($board) => $this->em->find($board::class, $board->getId()) ?? $board, $boards);
+        $boards = array_map(fn ($board): object => $this->em->find($board::class, $board->getId()) ?? $board, $boards);
         ScriptedSqlFault::record();
         $many = $summaries->of($boards);
         self::assertSame($oneCost, count(ScriptedSqlFault::recorded()));

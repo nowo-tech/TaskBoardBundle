@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace Nowo\TaskBoardBundle\Tests\Functional;
 
+use Nowo\TaskBoardBundle\Controller\TaskBoardManageController;
 use Nowo\TaskBoardBundle\Entity\TaskMember;
 use Nowo\TaskBoardBundle\Enum\TaskMemberRole;
 use Nowo\TaskBoardBundle\Tests\Functional\App\PreferredViewResolver;
 use Nowo\TaskBoardBundle\Trash\TaskBoardTrash;
 use Symfony\Component\DomCrawler\Crawler;
+use Twig\Environment;
 
 /**
  * Since 3.20.0 (Beacon 2026-12-15, "Your boards" list): the row is the link (the large name), a muted meta line, the views
@@ -65,7 +67,7 @@ final class BoardIndexListUxTest extends FunctionalTestCase
         // The card header: the title, then New board and Trash.
         $header = $crawler->filter('[data-testid="nowo-task-board-index-header"]');
         self::assertSame('Boards', $header->filter('h2')->text());
-        self::assertSame(['nowo-task-board-card-new', 'nowo-task-board-trash-link'], $header->filter('[data-testid]')->each(static fn (Crawler $a): ?string => $a->attr('data-testid')));
+        self::assertSame(['nowo-task-board-new-card', 'nowo-task-board-trash-link'], $header->filter('.nowo-task-board-index__actions [data-testid]')->each(static fn (Crawler $a): ?string => $a->attr('data-testid')));
         self::assertSame('Trash', $header->filter('[data-testid="nowo-task-board-trash-link"]')->text());
     }
 
@@ -81,8 +83,15 @@ final class BoardIndexListUxTest extends FunctionalTestCase
         $crawler = $this->client->request('GET', self::BASE);
         self::assertSame('Trash (1)', $crawler->filter('[data-testid="nowo-task-board-index-header"] [data-testid="nowo-task-board-trash-link"]')->text());
         self::assertSame('Trash (1)', $crawler->filter('[data-testid="nowo-task-board-trash-action"]')->text());
+        // The stand-alone link a host template may still include (3.15 `_trash_link`): the same count, capped.
+        $twig = self::getContainer()->get('twig');
+        self::assertInstanceOf(Environment::class, $twig);
+        $link = new Crawler($twig->render('@NowoTaskBoardBundle/manage/_trash_link.html.twig', ['count' => TaskBoardManageController::TRASH_COUNT_CAP + 1]));
+        self::assertSame('Trash (50+)', $link->filter('[data-testid="nowo-task-board-trash-link"]')->text());
+        self::assertSame('Trash', (new Crawler($twig->render('@NowoTaskBoardBundle/manage/_trash_link.html.twig')))->filter('a')->text());
+
         // The Move to trash dialog's submit is neutral, not red.
-        $dialog = $this->client->request('GET', self::BASE . '/board/' . $roadmap->getId() . '/delete');
+        $dialog = $this->client->request('GET', self::BASE . '/board/' . $roadmap->getId() . '/delete', server: ['HTTP_X_NOWO_DIALOG' => '1', 'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest', 'HTTP_ACCEPT' => 'text/html']);
         self::assertResponseIsSuccessful();
         self::assertStringNotContainsString('danger', (string) $dialog->filter('[data-testid="nowo-task-board-delete-submit"]')->attr('class'));
     }
@@ -105,7 +114,7 @@ final class BoardIndexListUxTest extends FunctionalTestCase
             $crawler = $this->client->request('GET', self::BASE);
             self::assertResponseIsSuccessful($case);
             $card = $crawler->filter('[data-testid="nowo-task-board-index-header"]');
-            self::assertCount($new, $card->filter('[data-testid="nowo-task-board-card-new"]'), $case);
+            self::assertCount($new, $card->filter('[data-testid="nowo-task-board-new-card"]'), $case);
             self::assertCount($new, $crawler->filter('[data-testid="nowo-task-board-new"]'), $case);
             self::assertCount($trash, $card->filter('[data-testid="nowo-task-board-trash-link"]'), $case);
             self::assertCount($trash, $crawler->filter('[data-testid="nowo-task-board-trash-action"]'), $case);

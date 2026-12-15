@@ -69,7 +69,9 @@ use Nowo\TaskBoardBundle\Twig\TaskBoardTwigExtension;
 use Nowo\TaskBoardBundle\Twig\TaskHostSectionsTwigExtension;
 use Nowo\TaskBoardBundle\Twig\TaskMenuTwigExtension;
 use Nowo\TaskBoardBundle\Ui\TaskBoardPages;
+use Nowo\UiKitBundle\HeaderSlot\HeaderActionsRegistry;
 use Nowo\UiKitBundle\Theme\Theme;
+use Nowo\UiKitBundle\Twig\HeaderSlotExtension;
 use Nowo\UiKitBundle\Twig\ThemeExtension;
 use Nowo\UiKitBundle\View\Column;
 use Nowo\UiKitBundle\View\EmptyState;
@@ -1500,6 +1502,8 @@ final class ManageTemplatesRenderingTest extends TestCase
         $twig->addExtension(new FormExtension());
         $twig->addExtension(new TaskBoardTwigExtension($routes, $linkResolver ?? new TaskObjectLinkResolver(), $filtersCollapse, $filtersFormClass, ...$extra, pages: new TaskBoardPages('layout.html.twig'), urls: new UrlGenerator($collection, new RequestContext())));
         $twig->addExtension(new ThemeExtension(new Theme()));
+        // Since 3.20.0: UiKit 2.84's header actions slot (no provider here: nothing is printed).
+        $twig->addExtension(new HeaderSlotExtension(new HeaderActionsRegistry()));
         // Since 2.22.0: the task menus (no user here: the pages print none).
         $twig->addExtension(new TaskMenuTwigExtension());
         // Since 3.8.0: the host sections and tabs of the task page (none here).

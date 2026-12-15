@@ -185,14 +185,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   its confirm naming the board and its task count) in the row's kebab (UiKit `kebab`, popover menu, bottom sheet on a
   phone); nothing red inline. The list has a card header: *Boards*, *New board* and a quiet *Trash (N)* — the same
   actions as the page header's, from one definition, so both show them or neither does; host page actions are never
-  replaced. The Undo notice is a persistent UiKit toast. The meta comes from three queries for the whole page
+  replaced. *New board* follows Beacon's CARD-PRIMARY rule (D-20261215-10): the page's action itself at the top right of
+  the card, test id `<testid>-card` (`nowo-task-board-new-card`), drawn by `manage/_board_list_card_header.html.twig`
+  until UiKit's shared card-primary contract ships. The Undo notice is a persistent UiKit toast. The meta comes from three queries for the whole page
   (`Repository\BoardIndexSummaries`), whatever the number of boards. Existing test ids kept; new ones:
-  `nowo-task-board-row-menu`, `-row-meta`, `-row-tasks`, `-row-activity`, `-row-people`, `-index-header`, `-card-new`,
+  `nowo-task-board-row-menu`, `-row-meta`, `-row-tasks`, `-row-activity`, `-row-people`, `-index-header`, `-new-card`,
   `-trash-action`. The Move to trash dialog's submit is neutral.
 - **Checklist and subtask order** (Beacon 2026-12-14): items that share a position (a checked item takes the done
   column's next free position) are ordered by `position`, then `created_at`, then `id` everywhere — Task API v1/v2,
-  client API, the task page and panel (`Task::$children`), the board's task lists.
+  client API (`GET tasks/{id}` checklists, `GET tasks/{id}/subtasks`, the anchors of `beforeTaskId` / `afterTaskId`), the
+  task page and panel (`Task::$children`), the board's task lists. A `GET tasks/{id}/subtasks` cursor of 3.19 or older
+  answers `400 invalid_cursor` (start the list again); the board list cursors are unchanged.
 - `nowo-tech/ui-kit-bundle` constraint `^2.84` (was `^2.74.1`).
+
+### Fixed
+
+- **Ask a question on a phone** (Beacon TB-QFIELDSET): the options fieldset kept the browser default
+  `min-inline-size: min-content` and ran 1 px past a 390 px screen with its option rows; it now follows its form
+  (`min-inline-size: 0` on the fieldset and the option grid's cells).
 
 ## [3.19.1] - 2026-12-14
 

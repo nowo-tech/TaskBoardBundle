@@ -200,6 +200,16 @@ test.describe('at 390 px', () => {
     await expect(page.getByTestId('nowo-task-questions')).toBeVisible();
     await expect(page.getByTestId('nowo-task-question-form')).toBeVisible();
     await noSidewaysScroll(page);
+    // Since 3.20.0 (Beacon TB-QFIELDSET): the options fieldset (a fieldset defaults to min-content) and its option rows
+    // stay inside the form and the viewport, not even 1 px past them.
+    const sizes = await page.getByTestId('nowo-task-question-form').evaluate((form) => {
+      const right = (el: Element | null): number => (el ? el.getBoundingClientRect().right : 0);
+      const rows = [...form.querySelectorAll('.nowo-task-question-form__options, .nowo-task-question-form__option, .nowo-task-question-form__option input')];
+      return { form: right(form), widest: Math.max(...rows.map(right)), viewport: document.documentElement.clientWidth, rows: rows.length };
+    });
+    expect(sizes.rows).toBeGreaterThan(0);
+    expect(sizes.widest).toBeLessThanOrEqual(sizes.form + 0.5);
+    expect(sizes.widest).toBeLessThanOrEqual(sizes.viewport);
     await page.goto('/tools/task-board/questions');
     await expect(page.getByTestId('nowo-task-my-questions')).toBeVisible();
     await noSidewaysScroll(page);

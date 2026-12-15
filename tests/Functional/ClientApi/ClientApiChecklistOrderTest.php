@@ -37,6 +37,14 @@ final class ClientApiChecklistOrderTest extends ClientApiTestCase
         self::assertSame($expected, array_column($this->json()['task']['checklists'][0]['items'], 'title'));
         $this->call('GET', '/tasks/' . $parent->getId() . '/subtasks');
         self::assertSame($expected, array_column($this->json()['tasks'], 'title'));
+        // Paged two by two, the keyset (position, created_at, id) walks the ties without a gap or a repeat.
+        $this->call('GET', '/tasks/' . $parent->getId() . '/subtasks?limit=2');
+        $first  = array_column($this->json()['tasks'], 'title');
+        $cursor = $this->json()['nextCursor'];
+        self::assertIsString($cursor);
+        $this->call('GET', '/tasks/' . $parent->getId() . '/subtasks?limit=2&cursor=' . $cursor);
+        self::assertSame($expected, [...$first, ...array_column($this->json()['tasks'], 'title')]);
+        self::assertNull($this->json()['nextCursor']);
 
         // The entity's children (the task page and panel) in the same order.
         $this->em->clear();

@@ -4349,6 +4349,13 @@ html[data-nowo-ui-sortable-active] .nowo-task-cal__chip {
     margin: 0;
     padding: 0;
     border: 0;
+    /* Since 3.20.0 (Beacon TB-QFIELDSET): a fieldset defaults to min-inline-size: min-content, which kept it (and the
+       option rows) wider than its form on a phone; it follows its form at every width. */
+    min-inline-size: 0;
+}
+
+.nowo-task-question-form__option > * {
+    min-inline-size: 0;
 }
 
 .nowo-task-question-form__option {

@@ -95,8 +95,8 @@ final class BoardIndexTest extends FunctionalTestCase
 
         $crawler = $this->client->request('GET', self::BASE);
         $openers = $crawler->filter('[data-nowo-ui-dialog-open="nowo-task-board-create"]');
-        self::assertSame(['nowo-task-board-new', 'nowo-task-board-card-new'], $openers->each(static fn (Crawler $a): ?string => $a->attr('data-testid')));
-        self::assertCount(1, $crawler->filter('[data-testid="nowo-task-board-index-header"] [data-testid="nowo-task-board-card-new"]'));
+        self::assertSame(['nowo-task-board-new', 'nowo-task-board-new-card'], $openers->each(static fn (Crawler $a): ?string => $a->attr('data-testid')));
+        self::assertCount(1, $crawler->filter('[data-testid="nowo-task-board-index-header"] [data-testid="nowo-task-board-new-card"]'));
         self::assertSelectorNotExists('[data-nowo-ui-region="empty"]');
     }
 

@@ -22,6 +22,8 @@ final class ClientApiWebUrlDefaultTest extends ClientApiTestCase
         $this->call('GET', '/boards', headers: ['HTTPS' => 'on']);
         self::assertSame(['https://localhost/tools/task-board/board/' . $board->getId()], array_column($this->json()['boards'], 'webUrl'));
 
+        // A relative request URI is resolved against the previous one (https): start a fresh history for plain http.
+        $this->client->getHistory()->clear();
         $this->call('GET', '/tasks/' . $task->getId());
         self::assertNull($this->json()['task']['webUrl']);
     }

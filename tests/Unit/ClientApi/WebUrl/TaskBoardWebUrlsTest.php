@@ -4,12 +4,20 @@ declare(strict_types=1);
 
 namespace Nowo\TaskBoardBundle\Tests\Unit\ClientApi\WebUrl;
 
+use Nowo\TaskBoardBundle\Api\Hook\TaskApiUsersInterface;
 use Nowo\TaskBoardBundle\ClientApi\Model\TaskBoardWebUrlTarget;
 use Nowo\TaskBoardBundle\ClientApi\WebUrl\NullTaskBoardWebUrlResolver;
 use Nowo\TaskBoardBundle\ClientApi\WebUrl\TaskBoardWebUrls;
+use Nowo\TaskBoardBundle\Repository\TeamMemberRepositoryInterface;
+use Nowo\TaskBoardBundle\Security\NullTaskBoardTeamMembershipResolver;
+use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use ReflectionMethod;
+use RuntimeException;
+use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 
+use function is_string;
 use function str_repeat;
 
 /** Since 3.20.0: the URL checks of the client API's `webUrl` (ChatKit 2.18.1 ZKA-L1 hardening, https only). */
@@ -62,5 +70,34 @@ final class TaskBoardWebUrlsTest extends TestCase
     public function testTheDefaultResolverHasNoUrl(): void
     {
         self::assertNull((new NullTaskBoardWebUrlResolver())->urlFor(new TaskBoardWebUrlTarget(TaskBoardWebUrlTarget::BOARD, 'u1', 'b1')));
+    }
+
+    /** The bundle's own page: null without a router, without a route name, or when the route cannot be built. */
+    public function testTheBundlesOwnPageNeedsARouterAndARouteItCanBuild(): void
+    {
+        $failing = $this->createStub(UrlGeneratorInterface::class);
+        $failing->method('generate')->willThrowException(new RuntimeException('tenantSlug missing'));
+        $working = $this->createStub(UrlGeneratorInterface::class);
+        $working->method('generate')->willReturn('https://app.example/b/1');
+
+        self::assertNull($this->own(null, 'board'));
+        self::assertNull($this->own($working, null));
+        self::assertNull($this->own($working, ''));
+        self::assertNull($this->own($failing, 'board'));
+        self::assertSame('https://app.example/b/1', $this->own($working, 'board'));
+    }
+
+    private function own(?UrlGeneratorInterface $urls, ?string $route): ?string
+    {
+        $webUrls = new TaskBoardWebUrls(
+            new NullTaskBoardWebUrlResolver(),
+            new TaskBoardResourceAccessChecker($this->createStub(TeamMemberRepositoryInterface::class), new NullTaskBoardTeamMembershipResolver()),
+            $this->createStub(TaskApiUsersInterface::class),
+            $urls,
+        );
+        $result = (new ReflectionMethod($webUrls, 'own'))->invoke($webUrls, $route, ['boardId' => '1']);
+        self::assertTrue($result === null || is_string($result));
+
+        return $result;
     }
 }

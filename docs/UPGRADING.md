@@ -292,6 +292,10 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 
 No schema change and no BC break. Requires `nowo-tech/ui-kit-bundle` `^2.84`.
 
+Two behaviour notes for client API consumers: the task detail's `webUrl` is now null on plain `http://` (https only), and
+a `GET tasks/{id}/subtasks` cursor issued by 3.19 or older answers `400 invalid_cursor` once (its order gained
+`created_at`): start the list again.
+
 ### Client API webUrl
 
 Boards, task cards, the task detail and comments carry `webUrl`. Without configuration it is the bundle's own board or
@@ -335,7 +339,7 @@ unsafe actions. A template that overrides `_task_blocks.html.twig` keeps the slo
 The index markup changed (see the CHANGELOG): a host stylesheet or e2e that targeted the old inline buttons should
 open the row's kebab (`[data-testid="nowo-task-board-row-menu"] button`) before clicking `nowo-task-board-row-settings`,
 `-row-delete` or `-row-empty`; the testids themselves are kept. New board and Trash are in the page header and in the
-list's card header (`nowo-task-board-card-new`, `nowo-task-board-trash-link`; page: `nowo-task-board-new`,
+list's card header (`nowo-task-board-new-card`, `nowo-task-board-trash-link`; page: `nowo-task-board-new`,
 `nowo-task-board-trash-action`). A host that builds its own index page keeps its page actions; the card header renders
 `boardListActions`.
 
