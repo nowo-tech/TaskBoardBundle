@@ -27,6 +27,7 @@
 {% block nowo_ui_document_title %}{{ board.name }} — {{ 'task_board.calendar.title'|trans({}, 'NowoTaskBoardBundle') }}{% endblock %}
 
 {% block nowo_ui_page_header %}
+    {#- Since 3.20.0 (Beacon spec 284): slot_actions are the host's header actions of the board (UiKit 2.84 header slot, TaskBoardHeaderSubjects::BOARD). -#}
     {% if nowo_task_board_ui.page_header %}{{ nowo_ui_page_header(nowo_task_board_header({
         title: board.name ~ ' — ' ~ ('task_board.calendar.title'|trans({}, 'NowoTaskBoardBundle')),
         crumb: {href: path(nowo_task_board_route('board'), {boardId: board.id}), label: (board.icon ? board.icon ~ ' ' : '') ~ board.name},
@@ -37,6 +38,7 @@
             {href: path(nowo_task_board_route('gantt'), {boardId: board.id}), icon: 'chart-bar', label: 'task_board.view.gantt'|trans({}, 'NowoTaskBoardBundle')},
             {href: path(nowo_task_board_route('calendar'), {boardId: board.id}), icon: 'calendar', label: 'task_board.view.calendar'|trans({}, 'NowoTaskBoardBundle'), active: true},
         ],
+        slot_actions: nowo_ui_header_slot_actions(constant('Nowo\\TaskBoardBundle\\Ui\\TaskBoardHeaderSubjects::BOARD'), board.id),
         back: dashboardRoute|default(null) ? path(dashboardRoute) : null,
     })) }}{% endif %}
 {% endblock %}

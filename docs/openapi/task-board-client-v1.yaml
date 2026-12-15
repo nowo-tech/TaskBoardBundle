@@ -565,6 +565,7 @@ components:
         columns: {type: array, items: {$ref: '#/components/schemas/Column'}}
         counts: {type: object, description: 'GET boards/{id} only: the open tasks the reader may open', properties: {open: {type: integer}, capped: {type: boolean}}}
         permissions: {type: object, properties: {canCreate: {type: boolean}, canMove: {type: boolean}}}
+        webUrl: {type: [string, 'null'], format: uri, description: 'Since 3.20.0: the web page for the reader (https only), null when out of reach or unknown'}
     Boards:
       type: object
       properties: {boards: {type: array, items: {$ref: '#/components/schemas/Board'}}, nextCursor: {type: [string, 'null']}}
@@ -601,6 +602,7 @@ components:
         completed: {type: boolean}
         revision: {type: integer}
         updatedAt: {type: string, format: date-time}
+        webUrl: {type: [string, 'null'], format: uri, description: 'Since 3.20.0: the web page for the reader (https only), null when out of reach or unknown'}
     Tokens:
       type: object
       description: 'tokens/1 (shared with ChatKit''s client API): blocks paragraph, heading, quote, list (checked), code, rule; tokens text (marks), break, code, link, reference (visible), image (visible)'
@@ -625,7 +627,6 @@ components:
                 channel: {type: [string, 'null']}
                 createdAt: {type: string, format: date-time}
                 permissions: {type: object}
-                webUrl: {type: [string, 'null']}
     TaskWritten:
       allOf:
         - {$ref: '#/components/schemas/TaskDetail'}
@@ -640,7 +641,7 @@ components:
     Comments:
       type: object
       properties:
-        comments: {type: array, items: {type: object, properties: {id: {type: string}, author: {oneOf: [{$ref: '#/components/schemas/Person'}, {type: 'null'}]}, body: {$ref: '#/components/schemas/Tokens'}, createdAt: {type: string}, editedAt: {type: [string, 'null']}, canEdit: {type: boolean}}}}
+        comments: {type: array, items: {type: object, properties: {id: {type: string}, author: {oneOf: [{$ref: '#/components/schemas/Person'}, {type: 'null'}]}, body: {$ref: '#/components/schemas/Tokens'}, createdAt: {type: string}, editedAt: {type: [string, 'null']}, canEdit: {type: boolean}, webUrl: {type: [string, 'null'], format: uri, description: 'Since 3.20.0: the task''s webUrl and #nowo-task-comment-<id>'}}}}
         nextCursor: {type: [string, 'null']}
     Questions:
       type: object
@@ -730,7 +731,7 @@ components:
       properties: {text: {type: string, maxLength: 5000, description: '"@Label" mentions as in the web box'}}
     CommentWritten:
       type: object
-      properties: {comment: {type: object, properties: {id: {type: string}, author: {oneOf: [{$ref: '#/components/schemas/Person'}, {type: 'null'}]}, body: {$ref: '#/components/schemas/Tokens'}, createdAt: {type: string}, editedAt: {type: [string, 'null']}, canEdit: {type: boolean}}}}
+      properties: {comment: {type: object, properties: {id: {type: string}, author: {oneOf: [{$ref: '#/components/schemas/Person'}, {type: 'null'}]}, body: {$ref: '#/components/schemas/Tokens'}, createdAt: {type: string}, editedAt: {type: [string, 'null']}, canEdit: {type: boolean}, webUrl: {type: [string, 'null'], format: uri, description: 'Since 3.20.0: the task''s webUrl and #nowo-task-comment-<id>'}}}}
     QuestionCreate:
       type: object
       required: [text, recipients]

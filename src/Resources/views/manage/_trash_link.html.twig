@@ -1,8 +1,12 @@
 {#
     Since 3.15.0 (Beacon spec 274): the way from the board index to the trash page (trash.enabled and trash.page);
     nothing when the host shows its own page.
+    Since 3.20.0 (Beacon 2026-12-15): a quiet link of the boards' card header, "Trash (N)" with count (optional: the
+    batches the person may manage, View: at most TaskBoardManageController::TRASH_COUNT_CAP, then "N+").
 #}
 {% set _trash_url = nowo_task_board_trash_page_url() %}
 {% if _trash_url %}
-    <p class="nowo-task-mt-3"><a href="{{ _trash_url }}" data-testid="nowo-task-board-trash-link">{{- include('@NowoTaskBoardBundle/manage/_icon.html.twig', {name: 'trash'}) -}}<span>{{ 'task_board.trash.link'|trans({}, 'NowoTaskBoardBundle') }}</span></a></p>
+    {% set _cap = constant('Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::TRASH_COUNT_CAP') %}
+    {% set _count = count|default(null) %}
+    <a href="{{ _trash_url }}" class="nowo-task-board-index__trash" data-testid="nowo-task-board-trash-link">{{- include('@NowoTaskBoardBundle/manage/_icon.html.twig', {name: 'trash'}) -}}<span>{% if _count is not null and _count > 0 %}{{ 'task_board.trash.link_count'|trans({'%count%': _count > _cap ? _cap ~ '+' : _count}, 'NowoTaskBoardBundle') }}{% else %}{{ 'task_board.trash.link'|trans({}, 'NowoTaskBoardBundle') }}{% endif %}</span></a>
 {% endif %}

@@ -4922,3 +4922,170 @@ textarea.nowo-task-inline-add__input {
 .nowo-task-panel-flash {
     margin: 0 0 0.75rem;
 }
+
+/*
+ * Since 3.20.0 (Beacon 2026-12-15, "Your boards" list): the card header (title, New board, a quiet Trash (N)), rows whose
+ * large name is the link (its hit area covers the row; the view icons, the kebab and any link inside stay above it), a
+ * muted meta line, the views as one segmented group of icons and the row's kebab. On a phone the row is a card: the name
+ * and its meta, then the icons and the kebab on one line. Colours, borders and radii are the --nowo-task-* tokens over
+ * UiKit's --nowo-ui-* ones.
+ */
+.nowo-task-board-index__header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 1rem;
+    margin-block-end: 0.75rem;
+}
+
+.nowo-task-board-index__title {
+    margin: 0;
+    font-size: 1.125rem;
+    font-weight: 600;
+}
+
+.nowo-task-board-index__actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1rem;
+}
+
+.nowo-task-board-index__trash {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    color: var(--nowo-task-muted, var(--nowo-ui-muted));
+    text-decoration: none;
+    font-size: 0.875rem;
+}
+
+.nowo-task-board-index__trash:hover,
+.nowo-task-board-index__trash:focus-visible {
+    color: var(--nowo-task-ink, var(--nowo-ui-text));
+    text-decoration: underline;
+}
+
+.nowo-task-board-list__name--row {
+    font-size: 1.0625rem;
+    color: var(--nowo-task-ink, var(--nowo-ui-text));
+    text-decoration: none;
+}
+
+.nowo-task-board-list__name--row:hover {
+    text-decoration: underline;
+}
+
+.nowo-task-board-index tr:has(.nowo-task-board-list__name--row) {
+    position: relative;
+}
+
+.nowo-task-board-list__name--row::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+}
+
+/* The focus ring of the row link is drawn on the row. */
+.nowo-task-board-list__name--row:focus-visible {
+    outline: none;
+}
+
+.nowo-task-board-index tr:has(.nowo-task-board-list__name--row:focus-visible) {
+    outline: 2px solid var(--nowo-task-accent, var(--nowo-ui-primary));
+    outline-offset: -2px;
+}
+
+.nowo-task-board-index tr:has(.nowo-task-board-list__name--row:hover) {
+    background: var(--nowo-task-hover, var(--nowo-ui-surface-muted));
+}
+
+/* Everything else that can be used in the row stays above the row link. */
+.nowo-task-board-index tr:has(.nowo-task-board-list__name--row) :is(a:not(.nowo-task-board-list__name--row), button, summary, .nowo-ui-tooltip) {
+    position: relative;
+    z-index: 1;
+}
+
+.nowo-task-board-list__meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.5rem;
+    margin-block-start: 0.125rem;
+}
+
+.nowo-task-board-list__people {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+}
+
+.nowo-task-board-list__people-more {
+    font-size: 0.75rem;
+}
+
+.nowo-task-board-list__tools {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.5rem;
+}
+
+.nowo-task-board-list__views--icons {
+    display: inline-flex;
+    flex-wrap: nowrap;
+    gap: 0;
+    border: 1px solid var(--nowo-task-border, var(--nowo-ui-border));
+    border-radius: var(--nowo-task-radius-sm, var(--nowo-ui-radius));
+    overflow: visible;
+}
+
+.nowo-task-board-list__views--icons > .nowo-ui-tooltip + .nowo-ui-tooltip {
+    border-inline-start: 1px solid var(--nowo-task-border, var(--nowo-ui-border));
+}
+
+.nowo-task-board-list__view {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-inline-size: 2.25rem;
+    min-block-size: 2.25rem;
+    padding: 0 0.5rem;
+    color: var(--nowo-task-muted, var(--nowo-ui-muted));
+    text-decoration: none;
+}
+
+.nowo-task-board-list__view:hover {
+    color: var(--nowo-task-ink, var(--nowo-ui-text));
+    background: var(--nowo-task-hover, var(--nowo-ui-surface-muted));
+}
+
+.nowo-task-board-list__view:focus-visible {
+    outline: 2px solid var(--nowo-task-accent, var(--nowo-ui-primary));
+    outline-offset: -2px;
+}
+
+.nowo-task-board-list__view.is-current {
+    color: var(--nowo-task-accent, var(--nowo-ui-primary));
+    background: var(--nowo-task-accent-soft, var(--nowo-ui-info-bg));
+}
+
+@container nowo-ui-table (max-width: 39.99rem) {
+    .nowo-ui-table--cards > tbody > tr > td > .nowo-task-board-list__tools {
+        justify-content: flex-start;
+    }
+
+    .nowo-task-board-list__tools {
+        justify-content: space-between;
+        inline-size: 100%;
+    }
+}
+
+/* The Undo toast of the board index stays until it is dismissed or undone. */
+.nowo-task-board-trash-undo-stack .nowo-task-board-trash-undo__form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+}

@@ -206,6 +206,7 @@ nowo_task_board:
         source_link: null              # POST tasks with source (null: 400 invalid_field; refused: 403 source_forbidden)
         realtime: null                 # 3.10.0: ClientApi\Contract\TaskClientRealtimeInterface, GET realtime (null: 404)
         token_revoker: null            # 3.7.0: POST logout revokes the token
+        web_url_resolver: null         # 3.20.0: ClientApi\Contract\TaskBoardWebUrlResolverInterface, webUrl of boards/tasks/comments (null: the bundle's own pages over https)
         file_scheme: null              # the scheme of host files in Markdown images, e.g. beacon-file
         prefix: /api/task-board        # the routes live under <prefix>/v1
         context_header: X-Beacon-Context

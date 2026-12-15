@@ -86,9 +86,11 @@ final readonly class TaskBoardPages
      *
      * `actions`: hashes of `href`, `label` and optionally `icon` (a Tabler name), `variant`, `attributes` and `dialog`
      * (the id of a dialog the action opens). `back`: a URL that adds the host's way back, the 1.x `dashboardRoute` action.
-     * Text arrives already translated, as in the templates that call this.
+     * Text arrives already translated, as in the templates that call this. Since 3.20.0 `slot_actions`: the host's header
+     * actions (UiKit 2.84 `nowo_ui_header_slot_actions()`, already filtered by UiKit), after the bundle's own; anything that
+     * is not a UiKit `Action` is left out.
      *
-     * @param array{title: Label|string, intro?: Label|string|null, crumb?: array{href: string, label: Label|string}|null, actions?: list<array{href?: string, label: Label|string, icon?: string|null, variant?: string|null, attributes?: array<string, bool|float|int|string|null>, dialog?: string|null}>, back?: string|null, tabs?: list<array{href: string, label: Label|string, icon?: string|null, active?: bool}>} $spec
+     * @param array{title: Label|string, intro?: Label|string|null, crumb?: array{href: string, label: Label|string}|null, actions?: list<array{href?: string, label: Label|string, icon?: string|null, variant?: string|null, attributes?: array<string, bool|float|int|string|null>, dialog?: string|null}>, slot_actions?: iterable<mixed>, back?: string|null, tabs?: list<array{href: string, label: Label|string, icon?: string|null, active?: bool}>} $spec
      */
     public static function header(array $spec, string $iconSet = 'tabler-icons'): PageHeader
     {
@@ -103,6 +105,11 @@ final readonly class TaskBoardPages
                 attributes: $action['attributes'] ?? [],
                 dialogId: $action['dialog'] ?? null,
             );
+        }
+        foreach ($spec['slot_actions'] ?? [] as $slotAction) {
+            if ($slotAction instanceof Action) {
+                $actions[] = $slotAction;
+            }
         }
         if (is_string($spec['back'] ?? null)) {
             $actions[] = new Action(label: self::label('task_board.action.back'), href: $spec['back']);

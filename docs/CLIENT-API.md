@@ -23,6 +23,7 @@ the routes by `ClientApiOpenApiTest`.
 - [Budgets](#budgets)
 - [Text: tokens/1](#text-tokens1)
 - [Permission filtering per reader (R2)](#permission-filtering-per-reader-r2)
+- [webUrl](#weburl)
 - [Writes, revisions and idempotency](#writes-revisions-and-idempotency)
 - [Errors](#errors)
 - [Worker mode and concurrency](#worker-mode-and-concurrency)
@@ -82,6 +83,7 @@ Without that firewall the API fails closed (`500 server_error`, logged).
 | `ClientApi\Contract\TaskClientFileUrlResolverInterface::fileUrl($principal, $taskId, $fileId)` | no (3.10.0) | On the `file_resolver` service (it extends `TaskClientFileResolverInterface`): a signed GET URL of a file of **that** task the person may read now (`TaskClientFileUrl`: `https://` URL, expiry at most 300 s, name, size, media type), or null (`404`). Called only after the bundle checked the task. Without it `GET tasks/{id}/files/{fileId}` is `404` and `me.features.files` false. |
 | `ClientApi\Contract\TaskClientSourceLinkInterface::link($principal, $source)` | no | The host object a new task links to for its `source` (Beacon: `{type: "chat_message", id: "<uuid>"}`, a chat message the person may read **now**), or null: since 3.10.0 `403 source_forbidden` and nothing is created (3.4–3.9: `422 source_not_visible`). Without it `source` is `400 invalid_field`. |
 | `ClientApi\Contract\TaskClientRealtimeInterface::subscription($principal, $topic)` | no (3.10.0) | `client_api.realtime`: a `TaskClientRealtimeSubscription(hubUrl, token, expiresIn)` for exactly `$topic` (`/nowo-task-board/users/<public id>`), or null (`404`). See [Realtime](#realtime-and-changes). |
+| `ClientApi\Contract\TaskBoardWebUrlResolverInterface::urlFor($target)` | no (3.20.0) | `client_api.web_url_resolver`: the absolute `https://` web page of a board or task (`TaskBoardWebUrlTarget`: type, the reader's public id, board, tenant, task, context; scalars only), or null. Asked only for items the reader may open. Without it: the bundle's own pages. See [webUrl](#weburl). |
 | `Realtime\TaskBoardChangePublisherInterface::publish($changes)` | no (3.10.0) | Root key `change_publisher`: the committed changes, ids only. See [Realtime](#realtime-and-changes). |
 | `Api\Hook\TaskApiKindRateLimiterInterface::consumeKind($principal, $kind)` | no (3.10.0) | On the `api.hooks.rate_limiter` service: per-kind budgets. See [Budgets](#budgets). |
 | `ClientApi\Contract\TaskClientTokenRevokerInterface::revoke($bearer, $principal, $request)` | no (3.7.0) | Revokes the one token `POST logout` presents (`$bearer` is `#[SensitiveParameter]`, as in `resolve()`) (Beacon: TimeTrack's `ClientFamilyTokenAuthenticator::revoke('tasks', …)`): only that token, never another family's, idempotent (an already revoked, expired or unknown token is a no-op), committed before it returns, a transient failure propagated (never swallowed). Without it logout answers 204 but the token stays valid until it expires (`me.features.serverLogout` false). |
@@ -269,6 +271,24 @@ conversion is linear: one pass over each line, only a span's inside read again.
   `{visible: false}` in 3.4.0.
 - People: the host's profile for this reader (`TaskApiUsersInterface::profiles()`); an avatar URL is kept only when it
   is same-origin or `https://`.
+
+## webUrl
+
+Since 3.20.0 boards (`GET boards`, `GET boards/{id}`), task cards (every task list), the task detail and comments carry
+`webUrl`: where the item opens in the web UI for this reader, or `null`.
+
+- From `client_api.web_url_resolver` (`TaskBoardWebUrlResolverInterface`); without it the bundle's own board and task
+  routes, absolute (a route that needs more than the id gives null).
+- A comment's URL is its task's URL with its fragment replaced by `#nowo-task-comment-<comment id>`, the id of the
+  comment's item on the task page.
+- `null` when the reader may not open the page (`canViewBoard()` / `canViewTask()`, the access events), when the
+  resolver throws (logged by class name only), and for any URL that is not safe: only absolute `https://` with an ASCII
+  host, at most 2048 bytes; refused: `\`, whitespace and any control, format or separator character (`[\p{C}\p{Z}]`,
+  so U+202E, U+2028, U+0085, U+00A0), invalid UTF-8, `%` in the host, user info. A client opens it in the browser and
+  never uses it for API calls.
+- The checklist items and subtasks of a task are in `position`, `created_at`, `id` order (3.20.0: a checked item takes
+  the done column's next free position, so siblings may share one; the client keyset still pages by id after the sort
+  keys).
 
 ## Writes, revisions and idempotency
 

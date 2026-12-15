@@ -363,7 +363,8 @@ final readonly class TaskBoardTrash implements TaskBoardTrashInterface
         if ($keys === [] && !$none) {
             return [];
         }
-        $builder = $this->entityManager->createQueryBuilder()->select('e')->from(TaskBoardTrashEntry::class, 'e');
+        // Since 3.20.0: the boards come with the batches (the callers check access on each one's board).
+        $builder = $this->entityManager->createQueryBuilder()->select('e', 'b')->from(TaskBoardTrashEntry::class, 'e')->join('e.board', 'b');
         $or      = [];
         if ($keys !== []) {
             $or[] = 'e.tenantKey IN (:keys)';

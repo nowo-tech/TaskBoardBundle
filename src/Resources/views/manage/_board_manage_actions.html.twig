@@ -3,29 +3,51 @@
     for whoever may manage it; nothing otherwise. Each is a link to the full page that opens the on-demand dialog of
     _board_manage_dialogs.html.twig instead (the page that lists the boards renders those shells once). Each link names
     the board for a screen reader. Variables: board; target_path (optional: where a save comes back to).
+    Since 3.20.0 (Beacon 2026-12-15): kebab (optional, the index rows) — the same links as the items of a UiKit kebab
+    (popover menu with the menu keyboard, a bottom sheet on a phone), root data-testid nowo-task-board-row-menu. Move to
+    trash is a neutral item (its batch is undone from the index's Undo toast); Empty board, and Delete without the trash,
+    are the destructive (red) items. Nothing red stays inline. The items keep their data-testid.
 #}
 {% set _actions = nowo_task_board_manage_actions(board, target_path|default(null)) %}
 {% if _actions is not empty %}
-    <div class="nowo-task-board-list__manage" role="group" aria-label="{{ 'task_board.board_manage.group'|trans({'%name%': board.name}, 'NowoTaskBoardBundle') }}">
-        {% for _action in _actions %}
-            {# Since 3.15.0 (spec 274): Edit, Delete (Move to trash with trash.enabled), then Empty board. #}
-            {% set _kind = loop.index0 == 0 ? 'edit' : (loop.index0 == 1 ? 'delete' : 'empty') %}
-            {% set _texts = {
-                edit: ['task_board.board_manage.edit_named', 'task_board.board_settings.title', 'nowo-task-board-row-settings', 'task_board.board_manage.edit'],
-                delete: nowo_task_board_trash_enabled
-                    ? ['task_board.board_manage.trash_named', 'task_board.board_trash_move.title', 'nowo-task-board-row-delete', 'task_board.board_manage.trash']
-                    : ['task_board.board_manage.delete_named', 'task_board.board_delete.title', 'nowo-task-board-row-delete', 'task_board.board_manage.delete'],
-                empty: ['task_board.board_manage.empty_named', 'task_board.board_empty.title', 'nowo-task-board-row-empty', 'task_board.board_manage.empty'],
-            }[_kind] %}
-            <a href="{{ _action.href }}" class="{{ nowo_ui_class(_kind == 'edit' ? 'btn_secondary' : 'btn_danger', 'NowoTaskBoardBundle') }} {{ nowo_ui_class('btn_sm', 'NowoTaskBoardBundle') }}"
-                {{ nowo_ui_html_attrs(_action.attributes|merge({
-                    'aria-label': _texts[0]|trans({'%name%': board.name}, 'NowoTaskBoardBundle'),
-                    'data-nowo-ui-dialog-title': _texts[1]|trans({'%name%': board.name}, 'NowoTaskBoardBundle'),
-                    'data-testid': _texts[2],
-                })) }}>
-                {{- include('@NowoTaskBoardBundle/manage/_icon.html.twig', {name: _action.icon}) -}}
-                <span>{{ _texts[3]|trans({}, 'NowoTaskBoardBundle') }}</span>
-            </a>
-        {% endfor %}
-    </div>
+    {% set _items = [] %}
+    {% for _action in _actions %}
+        {# Since 3.15.0 (spec 274): Edit, Delete (Move to trash with trash.enabled), then Empty board. #}
+        {% set _kind = loop.index0 == 0 ? 'edit' : (loop.index0 == 1 ? 'delete' : 'empty') %}
+        {% set _texts = {
+            edit: ['task_board.board_manage.edit_named', 'task_board.board_settings.title', 'nowo-task-board-row-settings', 'task_board.board_manage.edit'],
+            delete: nowo_task_board_trash_enabled
+                ? ['task_board.board_manage.trash_named', 'task_board.board_trash_move.title', 'nowo-task-board-row-delete', 'task_board.board_manage.trash']
+                : ['task_board.board_manage.delete_named', 'task_board.board_delete.title', 'nowo-task-board-row-delete', 'task_board.board_manage.delete'],
+            empty: ['task_board.board_manage.empty_named', 'task_board.board_empty.title', 'nowo-task-board-row-empty', 'task_board.board_manage.empty'],
+        }[_kind] %}
+        {% set _attributes = _action.attributes|merge({
+            'aria-label': _texts[0]|trans({'%name%': board.name}, 'NowoTaskBoardBundle'),
+            'data-nowo-ui-dialog-title': _texts[1]|trans({'%name%': board.name}, 'NowoTaskBoardBundle'),
+            'data-testid': _texts[2],
+        }) %}
+        {% set _items = _items|merge([{kind: _kind, href: _action.href, icon: _action.icon, label: _texts[3]|trans({}, 'NowoTaskBoardBundle'), attr: _attributes, danger: _kind == 'empty' or (_kind == 'delete' and not nowo_task_board_trash_enabled)}]) %}
+    {% endfor %}
+    {% if kebab|default(false) %}
+        <div class="nowo-task-board-list__menu" data-testid="nowo-task-board-row-menu">
+            {{ include('@NowoUiKitBundle/partials/_kebab.html.twig', {
+                items: _items|map(i => {label: i.label, href: i.href, attr: i.attr|filter(v => v is not same as(false) and v is not null), danger: i.danger}),
+                label: 'task_board.board_manage.group'|trans({'%name%': board.name}, 'NowoTaskBoardBundle'),
+                popover: true,
+                menu_semantics: 'menu',
+                sheet: true,
+                id: 'nowo-task-board-row-menu-' ~ board.id,
+            }, false) }}
+        </div>
+    {% else %}
+        <div class="nowo-task-board-list__manage" role="group" aria-label="{{ 'task_board.board_manage.group'|trans({'%name%': board.name}, 'NowoTaskBoardBundle') }}">
+            {% for _item in _items %}
+                <a href="{{ _item.href }}" class="{{ nowo_ui_class(_item.kind == 'edit' ? 'btn_secondary' : 'btn_danger', 'NowoTaskBoardBundle') }} {{ nowo_ui_class('btn_sm', 'NowoTaskBoardBundle') }}"
+                    {{ nowo_ui_html_attrs(_item.attr) }}>
+                    {{- include('@NowoTaskBoardBundle/manage/_icon.html.twig', {name: _item.icon}) -}}
+                    <span>{{ _item.label }}</span>
+                </a>
+            {% endfor %}
+        </div>
+    {% endif %}
 {% endif %}

@@ -192,7 +192,7 @@ final readonly class TaskClientReader
         // Audit ZCS-L2: no count in the list (a count of every open task would include the ones the reader may not see);
         // GET boards/{id} counts the visible ones.
         return [
-            'boards'     => array_map(fn (array $row): array => $this->serializer->board($row[1], $call->principal->user, null, $this->group($call, $row[1])), $page),
+            'boards'     => array_map(fn (array $row): array => $this->serializer->board($row[1], $call->principal->user, null, $this->group($call, $row[1]), $call->contextKey), $page),
             'nextCursor' => count($rows) > $limit && $page !== [] ? $this->cursors->encode('boards', $page[array_key_last($page)][0]) : null,
         ];
     }
@@ -212,7 +212,7 @@ final readonly class TaskClientReader
         $people  = $this->members->assignableUsers($board) ?? [];
         $profile = $people === [] ? [] : $this->users->profiles(array_slice($people, 0, 100), $call->principal);
 
-        return ['board' => $this->serializer->board($board, $call->principal->user, $counts, $this->group($call, $board)) + [
+        return ['board' => $this->serializer->board($board, $call->principal->user, $counts, $this->group($call, $board), $call->contextKey) + [
             'people'    => array_values(array_map(fn (TaskApiUser $user): array => (array) $this->serializer->user($user), $profile)),
             'tags'      => array_slice($this->apiQueries->tagsOf([$board->getId()]), 0, 50),
             'templates' => [],
@@ -398,9 +398,11 @@ final readonly class TaskClientReader
         }
         $profiles = $people === [] ? [] : $this->users->profiles(array_values($people), $call->principal);
         $last     = $rows === [] ? null : $rows[array_key_last($rows)];
+        // Since 3.20.0: the task's web URL once for the page; each comment adds its anchor.
+        $taskUrl = $rows === [] ? null : $this->serializer->taskWebUrl($call->principal->user, $task, $call->contextKey);
 
         return [
-            'comments'   => array_map(fn (TaskComment $comment): array => $this->serializer->comment($comment, $comment->getAuthor() === null ? null : $profiles[$this->apiId($comment->getAuthor()) ?? ''] ?? null, $call->principal->user), $rows),
+            'comments'   => array_map(fn (TaskComment $comment): array => $this->serializer->comment($comment, $comment->getAuthor() === null ? null : $profiles[$this->apiId($comment->getAuthor()) ?? ''] ?? null, $call->principal->user, $taskUrl), $rows),
             'nextCursor' => $more && $last instanceof TaskComment ? $this->cursors->encode($kind, [$last->getCreatedAt()->format('Y-m-d H:i:s'), $last->getId()]) : null,
         ];
     }
@@ -565,7 +567,7 @@ final readonly class TaskClientReader
         [$open, $waiting] = $this->questionCounts($call, $page->tasks);
         $comments         = $this->queries->commentCounts($ids);
 
-        return array_map(fn (Task $task): array => $this->serializer->card($task, $page, $open, $waiting, $comments), $page->tasks);
+        return array_map(fn (Task $task): array => $this->serializer->card($task, $page, $open, $waiting, $comments, $call->principal->user, $call->contextKey), $page->tasks);
     }
 
     /**
@@ -590,7 +592,7 @@ final readonly class TaskClientReader
     {
         $author = $comment->getAuthor();
 
-        return $this->serializer->comment($comment, $author === null ? null : $this->profile($call->principal, $author), $call->principal->user);
+        return $this->serializer->comment($comment, $author === null ? null : $this->profile($call->principal, $author), $call->principal->user, $this->serializer->taskWebUrl($call->principal->user, $comment->getTask(), $call->contextKey));
     }
 
     /**

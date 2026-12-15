@@ -88,7 +88,10 @@ final readonly class DoctrineOrmTaskRepository implements TaskRepositoryInterfac
             ->andWhere('t.archivedAt IS NULL')
             ->andWhere(TrashedRows::live($this->entityManager, 't'))
             ->setParameter('board', $board)
-            ->orderBy('t.position', SortDirection::Ascending);
+            // Since 3.20.0: a stable order among tasks that share a position (subtasks and checklist items in the UI).
+            ->orderBy('t.position', SortDirection::Ascending)
+            ->addOrderBy('t.createdAt', SortDirection::Ascending)
+            ->addOrderBy('t.id', SortDirection::Ascending);
 
         if (!$includeCompleted) {
             $qb->andWhere('t.completedAt IS NULL');
@@ -110,6 +113,7 @@ final readonly class DoctrineOrmTaskRepository implements TaskRepositoryInterfac
             ->andWhere(TrashedRows::live($this->entityManager, 't'))
             ->setParameter('board', $board)
             ->orderBy('t.position', SortDirection::Ascending)
+            ->addOrderBy('t.createdAt', SortDirection::Ascending)
             ->addOrderBy('t.id', SortDirection::Ascending)
             ->setMaxResults(max(1, $limit));
 
@@ -283,6 +287,8 @@ final readonly class DoctrineOrmTaskRepository implements TaskRepositoryInterfac
             ->andWhere(TrashedRows::live($this->entityManager, 't'))
             ->setParameter('board', $board)
             ->orderBy('t.position', SortDirection::Ascending)
+            ->addOrderBy('t.createdAt', SortDirection::Ascending)
+            ->addOrderBy('t.id', SortDirection::Ascending)
             ->getQuery()
             ->getResult();
 

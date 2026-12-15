@@ -60,6 +60,7 @@ use Nowo\TaskBoardBundle\Calendar\CalendarDayAnnotationProviderInterface;
 use Nowo\TaskBoardBundle\Calendar\CalendarDayAnnotator;
 use Nowo\TaskBoardBundle\Calendar\CalendarEventCollector;
 use Nowo\TaskBoardBundle\Calendar\CalendarEventSourceInterface;
+use Nowo\TaskBoardBundle\ClientApi\Contract\TaskBoardWebUrlResolverInterface;
 use Nowo\TaskBoardBundle\ClientApi\Contract\TaskClientContextPolicyInterface;
 use Nowo\TaskBoardBundle\ClientApi\Contract\TaskClientPrincipalResolverInterface;
 use Nowo\TaskBoardBundle\ClientApi\Controller\TaskClientApiController;
@@ -75,6 +76,8 @@ use Nowo\TaskBoardBundle\ClientApi\TaskClientReader;
 use Nowo\TaskBoardBundle\ClientApi\TaskClientSerializer;
 use Nowo\TaskBoardBundle\ClientApi\TaskClientWriter;
 use Nowo\TaskBoardBundle\ClientApi\Text\TaskTextTokens;
+use Nowo\TaskBoardBundle\ClientApi\WebUrl\NullTaskBoardWebUrlResolver;
+use Nowo\TaskBoardBundle\ClientApi\WebUrl\TaskBoardWebUrls;
 use Nowo\TaskBoardBundle\Comment\DefaultTaskMentionCandidatesResolver;
 use Nowo\TaskBoardBundle\Controller\TaskBoardManageController;
 use Nowo\TaskBoardBundle\Controller\TaskBoardSettingsController;
@@ -149,6 +152,7 @@ use Nowo\TaskBoardBundle\Recurrence\TaskRecurrenceBoardListener;
 use Nowo\TaskBoardBundle\Recurrence\TaskRecurrenceManager;
 use Nowo\TaskBoardBundle\Recurrence\TaskRecurrenceView;
 use Nowo\TaskBoardBundle\Repository\BoardColumnRepositoryInterface;
+use Nowo\TaskBoardBundle\Repository\BoardIndexSummaries;
 use Nowo\TaskBoardBundle\Repository\ColumnSetRepositoryInterface;
 use Nowo\TaskBoardBundle\Repository\DoctrineOrmBoardColumnRepository;
 use Nowo\TaskBoardBundle\Repository\DoctrineOrmColumnSetRepository;
@@ -769,11 +773,21 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
             ->setArgument('$references', $optional($client['reference_resolver']))
             ->setArgument('$files', $optional($client['file_resolver']))
             ->setArgument('$fileScheme', $client['file_scheme']));
+        // Since 3.20.0 (Beacon Desktop): `webUrl` through the host's resolver, else the bundle's own pages.
+        $container->setDefinition(NullTaskBoardWebUrlResolver::class, new Definition(NullTaskBoardWebUrlResolver::class));
+        $container->setAlias(TaskBoardWebUrlResolverInterface::class, $this->serviceOr($client['web_url_resolver'], NullTaskBoardWebUrlResolver::class));
+        $container->setDefinition(TaskBoardWebUrls::class, (new Definition(TaskBoardWebUrls::class))
+            ->setArgument('$resolver', new Reference(TaskBoardWebUrlResolverInterface::class))
+            ->setArgument('$access', new Reference(TaskBoardResourceAccessChecker::class))
+            ->setArgument('$users', new Reference(TaskApiUsersInterface::class))
+            ->setArgument('$urls', new Reference('router', ContainerInterface::NULL_ON_INVALID_REFERENCE))
+            ->setArgument('$boardRoute', $config['routes']['board']['name'])
+            ->setArgument('$taskRoute', $config['routes']['task']['name'])
+            ->setArgument('$logger', new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE)));
         $container->setDefinition(TaskClientSerializer::class, (new Definition(TaskClientSerializer::class))
             ->setAutowired(true)
             ->setArgument('$linkVisibility', $optional($client['link_visibility']))
-            ->setArgument('$urls', new Reference('router', ContainerInterface::NULL_ON_INVALID_REFERENCE))
-            ->setArgument('$taskRoute', $config['routes']['task']['name']));
+            ->setArgument('$webUrls', new Reference(TaskBoardWebUrls::class)));
         $container->setDefinition(TaskClientReader::class, (new Definition(TaskClientReader::class))
             ->setAutowired(true)
             ->setArgument('$contexts', new Reference(TaskClientContextPolicyInterface::class))
@@ -950,7 +964,8 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
                 ->addTag('kernel.event_listener', ['event' => 'kernel.exception', 'priority' => 8]);
         }
         $container->getDefinition(TaskCommands::class)->setArgument('$trash', $reference);
-        $container->getDefinition(TaskBoardManageController::class)->setArgument('$trash', $reference)->setArgument('$showTrashedPage', (bool) $trash['show_trashed_page']);
+        $container->getDefinition(TaskBoardManageController::class)->setArgument('$trash', $reference)->setArgument('$showTrashedPage', (bool) $trash['show_trashed_page'])
+            ->setArgument('$trashPage', (bool) $trash['page']);
         $container->getDefinition(TaskBoardTwigExtension::class)->setArgument('$trashEnabled', true);
         $container->getDefinition(TaskBoardTrashTwigExtension::class)->setArgument('$trash', $reference)->setArgument('$routes', '%nowo_task_board.routes%')->setArgument('$page', (bool) $trash['page']);
         if ($config['api']['enabled']) {
@@ -2300,6 +2315,13 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
             $container->setDefinition($implementation, $definition);
             $container->setAlias($interface, $implementation);
         }
+
+        // Since 3.20.0 (Beacon 2026-12-15): the meta line of the board index, in a fixed number of queries.
+        $container->setDefinition(BoardIndexSummaries::class, (new Definition(BoardIndexSummaries::class))
+            ->setAutowired(false)
+            ->setArgument('$entityManager', $emRef)
+            ->setArgument('$users', new Reference(TaskBoardUsers::class))
+            ->setArgument('$userClass', '%nowo_task_board.user_class%'));
 
         // Since 2.20.0 (Beacon spec 234, T004): the locked reads and the transaction of a parent change.
         $container->setDefinition(DoctrineOrmTaskTreeStore::class, (new Definition(DoctrineOrmTaskTreeStore::class))

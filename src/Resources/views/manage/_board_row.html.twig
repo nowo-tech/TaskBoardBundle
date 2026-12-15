@@ -1,8 +1,18 @@
-{# Since 2.0.0: one board as the cells of a row of the index page's table. board, tenantLabels. Since 3.11.0 Edit and Delete for whoever may manage it. #}
-<td class="{{ nowo_ui_class('table_cell', 'NowoTaskBoardBundle') }} nowo-task-board-list__main" data-label="{{ 'task_board.index.your_boards'|trans({}, 'NowoTaskBoardBundle') }}">
-    {{ include('@NowoTaskBoardBundle/manage/_board_item_main.html.twig') }}
+{#
+    Since 2.0.0: one board as the cells of a row of the index page's table. board, tenantLabels. Since 3.11.0 Edit and Delete
+    for whoever may manage it.
+    Since 3.20.0 (Beacon 2026-12-15, "Your boards" list): the row is the link — the large name opens the view the board
+    opens in for the viewer (its default view) and its hit area covers the row; a muted meta line under it (open / total
+    tasks, last activity, the people on its tasks); the views as one group of icon links (the default view marked); Edit,
+    Move to trash and Empty board in the row's kebab. On a phone the row is a card: the name and its meta, then the view
+    icons and the kebab on one line. Variables: board, tenantLabels, summary (View\BoardIndexSummary, optional).
+#}
+<td class="{{ nowo_ui_class('table_cell', 'NowoTaskBoardBundle') }} nowo-task-board-list__main" data-label="{{ 'task_board.index.your_boards'|trans({}, 'NowoTaskBoardBundle') }}" data-nowo-ui-phone="primary">
+    {{ include('@NowoTaskBoardBundle/manage/_board_item_main.html.twig', {row_link: true, summary: summary|default(null)}) }}
 </td>
-<td class="{{ nowo_ui_class('table_cell', 'NowoTaskBoardBundle') }} nowo-ui-cell--end" data-label="{{ 'task_board.index.views'|trans({}, 'NowoTaskBoardBundle') }}">
-    {{ include('@NowoTaskBoardBundle/manage/_board_item_views.html.twig') }}
-    {{ include('@NowoTaskBoardBundle/manage/_board_manage_actions.html.twig', {board: board, target_path: app.request.requestUri|default(null)}, with_context: false) }}
+<td class="{{ nowo_ui_class('table_cell', 'NowoTaskBoardBundle') }} nowo-ui-cell--end nowo-task-board-list__tools-cell">
+    <div class="nowo-task-board-list__tools">
+        {{ include('@NowoTaskBoardBundle/manage/_board_item_views.html.twig', {icons_only: true, current: (summary|default(null)) ? summary.defaultView : 'board'}) }}
+        {{ include('@NowoTaskBoardBundle/manage/_board_manage_actions.html.twig', {board: board, target_path: app.request.requestUri|default(null), kebab: true}, with_context: false) }}
+    </div>
 </td>

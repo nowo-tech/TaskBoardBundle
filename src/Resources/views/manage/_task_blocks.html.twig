@@ -76,6 +76,12 @@
                     {{ include('@NowoTaskBoardBundle/manage/_icon.html.twig', {name: 'copy'}) }}{{ 'task_board.copy.duplicate'|trans({}, 'NowoTaskBoardBundle') }}
                 </a>
                 {% endif %}
+                {#-
+                    Since 3.20.0 (Beacon spec 284): the host's header actions of the task (UiKit 2.84 header slot, subject
+                    TaskBoardHeaderSubjects::TASK), on the page and in the panel; nothing without actions. A host template may
+                    override this block instead.
+                -#}
+                {% block nowo_task_header_actions %}{{ include('@NowoTaskBoardBundle/manage/_header_slot.html.twig', {subject_type: constant('Nowo\\TaskBoardBundle\\Ui\\TaskBoardHeaderSubjects::TASK'), subject_id: task.id, testid: 'nowo-task-header-slot'}, with_context: false) }}{% endblock %}
             </div>
         </div>
         {% endif %}

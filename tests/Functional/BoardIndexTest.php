@@ -87,12 +87,16 @@ final class BoardIndexTest extends FunctionalTestCase
         $this->assertTheOnlyNewBoardIs('nowo-task-board-new-empty', $crawler);
     }
 
-    public function testWithBoardsTheOneNewBoardIsInTheHeader(): void
+    /** Since 3.20.0 (owner rule): New board is in the page's actions and in the list's card header, from one definition. */
+    public function testWithBoardsNewBoardIsInThePageHeaderAndTheCardHeader(): void
     {
         $this->board('Roadmap');
         $this->login($this->owner);
 
-        $this->assertTheOnlyNewBoardIs('nowo-task-board-new', $this->client->request('GET', self::BASE));
+        $crawler = $this->client->request('GET', self::BASE);
+        $openers = $crawler->filter('[data-nowo-ui-dialog-open="nowo-task-board-create"]');
+        self::assertSame(['nowo-task-board-new', 'nowo-task-board-card-new'], $openers->each(static fn (Crawler $a): ?string => $a->attr('data-testid')));
+        self::assertCount(1, $crawler->filter('[data-testid="nowo-task-board-index-header"] [data-testid="nowo-task-board-card-new"]'));
         self::assertSelectorNotExists('[data-nowo-ui-region="empty"]');
     }
 
