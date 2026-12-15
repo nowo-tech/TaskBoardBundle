@@ -10,6 +10,7 @@ use Nowo\TaskBoardBundle\Api\Hook\TaskApiIdempotencyStoreInterface;
 use Nowo\TaskBoardBundle\Api\TaskApiWhere;
 use Nowo\TaskBoardBundle\Api\Value\TaskApiIdempotencyClaim;
 use Nowo\TaskBoardBundle\Api\Value\TaskApiIdempotencyOutcome;
+use Nowo\TaskBoardBundle\ClientApi\Contract\TaskBoardWebUrlResolverInterface;
 use Nowo\TaskBoardBundle\ClientApi\Contract\TaskClientContextPolicyInterface;
 use Nowo\TaskBoardBundle\ClientApi\Contract\TaskClientFileUrlResolverInterface;
 use Nowo\TaskBoardBundle\ClientApi\Contract\TaskClientPrincipalResolverInterface;
@@ -18,6 +19,7 @@ use Nowo\TaskBoardBundle\ClientApi\Contract\TaskClientReferenceResolverInterface
 use Nowo\TaskBoardBundle\ClientApi\Contract\TaskClientSourceLinkInterface;
 use Nowo\TaskBoardBundle\ClientApi\Contract\TaskClientTokenRevokerInterface;
 use Nowo\TaskBoardBundle\ClientApi\Exception\TaskBoardModuleForbiddenException;
+use Nowo\TaskBoardBundle\ClientApi\Model\TaskBoardWebUrlTarget;
 use Nowo\TaskBoardBundle\ClientApi\Model\TaskClientContext;
 use Nowo\TaskBoardBundle\ClientApi\Model\TaskClientFileUrl;
 use Nowo\TaskBoardBundle\ClientApi\Model\TaskClientPrincipal;
@@ -40,7 +42,7 @@ use function in_array;
  * Since 3.4.0: the host side of the client API in the tests — one scriptable object behind every client port, with
  * static state a test sets before the kernel handles the request (as {@see ApiTestHost}).
  */
-final class ClientApiTestHost implements TaskApiIdempotencyStoreInterface, TaskClientPrincipalResolverInterface, TaskClientContextPolicyInterface, TaskClientReferenceResolverInterface, TaskObjectLinkVisibilityInterface, TaskClientFileUrlResolverInterface, TaskClientSourceLinkInterface, TaskClientTokenRevokerInterface, TaskClientRealtimeInterface, TaskBoardChangePublisherInterface
+final class ClientApiTestHost implements TaskApiIdempotencyStoreInterface, TaskClientPrincipalResolverInterface, TaskClientContextPolicyInterface, TaskClientReferenceResolverInterface, TaskObjectLinkVisibilityInterface, TaskClientFileUrlResolverInterface, TaskClientSourceLinkInterface, TaskClientTokenRevokerInterface, TaskClientRealtimeInterface, TaskBoardChangePublisherInterface, TaskBoardWebUrlResolverInterface
 {
     /** @var array<string, array{email: string, scopes: list<string>, id: string, context?: string|null, forbidden?: bool}> by bearer */
     public static array $tokens = [];
@@ -99,8 +101,21 @@ final class ClientApiTestHost implements TaskApiIdempotencyStoreInterface, TaskC
     {
     }
 
+    /**
+     * Since 3.20.0: the scripted web URL resolver (`client_api.web_url_resolver: app.client_host`): the URL by
+     * "type:id" (a task's id or a board's id), `throw` to fail; the targets asked for.
+     *
+     * @var array<string, string|null>
+     */
+    public static array $webUrls = [];
+
+    /** @var list<TaskBoardWebUrlTarget> */
+    public static array $webUrlTargets = [];
+
     public static function reset(): void
     {
+        self::$webUrls       = [];
+        self::$webUrlTargets = [];
         self::$tokens        = [];
         self::$contexts      = [];
         self::$wheres        = [];
@@ -242,5 +257,16 @@ final class ClientApiTestHost implements TaskApiIdempotencyStoreInterface, TaskC
     public function purgeExpired(DateTimeImmutable $now): int
     {
         return 0;
+    }
+
+    public function urlFor(TaskBoardWebUrlTarget $target): ?string
+    {
+        self::$webUrlTargets[] = $target;
+        $url                   = self::$webUrls[$target->type . ':' . ($target->taskId ?? $target->boardId)] ?? null;
+        if ($url === 'throw') {
+            throw new RuntimeException('web url ' . $target->boardId);
+        }
+
+        return $url;
     }
 }

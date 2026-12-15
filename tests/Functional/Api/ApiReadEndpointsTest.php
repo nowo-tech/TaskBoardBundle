@@ -20,6 +20,8 @@ use Nowo\TaskBoardBundle\Tests\Functional\Api\App\ApiTestHost;
 use Nowo\TaskBoardBundle\Tests\Functional\App\Entity\AppUser;
 
 use function count;
+use function strcmp;
+use function usort;
 
 /**
  * Spec 213 S3: what each read endpoint answers, in ClickUp's shape, and its filters.
@@ -139,6 +141,27 @@ final class ApiReadEndpointsTest extends ApiTestCase
         $this->get('/api/tasks/v2/task/' . $blocker->getId());
         self::assertSame(0, $this->json()['dependencies'][0]['type']);
         self::assertArrayNotHasKey('markdown_description', $this->json());
+    }
+
+    /** Since 3.20.0 (Beacon 2026-12-14): checklist items that share a position read by creation, then id. */
+    public function testChecklistItemsThatShareAPositionKeepOneOrder(): void
+    {
+        $task  = $this->task($this->roadmap, 'Launch');
+        $items = [];
+        foreach (['Late' => '2026-01-01 11:00', 'Early one' => '2026-01-01 10:00', 'Early two' => '2026-01-01 10:00'] as $title => $at) {
+            $item = new Task(board: $this->roadmap, title: $title, creator: $this->owner, parent: $task, tags: ['checklist:Launch']);
+            $item->importCreatedAt(new DateTimeImmutable($at));
+            $this->em->persist($item);
+            $items[$title] = $item;
+        }
+        $this->em->flush();
+        $early = [$items['Early one'], $items['Early two']];
+        usort($early, static fn (Task $a, Task $b): int => strcmp($a->getId(), $b->getId()));
+
+        $this->get('/api/tasks/v2/task/' . $task->getId());
+
+        self::assertResponseIsSuccessful();
+        self::assertSame([$early[0]->getTitle(), $early[1]->getTitle(), 'Late'], array_column($this->json()['checklists'][0]['items'], 'name'));
     }
 
     public function testListTasksFilters(): void

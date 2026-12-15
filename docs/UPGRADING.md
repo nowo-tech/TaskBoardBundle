@@ -4,6 +4,10 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 
 ## Table of contents
 
+- [To 3.20.0](#to-3200)
+  - [Client API webUrl](#client-api-weburl)
+  - [Header actions slot](#header-actions-slot)
+  - [Your boards list](#your-boards-list)
 - [To 3.18.0](#to-3180)
   - [Beacon adoption (TB-JIRA-OAUTH)](#beacon-adoption-tb-jira-oauth)
 - [To 3.17.0](#to-3170)
@@ -283,6 +287,64 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
   - [Install](#install)
 - [Future 1.x releases](#future-1x-releases)
   - [FormKitBundle (admin forms)](#formkitbundle-admin-forms)
+
+## To 3.20.0
+
+No schema change and no BC break. Requires `nowo-tech/ui-kit-bundle` `^2.86` (the floor was `^2.84`): run `composer update nowo-tech/task-board-bundle nowo-tech/ui-kit-bundle`, then `assets:install`.
+
+Two behaviour notes for client API consumers: the task detail's `webUrl` is now null on plain `http://` (https only), and
+a `GET tasks/{id}/subtasks` cursor issued by 3.19 or older answers `400 invalid_cursor` once (its order gained
+`created_at`): start the list again.
+
+### Client API webUrl
+
+Boards, task cards, the task detail and comments carry `webUrl`. Without configuration it is the bundle's own board or
+task page over `https://` (the task detail has had it since 3.4.0; it is now null on plain `http://`). A host whose web
+pages live elsewhere (Beacon: its tenant paths) implements the port and names it:
+
+```php
+use Nowo\TaskBoardBundle\ClientApi\Contract\TaskBoardWebUrlResolverInterface;
+use Nowo\TaskBoardBundle\ClientApi\Model\TaskBoardWebUrlTarget;
+
+final class AppTaskBoardWebUrls implements TaskBoardWebUrlResolverInterface
+{
+    public function urlFor(TaskBoardWebUrlTarget $target): ?string
+    {
+        // $target->type (BOARD|TASK), viewerPublicId, boardId, tenantKey, taskId, contextKey: scalars only.
+        return null; // an absolute https:// URL, or null
+    }
+}
+```
+
+```yaml
+nowo_task_board:
+    client_api:
+        web_url_resolver: App\TaskBoard\AppTaskBoardWebUrls
+```
+
+The bundle asks only for items the reader may open, refuses anything but a safe `https://` URL and appends
+`#nowo-task-comment-<id>` for a comment. A template that overrides `manage/_task_comment.html.twig` keeps the anchor by
+giving its comment item `id="nowo-task-comment-{{ comment.id }}"`.
+
+### Header actions slot
+
+Tag a service implementing UiKit's `HeaderActionsProviderInterface` (autoconfigured) and answer the subjects
+`TaskBoardHeaderSubjects::BOARD` (`task_board`, id = board id) and `TaskBoardHeaderSubjects::TASK` (`task`, id = task id).
+Return nothing when the viewer may not use the action: the bundle does not filter by access; UiKit drops hidden and
+unsafe actions. A template that overrides `_task_blocks.html.twig` keeps the slot with the block
+`nowo_task_header_actions`; overriding that block (empty) removes it.
+
+### Your boards list
+
+The index markup changed (see the CHANGELOG): a host stylesheet or e2e that targeted the old inline buttons should
+open the row's kebab (`[data-testid="nowo-task-board-row-menu"] button`) before clicking `nowo-task-board-row-settings`,
+`-row-delete` or `-row-empty`; the testids themselves are kept. New board and Trash are in the page header and in the
+list's card header (`nowo-task-board-new-card`, `nowo-task-board-trash-link`; page: `nowo-task-board-new`,
+`nowo-task-board-trash-action`). New board is the page's action marked `cardPrimary` (UiKit 2.86): the card draws the same
+instance again, so its gate and dialog are the page's. The empty list sits inside the card and has no button of its own:
+a host or e2e that clicked `nowo-task-board-new-empty` uses `nowo-task-board-new-card`. A host that builds its own index
+page keeps its page actions; the card header renders `boardCardActions` (Trash (N)) and the card-primary copies of
+`nowo_ui_card_primary_actions(page)`; `boardListActions` is gone.
 
 ## To 3.18.0
 

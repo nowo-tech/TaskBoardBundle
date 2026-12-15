@@ -32,13 +32,40 @@ final class ScriptedSqlFault implements Middleware
         self::$faults[] = [$sqlContains, $failure];
     }
 
+    /**
+     * Since 3.20.0: the statements seen since record() (null: not recording), for query-count tests.
+     *
+     * @var list<string>|null
+     */
+    private static ?array $recorded = null;
+
     public static function reset(): void
     {
-        self::$faults = [];
+        self::$faults   = [];
+        self::$recorded = null;
+    }
+
+    /** Since 3.20.0: starts (again) recording the statements. */
+    public static function record(): void
+    {
+        self::$recorded = [];
+    }
+
+    /**
+     * Since 3.20.0: the statements seen since record().
+     *
+     * @return list<string>
+     */
+    public static function recorded(): array
+    {
+        return self::$recorded ?? [];
     }
 
     public static function check(string $sql): void
     {
+        if (self::$recorded !== null) {
+            self::$recorded[] = $sql;
+        }
         foreach (self::$faults as $index => [$text, $failure]) {
             if (str_contains($sql, $text)) {
                 array_splice(self::$faults, $index, 1);

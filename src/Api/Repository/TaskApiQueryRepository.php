@@ -289,7 +289,10 @@ final readonly class TaskApiQueryRepository
             ->andWhere('t.archivedAt IS NULL')
             ->andWhere(TrashedRows::live($this->entityManager, 't'))
             ->setParameter('parents', $taskIds)
+            // Since 3.20.0 (Beacon 2026-12-14): position, then creation, then id: siblings that share a position (an item
+            // checked into the done column) come back in the same order on every read and every database.
             ->orderBy('t.position', SortDirection::Ascending)
+            ->addOrderBy('t.createdAt', SortDirection::Ascending)
             ->addOrderBy('t.id', SortDirection::Ascending)
             ->getQuery()
             ->getResult();

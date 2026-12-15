@@ -1,0 +1,14 @@
+{#-
+    Since 3.20.0 (Beacon 2026-12-15, CARD-PRIMARY): the header of the boards list card, the first child of UiKit's list
+    card (block `nowo_ui_list_card_header`): the title and, at the top right, the list's own actions — the quiet Trash (N)
+    and then `primary`, the page header's New board marked `cardPrimary` (UiKit 2.86: the same View\Action instance as the
+    page's, drawn with `card_copy` so its test id is `<testid>-card`). Every action is rendered by UiKit's `action`
+    partial (escaped). Variables: actions (list of View\Action), primary (list of View\Action), bundle.
+-#}
+<header class="nowo-task-board-index__header" data-testid="nowo-task-board-index-header" data-nowo-ui-region="card-actions">
+    <h2 class="nowo-task-board-index__title">{{ 'task_board.index.boards'|trans({}, 'NowoTaskBoardBundle') }}</h2>
+    <div class="nowo-task-board-index__actions">
+        {%- for _action in actions %}{{ include(nowo_ui_partial('action', bundle), {action: _action, context: 'toolbar', bundle: bundle}, false) }}{% endfor -%}
+        {%- for _action in primary %}{{ include(nowo_ui_partial('action', bundle), {action: _action, context: 'toolbar', card_copy: true, bundle: bundle}, false) }}{% endfor -%}
+    </div>
+</header>

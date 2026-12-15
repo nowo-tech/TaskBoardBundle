@@ -2,14 +2,26 @@
     Since 3.15.0 (Beacon spec 274): once after a task, the tasks of a board or a board went to the trash, the notice with
     Undo (restores the batch; a CSRF-only form). Nothing otherwise, and nothing without trash.enabled. Variables:
     target_path (optional: where the restore comes back to).
+    Since 3.20.0 (Beacon 2026-12-15): toast (optional, the board index) — the same notice as a UiKit toast (fixed stack,
+    polite live region, a Dismiss button) that stays until it is dismissed or undone (no time limit: WCAG 2.2.1).
 #}
 {% set _undo = nowo_task_board_trash_undo(target_path|default(null)) %}
 {% if _undo %}
     {% set _b = 'NowoTaskBoardBundle' %}
-    <div class="{{ nowo_ui_class('flash_info', _b) }} nowo-task-board-trash-undo" role="status" data-testid="nowo-task-board-trash-undo">
+    {% set _form %}
         {{ form_start(_undo.form, {attr: {class: 'nowo-task-board-trash-undo__form'}}) }}
             <span>{{ 'task_board.trash.undo_text'|trans({'%name%': _undo.entry.title, '%count%': _undo.entry.taskCount}, _b) }}</span>
             <button type="submit" class="{{ nowo_ui_class('btn_secondary', _b) }} {{ nowo_ui_class('btn_sm', _b) }}" data-testid="nowo-task-board-trash-undo-submit">{{ 'task_board.trash.undo'|trans({}, _b) }}</button>
         {{ form_end(_undo.form) }}
-    </div>
+    {% endset %}
+    {% if toast|default(false) %}
+        <div class="nowo-ui-toast-stack nowo-task-board-trash-undo-stack" data-nowo-ui-toast-stack aria-live="polite" aria-atomic="false" aria-relevant="additions">
+            <div class="nowo-ui-toast {{ nowo_ui_class('flash_info', _b) }} nowo-task-board-trash-undo" role="status" data-nowo-ui-toast data-timeout="0" data-testid="nowo-task-board-trash-undo">
+                <div class="nowo-ui-toast__content">{{ _form }}</div>
+                <button type="button" class="nowo-ui-toast__dismiss" data-nowo-ui-toast-dismiss aria-label="{{ 'toast.dismiss'|trans({}, 'NowoUiKitBundle') }}"><span aria-hidden="true">&times;</span></button>
+            </div>
+        </div>
+    {% else %}
+        <div class="{{ nowo_ui_class('flash_info', _b) }} nowo-task-board-trash-undo" role="status" data-testid="nowo-task-board-trash-undo">{{ _form }}</div>
+    {% endif %}
 {% endif %}

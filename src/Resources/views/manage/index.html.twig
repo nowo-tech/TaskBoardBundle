@@ -4,6 +4,10 @@
     Also boards, boardForm, dashboardRoute, tenant, canCreateBoard, boardFormFallback (the <noscript> form) and openCreateBoard
     (the dialog opens on load: ?new=1, or an invalid submission answered 422 with its values and errors).
     Blocks: nowo_ui_list_row (one board, `row` and `loop` in context), nowo_ui_list_after, nowo_ui_modals.
+    Since 3.20.0 (Beacon 2026-12-15): boardCardActions (Trash (N) of the card header; New board is the page's card-primary
+    action, UiKit 2.86), boardSummaries (View\BoardIndexSummary
+    by board id) and trashCount; the blocks nowo_ui_list_head (headings for screen readers) and nowo_ui_list_filters (the
+    Undo toast and the card header).
 #}
 {% extends '@NowoUiKitBundle/page/list.html.twig' %}
 {#- one provider call per list -#}
@@ -21,18 +25,34 @@
 {% endblock %}
 
 {% block nowo_ui_list_row %}
-    {{ include('@NowoTaskBoardBundle/manage/_board_row.html.twig', {board: row, tenantLabels: _tenant_labels}) }}
+    {{ include('@NowoTaskBoardBundle/manage/_board_row.html.twig', {board: row, tenantLabels: _tenant_labels, summary: (boardSummaries|default({}))[row.id]|default(null)}) }}
+{% endblock %}
+
+{#-
+    Since 3.20.0 (Beacon 2026-12-15): no visible column headings (the rows say what they are); the headings stay for
+    screen readers.
+-#}
+{% block nowo_ui_list_head %}
+    <th scope="col" class="{{ nowo_ui_class('table_head_cell', page.bundle) }} nowo-ui-cell--start"><span class="nowo-task-sr-only">{{ 'task_board.index.column_board'|trans({}, 'NowoTaskBoardBundle') }}</span></th>
+    <th scope="col" class="{{ nowo_ui_class('table_head_cell', page.bundle) }} nowo-ui-cell--end"><span class="nowo-task-sr-only">{{ 'task_board.index.column_actions'|trans({}, 'NowoTaskBoardBundle') }}</span></th>
 {% endblock %}
 
 {% block nowo_ui_list_filters %}
-    {#- Since 3.15.0 (spec 274): Undo after a board went to the trash. -#}
-    {% if nowo_task_board_trash_enabled|default(false) %}{{ include('@NowoTaskBoardBundle/manage/_trash_undo.html.twig') }}{% endif %}
+    {#- Since 3.15.0 (spec 274): Undo after a board went to the trash; since 3.20.0 a toast. -#}
+    {% if nowo_task_board_trash_enabled|default(false) %}{{ include('@NowoTaskBoardBundle/manage/_trash_undo.html.twig', {toast: true}) }}{% endif %}
     {{ parent() }}
 {% endblock %}
 
+{#-
+    Since 3.20.0 (Beacon 2026-12-15, CARD-PRIMARY): the header row of the boards' card — inside the list card (also when
+    there are no boards): the title, then at the top right the quiet Trash (N) and New board, the page header's own action
+    drawn again by UiKit 2.86 (same instance: one gate, one dialog; test id `<testid>-card`).
+-#}
+{% block nowo_ui_list_card_header %}
+    {{- include('@NowoTaskBoardBundle/manage/_board_list_card_header.html.twig', {actions: boardCardActions|default([]), primary: nowo_ui_card_primary_actions(page), bundle: page.bundle}, with_context: false) -}}
+{% endblock %}
+
 {% block nowo_ui_list_after %}
-    {#- Since 3.15.0 (spec 274): the way to the trash page (trash.enabled and trash.page). -#}
-    {% if nowo_task_board_trash_enabled|default(false) %}{{ include('@NowoTaskBoardBundle/manage/_trash_link.html.twig') }}{% endif %}
     {# Without JavaScript the dialog cannot open: the same form under the list. #}
     {% if canCreateBoard|default(false) and boardFormFallback is defined and boardFormFallback %}
         <noscript>

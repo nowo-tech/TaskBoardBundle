@@ -25,7 +25,8 @@
         {{ include('@NowoTaskBoardBundle/manage/_board_delete_body.html.twig') }}
     {{ form_end(deleteForm, {render_rest: false}) }}
     <div class="nowo-task-dialog__footer nowo-task-dialog__actions" data-nowo-ui-dialog-actions>
-        <button type="submit" form="nowo-task-board-delete-form" class="{{ nowo_ui_class('btn_danger_solid', 'NowoTaskBoardBundle') }}" data-nowo-task-board-delete-confirm-submit data-testid="nowo-task-board-delete-submit">
+        {#- Since 3.20.0 (Beacon 2026-12-15): Move to trash is neutral (it is undone from the Undo toast); the others stay red. -#}
+        <button type="submit" form="nowo-task-board-delete-form" class="{{ nowo_ui_class(mode|default('delete') == 'trash' ? 'btn_primary' : 'btn_danger_solid', 'NowoTaskBoardBundle') }}" data-nowo-task-board-delete-confirm-submit data-testid="nowo-task-board-delete-submit">
             {{ include('@NowoTaskBoardBundle/manage/_icon.html.twig', {name: 'trash'}) }}{{ {
                 delete: 'task_board.board_delete.submit',
                 trash: 'task_board.board_trash_move.submit',

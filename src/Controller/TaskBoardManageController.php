@@ -104,6 +104,7 @@ use Nowo\TaskBoardBundle\Provenance\Attribute\AsWriteChannel;
 use Nowo\TaskBoardBundle\Provenance\WriteChannel;
 use Nowo\TaskBoardBundle\Question\TaskQuestionView;
 use Nowo\TaskBoardBundle\Repository\ArchiveAwareTaskRepositoryInterface;
+use Nowo\TaskBoardBundle\Repository\BoardIndexSummaries;
 use Nowo\TaskBoardBundle\Repository\BoundedTaskRepositoryInterface;
 use Nowo\TaskBoardBundle\Repository\TaskBoardRepositoryInterface;
 use Nowo\TaskBoardBundle\Repository\TaskCalendarRepositoryInterface;
@@ -152,6 +153,7 @@ use Nowo\TaskBoardBundle\Tree\TaskTreeRefusedException;
 use Nowo\TaskBoardBundle\Twig\TaskBoardTwigExtension;
 use Nowo\TaskBoardBundle\Ui\TaskBoardPages;
 use Nowo\TaskBoardBundle\Validation\TaskConstraints;
+use Nowo\TaskBoardBundle\View\BoardIndexSummary;
 use Nowo\TransactionDoctrine\Symfony\Conflict\ConflictResponsePolicy;
 use Nowo\UiKitBundle\Dialog\RemoteDialogContentMap;
 use Nowo\UiKitBundle\Dialog\RemoteDialogResponder;
@@ -266,6 +268,9 @@ final class TaskBoardManageController extends AbstractController
     ];
 
     /** Route variables never forwarded from the query by the default-view redirect (audit EX-L1). */
+    /** Since 3.20.0: the board index's "Trash (N)" counts at most this many batches (then "N+"). */
+    public const TRASH_COUNT_CAP = 50;
+
     private const DEFAULT_VIEW_DROPPED_KEYS = ['boardId', 'board', 'tenantSlug', 'taskId'];
 
     /**
@@ -385,6 +390,10 @@ final class TaskBoardManageController extends AbstractController
         private readonly ?SyncPeopleViewProvider $syncPeople = null,
         // Since 3.17.0 (TB-MODAL-ONLY): a board opened to reopen one of its dialogs (UiKit's direct GET, `?_dialog=`) keeps the board view.
         private readonly ?RemoteDialogContentMap $dialogContent = null,
+        // Since 3.20.0 (Beacon 2026-12-15): the meta line of the board index rows (open / total tasks, last activity, people),
+        // and `trash.page` (the Trash (N) action of the board list).
+        private readonly ?BoardIndexSummaries $indexSummaries = null,
+        private readonly bool $trashPage = false,
     ) {
     }
 
@@ -3197,14 +3206,20 @@ final class TaskBoardManageController extends AbstractController
             $boards = $this->resourceAccessChecker->filterBoards($user, $candidates, $tenant?->key);
         }
         // Since 1.30.0 (spec 211): a scope step offers the button by what the host's scopes allow.
-        $canCreate = $form->has('scope') || $this->canCreateBoard($user, $tenant?->key);
+        $canCreate  = $form->has('scope') || $this->canCreateBoard($user, $tenant?->key);
+        $trashCount = $this->trashCount($user, $tenant);
 
         return $this->render($this->templates['index'], [
-            'page'           => $this->indexPage($boards, $canCreate, $this->importPlansRoute !== null && $this->resourceAccessChecker->canImportPlan($user, $tenant?->key)),
-            'boards'         => $boards,
-            'boardForm'      => $form,
-            'dashboardRoute' => $this->dashboardRoute,
-            'tenant'         => $tenant,
+            'page' => $this->indexPage($boards, $canCreate, $this->importPlansRoute !== null && $this->resourceAccessChecker->canImportPlan($user, $tenant?->key), $trashCount),
+            // Since 3.20.0 (Beacon 2026-12-15): the quiet Trash (N) of the list's card header (New board is the page's
+            // card-primary action, drawn there by UiKit 2.86) and the rows' meta line.
+            'boardCardActions' => $this->trashAction($trashCount, true),
+            'boardSummaries'   => $this->boardSummaries($user, $boards),
+            'trashCount'       => $trashCount,
+            'boards'           => $boards,
+            'boardForm'        => $form,
+            'dashboardRoute'   => $this->dashboardRoute,
+            'tenant'           => $tenant,
             // Since 1.24: the New board dialog (shown to whoever may create a board here) and its <noscript> copy.
             'canCreateBoard'    => $canCreate,
             'boardFormFallback' => $fallbackForm,
@@ -3219,23 +3234,16 @@ final class TaskBoardManageController extends AbstractController
      *
      * @param list<TaskBoard> $boards
      */
-    private function indexPage(array $boards, bool $canCreate, bool $canImportPlans = false): ListPage
+    private function indexPage(array $boards, bool $canCreate, bool $canImportPlans = false, ?int $trashCount = null): ListPage
     {
-        // Since 2.0.2: a toolbar action draws its kind's icon only when the host maps the kind, so the plus stays for the
-        // rest, as Tabler for ux_icon: a bare name becomes `bi:plus` there, a 500 on a host that imported Tabler only.
-        $twig        = $this->container->get('twig');
-        $globals     = $twig instanceof Environment ? $twig->getGlobals() : [];
-        $actionIcons = $globals['nowo_ui_kit_action_icons'] ?? null;
-        $plus        = is_array($actionIcons) && isset($actionIcons['create']) ? null : (($globals['nowo_ui_kit_icon_set'] ?? null) === 'ux_icon' ? 'tabler:plus' : 'plus');
-        $newBoard    = static fn (string $testid): Action => new Action(
-            kind: 'create',
-            label: TaskBoardPages::label('task_board.index.new_board'),
-            icon: $plus,
-            variant: 'primary',
-            attributes: ['data-testid' => $testid, 'aria-haspopup' => 'dialog'],
-            dialogId: TaskBoardPages::BOARD_CREATE_DIALOG,
-        );
-        $actions = $canCreate && $boards !== [] ? [$newBoard('nowo-task-board-new')] : [];
+        // Since 3.20.0 (Beacon 2026-12-15, CARD-PRIMARY): New board is the page's action AND, as the same instance, the
+        // list card's (UiKit 2.86 `cardPrimary`); Trash (N) sits in both headers. The empty state has the hint only: the
+        // card's New board is its action.
+        $actions = [];
+        if ($canCreate) {
+            $actions[] = $this->newBoardAction('nowo-task-board-new')->withCardPrimary();
+        }
+        $actions = [...$actions, ...$this->trashAction($trashCount, false)];
         if ($canImportPlans && $this->importPlansRoute !== null) {
             $actions[] = new Action(label: TaskBoardPages::label('task_board.import_plan.index_action'), href: $this->generateUrl($this->importPlansRoute), attributes: ['data-testid' => 'nowo-task-board-import-plans']);
         }
@@ -3245,18 +3253,122 @@ final class TaskBoardManageController extends AbstractController
 
         return new ListPage(
             new PageHeader(TaskBoardPages::label('task_board.index.title'), TaskBoardPages::label('task_board.index.subtitle'), $actions),
-            [new Column('name', TaskBoardPages::label('task_board.index.your_boards'), required: true), new Column('views', TaskBoardPages::label('task_board.index.views'), align: 'end')],
+            [new Column('name', TaskBoardPages::label('task_board.index.column_board'), required: true), new Column('views', TaskBoardPages::label('task_board.index.column_actions'), align: 'end')],
             $boards,
             empty: new EmptyState(
                 TaskBoardPages::label('task_board.index.no_boards'),
                 $canCreate ? TaskBoardPages::label('task_board.index.empty_hint') : null,
-                $canCreate ? $newBoard('nowo-task-board-new-empty') : null,
             ),
             bundle: TaskBoardPages::BUNDLE,
             layout: $this->pageLayout(),
-            attributes: ['data-testid' => 'nowo-task-board-index'],
+            attributes: ['class' => 'nowo-task-board-index', 'data-testid' => 'nowo-task-board-index'],
             rowAttributes: static fn (): array => ['data-testid' => 'nowo-task-board-list-item'],
+            cardPrimaryAction: true,
+            emptyEmbedded: true,
         );
+    }
+
+    /**
+     * Since 3.20.0 (Beacon 2026-12-15): Trash (N) (`trash.enabled` and `trash.page`) for the page header (secondary
+     * button) and the list card's header (quiet link): same route and gate, so both show it or neither does.
+     *
+     * @return list<Action>
+     */
+    private function trashAction(?int $trashCount, bool $card): array
+    {
+        if (!$this->trash instanceof TaskBoardTrash || !$this->trashPage || !isset($this->routes['board_trash'])) {
+            return [];
+        }
+        $label = $trashCount !== null && $trashCount > 0
+            ? TaskBoardPages::label('task_board.trash.link_count', ['%count%' => $trashCount > self::TRASH_COUNT_CAP ? self::TRASH_COUNT_CAP . '+' : (string) $trashCount])
+            : TaskBoardPages::label('task_board.trash.link');
+
+        return [new Action(
+            label: $label,
+            href: $this->generateUrl($this->routes['board_trash']['name']),
+            icon: $this->iconName('trash'),
+            variant: $card ? 'link' : 'secondary',
+            attributes: ['data-testid' => $card ? 'nowo-task-board-trash-link' : 'nowo-task-board-trash-action'] + ($card ? ['class' => 'nowo-task-board-index__trash'] : []),
+        )];
+    }
+
+    /** A Tabler icon name for the configured icon set (`tabler:` for ux_icon). */
+    private function iconName(string $name): string
+    {
+        $twig = $this->container->get('twig');
+
+        return ($twig instanceof Environment ? ($twig->getGlobals()['nowo_ui_kit_icon_set'] ?? null) : null) === 'ux_icon' ? 'tabler:' . $name : $name;
+    }
+
+    /**
+     * The New board action (it opens the New board dialog). Since 2.0.2 a toolbar action draws its kind's icon only when
+     * the host maps the kind, so the plus stays for the rest, as Tabler for ux_icon: a bare name becomes `bi:plus` there,
+     * a 500 on a host that imported Tabler only.
+     */
+    private function newBoardAction(string $testid): Action
+    {
+        $twig        = $this->container->get('twig');
+        $globals     = $twig instanceof Environment ? $twig->getGlobals() : [];
+        $actionIcons = $globals['nowo_ui_kit_action_icons'] ?? null;
+        $plus        = is_array($actionIcons) && isset($actionIcons['create']) ? null : (($globals['nowo_ui_kit_icon_set'] ?? null) === 'ux_icon' ? 'tabler:plus' : 'plus');
+
+        return new Action(
+            kind: 'create',
+            label: TaskBoardPages::label('task_board.index.new_board'),
+            icon: $plus,
+            variant: 'primary',
+            attributes: ['data-testid' => $testid, 'aria-haspopup' => 'dialog'],
+            dialogId: TaskBoardPages::BOARD_CREATE_DIALOG,
+        );
+    }
+
+    /**
+     * Since 3.20.0 (Beacon 2026-12-15): the meta line of each listed board (a fixed number of queries for the page) and the
+     * view its link opens for the user (`board.default_view_resolver`, asked once per listed board).
+     *
+     * @param list<TaskBoard> $boards
+     *
+     * @return array<string, BoardIndexSummary>
+     */
+    private function boardSummaries(UserInterface $user, array $boards): array
+    {
+        $summaries = $this->indexSummaries?->of($boards) ?? [];
+        $known     = [TaskBoardDefaultViewResolverInterface::VIEW_LIST, TaskBoardDefaultViewResolverInterface::VIEW_GANTT];
+        if ($this->calendarEnabled) {
+            $known[] = TaskBoardDefaultViewResolverInterface::VIEW_CALENDAR;
+        }
+        $out    = [];
+        $people = [];
+        foreach ($boards as $board) {
+            $summary = $summaries[$board->getId()] ?? new BoardIndexSummary(lastActivityAt: $board->getUpdatedAt());
+            $view    = $this->defaultViewResolver?->defaultView($user, $board);
+            $people  = [...$people, ...$summary->members];
+
+            $out[$board->getId()] = $summary->withDefaultView(in_array($view, $known, true) ? $view : TaskBoardDefaultViewResolverInterface::VIEW_BOARD);
+        }
+        // One avatar call for every person shown on the page.
+        $this->avatars?->prime($people);
+
+        return $out;
+    }
+
+    /**
+     * Since 3.20.0 (Beacon 2026-12-15): how many trash batches of this tenant the user may manage, for the list's quiet
+     * "Trash (N)" link — at most {@see self::TRASH_COUNT_CAP} + 1 read (one query; null without the trash).
+     */
+    private function trashCount(UserInterface $user, ?TaskBoardTenant $tenant): ?int
+    {
+        if (!$this->trash instanceof TaskBoardTrash) {
+            return null;
+        }
+        $count = 0;
+        foreach ($this->trash->entries([$tenant->key ?? ''], 0, self::TRASH_COUNT_CAP + 1) as $entry) {
+            if ($this->resourceAccessChecker->canManageBoard($user, $entry->getBoard())) {
+                ++$count;
+            }
+        }
+
+        return $count;
     }
 
     /** Since 2.0.0: `page.layout` of the scaffolds. */

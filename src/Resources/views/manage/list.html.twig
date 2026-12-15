@@ -20,6 +20,7 @@
 {% block nowo_ui_document_title %}{{ board.name }} — {{ 'task_board.list.title'|trans({}, 'NowoTaskBoardBundle') }}{% endblock %}
 
 {% block nowo_ui_page_header %}
+    {#- Since 3.20.0 (Beacon spec 284): slot_actions are the host's header actions of the board (UiKit 2.84 header slot, TaskBoardHeaderSubjects::BOARD). -#}
     {#- Since 3.3.0: fieldsUrl adds the board's Custom fields page to the actions (users who may restructure the board). -#}
     {% if nowo_task_board_ui.page_header %}{% block nowo_task_board_toolbar %}
     {{ nowo_ui_page_header(nowo_task_board_header({
@@ -31,6 +32,7 @@
             {href: path(nowo_task_board_route('list'), {boardId: board.id}), icon: 'list', label: 'task_board.view.list'|trans({}, 'NowoTaskBoardBundle'), active: true},
             {href: path(nowo_task_board_route('gantt'), {boardId: board.id}), icon: 'chart-bar', label: 'task_board.view.gantt'|trans({}, 'NowoTaskBoardBundle')},
         ]|merge(nowo_task_board_calendar_tabs(board, 'task_board.view.calendar'|trans({}, 'NowoTaskBoardBundle'))),
+        slot_actions: nowo_ui_header_slot_actions(constant('Nowo\\TaskBoardBundle\\Ui\\TaskBoardHeaderSubjects::BOARD'), board.id),
         back: dashboardRoute|default(null) ? path(dashboardRoute) : null,
     })) }}
     {% endblock %}{% endif %}

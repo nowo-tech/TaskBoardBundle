@@ -30,7 +30,8 @@ final class ColumnTasks
         /** @var list<Task> $tasks */
         $tasks = $entityManager->createQueryBuilder()->select('t')->from(Task::class, 't')
             ->where('IDENTITY(t.column) = :column')->setParameter('column', $column->getId())
-            ->orderBy('t.position')->getQuery()->getResult();
+            ->orderBy('t.position')->addOrderBy('t.createdAt')->addOrderBy('t.id') // since 3.20.0: a stable order among equal positions
+            ->getQuery()->getResult();
 
         return $tasks;
     }

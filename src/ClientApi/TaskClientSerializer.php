@@ -12,6 +12,7 @@ use Nowo\TaskBoardBundle\Api\Security\TaskApiGuard;
 use Nowo\TaskBoardBundle\Api\Value\TaskApiTaskPage;
 use Nowo\TaskBoardBundle\Api\Value\TaskApiUser;
 use Nowo\TaskBoardBundle\ClientApi\Text\TaskTextTokens;
+use Nowo\TaskBoardBundle\ClientApi\WebUrl\TaskBoardWebUrls;
 use Nowo\TaskBoardBundle\Entity\BoardColumn;
 use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
@@ -24,8 +25,6 @@ use Nowo\TaskBoardBundle\Link\TaskObjectLinkResolver;
 use Nowo\TaskBoardBundle\Link\TaskObjectLinkVisibilityInterface;
 use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
 use Nowo\TaskBoardBundle\Support\ColumnTypes;
-use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
-use Throwable;
 
 use function array_filter;
 use function array_map;
@@ -57,8 +56,8 @@ final readonly class TaskClientSerializer
         private TaskBoardResourceAccessChecker $access,
         private TaskObjectLinkResolver $objectLinks,
         private ?TaskObjectLinkVisibilityInterface $linkVisibility = null,
-        private ?UrlGeneratorInterface $urls = null,
-        private ?string $taskRoute = null,
+        // Since 3.20.0 (Beacon Desktop): `webUrl` of boards, tasks and comments.
+        private ?TaskBoardWebUrls $webUrls = null,
     ) {
     }
 
@@ -102,15 +101,16 @@ final readonly class TaskClientSerializer
     }
 
     /**
-     * A board: `{id, title, icon, color, archived, group, columns, permissions}`, and `counts` when given (the open tasks
-     * the reader may open; only `GET boards/{id}` counts, audit ZCS-L2).
+     * A board: `{id, title, icon, color, archived, group, columns, permissions, webUrl}`, and `counts` when given (the open
+     * tasks the reader may open; only `GET boards/{id}` counts, audit ZCS-L2). Since 3.20.0 `webUrl` ({@see TaskBoardWebUrls}).
      *
      * @param array{open: int, capped: bool}|null $counts
      * @param array{type: string, id: string, label: string}|null $group
+     * @param string|null $contextKey since 3.20.0: the client API context of the request, for the web URL resolver
      *
      * @return array<string, mixed>
      */
-    public function board(TaskBoard $board, object $reader, ?array $counts, ?array $group): array
+    public function board(TaskBoard $board, object $reader, ?array $counts, ?array $group, ?string $contextKey = null): array
     {
         $columns = ColumnTypes::ordered($board);
         $canEdit = $this->access->canEditBoard($reader, $board);
@@ -124,19 +124,22 @@ final readonly class TaskClientSerializer
             'group'       => $group,
             'columns'     => array_map(fn (BoardColumn $column): array => $this->column($column, $columns), $columns),
             'permissions' => ['canCreate' => $canEdit, 'canMove' => $canEdit],
+            'webUrl'      => $this->webUrls?->board($reader, $board, $contextKey),
         ] + ($counts === null ? [] : ['counts' => $counts]);
     }
 
     /**
-     * A task card (lists and board columns).
+     * A task card (lists and board columns). Since 3.20.0 `webUrl` ({@see TaskBoardWebUrls}; null without a reader).
      *
      * @param array<string, int> $openQuestions by task id
      * @param array<string, true> $waiting task ids with a question waiting for the reader
      * @param array<string, int> $commentCounts by task id
+     * @param object|null $reader since 3.20.0: the reader, for `webUrl`
+     * @param string|null $contextKey since 3.20.0: the client API context of the request
      *
      * @return array<string, mixed>
      */
-    public function card(Task $task, TaskApiTaskPage $page, array $openQuestions = [], array $waiting = [], array $commentCounts = []): array
+    public function card(Task $task, TaskApiTaskPage $page, array $openQuestions = [], array $waiting = [], array $commentCounts = [], ?object $reader = null, ?string $contextKey = null): array
     {
         $board   = $task->getBoard();
         $columns = ColumnTypes::ordered($board);
@@ -178,6 +181,7 @@ final readonly class TaskClientSerializer
             'completed'        => $task->isCompleted(),
             'revision'         => $task->getRevision(),
             'updatedAt'        => self::date($task->getUpdatedAt()),
+            'webUrl'           => $reader === null ? null : $this->webUrls?->task($reader, $task, $contextKey),
         ];
     }
 
@@ -215,7 +219,7 @@ final readonly class TaskClientSerializer
             }
         }
 
-        return $this->card($task, $page, $openQuestions, $waiting, $commentCounts) + [
+        return $this->card($task, $page, $openQuestions, $waiting, $commentCounts, $reader, $call->contextKey) + [
             'description'  => $this->text->of($task->getDescription(), $reader),
             'parent'       => $parent instanceof Task ? $this->otherTask($call, $parent) : null,
             'members'      => $members,
@@ -235,16 +239,16 @@ final readonly class TaskClientSerializer
                 'canAsk'       => false,
                 'canTrackTime' => $this->access->canTrackTime($reader, $task),
             ],
-            'webUrl' => $this->webUrl($task),
         ];
     }
 
     /**
-     * A comment: `{id, author, body (tokens/1), createdAt, editedAt, canEdit}`.
+     * A comment: `{id, author, body (tokens/1), createdAt, editedAt, canEdit, webUrl}`. Since 3.20.0 `webUrl`: its task's
+     * `webUrl` (`$taskWebUrl`, asked once per page) with the comment's anchor.
      *
      * @return array<string, mixed>
      */
-    public function comment(TaskComment $comment, ?TaskApiUser $author, object $reader): array
+    public function comment(TaskComment $comment, ?TaskApiUser $author, object $reader, ?string $taskWebUrl = null): array
     {
         return [
             'id'        => $comment->getId(),
@@ -253,7 +257,16 @@ final readonly class TaskClientSerializer
             'createdAt' => self::date($comment->getCreatedAt()),
             'editedAt'  => self::date($comment->getEditedAt()),
             'canEdit'   => false,
+            'webUrl'    => TaskBoardWebUrls::comment($taskWebUrl, $comment->getId()),
         ];
+    }
+
+    /**
+     * Since 3.20.0: a task's `webUrl` for the reader (null without the web URL service), e.g. once for a page of comments.
+     */
+    public function taskWebUrl(object $reader, Task $task, ?string $contextKey = null): ?string
+    {
+        return $this->webUrls?->task($reader, $task, $contextKey);
     }
 
     /**
@@ -361,15 +374,5 @@ final readonly class TaskClientSerializer
         }
 
         return $shown;
-    }
-
-    private function webUrl(Task $task): ?string
-    {
-        try {
-            return $this->urls?->generate((string) $this->taskRoute, ['taskId' => $task->getId()], UrlGeneratorInterface::ABSOLUTE_URL);
-        } catch (Throwable) { // @codeCoverageIgnoreStart
-            // Under tenant paths the route needs the tenant's slug: no link then.
-            return null;
-        } // @codeCoverageIgnoreEnd
     }
 }

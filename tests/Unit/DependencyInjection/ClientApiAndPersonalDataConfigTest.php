@@ -40,7 +40,7 @@ final class ClientApiAndPersonalDataConfigTest extends TestCase
     public function testTheDefaults(): void
     {
         $config = (new Processor())->processConfiguration(new Configuration(), [['user_class' => User::class]]);
-        self::assertSame(['principal_resolver' => null, 'context_policy' => null, 'reference_resolver' => null, 'link_visibility' => null, 'file_resolver' => null, 'source_link' => null, 'realtime' => null, 'token_revoker' => null, 'file_scheme' => null, 'prefix' => '/api/task-board', 'context_header' => 'X-Beacon-Context'], $config['client_api']);
+        self::assertSame(['principal_resolver' => null, 'context_policy' => null, 'reference_resolver' => null, 'link_visibility' => null, 'file_resolver' => null, 'web_url_resolver' => null, 'source_link' => null, 'realtime' => null, 'token_revoker' => null, 'file_scheme' => null, 'prefix' => '/api/task-board', 'context_header' => 'X-Beacon-Context'], $config['client_api']);
         self::assertSame(['user_kit' => true], $config['personal_data']);
         self::assertNull($config['change_publisher']);
         self::assertTrue($config['api']['machine_may_tighten_humans_only']);

@@ -59,7 +59,8 @@ final class BoardIndexTest extends FunctionalTestCase
     {
         $this->login($this->owner);
         $crawler = $this->client->request('GET', self::BASE);
-        self::assertCount(1, $crawler->filter('[data-nowo-ui-region="empty"] [data-testid="nowo-task-board-new-empty"]'));
+        self::assertCount(1, $crawler->filter('[data-nowo-ui-list-card] [data-nowo-ui-region="empty"]'));
+        self::assertCount(1, $crawler->filter('[data-nowo-ui-list-card] [data-testid="nowo-task-board-new-card"]'));
 
         self::$taskBoardConfig = ['security' => ['create_roles' => ['ROLE_ADMIN']]];
         self::ensureKernelShutdown();
@@ -68,31 +69,38 @@ final class BoardIndexTest extends FunctionalTestCase
         $crawler = $this->client->request('GET', self::BASE);
         self::assertResponseIsSuccessful();
         self::assertCount(1, $crawler->filter('[data-nowo-ui-region="empty"]'));
-        self::assertCount(0, $crawler->filter('[data-testid="nowo-task-board-new"], [data-testid="nowo-task-board-new-empty"], dialog'));
+        self::assertCount(0, $crawler->filter('[data-testid="nowo-task-board-new"], [data-testid="nowo-task-board-new-card"], dialog'));
+        // The card is still the list's: its header holds the title.
+        self::assertCount(1, $crawler->filter('[data-nowo-ui-list-card] [data-testid="nowo-task-board-index-header"]'));
         // ?new=1 does not open a dialog the user cannot use.
         $this->client->request('GET', self::BASE . '?new=1');
         self::assertSelectorNotExists('dialog');
     }
 
-    /** Since 2.1.1: one New board, in the empty state when there are no boards, in the header when there are. */
-    public function testWithNoBoardsTheOneNewBoardIsInTheEmptyState(): void
+    /** Since 3.20.0 (CARD-PRIMARY): with no boards the empty state sits inside the card, whose header holds New board. */
+    public function testWithNoBoardsTheCardHoldsNewBoardAndTheEmptyState(): void
     {
         $this->login($this->owner);
 
-        $this->assertTheOnlyNewBoardIs('nowo-task-board-new-empty', $this->client->request('GET', self::BASE));
+        $this->assertNewBoardIsInThePageAndTheCard($this->client->request('GET', self::BASE));
 
-        // An invalid create answered on an empty list: the dialog opens, and closing it leaves the one button.
+        // An invalid create answered on an empty list: the dialog opens, and closing it leaves the same two buttons.
         $crawler = $this->client->request('POST', self::BASE . '/create', ['task_board_form' => ['name' => '', '_token' => PredictableCsrfTokenManager::value('task_board_form')]]);
         self::assertResponseStatusCodeSame(422);
-        $this->assertTheOnlyNewBoardIs('nowo-task-board-new-empty', $crawler);
+        $this->assertNewBoardIsInThePageAndTheCard($crawler);
     }
 
-    public function testWithBoardsTheOneNewBoardIsInTheHeader(): void
+    /** Since 3.20.0 (owner rule): New board is in the page's actions and in the list's card header, from one definition. */
+    public function testWithBoardsNewBoardIsInThePageHeaderAndTheCardHeader(): void
     {
         $this->board('Roadmap');
         $this->login($this->owner);
 
-        $this->assertTheOnlyNewBoardIs('nowo-task-board-new', $this->client->request('GET', self::BASE));
+        $crawler = $this->client->request('GET', self::BASE);
+        $openers = $crawler->filter('[data-nowo-ui-dialog-open="nowo-task-board-create"]');
+        self::assertSame(['nowo-task-board-new', 'nowo-task-board-new-card'], $openers->each(static fn (Crawler $a): ?string => $a->attr('data-testid')));
+        self::assertCount(1, $crawler->filter('[data-nowo-ui-region="table"] > [data-testid="nowo-task-board-index-header"] [data-testid="nowo-task-board-new-card"]'));
+        self::assertCount(1, $crawler->filter('[data-testid="nowo-task-board-new-card"][data-nowo-ui-card-primary]'));
         self::assertSelectorNotExists('[data-nowo-ui-region="empty"]');
     }
 
@@ -108,7 +116,7 @@ final class BoardIndexTest extends FunctionalTestCase
         $crawler = $this->client->request('GET', self::BASE);
 
         self::assertCount(0, $crawler->filter('[data-testid="nowo-task-board-list-item"]'));
-        $this->assertTheOnlyNewBoardIs('nowo-task-board-new-empty', $crawler);
+        $this->assertNewBoardIsInThePageAndTheCard($crawler);
     }
 
     /** Since 2.1.1: as above with boards another user owns and this one may not view, so the filter removes every row. */
@@ -120,15 +128,17 @@ final class BoardIndexTest extends FunctionalTestCase
         $crawler = $this->client->request('GET', self::BASE);
 
         self::assertCount(0, $crawler->filter('[data-testid="nowo-task-board-list-item"]'));
-        $this->assertTheOnlyNewBoardIs('nowo-task-board-new-empty', $crawler);
+        $this->assertNewBoardIsInThePageAndTheCard($crawler);
     }
 
-    private function assertTheOnlyNewBoardIs(string $testid, Crawler $crawler): void
+    /** The page's New board and the card's copy (the same action): both open the one dialog; the empty state has none. */
+    private function assertNewBoardIsInThePageAndTheCard(Crawler $crawler): void
     {
         $openers = $crawler->filter('[data-nowo-ui-dialog-open="nowo-task-board-create"]');
-        self::assertCount(1, $openers);
-        self::assertSame($testid, $openers->attr('data-testid'));
-        self::assertCount($testid === 'nowo-task-board-new-empty' ? 1 : 0, $crawler->filter('[data-nowo-ui-region="empty"] [data-nowo-ui-dialog-open]'));
+        self::assertSame(['nowo-task-board-new', 'nowo-task-board-new-card'], $openers->each(static fn (Crawler $a): ?string => $a->attr('data-testid')));
+        self::assertCount(1, $crawler->filter('[data-nowo-ui-list-card] [data-testid="nowo-task-board-index-header"] [data-testid="nowo-task-board-new-card"]'));
+        self::assertCount(1, $crawler->filter('[data-nowo-ui-list-card] [data-nowo-ui-region="empty"]'));
+        self::assertCount(0, $crawler->filter('[data-nowo-ui-region="empty"] [data-nowo-ui-dialog-open]'));
     }
 
     public function testAnInvalidCreateAnswers422WithTheDialogOpenAndTheValuesAndErrorsKept(): void
@@ -199,10 +209,10 @@ final class BoardIndexTest extends FunctionalTestCase
 
         $this->client->request('GET', '/t/acme');
         self::assertResponseIsSuccessful();
-        self::assertSelectorExists('[data-testid="nowo-task-board-new-empty"]');
+        self::assertSelectorExists('[data-testid="nowo-task-board-new-card"]');
         $this->client->request('GET', '/t/other');
         self::assertResponseIsSuccessful();
-        self::assertSelectorNotExists('[data-testid="nowo-task-board-new-empty"]');
+        self::assertSelectorNotExists('[data-testid="nowo-task-board-new-card"]');
 
         $this->client->request('POST', '/t/other/create', ['task_board_form' => ['name' => 'Denied', '_token' => PredictableCsrfTokenManager::value('task_board_form')]]);
         self::assertResponseStatusCodeSame(403);

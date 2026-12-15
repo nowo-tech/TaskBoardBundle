@@ -1,0 +1,31 @@
+{#-
+    Since 3.20.0 (Beacon 2026-12-15): the muted meta line of a board of the index — open / total tasks, the last activity
+    and the people on its tasks (UiKit's avatar_group). Built from View\BoardIndexSummary (no query here). Variables: summary.
+-#}
+{%- import '@NowoTaskBoardBundle/manage/_task_member_label.html.twig' as memberUi -%}
+{%- set _b = 'NowoTaskBoardBundle' -%}
+<p class="nowo-task-board-list__meta {{ nowo_ui_class('muted', _b) }} nowo-task-small nowo-task-mb-0" data-testid="nowo-task-board-row-meta">
+    <span data-testid="nowo-task-board-row-tasks">{{ 'task_board.index.meta_tasks'|trans({'%count%': summary.totalTasks, '%open%': summary.openTasks}, _b) }}</span>
+    {%- if summary.lastActivityAt %}
+        <span class="nowo-task-board-list__meta-sep" aria-hidden="true">·</span>
+        <span data-testid="nowo-task-board-row-activity">{{ 'task_board.index.meta_activity'|trans({}, _b) }} <time datetime="{{ summary.lastActivityAt|date('c') }}">{{ summary.lastActivityAt|date('Y-m-d') }}</time></span>
+    {%- endif %}
+    {%- if summary.members is not empty %}
+        <span class="nowo-task-board-list__meta-sep" aria-hidden="true">·</span>
+        {%- set _people = [] -%}
+        {%- for _member in summary.members -%}
+            {%- set _label = memberUi.member_label(_member)|trim -%}
+            {%- set _url = nowo_task_board_member_avatar_url(_member) -%}
+            {%- set _people = _people|merge([{name: _label ~ '', initials: (_label ~ '')|slice(0, 1)|upper, src: _url is null ? null : _url ~ ''}]) -%}
+        {%- endfor -%}
+        <span class="nowo-task-board-list__people" data-testid="nowo-task-board-row-people">
+            {{- include('@NowoUiKitBundle/partials/_avatar_group.html.twig', {
+                people: _people,
+                max: _people|length,
+                size: 'xs',
+                label: 'task_board.index.meta_people'|trans({'%count%': summary.memberCount}, _b),
+            }, false) -}}
+            {%- if summary.memberCount > _people|length %}<span class="nowo-task-board-list__people-more" aria-hidden="true">+{{ summary.memberCount - _people|length }}</span>{% endif -%}
+        </span>
+    {%- endif %}
+</p>

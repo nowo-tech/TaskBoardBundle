@@ -38,9 +38,9 @@ final class UxIconHostTest extends SyncPeopleFunctionalTestCase
         $this->login($this->owner);
         $this->client->catchExceptions(false);
 
-        // No board yet: the empty state carries the New board action.
+        // No board yet: the list card (empty state inside) carries the New board action.
         $crawler = $this->client->request('GET', self::BASE);
-        self::assertCount(1, $crawler->filter('[data-testid="nowo-task-board-new-empty"] svg[data-icon="tabler:plus"]'));
+        self::assertCount(1, $crawler->filter('[data-testid="nowo-task-board-new-card"] svg[data-icon="tabler:plus"]'));
 
         $unlinked = $this->board('Unlinked');
         $board    = $this->board();
@@ -117,8 +117,8 @@ final class UxIconHostTest extends SyncPeopleFunctionalTestCase
 
         $crawler = $this->client->request('GET', self::BASE);
         self::assertResponseIsSuccessful();
-        self::assertStringContainsString('btn-primary', (string) $crawler->filter('[data-testid="nowo-task-board-new-empty"]')->attr('class'));
-        self::assertStringNotContainsString('btn-secondary', (string) $crawler->filter('[data-testid="nowo-task-board-new-empty"]')->attr('class'));
+        self::assertStringContainsString('btn-primary', (string) $crawler->filter('[data-testid="nowo-task-board-new-card"]')->attr('class'));
+        self::assertStringNotContainsString('btn-secondary', (string) $crawler->filter('[data-testid="nowo-task-board-new-card"]')->attr('class'));
 
         $this->board();
         $crawler = $this->client->request('GET', self::BASE);

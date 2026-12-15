@@ -127,6 +127,10 @@ A malformed filter value is 400 `INPUT_002`. Unknown query parameters are ignore
 
 **What a page shows of other tasks.** Subtasks, dependencies and links are shown only when the token may open the other task too. For *My tasks*, the checklist items of its own tasks are shown whoever created them, as it manages those checklists.
 
+**Order of checklist items and subtasks** (since 3.20.0). By `position`, then `created_at`, then `id` — in v1, v2, the client API and the web UI. Ticking an item moves it to the done column at that column's next free position, so siblings can share a position; positions are column-scoped and are not renumbered per parent (that would reorder the board's columns).
+
+**Web links** (since 3.20.0). The client API (`/task-board/v1`) answers `webUrl` on boards, task cards, the task detail and comments, from the host port `TaskBoardWebUrlResolverInterface` (`client_api.web_url_resolver`), https only and null when the reader may not open the page: see [CLIENT-API](CLIENT-API.md#weburl). This API (v1/v2, ClickUp-compatible) keeps its `url` fields unchanged.
+
 ### Task numbers
 
 Since 2.10.0 (spec 214), with `task_numbers.enabled`, every task body carries `number` (the `#123` the UI shows; null without the option or before the backfill reached the task). `custom_id` stays null.

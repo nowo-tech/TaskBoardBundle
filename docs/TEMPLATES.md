@@ -7,6 +7,8 @@ Since **2.0.0** every page fills the UiKit canonical blocks (REQ-UI-003). The ho
 - [Pages](#pages)
 - [Unique pages](#unique-pages)
 - [Fragments](#fragments)
+- [Header actions slot (since 3.20.0)](#header-actions-slot-since-3200)
+- [Board index (since 3.20.0)](#board-index-since-3200)
 - [Layout](#layout)
 - [Public hooks](#public-hooks)
 
@@ -36,6 +38,23 @@ These extend `nowo_task_board_page_layout() ?? nowo_ui_layout.admin` and fill th
 ## Fragments
 
 No layout: `task_panel`, `_board_create_form` (dialog answer; since 2.5.0 `action`, `form_id`, `testid` for a page outside a tenant; since 2.7.0 `step_testid_prefix`, `form_class`, `back_icon`, `cancel_icon`, `create_icon`) and `_board_create_actions` (its dialog footer, since 2.5.0; since 2.7.0 `back_testid`, `step_testid_prefix` and the three icons; Back `arrow-left`, Cancel `x`, Create `plus`, `false` for none), `_connection_strip` (since 2.5.0, `sync.badge.style: strip`), `_connection_containers`, `_connection_badge`, `_connection_progress`, `_connection_history`, `_connection_people_summary`.
+
+## Header actions slot (since 3.20.0)
+
+UiKit 2.84's header slot: a host's `HeaderActionsProviderInterface` actions for subject `TaskBoardHeaderSubjects::BOARD`
+(`task_board`, board id) are appended to the board, list, Gantt and calendar page actions (`TaskBoardPages::header()`
+key `slot_actions`); the task page and panel render `manage/_header_slot.html.twig` for `TaskBoardHeaderSubjects::TASK`
+(`task`, task id) in their actions row, in the block `nowo_task_header_actions` of `_task_blocks.html.twig` (override it
+empty to remove it). The viewer is the signed-in user; UiKit drops hidden and unsafe actions.
+
+## Board index (since 3.20.0)
+
+`manage/index.html.twig` gets `boardCardActions` (Trash (N) of the list's card header, the same definition as the page
+action; New board is the page's `cardPrimary` action, drawn again in the card by UiKit 2.86 with the test id
+`nowo-task-board-new-card`; the header, in the block `nowo_ui_list_card_header`, is `manage/_board_list_card_header.html.twig`,
+variables `actions`, `primary`, `bundle`), `boardSummaries` (`View\BoardIndexSummary` by board id: open / total tasks, last
+activity, people, the default view) and `trashCount`. Rows: `_board_row` → `_board_item_main` (with `row_link`,
+`summary`), `_board_item_meta`, `_board_item_views` (`icons_only`, `current`), `_board_manage_actions` (`kebab`).
 
 ## Layout
 

@@ -1,0 +1,13 @@
+{#-
+    Since 3.20.0 (Beacon spec 284): the host header actions slot of a board or a task page — UiKit 2.84's `header_slot`
+    partial, included without the page's context. Its actions come from the host's tagged
+    Nowo\UiKitBundle\HeaderSlot\HeaderActionsProviderInterface services for the authenticated viewer, filtered by UiKit
+    (unsafe hrefs and attributes dropped) and escaped; nothing is printed without actions. Variables: subject_type (a
+    Nowo\TaskBoardBundle\Ui\TaskBoardHeaderSubjects constant), subject_id, testid.
+-#}
+{{- include(nowo_ui_partial('header_slot', 'NowoTaskBoardBundle'), {
+    subject_type: subject_type,
+    subject_id: subject_id,
+    bundle: 'NowoTaskBoardBundle',
+    slot_attr: {class: 'nowo-task-header-slot', 'data-testid': testid},
+}, false) -}}

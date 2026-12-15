@@ -162,8 +162,14 @@ class Task
     #[ORM\OneToMany(targetEntity: TaskDependency::class, mappedBy: 'targetTask', cascade: ['persist', 'remove'], orphanRemoval: true)]
     private Collection $incomingDependencies;
 
-    /** @var Collection<int, Task> */
+    /**
+     * Since 3.20.0 (Beacon 2026-12-14): loaded in a stable order — position, creation, id — so subtasks and checklist items
+     * that share a position read the same every time.
+     *
+     * @var Collection<int, Task>
+     */
     #[ORM\OneToMany(targetEntity: self::class, mappedBy: 'parent')]
+    #[ORM\OrderBy(['position' => SortDirection::Ascending, 'createdAt' => SortDirection::Ascending, 'id' => SortDirection::Ascending])]
     private Collection $children;
 
     /** @var Collection<int, TaskDocument> */
