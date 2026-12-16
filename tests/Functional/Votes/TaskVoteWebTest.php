@@ -7,6 +7,7 @@ namespace Nowo\TaskBoardBundle\Tests\Functional\Votes;
 use DateTimeImmutable;
 use Doctrine\DBAL\Driver\Exception as DriverException;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
+use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\ORM\Events;
 use Exception;
 use InvalidArgumentException;
@@ -344,7 +345,10 @@ final class TaskVoteWebTest extends FunctionalTestCase
     {
         $this->votes()->vote($this->reloadTask($this->first), $this->reload($this->ana));
         $this->votes()->vote($this->reloadTask($this->second), $this->reload($this->ana));
-        $this->em->getConnection()->executeStatement('PRAGMA foreign_keys = ON');
+        if ($this->em->getConnection()->getDatabasePlatform() instanceof SQLitePlatform) {
+            // SQLite checks foreign keys only when asked; the other platforms always do.
+            $this->em->getConnection()->executeStatement('PRAGMA foreign_keys = ON');
+        }
         $this->em->clear();
 
         $this->em->remove($this->em->getReference(Task::class, $this->first->getId()));
