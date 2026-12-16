@@ -21,16 +21,21 @@ final class BoardSettingsDigest
 {
     public static function of(TaskBoard $board): string
     {
-        return self::ofValues($board->getName(), $board->getIcon(), $board->getDescription(), $board->getSlug(), $board->getColumnWidth());
+        return self::ofValues($board->getName(), $board->getIcon(), $board->getDescription(), $board->getSlug(), $board->getColumnWidth(), $board->isVotesEnabled());
     }
 
     /** The digest of committed values read without the entity (a locking read of the row). */
-    public static function ofValues(string $name, ?string $icon, ?string $description, string $slug, ?string $columnWidth = null): string
+    public static function ofValues(string $name, ?string $icon, ?string $description, string $slug, ?string $columnWidth = null, bool $votesEnabled = false): string
     {
         $values = [$name, $icon, $description, $slug];
         // Since 3.14.0: only a board that has a width carries it, so the digest of every other board is the one of 3.13.
         if ($columnWidth !== null) {
             $values[] = $columnWidth;
+        }
+
+        // Since 3.21.0: only a board with votes on carries the flag, so the digest of every other board is the one of 3.20.
+        if ($votesEnabled) {
+            $values[] = 'votes';
         }
 
         return hash('sha256', json_encode($values, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));

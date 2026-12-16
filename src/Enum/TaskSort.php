@@ -13,4 +13,6 @@ enum TaskSort: string
     case CreatedAsc  = 'created_asc';
     case UpdatedDesc = 'updated_desc';
     case DueAsc      = 'due_asc';
+    /** Since 3.21.0: most votes first (a task without votes last; boards with votes off count as none). */
+    case VotesDesc = 'votes_desc';
 }

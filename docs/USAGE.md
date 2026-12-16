@@ -5,6 +5,7 @@
 - [Manage UI](#manage-ui)
   - [Task and column menus](#task-and-column-menus)
   - [Focus mode (since 2.22)](#focus-mode-since-222)
+  - [Votes on cards (since 3.21)](#votes-on-cards-since-321)
 - [Task operations](#task-operations)
   - [Move and duplicate (since 2.3)](#move-and-duplicate-since-23)
   - [Changing a task's parent (since 2.20)](#changing-a-tasks-parent-since-220)
@@ -171,6 +172,16 @@ nowo_ui_kit:
         focus_mode:
             enabled: true
 ```
+
+### Votes on cards (since 3.21)
+
+Turn on **Votes** in a board's settings (off by default) and every card and list row shows a vote button with the count
+(`aria-pressed`, one shared CSRF form per page). One vote per person and card; pressing again takes it back. Anyone who can
+see a card can vote on it; a board with votes off and a card the person cannot see answer 404, an archived card keeps its
+votes and refuses changes. Sort with `?sort=votes` (a link on the page), through the Task API with
+`order_by=votes&reverse=true`, or from the host read port with `TaskSort::VotesDesc`. Listen to
+`TaskBoardEvents::TASK_VOTED` / `TASK_UNVOTED` for audit. The personal-data export has a `votes` section and the
+erasure deletes the person's votes.
 
 ## Task operations
 
@@ -1673,7 +1684,7 @@ with `ux_icon` the bundle asks for `tabler:<name>`; with the Tabler webfont `ti 
 the icons once (`php bin/console ux:icons:import tabler:<name> …`): arrow-left, arrow-right, api, arrows-sort, browser, building, calendar,
 calendar-event, chart-bar, check, chevron-down, chevron-up, corner-left-up, chevron-left, chevron-right, circle, circle-check, circle-dot, clock, clock-play, hourglass,
 columns, device-desktop, device-floppy, download, external-link, flag, folder, git-branch, grip-vertical, history, layout-columns, layout-grid, layout-kanban,
-help, link, arrows-move, copy, repeat, list, list-tree, message-circle, notes, palette, pencil, plug, plug-connected, plus, refresh, robot, subtask, tags, terminal-2, trash, unlink, upload, user-check, user-minus, user-plus,
+help, link, arrows-move, copy, repeat, list, list-tree, message-circle, notes, palette, pencil, plug, plug-connected, plus, refresh, robot, subtask, tags, terminal-2, thumb-up, trash, unlink, upload, user-check, user-minus, user-plus,
 users, x. With `icon_set: bootstrap-icons` (since 2.9.0) the bundle prints the Bootstrap Icons 1.13 name of each of these
 (and of the default `board.column_icons`) where Tabler's name does not exist there, e.g. `device-floppy` → `floppy`,
 `circle-check` → `check-circle`, `layout-kanban` → `kanban` (`Support\IconNames::BOOTSTRAP`); a host page still loads

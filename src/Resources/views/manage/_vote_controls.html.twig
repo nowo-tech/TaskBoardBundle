@@ -1,0 +1,16 @@
+{#
+    Since 3.21.0: the vote controls of a board page — the sort link (most votes first) and the one CSRF-only form every vote
+    button submits (REQ-TWIG-005, no form per card). Nothing on a board with votes off. Variables: board, votesEnabled,
+    voteSort, route (`board` or `list`: the page that shows the sort link).
+#}
+{% if votesEnabled|default(false) %}
+    {% set _voteForm = nowo_task_board_vote_form() %}
+    {% if _voteForm %}{{ form_start(_voteForm, {action: '#', attr: {id: 'nowo-task-vote-form', hidden: 'hidden', 'data-testid': 'nowo-task-vote-form'}}) }}{{ form_end(_voteForm) }}{% endif %}
+    <p class="nowo-task-vote-sort" data-testid="nowo-task-vote-sort">
+        {% if voteSort|default(false) %}
+            <a href="{{ path(nowo_task_board_route(route), {boardId: board.id}) }}" aria-current="true" data-testid="nowo-task-vote-sort-link">{{ 'task_board.vote.sort_default'|trans({}, 'NowoTaskBoardBundle') }}</a>
+        {% else %}
+            <a href="{{ path(nowo_task_board_route(route), {boardId: board.id, sort: 'votes'}) }}" data-testid="nowo-task-vote-sort-link">{{ 'task_board.vote.sort_votes'|trans({}, 'NowoTaskBoardBundle') }}</a>
+        {% endif %}
+    </p>
+{% endif %}

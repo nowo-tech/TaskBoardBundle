@@ -162,7 +162,9 @@ final class TaskBoardSettingsController extends AbstractController
         $data->baseDigest = BoardSettingsDigest::of($board);
         // Since 3.14.0 (TB-WIDTH): the columns' width is one of the settings.
         $data->showColumnWidth($board->getColumnWidth());
-        $form = $this->settingsForm($board, $data, $request);
+        // Since 3.21.0: votes on the board's cards.
+        $data->votesEnabled = $board->isVotesEnabled();
+        $form               = $this->settingsForm($board, $data, $request);
         $form->handleRequest($request);
         // Audit ZHE-I1: the width is written only when the request carries it (a host settings template without the width
         // fields, with clearMissing, would otherwise reset it on every save).
@@ -170,6 +172,10 @@ final class TaskBoardSettingsController extends AbstractController
             $posted = $request->request->all($form->getName());
             if (!array_key_exists('columnWidth', $posted) && !array_key_exists('columnWidthPx', $posted)) {
                 $data->withColumnWidth = false;
+            }
+            // Since 3.21.0: a settings template without the votes field leaves the setting as it is.
+            if (!array_key_exists('votesEnabled', $posted)) {
+                $data->votesEnabled = null;
             }
         }
 

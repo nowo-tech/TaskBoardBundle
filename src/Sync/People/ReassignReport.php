@@ -25,6 +25,8 @@ final readonly class ReassignReport
         public int $documents = 0,
         /** Since 1.27.0: manual time entries `detachUser()` detached (their time stays). */
         public int $timeEntries = 0,
+        /** Since 3.21.0: votes `detachUser()` deleted (a vote names the person, so it goes). */
+        public int $votes = 0,
     ) {
     }
 
@@ -49,13 +51,14 @@ final readonly class ReassignReport
             $this->boards + $other->boards,
             $this->documents + $other->documents,
             $this->timeEntries + $other->timeEntries,
+            $this->votes + $other->votes,
         );
     }
 
     /** The same counts with another cursor. */
     public function withCursor(?ReassignCursor $cursor): self
     {
-        return new self($this->tasks, $this->creators, $this->comments, $this->membersRemoved, $this->membersAdded, $this->notProjected, $this->busyBoards, $cursor, $this->boards, $this->documents, $this->timeEntries);
+        return new self($this->tasks, $this->creators, $this->comments, $this->membersRemoved, $this->membersAdded, $this->notProjected, $this->busyBoards, $cursor, $this->boards, $this->documents, $this->timeEntries, $this->votes);
     }
 
     /**
@@ -63,6 +66,6 @@ final readonly class ReassignReport
      */
     public function toArray(): array
     {
-        return ['tasks' => $this->tasks, 'creators' => $this->creators, 'comments' => $this->comments, 'membersRemoved' => $this->membersRemoved, 'membersAdded' => $this->membersAdded, 'notProjected' => $this->notProjected, 'busyBoards' => $this->busyBoards, 'boards' => $this->boards, 'documents' => $this->documents, 'timeEntries' => $this->timeEntries];
+        return ['tasks' => $this->tasks, 'creators' => $this->creators, 'comments' => $this->comments, 'membersRemoved' => $this->membersRemoved, 'membersAdded' => $this->membersAdded, 'notProjected' => $this->notProjected, 'busyBoards' => $this->busyBoards, 'boards' => $this->boards, 'documents' => $this->documents, 'timeEntries' => $this->timeEntries, 'votes' => $this->votes];
     }
 }

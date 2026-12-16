@@ -196,6 +196,7 @@ services:
             $dialogContent: '@?nowo_ui_kit.remote_dialog_content_map'
             # Since 3.20.0 (Beacon 2026-12-15): the meta line of the board index rows.
             $indexSummaries: '@Nowo\TaskBoardBundle\Repository\BoardIndexSummaries'
+            $voteView: '@Nowo\TaskBoardBundle\Service\TaskVoteView'
 
     # Since 2.3.0 (audit IC-I3): task events of a copy or an occurrence are dispatched after its commit.
     # Since 2.20.0 (audit PX-L3): public, so a host that calls a port inside its own transaction holds the events until its commit.
@@ -222,6 +223,12 @@ services:
         arguments:
             $eventDispatcher: '@Nowo\TaskBoardBundle\Service\TaskEventDeferral'
             $users: '@Nowo\TaskBoardBundle\User\TaskBoardUserLocator'
+
+    # Since 3.21.0: votes on the cards of a board that has them on; its events wait for the commit like the other task events.
+    Nowo\TaskBoardBundle\Service\TaskVoteManager:
+        public: true
+        arguments:
+            $eventDispatcher: '@Nowo\TaskBoardBundle\Service\TaskEventDeferral'
 
     # Since 2.10.0 (spec 216): column and comment events, held until the commit of a write that defers them.
     Nowo\TaskBoardBundle\Service\BoardColumnManager:
@@ -376,6 +383,15 @@ services:
         arguments:
             $routes: '%nowo_task_board.routes%'
             $timer: '@?Nowo\TaskBoardBundle\Menu\TaskTimerStarterInterface'
+            $logger: '@?logger'
+
+    # Since 3.21.0: vote for a card or take the vote back.
+    Nowo\TaskBoardBundle\Controller\TaskVoteController:
+        public: true
+        autoconfigure: false
+        tags: ['controller.service_arguments', 'container.service_subscriber']
+        arguments:
+            $routes: '%nowo_task_board.routes%'
             $logger: '@?logger'
 
     # Since 2.3.0 (spec 217): Move to another board and Duplicate (routes only with move.enabled).

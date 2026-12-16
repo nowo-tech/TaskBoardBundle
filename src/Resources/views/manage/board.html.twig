@@ -75,6 +75,8 @@
     {% set _taskMenuForm = taskMenuContext ? nowo_task_board_menu_form(path(nowo_task_board_route('task_menu'), {_target_path: path(nowo_task_board_route('board'), {boardId: board.id})})) : null %}
     {% set taskMenuFormReady = _taskMenuForm is not null %}
     {% if _taskMenuForm %}{{ form_start(_taskMenuForm, {attr: {id: 'nowo-task-menu-form', hidden: 'hidden', 'data-testid': 'nowo-task-menu-form'}}) }}{{ form_end(_taskMenuForm) }}{{ include('@NowoTaskBoardBundle/manage/_task_menu_shared.html.twig', {board: board}, with_context: false) }}{% endif %}
+    {#- Since 3.21.0: the vote form and the sort link (nothing on a board with votes off). -#}
+    {{ include('@NowoTaskBoardBundle/manage/_vote_controls.html.twig', {board: board, route: 'board'}) }}
     <div
         data-controller="nowo-task-board-add-task-modal nowo-task-board-edit-column-modal"
         {% if openAddTask|default(false) %}data-nowo-task-board-add-task-modal-open-on-connect-value="true"{% endif %}

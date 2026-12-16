@@ -180,8 +180,11 @@ final readonly class TaskClientSerializer
             'archived'         => $task->isArchived(),
             'completed'        => $task->isCompleted(),
             'revision'         => $task->getRevision(),
-            'updatedAt'        => self::date($task->getUpdatedAt()),
-            'webUrl'           => $reader === null ? null : $this->webUrls?->task($reader, $task, $contextKey),
+            // Since 3.21.0: the votes of a card on a board with votes on (null: votes off) and whether the reader voted.
+            'votes'     => $page->voteCounts[$task->getId()] ?? null,
+            'voted'     => isset($page->votedTasks[$task->getId()]),
+            'updatedAt' => self::date($task->getUpdatedAt()),
+            'webUrl'    => $reader === null ? null : $this->webUrls?->task($reader, $task, $contextKey),
         ];
     }
 

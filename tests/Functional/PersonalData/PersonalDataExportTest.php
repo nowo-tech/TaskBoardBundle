@@ -12,6 +12,7 @@ use Nowo\TaskBoardBundle\Entity\TaskComment;
 use Nowo\TaskBoardBundle\Entity\TaskDocument;
 use Nowo\TaskBoardBundle\Entity\TaskMember;
 use Nowo\TaskBoardBundle\Entity\TaskTimeEntry;
+use Nowo\TaskBoardBundle\Entity\TaskVote;
 use Nowo\TaskBoardBundle\Enum\TaskChangeType;
 use Nowo\TaskBoardBundle\Enum\TaskMemberRole;
 use Nowo\TaskBoardBundle\PersonalData\TaskBoardPersonalDataExporter;
@@ -84,6 +85,7 @@ final class PersonalDataExportTest extends SyncFunctionalTestCase
         self::assertSame('assignee', $document['task_memberships'][0]['role']);
         self::assertEqualsCanonicalizing([['created'], ['started']], array_column($document['import_plans'], 'roles'));
         self::assertSame('field-1', $document['custom_field_values'][0]['field_id']);
+        self::assertSame([$document['tasks_created'][0]['id']], array_column($document['votes'], 'task_id'));
         self::assertSame('assignee', $document['member_history'][0]['role']);
         // Audit ZFT-I3: the void Bob made on someone else's entry, with its reason (free text, as a comment).
         self::assertSame([['id' => $this->voidedId(), 'task_id' => $document['tasks_created'][0]['id'], 'voided_at' => (new DateTimeImmutable('2026-11-03 10:00:00'))->format(DATE_ATOM), 'void_reason' => 'Logged twice']], $document['voids_made']);
@@ -131,6 +133,8 @@ final class PersonalDataExportTest extends SyncFunctionalTestCase
         $this->em->persist(new TaskChangeHistory($task, $this->owner, TaskChangeType::MemberAdded, null, 'bob@example.com', 'assignee user:' . $bob->getId()));
         $this->em->persist(new TaskChangeHistory($task, $bob, TaskChangeType::CustomField, null, 'Blue', 'field:field-1 Colour'));
         $this->em->persist(new TaskTimeEntry($task, $bob, 30, new DateTimeImmutable('2026-11-01')));
+        // Since 3.21.0: Bob's vote (a vote names the person: it is exported and erased).
+        $this->em->persist(new TaskVote($task, $bob));
         $question = new TaskQuestion($task, 'Which?', null, TaskQuestionChoiceMode::Single, false, $bob, new DateTimeImmutable());
         $question->addRecipient(new TaskQuestionRecipient($question, 'user:' . $bob->getId(), 'Bob'));
         $this->em->persist($question);

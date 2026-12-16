@@ -66,6 +66,9 @@ final readonly class TaskBoardSettingsEditor implements TaskBoardSettingsEditorI
         $current = BoardColumnWidth::isValid($board->getColumnWidth()) ? BoardColumnWidth::normalize($board->getColumnWidth()) : null;
         $width   = $data->withColumnWidth && BoardColumnWidth::isValid($data->storedColumnWidth()) ? BoardColumnWidth::normalize($data->storedColumnWidth()) : $current;
 
+        // Since 3.21.0: votes on or off, only when the caller's data carries it (null keeps the board's setting).
+        $votes = $data->votesEnabled ?? $board->isVotesEnabled();
+
         $connection = $this->entityManager->getConnection();
         $level      = $connection->getTransactionNestingLevel();
         $connection->beginTransaction();
@@ -80,10 +83,11 @@ final readonly class TaskBoardSettingsEditor implements TaskBoardSettingsEditorI
                 'description'  => $board->getDescription() !== $description,
                 'slug'         => $board->getSlug() !== $slug,
                 'column_width' => $board->getColumnWidth() !== $width,
+                'votes'        => $board->isVotesEnabled() !== $votes,
             ]));
             if ($changed !== []) {
                 // @igor-ignore - Request data: the row the caller passed, or the private manager's copy of it; not service state.
-                $board->setName($name)->setIcon($icon)->setDescription($description)->setSlug($slug)->setColumnWidth($width);
+                $board->setName($name)->setIcon($icon)->setDescription($description)->setSlug($slug)->setColumnWidth($width)->setVotesEnabled($votes);
                 RecoveringFlusher::flush($this->entityManager, $this->managerRegistry);
             }
             $connection->commit();
@@ -113,7 +117,7 @@ final readonly class TaskBoardSettingsEditor implements TaskBoardSettingsEditorI
     private function assertUnchanged(TaskBoard $board, ?string $baseDigest): void
     {
         $row = $this->entityManager->createQueryBuilder()
-            ->select('b.name', 'b.icon', 'b.description', 'b.slug', 'b.columnWidth')
+            ->select('b.name', 'b.icon', 'b.description', 'b.slug', 'b.columnWidth', 'b.votesEnabled')
             ->from(TaskBoard::class, 'b')
             ->where('b.id = :id')
             ->setParameter('id', $board->getId())
@@ -123,7 +127,7 @@ final readonly class TaskBoardSettingsEditor implements TaskBoardSettingsEditorI
         if (!is_array($row)) {
             throw new TaskBoardSettingsRefusedException(TaskBoardSettingsRefusedException::CHANGED);
         }
-        $committed = BoardSettingsDigest::ofValues((string) $row['name'], is_string($row['icon']) ? $row['icon'] : null, is_string($row['description']) ? $row['description'] : null, (string) $row['slug'], is_string($row['columnWidth']) ? $row['columnWidth'] : null);
+        $committed = BoardSettingsDigest::ofValues((string) $row['name'], is_string($row['icon']) ? $row['icon'] : null, is_string($row['description']) ? $row['description'] : null, (string) $row['slug'], is_string($row['columnWidth']) ? $row['columnWidth'] : null, (bool) $row['votesEnabled']);
         $loaded    = BoardSettingsDigest::of($board);
         if (!hash_equals($committed, $loaded) || ($baseDigest !== null && $baseDigest !== '' && !hash_equals($committed, $baseDigest))) {
             throw new TaskBoardSettingsRefusedException(TaskBoardSettingsRefusedException::CHANGED);

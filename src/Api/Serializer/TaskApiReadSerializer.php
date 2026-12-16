@@ -236,6 +236,11 @@ final class TaskApiReadSerializer
             // Audit PS-M1 (FR-010): the label names its writer; only when the host shows that person to this viewer.
             'token_name' => $updatedBy instanceof TaskApiUser ? $task->getActorLabel() : null,
         ];
+        // Since 3.21.0: the votes of a task on a board with votes on, and whether the token's person voted.
+        if (isset($page->voteCounts[$task->getId()])) {
+            $data['votes'] = $page->voteCounts[$task->getId()];
+            $data['voted'] = isset($page->votedTasks[$task->getId()]);
+        }
         if ($page->markdown) {
             $data['markdown_description'] = $description;
         }

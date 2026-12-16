@@ -36,7 +36,8 @@ final readonly class TaskApiTaskFilter
 {
     public const PAGE_SIZE = 100;
 
-    public const ORDERS = ['id', 'created', 'updated', 'due_date'];
+    // Since 3.21.0: `votes`, the number of votes (with `reverse=true`, most votes first).
+    public const ORDERS = ['id', 'created', 'updated', 'due_date', 'votes'];
 
     /** Since 2.16.0: the longest `query`. */
     public const QUERY_MAX = 200;

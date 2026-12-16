@@ -4,6 +4,7 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 
 ## Table of contents
 
+- [To 3.21.0](#to-3210)
 - [To 3.20.1](#to-3201)
 - [To 3.20.0](#to-3200)
   - [Client API webUrl](#client-api-weburl)
@@ -288,6 +289,26 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
   - [Install](#install)
 - [Future 1.x releases](#future-1x-releases)
   - [FormKitBundle (admin forms)](#formkitbundle-admin-forms)
+
+## To 3.21.0
+
+Votes on cards. Nothing changes for a board until its `votes_enabled` setting is turned on.
+
+1. **Schema.** Add the boolean column `votes_enabled` (default false) to the board table (the `TaskBoard`
+   entity) and create `task_board_task_votes` (`id`, `created_at`, `task_id`, `user_id`; unique `(task_id, user_id)`,
+   index on `user_id`, foreign keys to the task and the user with `ON DELETE CASCADE`). Run `doctrine:migrations:diff`,
+   or copy `demo/symfony8/migrations/Version20261216100000.php`. Hosts that keep the private entity manager on a
+   SQLite test database must enable `PRAGMA foreign_keys` for the cascade to apply.
+2. **Settings.** The board settings form has a new `votesEnabled` choice; `TaskBoardFormData::$votesEnabled` null keeps the
+   current value (code written before 3.21 is unaffected).
+3. **Routes.** The route `nowo_task_board_task_vote` is added by the route loader; hosts that import routes by hand add
+   `routes.task_vote` (path `/tools/task-board/task/{taskId}/vote`).
+4. **Task API.** `PUT` / `DELETE /v2/task/{id}/vote`, `votes` / `voted` on tasks of voting boards, `order_by=votes`,
+   409 `VOTE_001` / `VOTE_002`. Clients that reject unknown keys must accept the two new ones.
+5. **Personal data.** The export gains a `votes` section and the erasure a `votes` step (`ReassignReport` has a new
+   `votes` count in `toArray()`); hosts that pin those lists add the new entry.
+6. **Events and `TaskSort`.** Subscribe to `TaskBoardEvents::TASK_VOTED` / `TASK_UNVOTED` for audit; `TaskSort::VotesDesc`
+   is a new case, so an exhaustive `match` over `TaskSort` needs an arm.
 
 ## To 3.20.1
 

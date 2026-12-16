@@ -75,6 +75,7 @@ final class TaskBoardChangeCollector implements EventSubscriberInterface, ResetI
     private const TASK_CHANGED = [
         TaskBoardEvents::TASK_CREATED, TaskBoardEvents::TASK_UPDATED, TaskBoardEvents::TASK_MOVED, TaskBoardEvents::TASK_COMPLETED,
         TaskBoardEvents::TASK_REOPENED, TaskBoardEvents::TASK_MEMBER_ADDED, TaskBoardEvents::TASK_MEMBER_REMOVED,
+        TaskBoardEvents::TASK_VOTED, TaskBoardEvents::TASK_UNVOTED,
         TaskBoardEvents::TASK_ARCHIVED, TaskBoardEvents::TASK_RESTORED, TaskBoardEvents::TASK_BOARD_CHANGED,
         TaskBoardEvents::TASK_DEPENDENCY_ADDED, TaskBoardEvents::TASK_DEPENDENCY_REMOVED, TaskBoardEvents::TASK_LINK_ADDED,
         TaskBoardEvents::TASK_LINK_UPDATED, TaskBoardEvents::TASK_LINK_REMOVED, TaskBoardEvents::TASK_TIME_LOGGED,

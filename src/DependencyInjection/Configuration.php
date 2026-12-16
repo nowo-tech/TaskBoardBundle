@@ -723,6 +723,14 @@ final class Configuration implements ConfigurationInterface
                         ->scalarNode('name')->defaultValue('nowo_task_board_task_duplicate')->end()
                     ->end()
                 ->end()
+                // Since 3.21.0: vote or take the vote back (POST); the route answers 404 for a board with votes off.
+                ->arrayNode('task_vote')
+                    ->addDefaultsIfNotSet()
+                    ->children()
+                        ->scalarNode('path')->defaultValue('/tools/task-board/task/{taskId}/vote')->end()
+                        ->scalarNode('name')->defaultValue('nowo_task_board_task_vote')->end()
+                    ->end()
+                ->end()
                 // Since 2.3.0 (spec 215): only with recurrence.enabled.
                 ->arrayNode('task_recurrence')
                     ->addDefaultsIfNotSet()

@@ -51,6 +51,7 @@ final class IconNames
         'refresh'          => 'arrow-clockwise',
         'subtask'          => 'diagram-2',
         'test-pipe'        => 'flask',
+        'thumb-up'         => 'hand-thumbs-up',
         'unlink'           => 'slash-circle',
         'user'             => 'person',
         'user-check'       => 'person-check',

@@ -31,6 +31,7 @@ use Nowo\TaskBoardBundle\Exception\InvalidTaskDependencyException;
 use Nowo\TaskBoardBundle\Exception\TaskBoardTrashException;
 use Nowo\TaskBoardBundle\Exception\TaskLinkedToProviderException;
 use Nowo\TaskBoardBundle\Exception\TaskReopenRefusedException;
+use Nowo\TaskBoardBundle\Exception\TaskVoteRefusedException;
 use Nowo\TaskBoardBundle\Field\TaskCustomFieldManager;
 use Nowo\TaskBoardBundle\Field\TaskCustomFieldRefusedException;
 use Nowo\TaskBoardBundle\Port\Internal\TaskApiAttachmentsInterface;
@@ -43,6 +44,7 @@ use Nowo\TaskBoardBundle\Service\TaskCommentManager;
 use Nowo\TaskBoardBundle\Service\TaskDependencyManager;
 use Nowo\TaskBoardBundle\Service\TaskManager;
 use Nowo\TaskBoardBundle\Service\TaskMemberAssigner;
+use Nowo\TaskBoardBundle\Service\TaskVoteManager;
 use Nowo\TaskBoardBundle\Support\ColumnTypes;
 use Nowo\TaskBoardBundle\Sync\Hook\LimitRefusal;
 use Nowo\TaskBoardBundle\Template\Entity\TaskTemplate;
@@ -132,6 +134,8 @@ final readonly class TaskApiTaskOperations
         private ?TaskApiCommitWatermark $commits = null,
         // Since 3.15.0 (Beacon spec 274): with `trash.enabled`, DELETE moves the task to the trash.
         private ?TaskBoardTrash $trash = null,
+        // Since 3.21.0: `PUT` / `DELETE /v2/task/{id}/vote` (null: votes are not available).
+        private ?TaskVoteManager $votes = null,
     ) {
     }
 
@@ -879,6 +883,33 @@ final readonly class TaskApiTaskOperations
         $this->audit->written($principal, $add ? 'tag.add' : 'tag.remove', $task->getBoard(), $taskId, [], ['tags']);
 
         return $task;
+    }
+
+    /**
+     * Since 3.21.0: `PUT /v2/task/{id}/vote` (`$up`) and `DELETE /v2/task/{id}/vote`: the token's person votes for the task
+     * or takes the vote back. Idempotent: voting twice or taking back a vote there is none is the same answer. Needs the
+     * right to comment (levels `my_tasks`, `tasks` and `full`), and a board with votes on (409 `VOTE_001`; an archived task
+     * 409 `VOTE_002`). Answers the task's votes and whether the person voted.
+     *
+     * @throws TaskApiRefusal
+     *
+     * @return array{task: Task, votes: int, voted: bool}
+     */
+    public function vote(TaskApiPrincipal $principal, string $taskId, bool $up): array
+    {
+        $this->audit->requireListener();
+        $task = $this->guard->task($principal, $taskId, TaskApiCapability::Comment);
+        $votes = $this->votes ?? throw new TaskApiRefusal(409, 'VOTE_001', 'Votes are not available');
+        try {
+            $changed = $up ? $votes->vote($task, $principal->user) : $votes->unvote($task, $principal->user);
+        } catch (TaskVoteRefusedException $refused) {
+            throw $refused->reason === TaskVoteRefusedException::ARCHIVED ? new TaskApiRefusal(409, 'VOTE_002', 'The task is archived: its votes cannot change') : new TaskApiRefusal(409, 'VOTE_001', 'Votes are off on this board');
+        }
+        if ($changed) {
+            $this->audit->written($principal, $up ? 'vote.add' : 'vote.remove', $task->getBoard(), $taskId, [], ['votes']);
+        }
+
+        return ['task' => $task, 'votes' => $votes->count($taskId), 'voted' => $up];
     }
 
     /**

@@ -48,7 +48,11 @@ final class ApiWriteMatrixTest extends ApiTestCase
         parent::setUp();
         ApiTestHost::$tenants = ['tenant-a', 'tenant-b'];
         $this->user($this->colleagueEmail);
-        $this->boardId     = $this->board('Roadmap', tenantKey: 'tenant-a')->getId();
+        $roadmap = $this->board('Roadmap', tenantKey: 'tenant-a');
+        // Since 3.21.0: the vote endpoints take a board with votes on.
+        $roadmap->setVotesEnabled(true);
+        $this->em->flush();
+        $this->boardId     = $roadmap->getId();
         $this->sideBoardId = $this->board('Side', tenantKey: 'tenant-a')->getId();
     }
 
@@ -147,6 +151,8 @@ final class ApiWriteMatrixTest extends ApiTestCase
             'delete own'           => [self::DELETE, false, $send('DELETE', 'task/{own}')],
             'comment own'          => [self::COMMENT, false, $send('POST', 'task/{own}/comment', ['comment_text' => 'Hi'])],
             'comment others'       => [self::COMMENT, true, $send('POST', 'task/{others}/comment', ['comment_text' => 'Hi'])],
+            'vote own'             => [self::COMMENT, false, $send('PUT', 'task/{own}/vote')],
+            'unvote others'        => [self::COMMENT, true, $send('DELETE', 'task/{others}/vote')],
             'tag own'              => [self::EDIT, false, $send('POST', 'task/{own}/tag/api')],
             'field own'            => [self::EDIT, false, $send('POST', 'task/{own}/field/f1', ['value' => 1])],
             'dependency own'       => [self::EDIT, false, $send('POST', 'task/{own}/dependency', ['depends_on' => '{blocker}'])],

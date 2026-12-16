@@ -108,6 +108,18 @@ final class TaskBoardFormType extends AbstractType
                 'constraints' => [new Range(min: BoardColumnWidth::MIN_PX, max: BoardColumnWidth::MAX_PX)],
                 'attr'        => ['min' => BoardColumnWidth::MIN_PX, 'max' => BoardColumnWidth::MAX_PX, 'step' => 1, 'inputmode' => 'numeric'],
             ]);
+            // Since 3.21.0: votes on the board's cards (off by default).
+            $this->addWithDefaults($builder, 'votesEnabled', ChoiceType::class, [
+                'label'       => 'task_board.form.board.votes',
+                'help'        => 'task_board.form.board.votes_help',
+                'required'    => false,
+                'empty_data'  => null,
+                'placeholder' => false,
+                'choices'     => [
+                    'task_board.form.board.votes_off' => false,
+                    'task_board.form.board.votes_on'  => true,
+                ],
+            ]);
         }
 
         // Since 1.11: start from a column set instead of board.default_columns (no field without sets).

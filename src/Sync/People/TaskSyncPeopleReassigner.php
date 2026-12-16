@@ -21,6 +21,7 @@ use Nowo\TaskBoardBundle\Port\Internal\SyncPersonResolverInterface;
 use Nowo\TaskBoardBundle\Question\TaskQuestionManager;
 use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
 use Nowo\TaskBoardBundle\Service\TaskTimeEntrySnapshotPurger;
+use Nowo\TaskBoardBundle\Service\TaskVoteManager;
 use Nowo\TaskBoardBundle\Support\ExactKey;
 use Nowo\TaskBoardBundle\Support\Text;
 use Nowo\TaskBoardBundle\Support\UserLabel;
@@ -61,7 +62,7 @@ final readonly class TaskSyncPeopleReassigner
      * export lists ({@see TaskBoardPersonalDataExporter::ERASURE_SECTIONS}, pinned by a test). `TaskRecurrenceManager::
      * forgetAuthor()` is the other eraser of an account (`recurrence`). A new step here needs its export section.
      */
-    public const ERASURE_STEPS = ['sync_people', 'questions', 'import_plans', 'tasks', 'comments', 'boards', 'documents', 'history', 'last_writes', 'member_rows', 'time_entries'];
+    public const ERASURE_STEPS = ['sync_people', 'questions', 'import_plans', 'tasks', 'comments', 'boards', 'documents', 'history', 'last_writes', 'member_rows', 'time_entries', 'votes'];
 
     public function __construct(
         private EntityManagerInterface $entityManager,
@@ -84,6 +85,8 @@ final readonly class TaskSyncPeopleReassigner
         private ?TaskBoardEntityManager $rows = null,
         // Since 3.2.0 (CU-2): the import plans the user created or started lose the user's id.
         private ?ImportPlanStore $plans = null,
+        // Since 3.21.0: the person's votes go with the account.
+        private ?TaskVoteManager $votes = null,
     ) {
         $this->timeEntries = $timeEntries ?? new TaskTimeEntrySnapshotPurger($entityManager);
     }
@@ -223,7 +226,9 @@ final readonly class TaskSyncPeopleReassigner
 
         return $total->plus($this->detachContent($user, $anonymise))
             // Owner rule (audit GWd-M2): the user's manual time stays, with their name unless it is forgotten.
-            ->plus(new ReassignReport(timeEntries: $this->timeEntries->detachUser($user, $anonymise)));
+            ->plus(new ReassignReport(timeEntries: $this->timeEntries->detachUser($user, $anonymise)))
+            // Since 3.21.0: a vote names the person, so it is deleted (the task's count follows).
+            ->plus(new ReassignReport(votes: $this->votes?->forgetUser($user) ?? 0));
     }
 
     /**

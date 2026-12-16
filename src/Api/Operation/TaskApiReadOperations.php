@@ -35,15 +35,18 @@ use Nowo\TaskBoardBundle\Number\TaskNumberLedger;
 use Nowo\TaskBoardBundle\Number\TaskNumberScope;
 use Nowo\TaskBoardBundle\Port\Internal\TaskApiTimeEntriesInterface;
 use Nowo\TaskBoardBundle\Search\TaskTextSearchInterface;
+use Nowo\TaskBoardBundle\Service\TaskVoteManager;
 use Nowo\TaskBoardBundle\Support\TextFold;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncField;
 use Nowo\TaskBoardBundle\ValueObject\TaskTextQuery;
 
+use function array_fill_keys;
 use function array_filter;
 use function array_flip;
 use function array_intersect_key;
 use function array_keys;
 use function array_map;
+use function array_replace;
 use function array_values;
 use function count;
 use function in_array;
@@ -84,6 +87,8 @@ final readonly class TaskApiReadOperations
         // Since 2.16.0 (spec 234, FR-026): the text search, and `search.max_matches`.
         private ?TaskTextSearchInterface $search = null,
         private int $searchMaxMatches = 500,
+        // Since 3.21.0: the votes of the tasks of the boards that have them on.
+        private ?TaskVoteManager $votes = null,
     ) {
     }
 
@@ -546,6 +551,14 @@ final readonly class TaskApiReadOperations
             }
         }
         $profiles = $this->profiles($principal, array_values($users));
+        // Since 3.21.0: the vote counts (two queries) of the tasks whose board has votes on.
+        $voteIds = [];
+        foreach ($tasks as $task) {
+            if ($task->getBoard()->isVotesEnabled()) {
+                $voteIds[] = $task->getId();
+            }
+        }
+        $voteCounts = $this->votes instanceof TaskVoteManager && $voteIds !== [] ? array_replace(array_fill_keys($voteIds, 0), $this->votes->counts($voteIds)) : [];
 
         return new TaskApiTaskPage(
             tasks: $tasks,
@@ -560,6 +573,8 @@ final readonly class TaskApiReadOperations
             markdown: $markdown,
             customFields: $this->nativeFields($tasks),
             customFieldValues: $this->customFields?->valuesOf($ids) ?? [],
+            voteCounts: $voteCounts,
+            votedTasks: $voteCounts === [] ? [] : $this->votes->votedBy($principal->user, $voteIds),
         );
     }
 

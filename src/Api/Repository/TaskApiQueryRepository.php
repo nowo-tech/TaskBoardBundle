@@ -19,6 +19,7 @@ use Nowo\TaskBoardBundle\Entity\TaskCustomField;
 use Nowo\TaskBoardBundle\Entity\TaskDependency;
 use Nowo\TaskBoardBundle\Entity\TaskMember;
 use Nowo\TaskBoardBundle\Entity\TaskTimeEntry;
+use Nowo\TaskBoardBundle\Entity\TaskVote;
 use Nowo\TaskBoardBundle\Enum\TaskMemberRole;
 use Nowo\TaskBoardBundle\Field\TaskCustomFieldManager;
 use Nowo\TaskBoardBundle\Field\TaskCustomFieldRefusedException;
@@ -57,7 +58,7 @@ use const JSON_UNESCAPED_UNICODE;
  */
 final readonly class TaskApiQueryRepository
 {
-    private const ORDER_FIELDS = ['id' => 't.id', 'created' => 't.createdAt', 'updated' => 't.updatedAt', 'due_date' => 't.dueAt'];
+    private const ORDER_FIELDS = ['id' => 't.id', 'created' => 't.createdAt', 'updated' => 't.updatedAt', 'due_date' => 't.dueAt', 'votes' => 'voteCount'];
 
     public function __construct(
         private EntityManagerInterface $entityManager,
@@ -106,9 +107,16 @@ final readonly class TaskApiQueryRepository
         $qb->orderBy(self::ORDER_FIELDS[$filter->orderBy], $direction)->addOrderBy('t.id', $direction);
         $offset = $filter->page * TaskApiTaskFilter::PAGE_SIZE;
 
+        // @igor-ignore - QueryBuilder created per call by filtered(); not shared.
+        $qb->select('t.id AS id');
+        if ($filter->orderBy === 'votes') {
+            // Since 3.21.0: the number of votes, only to order by.
+            // @igor-ignore - QueryBuilder created per call by filtered(); not shared.
+            $qb->addSelect('(SELECT COUNT(v.id) FROM ' . TaskVote::class . ' v WHERE v.task = t) AS HIDDEN voteCount');
+        }
         /** @var list<array{id: string}> $rows */
         // @igor-ignore - QueryBuilder created per call by filtered(); not shared.
-        $rows = $qb->select('t.id AS id')->setFirstResult($offset)->setMaxResults(TaskApiTaskFilter::PAGE_SIZE + 1)->getQuery()->getArrayResult();
+        $rows = $qb->setFirstResult($offset)->setMaxResults(TaskApiTaskFilter::PAGE_SIZE + 1)->getQuery()->getArrayResult();
         $ids  = array_map(static fn (array $row): string => (string) $row['id'], $rows);
 
         $lastPage = count($ids) <= TaskApiTaskFilter::PAGE_SIZE;
