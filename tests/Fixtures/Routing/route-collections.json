@@ -752,6 +752,24 @@
                 "condition": ""
             },
             {
+                "name": "nowo_task_board_task_vote",
+                "path": "/tools/task-board/task/{taskId}/vote",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskVoteController::vote"
+                },
+                "requirements": [],
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
                 "name": "nowo_task_board_board_settings",
                 "path": "/tools/task-board/board/{boardId}/settings",
                 "host": "",
@@ -2030,6 +2048,24 @@
                 "condition": ""
             },
             {
+                "name": "nowo_task_board_task_vote",
+                "path": "/acme/tools/task-board/task/{taskId}/vote",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskVoteController::vote"
+                },
+                "requirements": [],
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
                 "name": "nowo_task_board_board_settings",
                 "path": "/acme/tools/task-board/board/{boardId}/settings",
                 "host": "",
@@ -2947,6 +2983,26 @@
                 ],
                 "defaults": {
                     "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::setTimeEntryBillable"
+                },
+                "requirements": {
+                    "tenantSlug": "p\\-[A-Za-z0-9_-]+"
+                },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "app_project_nowo_task_board_task_vote",
+                "path": "/projects/{tenantSlug}/tasks/task/{taskId}/vote",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskVoteController::vote"
                 },
                 "requirements": {
                     "tenantSlug": "p\\-[A-Za-z0-9_-]+"
@@ -3937,6 +3993,26 @@
                 "condition": ""
             },
             {
+                "name": "app_team_nowo_task_board_task_vote",
+                "path": "/teams/{tenantSlug}/task/{taskId}/vote",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskVoteController::vote"
+                },
+                "requirements": {
+                    "tenantSlug": "[a-z]+"
+                },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
                 "name": "app_team_nowo_task_board_task_restore",
                 "path": "/teams/{tenantSlug}/task/{taskId}/restore",
                 "host": "",
@@ -4881,6 +4957,74 @@
                 ],
                 "defaults": {
                     "_controller": "Nowo\\TaskBoardBundle\\Api\\Controller\\TaskApiWriteController::addTag",
+                    "_nowo_task_board_api": true,
+                    "_stateless": true
+                },
+                "requirements": {
+                    "teamId": "[^/]+",
+                    "spaceId": "[^/]+",
+                    "listId": "[^/]+",
+                    "taskId": "[^/]+",
+                    "tagName": "[^/]+",
+                    "fieldId": "[^/]+",
+                    "linksTo": "[^/]+",
+                    "checklistId": "[^/]+",
+                    "itemId": "[^/]+",
+                    "timerId": "[^/]+",
+                    "statusId": "[^/]+",
+                    "commentId": "[^/]+",
+                    "folderId": "[^/]+"
+                },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "nowo_task_board_api_vote_add",
+                "path": "/rest/tasks/v2/task/{taskId}/vote",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "PUT"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Api\\Controller\\TaskApiWriteController::addVote",
+                    "_nowo_task_board_api": true,
+                    "_stateless": true
+                },
+                "requirements": {
+                    "teamId": "[^/]+",
+                    "spaceId": "[^/]+",
+                    "listId": "[^/]+",
+                    "taskId": "[^/]+",
+                    "tagName": "[^/]+",
+                    "fieldId": "[^/]+",
+                    "linksTo": "[^/]+",
+                    "checklistId": "[^/]+",
+                    "itemId": "[^/]+",
+                    "timerId": "[^/]+",
+                    "statusId": "[^/]+",
+                    "commentId": "[^/]+",
+                    "folderId": "[^/]+"
+                },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "nowo_task_board_api_vote_remove",
+                "path": "/rest/tasks/v2/task/{taskId}/vote",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "DELETE"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Api\\Controller\\TaskApiWriteController::removeVote",
                     "_nowo_task_board_api": true,
                     "_stateless": true
                 },
@@ -6816,6 +6960,24 @@
                 "condition": ""
             },
             {
+                "name": "nowo_task_board_task_vote",
+                "path": "/tools/task-board/task/{taskId}/vote",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskVoteController::vote"
+                },
+                "requirements": [],
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
                 "name": "nowo_task_board_board_settings",
                 "path": "/tools/task-board/board/{boardId}/settings",
                 "host": "",
@@ -7709,6 +7871,74 @@
                 ],
                 "defaults": {
                     "_controller": "Nowo\\TaskBoardBundle\\Api\\Controller\\TaskApiWriteController::addTag",
+                    "_nowo_task_board_api": true,
+                    "_stateless": true
+                },
+                "requirements": {
+                    "teamId": "[^/]+",
+                    "spaceId": "[^/]+",
+                    "listId": "[^/]+",
+                    "taskId": "[^/]+",
+                    "tagName": "[^/]+",
+                    "fieldId": "[^/]+",
+                    "linksTo": "[^/]+",
+                    "checklistId": "[^/]+",
+                    "itemId": "[^/]+",
+                    "timerId": "[^/]+",
+                    "statusId": "[^/]+",
+                    "commentId": "[^/]+",
+                    "folderId": "[^/]+"
+                },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "nowo_task_board_api_vote_add",
+                "path": "/api/tasks/v2/task/{taskId}/vote",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "PUT"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Api\\Controller\\TaskApiWriteController::addVote",
+                    "_nowo_task_board_api": true,
+                    "_stateless": true
+                },
+                "requirements": {
+                    "teamId": "[^/]+",
+                    "spaceId": "[^/]+",
+                    "listId": "[^/]+",
+                    "taskId": "[^/]+",
+                    "tagName": "[^/]+",
+                    "fieldId": "[^/]+",
+                    "linksTo": "[^/]+",
+                    "checklistId": "[^/]+",
+                    "itemId": "[^/]+",
+                    "timerId": "[^/]+",
+                    "statusId": "[^/]+",
+                    "commentId": "[^/]+",
+                    "folderId": "[^/]+"
+                },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "nowo_task_board_api_vote_remove",
+                "path": "/api/tasks/v2/task/{taskId}/vote",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "DELETE"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Api\\Controller\\TaskApiWriteController::removeVote",
                     "_nowo_task_board_api": true,
                     "_stateless": true
                 },
@@ -9610,6 +9840,24 @@
                 "condition": ""
             },
             {
+                "name": "nowo_task_board_task_vote",
+                "path": "/acme/tools/task-board/task/{taskId}/vote",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskVoteController::vote"
+                },
+                "requirements": [],
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
                 "name": "nowo_task_board_board_settings",
                 "path": "/acme/tools/task-board/board/{boardId}/settings",
                 "host": "",
@@ -10687,6 +10935,26 @@
                 ],
                 "defaults": {
                     "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskCopyController::duplicate"
+                },
+                "requirements": {
+                    "tenantSlug": "p\\-[A-Za-z0-9_-]+"
+                },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "app_project_nowo_task_board_task_vote",
+                "path": "/projects/{tenantSlug}/tasks/tools/task-board/task/{taskId}/vote",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskVoteController::vote"
                 },
                 "requirements": {
                     "tenantSlug": "p\\-[A-Za-z0-9_-]+"
@@ -11782,6 +12050,26 @@
                 "condition": ""
             },
             {
+                "name": "app_team_nowo_task_board_task_vote",
+                "path": "/teams/{tenantSlug}/tools/task-board/task/{taskId}/vote",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskVoteController::vote"
+                },
+                "requirements": {
+                    "tenantSlug": "[a-z]+"
+                },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
                 "name": "app_team_nowo_task_board_task_recurrence",
                 "path": "/teams/{tenantSlug}/tools/task-board/task/{taskId}/recurrence",
                 "host": "",
@@ -12804,6 +13092,24 @@
                 "condition": ""
             },
             {
+                "name": "nowo_task_board_task_vote",
+                "path": "/tools/task-board/task/{taskId}/vote",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskVoteController::vote"
+                },
+                "requirements": [],
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
                 "name": "nowo_task_board_board_settings",
                 "path": "/tools/task-board/board/{boardId}/settings",
                 "host": "",
@@ -13686,6 +13992,24 @@
                 ],
                 "defaults": {
                     "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskMenuController::act"
+                },
+                "requirements": [],
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "nowo_task_board_task_vote",
+                "path": "/tools/task-board/task/{taskId}/vote",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskVoteController::vote"
                 },
                 "requirements": [],
                 "options": {
@@ -14615,6 +14939,24 @@
                 ],
                 "defaults": {
                     "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskMenuController::act"
+                },
+                "requirements": [],
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "nowo_task_board_task_vote",
+                "path": "/tools/task-board/task/{taskId}/vote",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskVoteController::vote"
                 },
                 "requirements": [],
                 "options": {
@@ -15634,6 +15976,26 @@
                 ],
                 "defaults": {
                     "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::setTimeEntryBillable"
+                },
+                "requirements": {
+                    "tenantSlug": "p\\-[A-Za-z0-9_-]+"
+                },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "app_project_nowo_task_board_task_vote",
+                "path": "/projects/{tenantSlug}/tasks/task/{taskId}/vote",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskVoteController::vote"
                 },
                 "requirements": {
                     "tenantSlug": "p\\-[A-Za-z0-9_-]+"
@@ -16727,6 +17089,26 @@
                 "condition": ""
             },
             {
+                "name": "app_team_nowo_task_board_task_vote",
+                "path": "/teams/{tenantSlug}/task/{taskId}/vote",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskVoteController::vote"
+                },
+                "requirements": {
+                    "tenantSlug": "[a-z]+"
+                },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
                 "name": "app_team_nowo_task_board_task_question_ask",
                 "path": "/teams/{tenantSlug}/task/{taskId}/question",
                 "host": "",
@@ -17774,6 +18156,74 @@
                 ],
                 "defaults": {
                     "_controller": "Nowo\\TaskBoardBundle\\Api\\Controller\\TaskApiWriteController::addTag",
+                    "_nowo_task_board_api": true,
+                    "_stateless": true
+                },
+                "requirements": {
+                    "teamId": "[^/]+",
+                    "spaceId": "[^/]+",
+                    "listId": "[^/]+",
+                    "taskId": "[^/]+",
+                    "tagName": "[^/]+",
+                    "fieldId": "[^/]+",
+                    "linksTo": "[^/]+",
+                    "checklistId": "[^/]+",
+                    "itemId": "[^/]+",
+                    "timerId": "[^/]+",
+                    "statusId": "[^/]+",
+                    "commentId": "[^/]+",
+                    "folderId": "[^/]+"
+                },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "nowo_task_board_api_vote_add",
+                "path": "/api/tasks/v2/task/{taskId}/vote",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "PUT"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Api\\Controller\\TaskApiWriteController::addVote",
+                    "_nowo_task_board_api": true,
+                    "_stateless": true
+                },
+                "requirements": {
+                    "teamId": "[^/]+",
+                    "spaceId": "[^/]+",
+                    "listId": "[^/]+",
+                    "taskId": "[^/]+",
+                    "tagName": "[^/]+",
+                    "fieldId": "[^/]+",
+                    "linksTo": "[^/]+",
+                    "checklistId": "[^/]+",
+                    "itemId": "[^/]+",
+                    "timerId": "[^/]+",
+                    "statusId": "[^/]+",
+                    "commentId": "[^/]+",
+                    "folderId": "[^/]+"
+                },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "nowo_task_board_api_vote_remove",
+                "path": "/api/tasks/v2/task/{taskId}/vote",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "DELETE"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Api\\Controller\\TaskApiWriteController::removeVote",
                     "_nowo_task_board_api": true,
                     "_stateless": true
                 },

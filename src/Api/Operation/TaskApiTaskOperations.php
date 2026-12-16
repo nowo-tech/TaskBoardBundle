@@ -898,7 +898,7 @@ final readonly class TaskApiTaskOperations
     public function vote(TaskApiPrincipal $principal, string $taskId, bool $up): array
     {
         $this->audit->requireListener();
-        $task = $this->guard->task($principal, $taskId, TaskApiCapability::Comment);
+        $task  = $this->guard->task($principal, $taskId, TaskApiCapability::Comment);
         $votes = $this->votes ?? throw new TaskApiRefusal(409, 'VOTE_001', 'Votes are not available');
         try {
             $changed = $up ? $votes->vote($task, $principal->user) : $votes->unvote($task, $principal->user);

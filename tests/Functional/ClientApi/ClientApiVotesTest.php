@@ -7,7 +7,6 @@ namespace Nowo\TaskBoardBundle\Tests\Functional\ClientApi;
 use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Service\TaskVoteManager;
 
-
 /**
  * Since 3.21.0: the cards and the detail of the client API carry the votes of a board that has them on, and whether the
  * reader voted; a board with votes off answers `null` and `false`.

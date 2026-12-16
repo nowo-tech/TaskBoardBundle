@@ -4,14 +4,18 @@ declare(strict_types=1);
 
 namespace Nowo\TaskBoardBundle\Tests\Functional\Votes;
 
-use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
+use DateTimeImmutable;
 use Doctrine\DBAL\Driver\Exception as DriverException;
+use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\ORM\Events;
+use Exception;
+use InvalidArgumentException;
 use Nowo\TaskBoardBundle\Controller\TaskVoteController;
 use Nowo\TaskBoardBundle\Dto\TaskBoardFormData;
 use Nowo\TaskBoardBundle\Dto\TaskCriteria;
 use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
+use Nowo\TaskBoardBundle\Entity\TaskVote;
 use Nowo\TaskBoardBundle\Enum\TaskSort;
 use Nowo\TaskBoardBundle\Event\BoardAccessCheckEvent;
 use Nowo\TaskBoardBundle\Event\TaskBoardEvents;
@@ -25,16 +29,17 @@ use Nowo\TaskBoardBundle\Support\BoardSettingsDigest;
 use Nowo\TaskBoardBundle\Tests\Functional\App\Entity\AppUser;
 use Nowo\TaskBoardBundle\Tests\Functional\App\PredictableCsrfTokenManager;
 use Nowo\TaskBoardBundle\Tests\Functional\FunctionalTestCase;
+use Nowo\TaskBoardBundle\View\TaskView;
 use RuntimeException;
 use stdClass;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\HttpFoundation\Session\FlashBagAwareSessionInterface;
 
 use function array_map;
-use function str_contains;
-use function trim;
 use function array_values;
 use function json_decode;
+use function str_contains;
+use function trim;
 
 /**
  * Since 3.21.0 (spec 301 of the host, T010): votes on the cards of a board that has them on — one per person and task
@@ -129,10 +134,10 @@ final class TaskVoteWebTest extends FunctionalTestCase
         $task = $this->reloadTask($this->first);
         // Another request stored the same person's vote between the check and this flush: the unique index answers.
         $this->em->getEventManager()->addEventListener(Events::onFlush, new class {
-            public function onFlush(): void
+            public function onFlush(): never
             {
-                throw new UniqueConstraintViolationException(new class('duplicate entry') extends \Exception implements DriverException {
-                    public function getSQLState(): ?string
+                throw new UniqueConstraintViolationException(new class('duplicate entry') extends Exception implements DriverException {
+                    public function getSQLState(): string
                     {
                         return '23000';
                     }
@@ -148,7 +153,7 @@ final class TaskVoteWebTest extends FunctionalTestCase
     public function testAFailureThatIsNotAUniqueViolationIsRethrown(): void
     {
         $this->em->getEventManager()->addEventListener(Events::onFlush, new class {
-            public function onFlush(): void
+            public function onFlush(): never
             {
                 throw new RuntimeException('disk full');
             }
@@ -188,7 +193,7 @@ final class TaskVoteWebTest extends FunctionalTestCase
 
     public function testAUserWithoutAnIdCannotVote(): void
     {
-        $this->expectException(\InvalidArgumentException::class);
+        $this->expectException(InvalidArgumentException::class);
         $this->votes()->vote($this->reloadTask($this->first), new stdClass());
     }
 
@@ -227,11 +232,11 @@ final class TaskVoteWebTest extends FunctionalTestCase
         // The tasks' own order (position) first, most votes first with ?sort=votes.
         foreach (['/tools/task-board/board/' . $this->board->getId() . '?view=board' => '.nowo-task-card__title', '/tools/task-board/board/' . $this->board->getId() . '/list' => '.nowo-task-list__title a'] as $url => $title) {
             $plain = $this->client->request('GET', $url);
-            self::assertSame(['Dark mode', 'Export to CSV'], array_map('trim', $plain->filter($title)->extract(['_text'])), $url);
+            self::assertSame(['Dark mode', 'Export to CSV'], array_map(trim(...), $plain->filter($title)->extract(['_text'])), $url);
             self::assertStringContainsString('sort=votes', (string) $plain->filter('[data-testid="nowo-task-vote-sort-link"]')->attr('href'));
 
             $sorted = $this->client->request('GET', $url . (str_contains($url, '?') ? '&' : '?') . 'sort=votes');
-            self::assertSame(['Export to CSV', 'Dark mode'], array_map('trim', $sorted->filter($title)->extract(['_text'])), $url);
+            self::assertSame(['Export to CSV', 'Dark mode'], array_map(trim(...), $sorted->filter($title)->extract(['_text'])), $url);
             self::assertSame('true', $sorted->filter('[data-testid="nowo-task-vote-sort-link"]')->attr('aria-current'));
         }
     }
@@ -305,7 +310,7 @@ final class TaskVoteWebTest extends FunctionalTestCase
     {
         $editor = self::getContainer()->get(TaskBoardSettingsEditorInterface::class);
         self::assertInstanceOf(TaskBoardSettingsEditorInterface::class, $editor);
-        $board  = $this->em->find(TaskBoard::class, $this->board->getId());
+        $board = $this->em->find(TaskBoard::class, $this->board->getId());
         self::assertInstanceOf(TaskBoard::class, $board);
         $before = BoardSettingsDigest::of($board);
 
@@ -332,7 +337,7 @@ final class TaskVoteWebTest extends FunctionalTestCase
         self::assertInstanceOf(TaskBoardQueryInterface::class, $query);
 
         $page = $query->findTasks(TaskCriteria::forBoards([$this->board->getId()])->sortedBy(TaskSort::VotesDesc));
-        self::assertSame([$this->second->getId(), $this->first->getId()], array_values(array_map(static fn ($view): string => $view->id, $page->items)));
+        self::assertSame([$this->second->getId(), $this->first->getId()], array_values(array_map(static fn (TaskView $view): string => $view->id, $page->items)));
     }
 
     public function testTheTaskAndTheUserTakeTheirVotesWithThem(): void
@@ -362,6 +367,16 @@ final class TaskVoteWebTest extends FunctionalTestCase
         self::assertSame(0, $votes->forgetUser($this->reload($this->ana)), 'idempotent');
         self::assertSame(0, $votes->forgetUser(new stdClass()));
         self::assertSame([$this->first->getId() => 1], $votes->counts([$this->first->getId(), $this->second->getId()]));
+    }
+
+    public function testAVoteNamesItsTaskItsVoterAndWhenItWasCast(): void
+    {
+        $vote = new TaskVote($this->reloadTask($this->first), $this->reload($this->ana));
+
+        self::assertNotSame('', $vote->getId());
+        self::assertSame($this->first->getId(), $vote->getTask()->getId());
+        self::assertSame($this->ana->getId(), $vote->getUser()->getId());
+        self::assertLessThanOrEqual(new DateTimeImmutable(), $vote->getCreatedAt());
     }
 
     private function votes(): TaskVoteManager
