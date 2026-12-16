@@ -131,12 +131,12 @@ final readonly class TaskBoardQuery implements TaskBoardQueryInterface
             TaskSort::CreatedAsc => $builder->orderBy('t.createdAt', 'ASC')->addOrderBy('t.id', 'ASC'),
             // @igor-ignore - A query builder created in this call; nothing is kept on the service.
             TaskSort::UpdatedDesc => $builder->orderBy('t.updatedAt', 'DESC')->addOrderBy('t.id', 'DESC'),
-            // Tasks without a due date last on every platform.
-            // @igor-ignore - A query builder created in this call; nothing is kept on the service.
             // Since 3.21.0: most votes first.
             // @igor-ignore - A query builder created in this call; nothing is kept on the service.
             TaskSort::VotesDesc => $builder->addSelect('(SELECT COUNT(v.id) FROM ' . TaskVote::class . ' v WHERE v.task = t) AS HIDDEN voteCount')->orderBy('voteCount', 'DESC')->addOrderBy('t.id', 'DESC'),
-            TaskSort::DueAsc    => $builder->addSelect('CASE WHEN t.dueAt IS NULL THEN 1 ELSE 0 END AS HIDDEN noDue')->orderBy('noDue', 'ASC')->addOrderBy('t.dueAt', 'ASC')->addOrderBy('t.id', 'ASC'),
+            // Tasks without a due date last on every platform.
+            // @igor-ignore - A query builder created in this call; nothing is kept on the service.
+            TaskSort::DueAsc => $builder->addSelect('CASE WHEN t.dueAt IS NULL THEN 1 ELSE 0 END AS HIDDEN noDue')->orderBy('noDue', 'ASC')->addOrderBy('t.dueAt', 'ASC')->addOrderBy('t.id', 'ASC'),
         };
         /** @var list<Task> $tasks */
         // @igor-ignore - A query builder created in this call; nothing is kept on the service.
