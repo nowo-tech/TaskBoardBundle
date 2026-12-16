@@ -160,6 +160,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **`webUrl` of a refused reader is `null`, not an error (audit ZKQ-L-1).** The target of a board or task `webUrl` is now
+  built inside the resolver's `try`, so a users hook whose `apiId()` throws `TaskApiRefusal` gives `webUrl: null` (and a
+  log line by class name) instead of failing the whole list or detail. The default resolver does not look the reader's
+  public id up at all.
+- **No Trash (N) count without a Trash link (audit ZKQ-I-3).** The board index no longer queries the trash (one query and
+  up to 51 `canManageBoard` checks) when `trash.page` is `false` or there is no `board_trash` route; `trashCount` is
+  `null` there. The orphaned EX-L1 docblock is back above `DEFAULT_VIEW_DROPPED_KEYS`.
+
+### Documentation
+
+- SECURITY: the index meta line counts a board's tasks as the board page shows them (ZKQ-I-1). CLIENT-API: the default
+  `webUrl` follows `framework.trusted_hosts` (ZKQ-I-2).
+
+### Tests
+
+- Negative tests for Trash (N): another manager's batch and another tenant's batch are not counted (ZKQ-L-2); a users
+  hook that refuses the reader gives a null `webUrl`.
+
 ## [3.20.0] - 2026-12-15
 
 ### Added

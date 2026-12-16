@@ -279,10 +279,14 @@ Since 3.20.0 boards (`GET boards`, `GET boards/{id}`), task cards (every task li
 
 - From `client_api.web_url_resolver` (`TaskBoardWebUrlResolverInterface`); without it the bundle's own board and task
   routes, absolute (a route that needs more than the id gives null).
+- The default URLs are the router's absolute URLs, so their host comes from the request: set `framework.trusted_hosts`
+  (a host behind a proxy must also configure its trusted proxies), or use `client_api.web_url_resolver`, which takes no
+  request input (audit ZKQ-I-2).
 - A comment's URL is its task's URL with its fragment replaced by `#nowo-task-comment-<comment id>`, the id of the
   comment's item on the task page.
 - `null` when the reader may not open the page (`canViewBoard()` / `canViewTask()`, the access events), when the
-  resolver throws (logged by class name only), and for any URL that is not safe: only absolute `https://` with an ASCII
+  resolver throws or the users hook refuses the reader's id (logged by class name only; the default resolver never asks
+  for the id), and for any URL that is not safe: only absolute `https://` with an ASCII
   host, at most 2048 bytes; refused: `\`, whitespace and any control, format or separator character (`[\p{C}\p{Z}]`,
   so U+202E, U+2028, U+0085, U+00A0), invalid UTF-8, `%` in the host, user info. A client opens it in the browser and
   never uses it for API calls.
