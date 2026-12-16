@@ -161,6 +161,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Votes on cards** (a board setting, off by default). A board with `votes_enabled` shows a vote button with the count on
+  its cards and list rows (a button with `aria-pressed`, keyboard accessible, one shared CSRF form per page), lets every
+  person who can see a card vote or take the vote back (one vote per person and card), and sorts by votes
+  (`?sort=votes` on the board and list views, a link on the page). Votes live in the new `task_board_task_votes` table with
+  a unique `(task_id, user_id)` index and foreign keys with `ON DELETE CASCADE`; the count is always read from the rows,
+  so concurrent votes neither get lost nor counted twice (a lost race is an idempotent "already voted" and never closes
+  the private entity manager). A board with votes off, or a card the person cannot see, answers 404. An archived card
+  refuses changes and keeps its votes. Route `nowo_task_board_task_vote` (`POST /tools/task-board/task/{taskId}/vote`,
+  CSRF id `task_board_vote`, field `vote=up|down`, JSON answer with `Accept: application/json`).
+- **Events** `TaskVotedEvent` / `TaskUnvotedEvent` (`TaskBoardEvents::TASK_VOTED`, `TASK_UNVOTED`), dispatched only for a
+  real change, after the host commit like the other task events.
+- **Task API**: `PUT` and `DELETE /v2/task/{id}/vote` (least level: My tasks, as comments), `votes` and `voted` on every task
+  of a board with votes on, `order_by=votes` (`reverse=true`: most votes first). 409 `VOTE_001` (votes off) and
+  `VOTE_002` (archived task). Client API cards and detail carry `votes` (null when off) and `voted`.
+- **Host read port**: `TaskSort::VotesDesc`.
+- **Personal data**: the export has a `votes` section and the erasure and `TaskSyncPeopleReassigner` delete the person's
+  votes (`ReassignReport::$votes`).
+- Voting takes the comment right: the web route answers 403 and the button is disabled for a reader of a host with
+  `comments.readers_can_comment: false`, as the Task API does (`TaskCommentPolicy::canVote()`). `order_by=votes` and
+  `TaskSort::VotesDesc` ignore the votes of a board with voting off. A board that switches voting off between the check
+  and the vote answers "Voting is off on this board." instead of "archived".
+- The `thumb-up` icon name, translations in every locale and the demo migration `Version20261216100000`.
+
 ## [3.20.1] - 2026-12-16
 
 ### Fixed

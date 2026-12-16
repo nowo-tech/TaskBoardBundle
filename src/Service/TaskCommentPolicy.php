@@ -25,6 +25,17 @@ final readonly class TaskCommentPolicy
         return $this->readersCanComment || $this->accessChecker->canEditTask($user, $task);
     }
 
+    /**
+     * Since 3.21.0 (audit ZLG-L-1): who may vote on a task — the one rule of the web vote route, the vote button and the
+     * Task API's vote endpoints: view access to the task and the right to comment (readers do unless
+     * `comments.readers_can_comment` is false; then an editor of the task only). Board and archive state are the vote
+     * manager's concern.
+     */
+    public function canVote(object $user, Task $task): bool
+    {
+        return $this->accessChecker->canViewTask($user, $task) && $this->mayComment($user, $task);
+    }
+
     public function mayEdit(object $user, Task $task, TaskComment $comment): bool
     {
         return TaskCommentManager::isAuthor($comment, $user) && $this->mayComment($user, $task);

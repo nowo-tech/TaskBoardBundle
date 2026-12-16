@@ -228,6 +228,31 @@ final readonly class TaskApiWriteController
         return $this->answer(['data' => $this->serializer->timeEntry($entry, $teamId)], $input);
     }
 
+    /**
+     * Since 3.21.0: `PUT /v2/task/{id}/vote` votes for the task, `DELETE` takes the vote back; both answer `{"votes": n,
+     * "voted": bool}`.
+     */
+    #[Route('/v2/task/{taskId}/vote', name: 'nowo_task_board_api_vote_add', methods: ['PUT'])]
+    public function addVote(Request $request, string $taskId): JsonResponse
+    {
+        return $this->voted($request, $taskId, true);
+    }
+
+    #[Route('/v2/task/{taskId}/vote', name: 'nowo_task_board_api_vote_remove', methods: ['DELETE'])]
+    public function removeVote(Request $request, string $taskId): JsonResponse
+    {
+        return $this->voted($request, $taskId, false);
+    }
+
+    private function voted(Request $request, string $taskId, bool $up): JsonResponse
+    {
+        $input  = $this->input($request);
+        $result = $this->tasks->vote($this->principal($request), $taskId, $up);
+        TaskApiIdempotencyListener::target($request, $result['task']->getBoard());
+
+        return $this->answer(['votes' => $result['votes'], 'voted' => $result['voted']], $input);
+    }
+
     #[Route('/v2/task/{taskId}/tag/{tagName}', name: 'nowo_task_board_api_tag_add', methods: ['POST'])]
     public function addTag(Request $request, string $taskId, string $tagName): JsonResponse
     {

@@ -24,6 +24,12 @@ final class TaskBoardFormData
      */
     public bool $withColumnWidth = false;
 
+    /**
+     * Since 3.21.0: whether the board's cards take votes; null (a caller from before, or a settings template without the
+     * field) leaves the board's setting as it is.
+     */
+    public ?bool $votesEnabled = null;
+
     /** Since 3.14.0: a {@see BoardColumnWidth} preset (`narrow`, `normal`, `wide`), or null for the default. */
     public ?string $columnWidth = null;
 

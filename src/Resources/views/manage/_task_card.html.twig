@@ -67,6 +67,8 @@
                 {{ include('@NowoTaskBoardBundle/manage/_icon.html.twig', {name: 'message-circle'}) }}{{ _comments }}<span class="nowo-task-sr-only"> {{ 'task_board.comment.count_n'|trans({'%count%': _comments}, 'NowoTaskBoardBundle') }}</span>
             </span>
         {% endif %}
+        {#- Since 3.21.0: the vote button and count (votesEnabled, voteCounts and votedTasks from the board page). -#}
+        {{ include('@NowoTaskBoardBundle/manage/_task_vote.html.twig', {task: task}) }}
         {% if task.members|length > 0 %}
             {% import '@NowoTaskBoardBundle/manage/_task_member_label.html.twig' as memberUi %}
             <span class="nowo-task-avatars">

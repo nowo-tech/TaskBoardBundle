@@ -25,6 +25,7 @@ use Nowo\TaskBoardBundle\Controller\TaskMenuController;
 use Nowo\TaskBoardBundle\Controller\TaskQuestionController;
 use Nowo\TaskBoardBundle\Controller\TaskRecurrenceController;
 use Nowo\TaskBoardBundle\Controller\TaskSyncImportPlanController;
+use Nowo\TaskBoardBundle\Controller\TaskVoteController;
 use Symfony\Component\Config\Loader\Loader;
 use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouteCollection;
@@ -67,6 +68,8 @@ final class TaskBoardRouteLoader extends Loader
         TaskCopyController::class,
         TaskRecurrenceController::class,
         TaskMenuController::class,
+        // Since 3.21.0.
+        TaskVoteController::class,
         TaskBoardConnectionController::class,
         TaskBoardMultiBoardController::class,
         TaskApiIdentityController::class,
@@ -117,8 +120,11 @@ final class TaskBoardRouteLoader extends Loader
         'task_bulk'      => TaskApiWriteController::class . '::updateTasks',
         'comment_create' => TaskApiWriteController::class . '::addComment',
         // Since 2.16.0 (spec 234).
-        'comment_update'    => TaskApiWriteController::class . '::updateComment',
-        'tag_add'           => TaskApiWriteController::class . '::addTag',
+        'comment_update' => TaskApiWriteController::class . '::updateComment',
+        'tag_add'        => TaskApiWriteController::class . '::addTag',
+        // Since 3.21.0: vote for a task, take the vote back.
+        'vote_add'          => TaskApiWriteController::class . '::addVote',
+        'vote_remove'       => TaskApiWriteController::class . '::removeVote',
         'tag_remove'        => TaskApiWriteController::class . '::removeTag',
         'field_set'         => TaskApiWriteController::class . '::setField',
         'dependency_add'    => TaskApiWriteController::class . '::addDependency',
@@ -281,6 +287,8 @@ final class TaskBoardRouteLoader extends Loader
         $this->addRoute($collection, $attributes, 'task_restore', TaskBoardManageController::class . '::restoreTask');
         // Since 2.22.0.
         $this->addRoute($collection, $attributes, 'task_menu', TaskMenuController::class . '::act');
+        // Since 3.21.0: vote for a card or take the vote back (a board with votes off answers 404).
+        $this->addRoute($collection, $attributes, 'task_vote', TaskVoteController::class . '::vote');
         // Since 3.11.0: the board settings and Delete board dialogs.
         $this->addRoute($collection, $attributes, 'board_settings', TaskBoardSettingsController::class . '::settings');
         $this->addRoute($collection, $attributes, 'board_delete', TaskBoardSettingsController::class . '::delete');

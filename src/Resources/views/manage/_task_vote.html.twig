@@ -1,0 +1,22 @@
+{#
+    Since 3.21.0: the vote button of a card or a list row — a toggle (`aria-pressed`) that submits the page's one vote form
+    (`nowo-task-vote-form`) to the task's vote route with the state it asks for (`vote=up|down`), so it works without
+    JavaScript and by keyboard. Variables: task, votesEnabled, voteCounts, votedTasks (task id => true), panelTargetPath. An
+    archived card, or one the person may not vote on (voteLocked: task id => true), keeps its count and has the button disabled.
+#}
+{% if votesEnabled|default(false) %}
+    {% set _votes = (voteCounts|default({}))[task.id] ?? 0 %}
+    {% set _voted = (votedTasks|default({}))[task.id] is defined %}
+    <button
+        type="submit"
+        form="nowo-task-vote-form"
+        formaction="{{ path(nowo_task_board_route('task_vote'), {taskId: task.id}|merge(panelTargetPath|default(null) ? {_target_path: panelTargetPath} : {})) }}"
+        name="vote"
+        value="{{ _voted ? 'down' : 'up' }}"
+        class="nowo-task-vote{{ _voted ? ' is-voted' : '' }}"
+        aria-pressed="{{ _voted ? 'true' : 'false' }}"
+        title="{{ 'task_board.vote.count_n'|trans({'%count%': _votes}, 'NowoTaskBoardBundle') }}"
+        data-testid="nowo-task-vote"
+        {% if task.archived or (voteLocked|default({}))[task.id] is defined %}disabled{% endif %}
+    >{{ include('@NowoTaskBoardBundle/manage/_icon.html.twig', {name: 'thumb-up'}) }}<span class="nowo-task-vote__count" aria-hidden="true">{{ _votes }}</span><span class="nowo-task-sr-only">{{ 'task_board.vote.button_count'|trans({'%count%': _votes, '%title%': task.title}, 'NowoTaskBoardBundle') }}</span></button>
+{% endif %}

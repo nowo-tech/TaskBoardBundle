@@ -23,6 +23,7 @@ use Nowo\TaskBoardBundle\Entity\TaskLink;
 use Nowo\TaskBoardBundle\Entity\TaskMember;
 use Nowo\TaskBoardBundle\Entity\TaskTimeEntry;
 use Nowo\TaskBoardBundle\Entity\TaskTimeTrackCount;
+use Nowo\TaskBoardBundle\Entity\TaskVote;
 use Nowo\TaskBoardBundle\Entity\Team;
 use Nowo\TaskBoardBundle\Entity\TeamMember;
 use Nowo\TaskBoardBundle\Number\Entity\TaskNumberCounter;
@@ -122,10 +123,12 @@ final readonly class TaskBoardMetadataListener
 
         $userFieldsByClass = [
             // Since 2.18.0 (Beacon spec 234): `updatedBy`, the last writer, on tasks and comments.
-            Task::class              => ['creator', 'updatedBy'],
-            TaskBoard::class         => ['creator'],
-            TeamMember::class        => ['user'],
-            TaskMember::class        => ['user'],
+            Task::class       => ['creator', 'updatedBy'],
+            TaskBoard::class  => ['creator'],
+            TeamMember::class => ['user'],
+            TaskMember::class => ['user'],
+            // Since 3.21.0: the voter.
+            TaskVote::class          => ['user'],
             TaskChangeHistory::class => ['user'],
             TaskDocument::class      => ['creator'],
             TaskTimeEntry::class     => ['user'],

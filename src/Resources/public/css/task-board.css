@@ -3053,6 +3053,52 @@ details.nowo-task-section > summary {
 }
 
 /*
+ * Since 3.21.0 — the vote toggle of a card or list row (aria-pressed) and the sort link of a board with votes on. The
+ * button keeps a 32px tap target, shows the pressed state by colour and weight (not by colour alone: the count stays) and
+ * takes the focus ring of the page.
+ */
+.nowo-task-vote {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    min-block-size: 2rem;
+    min-inline-size: 2rem;
+    padding: 0 0.5rem;
+    border: 1px solid var(--nowo-task-border, var(--nowo-ui-border, currentColor));
+    border-radius: 999px;
+    background: transparent;
+    color: var(--nowo-task-muted, var(--nowo-ui-muted, inherit));
+    font: inherit;
+    font-size: 0.75rem;
+    cursor: pointer;
+}
+
+.nowo-task-vote:hover:not(:disabled) {
+    background: var(--nowo-task-hover, var(--nowo-ui-surface-muted));
+}
+
+.nowo-task-vote:focus-visible {
+    outline: 2px solid var(--nowo-task-focus, var(--nowo-ui-focus, currentColor));
+    outline-offset: 2px;
+}
+
+.nowo-task-vote[aria-pressed='true'] {
+    border-color: var(--nowo-task-accent, var(--nowo-ui-primary, currentColor));
+    color: var(--nowo-task-accent, var(--nowo-ui-primary, inherit));
+    font-weight: 600;
+}
+
+.nowo-task-vote:disabled {
+    cursor: default;
+    opacity: 0.6;
+}
+
+.nowo-task-vote-sort {
+    margin: 0 0 0.5rem;
+    font-size: 0.875rem;
+}
+
+/*
  * Since 1.16.1 — phone tap targets of at least 32px (column edit, a tag's remove button, the dialog footer buttons);
  * the people dialog's Close and Add member share the footer like the other dialogs.
  */

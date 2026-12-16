@@ -95,6 +95,13 @@ class TaskBoard
     #[ORM\Column(name: 'column_width', type: 'string', length: 8, nullable: true)]
     private ?string $columnWidth = null;
 
+    /**
+     * Since 3.21.0: true when people may vote on the board's cards (one vote each, toggled); the cards then show their vote
+     * count and the board and list can be sorted by votes. False (the default): no vote control, count or sort.
+     */
+    #[ORM\Column(name: 'votes_enabled', type: 'boolean', options: ['default' => false])]
+    private bool $votesEnabled = false;
+
     /** @var Collection<int, BoardColumn> */
     #[ORM\OneToMany(targetEntity: BoardColumn::class, mappedBy: 'board', cascade: ['persist', 'remove'], orphanRemoval: true)]
     #[ORM\OrderBy(['position' => SortDirection::Ascending])]
@@ -205,6 +212,23 @@ class TaskBoard
         }
         // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
         $this->columnWidth = BoardColumnWidth::normalize($width);
+        // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
+        $this->updatedAt = new DateTimeImmutable();
+
+        return $this;
+    }
+
+    /** Since 3.21.0: whether the board's cards take votes. */
+    public function isVotesEnabled(): bool
+    {
+        return $this->votesEnabled;
+    }
+
+    /** Since 3.21.0: turns votes on the board's cards on or off; the votes already cast are kept when turned off. */
+    public function setVotesEnabled(bool $enabled): self
+    {
+        // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
+        $this->votesEnabled = $enabled;
         // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
         $this->updatedAt = new DateTimeImmutable();
 

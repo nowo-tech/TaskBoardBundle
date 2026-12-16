@@ -22,6 +22,11 @@
         <field name="descriptionFormat" type="string" column="description_format" length="16" nullable="true"/>
         <field name="numberPrefix" type="string" column="number_prefix" length="16" nullable="true"/>
         <field name="columnWidth" type="string" column="column_width" length="8" nullable="true"/>
+        <field name="votesEnabled" type="boolean" column="votes_enabled">
+            <options>
+                <option name="default">0</option>
+            </options>
+        </field>
         <field name="name" type="string" length="255"/>
         <field name="slug" type="string" length="255"/>
         <field name="description" type="text" nullable="true"/>

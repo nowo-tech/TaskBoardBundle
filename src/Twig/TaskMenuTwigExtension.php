@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\TaskBoardBundle\Twig;
 
+use Nowo\TaskBoardBundle\Controller\TaskVoteController;
 use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
 use Nowo\TaskBoardBundle\Form\CsrfActionType;
@@ -44,6 +45,8 @@ final class TaskMenuTwigExtension extends AbstractExtension
             new TwigFunction('nowo_task_board_task_menu', $this->taskMenu(...)),
             new TwigFunction('nowo_task_board_context_menus', fn (): ?bool => $this->contextMenus),
             new TwigFunction('nowo_task_board_menu_form', $this->menuForm(...)),
+            // Since 3.21.0: the page's one CSRF-only form the vote buttons submit.
+            new TwigFunction('nowo_task_board_vote_form', $this->voteForm(...)),
         ];
     }
 
@@ -52,6 +55,15 @@ final class TaskMenuTwigExtension extends AbstractExtension
         return $this->formFactory?->createNamed('', CsrfActionType::class, null, [
             'csrf_token_id' => TaskMenuOperation::CSRF_TOKEN_ID,
             'action'        => $action,
+        ])->createView();
+    }
+
+    /** Since 3.21.0: the CSRF-only form every vote button of a page submits ({@see TaskVoteController::CSRF_TOKEN_ID}). */
+    public function voteForm(): ?FormView
+    {
+        return $this->formFactory?->createNamed('', CsrfActionType::class, null, [
+            'csrf_token_id' => TaskVoteController::CSRF_TOKEN_ID,
+            'action'        => '#',
         ])->createView();
     }
 

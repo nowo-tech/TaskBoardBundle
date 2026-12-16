@@ -133,6 +133,7 @@ use Nowo\TaskBoardBundle\Service\TaskTimeHostLogger;
 use Nowo\TaskBoardBundle\Service\TaskTimeHostRow;
 use Nowo\TaskBoardBundle\Service\TaskTimeLogger;
 use Nowo\TaskBoardBundle\Service\TaskTimeVoidService;
+use Nowo\TaskBoardBundle\Service\TaskVoteView;
 use Nowo\TaskBoardBundle\Support\ColumnIcon;
 use Nowo\TaskBoardBundle\Support\TaskContentDigest;
 use Nowo\TaskBoardBundle\Support\TaskDeviation;
@@ -394,6 +395,8 @@ final class TaskBoardManageController extends AbstractController
         // and `trash.page` (the Trash (N) action of the board list).
         private readonly ?BoardIndexSummaries $indexSummaries = null,
         private readonly bool $trashPage = false,
+        // Since 3.21.0: the vote counts, the person's votes and the vote order of the board and list pages.
+        private readonly ?TaskVoteView $voteView = null,
     ) {
     }
 
@@ -541,8 +544,11 @@ final class TaskBoardManageController extends AbstractController
         $templateView = $canEditBoard ? $this->templatePicker($user, $board, $taskData) : [];
 
         [$allTasks, $taskWindow] = $this->boardTasks($board);
-        $taskTree                = TaskTree::fromTasks($allTasks);
-        $cards                   = $this->topLevelOnly ? $taskTree->roots() : $allTasks;
+        // Since 3.21.0: votes on the cards (and `?sort=votes`); nothing on a board with votes off.
+        $votes    = $this->voteView?->page($board, $user, $allTasks, $this->currentRequest()?->query->get(TaskVoteView::SORT_PARAMETER));
+        $allTasks = $votes['tasks'] ?? $allTasks;
+        $taskTree = TaskTree::fromTasks($allTasks);
+        $cards    = $this->topLevelOnly ? $taskTree->roots() : $allTasks;
         $this->primeAvatars($cards);
 
         return $this->render($this->templates['board'], [
@@ -568,7 +574,7 @@ final class TaskBoardManageController extends AbstractController
             'openQuestions' => $this->questionView?->openCounts($allTasks) ?? [],
             // Since 1.21: "Showing N of M tasks" when the board has more than board.max_tasks.
             'taskWindow' => $taskWindow,
-        ] + $templateView + ($canManageColumns ? $this->columnSetViewData($board, $user) : []));
+        ] + ($votes['view'] ?? []) + $templateView + ($canManageColumns ? $this->columnSetViewData($board, $user) : []));
     }
 
     /**
@@ -1289,6 +1295,9 @@ final class TaskBoardManageController extends AbstractController
             ? $this->customFieldList->prepare($request, $board, $tasks)
             : ['tasks' => $tasks, 'customFields' => [], 'customValues' => [], 'customFieldFilter' => null];
         $tasks = $custom['tasks'];
+        // Since 3.21.0: votes on the rows (and `?sort=votes`); nothing on a board with votes off.
+        $votes = $this->voteView?->page($board, $user, $tasks, $request?->query->get(TaskVoteView::SORT_PARAMETER));
+        $tasks = $votes['tasks'] ?? $tasks;
 
         $priorities = [];
         $columns    = [];
@@ -1340,7 +1349,7 @@ final class TaskBoardManageController extends AbstractController
             'customFields'      => $custom['customFields'],
             'customValues'      => $custom['customValues'],
             'customFieldFilter' => $custom['customFieldFilter'],
-        ]);
+        ] + ($votes['view'] ?? []));
     }
 
     /**

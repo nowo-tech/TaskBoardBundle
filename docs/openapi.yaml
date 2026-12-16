@@ -953,6 +953,33 @@ paths:
         '409': {$ref: '#/components/responses/Error'}
         '429': {$ref: '#/components/responses/Error'}
         '503': {$ref: '#/components/responses/Error'}
+  '/v2/task/{task_id}/vote':
+    parameters:
+      - {name: task_id, in: path, required: true, schema: {type: string}}
+    put:
+      operationId: vote_add
+      summary: 'Vote for a task (idempotent; boards with votes on)'
+      description: 'Least level: My tasks. Answers the count and whether the person voted. 409 VOTE_001 (votes off), VOTE_002 (archived).'
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/Vote'}}}}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+    delete:
+      operationId: vote_remove
+      summary: 'Take the vote back (idempotent)'
+      description: 'Least level: My tasks.'
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/Vote'}}}}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
   '/v2/team':
     get:
       operationId: team
@@ -1227,6 +1254,9 @@ components:
       type: array
       description: 'Fields nothing read: unknown, or a ClickUp field with no equivalent here (not_supported). Never saved.'
       items: {type: object, properties: {field: {type: string}, reason: {enum: [unknown, not_supported]}}}
+    Vote:
+      type: object
+      properties: {votes: {type: integer}, voted: {type: boolean}}
     Empty:
       type: object
       properties: {warnings: {$ref: '#/components/schemas/Warnings'}}

@@ -62,6 +62,12 @@ final class TaskBoardEvents
     /** {@see TaskMemberAddedEvent}, after flush (since 1.10). */
     public const TASK_MEMBER_ADDED = 'nowo_task_board.task_member_added';
 
+    /** {@see TaskVotedEvent}: a person voted for a task, after the vote is stored (since 3.21.0). */
+    public const TASK_VOTED = 'nowo_task_board.task_voted';
+
+    /** {@see TaskUnvotedEvent}: a person took their vote on a task back, after it is deleted (since 3.21.0). */
+    public const TASK_UNVOTED = 'nowo_task_board.task_unvoted';
+
     /** {@see TaskCommentEvent}: a comment was created or edited, after flush (since 1.16). */
     public const TASK_COMMENT = 'nowo_task_board.task_comment';
 

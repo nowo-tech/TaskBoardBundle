@@ -85,10 +85,10 @@ final class XmlMappingParityTest extends TestCase
             $classes[] = $metadata->getName();
             self::assertSame($this->normalize($metadata), $this->normalize($xml->getClassMetadata($metadata->getName())), $metadata->getName());
         }
-        // Since 3.9.0: 40 with TaskTimeTrackCount; since 3.17.0: 41 with TaskQuestionReminderMark.
-        self::assertCount(41, $classes, 'every TaskBoard entity has an XML mapping');
+        // Since 3.9.0: 40 with TaskTimeTrackCount; since 3.17.0: 41 with TaskQuestionReminderMark; since 3.21.0: 42 with TaskVote.
+        self::assertCount(42, $classes, 'every TaskBoard entity has an XML mapping');
         self::assertSame(5, $host, 'AppUser, HostProject, HostCascadeLink, HostTaskList, HostTaskNote');
-        self::assertCount(41 + $host, $xml->getMetadataFactory()->getAllMetadata(), 'and nothing else (plus the test host\'s entities)');
+        self::assertCount(42 + $host, $xml->getMetadataFactory()->getAllMetadata(), 'and nothing else (plus the test host\'s entities)');
 
         self::assertSame($this->schema($attributes), $this->schema($xml), 'the same tables, columns, indexes and foreign keys');
     }

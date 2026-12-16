@@ -14,6 +14,7 @@ use Nowo\TaskBoardBundle\Entity\TaskComment;
 use Nowo\TaskBoardBundle\Entity\TaskDocument;
 use Nowo\TaskBoardBundle\Entity\TaskMember;
 use Nowo\TaskBoardBundle\Entity\TaskTimeEntry;
+use Nowo\TaskBoardBundle\Entity\TaskVote;
 use Nowo\TaskBoardBundle\Enum\TaskChangeType;
 use Nowo\TaskBoardBundle\Enum\TaskMemberRole;
 use Nowo\TaskBoardBundle\Question\DefaultTaskQuestionRecipientResolver;
@@ -77,6 +78,7 @@ final readonly class TaskBoardPersonalDataExporter implements TaskBoardPersonalD
         'last_writes'  => 'last_writes',
         'member_rows'  => 'member_history',
         'time_entries' => 'time_entries',
+        'votes'        => 'votes',
         'recurrence'   => 'recurrence',
     ];
 
@@ -90,7 +92,7 @@ final readonly class TaskBoardPersonalDataExporter implements TaskBoardPersonalD
     public const ALSO_ERASED_SECTIONS = ['voids_made' => 'time_entries'];
 
     /** Every section, in the order of the document. */
-    public const SECTIONS = ['boards', 'tasks_created', 'task_memberships', 'comments', 'documents', 'history', 'member_history', 'last_writes', 'custom_field_values', 'time_entries', 'voids_made', 'questions', 'recurrence', 'import_plans', 'sync_people'];
+    public const SECTIONS = ['boards', 'tasks_created', 'task_memberships', 'comments', 'documents', 'history', 'member_history', 'last_writes', 'custom_field_values', 'time_entries', 'voids_made', 'votes', 'questions', 'recurrence', 'import_plans', 'sync_people'];
 
     public function __construct(
         private EntityManagerInterface $entityManager,
@@ -134,10 +136,12 @@ final readonly class TaskBoardPersonalDataExporter implements TaskBoardPersonalD
             'custom_field_values' => $this->customFieldValues($user),
             'time_entries'        => $this->rows(TaskTimeEntry::class, 'user', $user, ['x.id AS id', 'IDENTITY(x.task) AS task_id', 'x.boardIdSnapshot AS board_id', 'x.minutes AS minutes', 'x.loggedAt AS logged_at', 'x.billable AS billable', 'x.voidedAt AS voided_at', 'x.voidReason AS void_reason']),
             'voids_made'          => $this->voidsMade($user),
-            'questions'           => $this->questions ? $this->questionRows($user, $id) : [],
-            'recurrence'          => $this->recurrence ? $this->rows(TaskRecurrence::class, 'author', $user, ['x.id AS id', 'IDENTITY(x.board) AS board_id', 'IDENTITY(x.latestTask) AS latest_task_id', 'x.status AS status', 'x.createdAt AS created_at']) : [],
-            'import_plans'        => $this->importPlans ? $this->plans($id) : [],
-            'sync_people'         => $this->people instanceof TaskSyncPersonRepository ? $this->syncPeople($this->people, $user) : [],
+            // Since 3.21.0: the tasks the person voted for (the task id and when).
+            'votes'        => $this->rows(TaskVote::class, 'user', $user, ['x.id AS id', 'IDENTITY(x.task) AS task_id', 'x.createdAt AS created_at']),
+            'questions'    => $this->questions ? $this->questionRows($user, $id) : [],
+            'recurrence'   => $this->recurrence ? $this->rows(TaskRecurrence::class, 'author', $user, ['x.id AS id', 'IDENTITY(x.board) AS board_id', 'IDENTITY(x.latestTask) AS latest_task_id', 'x.status AS status', 'x.createdAt AS created_at']) : [],
+            'import_plans' => $this->importPlans ? $this->plans($id) : [],
+            'sync_people'  => $this->people instanceof TaskSyncPersonRepository ? $this->syncPeople($this->people, $user) : [],
         ] + ($this->trash ? ['trash' => $this->trashRows($id)] : []);
     }
 

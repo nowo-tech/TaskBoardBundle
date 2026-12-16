@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\TaskBoardBundle\Tests\Functional\App;
 
+use Closure;
 use Symfony\Component\Security\Csrf\CsrfToken;
 use Symfony\Component\Security\Csrf\CsrfTokenManagerInterface;
 
@@ -13,6 +14,9 @@ use Symfony\Component\Security\Csrf\CsrfTokenManagerInterface;
  */
 final class PredictableCsrfTokenManager implements CsrfTokenManagerInterface
 {
+    /** A test's hook, run when a token is checked (to change the world between a controller's checks and its write). */
+    public static ?Closure $onValidate = null;
+
     public static function value(string $tokenId): string
     {
         return 'csrf-' . $tokenId;
@@ -35,6 +39,10 @@ final class PredictableCsrfTokenManager implements CsrfTokenManagerInterface
 
     public function isTokenValid(CsrfToken $token): bool
     {
+        if (self::$onValidate instanceof Closure) {
+            (self::$onValidate)();
+        }
+
         return $token->getValue() === self::value($token->getId());
     }
 }
