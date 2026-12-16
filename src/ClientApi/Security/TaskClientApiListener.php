@@ -426,8 +426,11 @@ final readonly class TaskClientApiListener implements EventSubscriberInterface
     private function fromTaskApi(TaskApiRefusal $refusal, Request $request): TaskClientApiException
     {
         return match (true) {
-            $refusal->ecode === 'ACCESS_001', $refusal->ecode === 'API_001'                                         => $this->notFoundEvent($request),
-            $refusal->ecode === 'ACCESS_002', $refusal->ecode === 'TOKEN_001'                                       => new TaskClientApiException('forbidden', Response::HTTP_FORBIDDEN),
+            $refusal->ecode === 'ACCESS_001', $refusal->ecode === 'API_001'   => $this->notFoundEvent($request),
+            $refusal->ecode === 'ACCESS_002', $refusal->ecode === 'TOKEN_001' => new TaskClientApiException('forbidden', Response::HTTP_FORBIDDEN),
+            // Since 3.22.0: the vote operation's state refusals (`TaskApiTaskOperations::vote()`).
+            $refusal->ecode === 'VOTE_001'                                                                          => new TaskClientApiException('votes_disabled', Response::HTTP_CONFLICT),
+            $refusal->ecode === 'VOTE_002'                                                                          => new TaskClientApiException('task_archived', Response::HTTP_CONFLICT),
             $refusal->ecode === 'PLAN_001'                                                                          => new TaskClientApiException('plan_limit', Response::HTTP_FORBIDDEN, ['reason' => 'tasks_module']),
             $refusal->ecode === 'PLAN_002'                                                                          => new TaskClientApiException('plan_limit', Response::HTTP_FORBIDDEN, ['reason' => 'limit']),
             $refusal->ecode === TaskApiRefusal::TASK_STALE                                                          => new TaskClientApiException('conflict', Response::HTTP_CONFLICT, ['currentRevision' => $refusal->extra['current_revision'] ?? null]),

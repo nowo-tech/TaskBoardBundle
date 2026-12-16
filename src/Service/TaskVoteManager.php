@@ -31,6 +31,7 @@ use function array_map;
 use function array_values;
 use function count;
 use function is_scalar;
+use function str_replace;
 
 /**
  * Since 3.21.0: votes on the cards of a board that has them on ({@see TaskBoard::isVotesEnabled()}).
@@ -47,6 +48,19 @@ use function is_scalar;
  */
 final readonly class TaskVoteManager
 {
+    /**
+     * Since 3.22.0: the DQL subselect of a task's votes for `t` (the outer task alias), counting only boards with votes on (a
+     * board with votes off counts none): the one expression of the web list sort and the client API's `sort=votes`. `{s}`
+     * is a suffix of its identification variables, which DQL wants unique in a query ({@see self::countDql()}).
+     */
+    public const COUNT_DQL = '(SELECT COUNT(v{s}.id) FROM ' . TaskVote::class . ' v{s} JOIN v{s}.task vt{s} JOIN vt{s}.board vb{s} WHERE vt{s}.id = t.id AND vb{s}.votesEnabled = true)';
+
+    /** {@see self::COUNT_DQL} with the given suffix on its variables (one per use in a query). */
+    public static function countDql(string $suffix = ''): string
+    {
+        return str_replace('{s}', $suffix, self::COUNT_DQL);
+    }
+
     public function __construct(
         private EntityManagerInterface $entityManager,
         private TaskBoardUsers $users = new TaskBoardUsers(),

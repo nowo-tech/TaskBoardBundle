@@ -290,6 +290,22 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 - [Future 1.x releases](#future-1x-releases)
   - [FormKitBundle (admin forms)](#formkitbundle-admin-forms)
 
+## To 3.22.0
+
+Votes on the client API (Beacon Desktop). No schema change, no BC break, no configuration: a host with the client API on
+gets the routes. `composer update nowo-tech/task-board-bundle`.
+
+1. **Routes.** `PUT` and `DELETE <client_api.prefix>/v1/tasks/{taskId}/vote` (`nowo_task_board_client_v1_task_vote_put`,
+   `nowo_task_board_client_v1_task_vote_delete`), scope `task-board:write`, budget kind `write`. Hosts that mirror the
+   client routes in a gateway or an allow-list add them.
+2. **Answers.** `200 {ok, votes, voted}`; refusals `404 not_found`, `403 forbidden`, `409 votes_disabled`, `409 task_archived`
+   (two new codes: clients with an exhaustive error switch handle them).
+3. **Payloads.** Boards gain `votesEnabled`; cards and the detail gain `permissions.canVote` (the detail's `permissions`
+   keeps its other keys); `votes` / `voted` were already on the cards (3.21.0) and are on the detail.
+4. **List.** `GET boards/{id}/tasks?sort=votes` (alias `order_by=votes`).
+5. **Container.** `TaskClientSerializer` takes `TaskCommentPolicy` as a new required constructor argument (the bundle wires
+   it); hosts that build the serializer by hand pass it.
+
 ## To 3.21.0
 
 Votes on cards. Nothing changes for a board until its `votes_enabled` setting is turned on.

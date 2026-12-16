@@ -16,6 +16,7 @@ use Nowo\TaskBoardBundle\Entity\TaskComment;
 use Nowo\TaskBoardBundle\Entity\TaskMember;
 use Nowo\TaskBoardBundle\Enum\TaskMemberRole;
 use Nowo\TaskBoardBundle\Enum\TaskPriority;
+use Nowo\TaskBoardBundle\Service\TaskVoteManager;
 use Nowo\TaskBoardBundle\Trash\TrashedRows;
 use Nowo\TaskBoardBundle\User\TaskBoardUsers;
 
@@ -29,6 +30,7 @@ use function is_int;
 use function is_string;
 use function json_encode;
 use function mb_strtolower;
+use function str_replace;
 use function strtr;
 
 use const JSON_UNESCAPED_SLASHES;
@@ -49,7 +51,7 @@ final readonly class TaskClientQueries
     public const MY_TASKS_SCAN = 2000;
 
     /** The sorts of a board's list (`sort=`), each a keyset over these expressions, the task id last. */
-    public const SORTS = ['position', 'due', 'priority', 'updated', 'number'];
+    public const SORTS = ['position', 'due', 'priority', 'updated', 'number', 'votes'];
 
     /**
      * Since 3.20.0 (Beacon 2026-12-14): the internal sort of `GET tasks/{id}/subtasks` — board order, then creation, then id,
@@ -140,11 +142,12 @@ final readonly class TaskClientQueries
         if (isset($filter['ids'])) {
             $builder->andWhere('t.id IN (:ids)')->setParameter('ids', $filter['ids'] === [] ? [''] : $filter['ids']);
         }
-        $keys = $this->sortKeys($sort, is_string($column));
+        $keys   = $this->sortKeys($sort, is_string($column));
+        $unique = 0;
         foreach ($keys as $index => [$expression]) {
-            $builder->addSelect($expression . ' AS k' . $index);
+            $builder->addSelect(self::unique($expression, $unique) . ' AS k' . $index);
         }
-        $this->keyset($builder, $keys, $after);
+        $this->keyset($builder, $keys, $after, $unique);
         foreach ($keys as $index => [, $direction]) {
             $builder->addOrderBy('k' . $index, $direction);
         }
@@ -276,10 +279,12 @@ final readonly class TaskClientQueries
     private function sortKeys(string $sort, bool $oneColumn): array
     {
         return match ($sort) {
-            'due'               => [["COALESCE(t.dueAt, '" . self::NO_DATE . "')", 'ASC'], ['t.id', 'ASC']],
-            'priority'          => [[self::PRIORITY_RANK, 'ASC'], ['t.id', 'ASC']],
-            'updated'           => [['t.updatedAt', 'DESC'], ['t.id', 'DESC']],
-            'number'            => [['COALESCE(t.number, 0)', 'ASC'], ['t.id', 'ASC']],
+            'due'      => [["COALESCE(t.dueAt, '" . self::NO_DATE . "')", 'ASC'], ['t.id', 'ASC']],
+            'priority' => [[self::PRIORITY_RANK, 'ASC'], ['t.id', 'ASC']],
+            'updated'  => [['t.updatedAt', 'DESC'], ['t.id', 'DESC']],
+            'number'   => [['COALESCE(t.number, 0)', 'ASC'], ['t.id', 'ASC']],
+            // Since 3.22.0: most votes first (a board with votes off counts none), the id last.
+            'votes'             => [[TaskVoteManager::COUNT_DQL, 'DESC'], ['t.id', 'ASC']],
             self::SORT_SUBTASKS => [['COALESCE(col.position, -1)', 'ASC'], ['t.position', 'ASC'], ['t.createdAt', 'ASC'], ['t.id', 'ASC']],
             default             => $oneColumn ? [['t.position', 'ASC'], ['t.id', 'ASC']] : [['COALESCE(col.position, -1)', 'ASC'], ['t.position', 'ASC'], ['t.id', 'ASC']],
         };
@@ -291,7 +296,7 @@ final readonly class TaskClientQueries
      * @param list<array{0: string, 1: 'ASC'|'DESC'}> $keys
      * @param list<int|string>|null $after
      */
-    private function keyset(QueryBuilder $builder, array $keys, ?array $after): void
+    private function keyset(QueryBuilder $builder, array $keys, ?array $after, int $unique): void
     {
         if ($after === null || count($after) !== count($keys)) {
             return;
@@ -300,9 +305,9 @@ final readonly class TaskClientQueries
         foreach ($keys as $index => [$expression, $direction]) {
             $all = [];
             foreach (array_slice($keys, 0, $index) as $equal => [$previous]) {
-                $all[] = $previous . ' = :after' . $equal;
+                $all[] = self::unique($previous, $unique) . ' = :after' . $equal;
             }
-            $all[] = $expression . ($direction === 'ASC' ? ' > ' : ' < ') . ':after' . $index;
+            $all[] = self::unique($expression, $unique) . ($direction === 'ASC' ? ' > ' : ' < ') . ':after' . $index;
             $any[] = '(' . implode(' AND ', $all) . ')';
         }
         $builder->andWhere(implode(' OR ', $any));
@@ -345,6 +350,12 @@ final readonly class TaskClientQueries
     }
 
     /** A sort value as the cursor keeps it: integers as they are, dates as `Y-m-d H:i:s`, the rest as strings. */
+    /** An expression with its identification variables made unique in the query (DQL refuses a repeated subselect alias). */
+    private static function unique(string $expression, int &$counter): string
+    {
+        return str_replace('{s}', (string) $counter++, $expression);
+    }
+
     private static function value(mixed $value): int|string
     {
         return match (true) {

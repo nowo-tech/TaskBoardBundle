@@ -14,6 +14,7 @@ use Nowo\TaskBoardBundle\Api\Operation\TaskApiReadOperations;
 use Nowo\TaskBoardBundle\Api\Repository\TaskApiQueryRepository;
 use Nowo\TaskBoardBundle\Api\Security\TaskApiGuard;
 use Nowo\TaskBoardBundle\Api\TaskApiCapability;
+use Nowo\TaskBoardBundle\Api\TaskApiLevel;
 use Nowo\TaskBoardBundle\Api\TaskApiPrincipal;
 use Nowo\TaskBoardBundle\Api\TaskApiRefusal;
 use Nowo\TaskBoardBundle\Api\Value\TaskApiMember;
@@ -228,7 +229,13 @@ final readonly class TaskClientReader
     {
         $board  = $this->boardOf($call, $boardId);
         $column = $this->queryString($request, 'column');
-        $sort   = $this->queryString($request, 'sort') ?? 'position';
+        // Since 3.22.0: `order_by` is an alias of `sort` (both given must agree).
+        $sort    = $this->queryString($request, 'sort');
+        $orderBy = $this->queryString($request, 'order_by');
+        if ($sort !== null && $orderBy !== null && $sort !== $orderBy) {
+            throw TaskClientApiException::invalidField('order_by');
+        }
+        $sort ??= $orderBy ?? 'position';
         if (!in_array($sort, TaskClientQueries::SORTS, true) || ($column !== null && $sort !== 'position')) {
             throw TaskClientApiException::invalidField('sort');
         }
@@ -568,7 +575,7 @@ final readonly class TaskClientReader
         [$open, $waiting] = $this->questionCounts($call, $page->tasks);
         $comments         = $this->queries->commentCounts($ids);
 
-        return array_map(fn (Task $task): array => $this->serializer->card($task, $page, $open, $waiting, $comments, $call->principal->user, $call->contextKey), $page->tasks);
+        return array_map(fn (Task $task): array => $this->serializer->card($task, $page, $open, $waiting, $comments, $call->principal->user, $call->contextKey, $call->principal->level === TaskApiLevel::Tasks), $page->tasks);
     }
 
     /**

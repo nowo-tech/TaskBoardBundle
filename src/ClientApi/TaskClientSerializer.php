@@ -24,6 +24,7 @@ use Nowo\TaskBoardBundle\Enum\TaskMemberRole;
 use Nowo\TaskBoardBundle\Link\TaskObjectLinkResolver;
 use Nowo\TaskBoardBundle\Link\TaskObjectLinkVisibilityInterface;
 use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
+use Nowo\TaskBoardBundle\Service\TaskCommentPolicy;
 use Nowo\TaskBoardBundle\Support\ColumnTypes;
 
 use function array_filter;
@@ -55,6 +56,8 @@ final readonly class TaskClientSerializer
         private TaskApiGuard $guard,
         private TaskBoardResourceAccessChecker $access,
         private TaskObjectLinkResolver $objectLinks,
+        // Since 3.22.0: `permissions.canVote`.
+        private TaskCommentPolicy $comments,
         private ?TaskObjectLinkVisibilityInterface $linkVisibility = null,
         // Since 3.20.0 (Beacon Desktop): `webUrl` of boards, tasks and comments.
         private ?TaskBoardWebUrls $webUrls = null,
@@ -101,7 +104,8 @@ final readonly class TaskClientSerializer
     }
 
     /**
-     * A board: `{id, title, icon, color, archived, group, columns, permissions, webUrl}`, and `counts` when given (the open
+     * A board: `{id, title, icon, color, archived, group, columns, permissions, votesEnabled, webUrl}` (since 3.22.0
+     * `votesEnabled`: whether its cards take votes), and `counts` when given (the open
      * tasks the reader may open; only `GET boards/{id}` counts, audit ZCS-L2). Since 3.20.0 `webUrl` ({@see TaskBoardWebUrls}).
      *
      * @param array{open: int, capped: bool}|null $counts
@@ -116,15 +120,16 @@ final readonly class TaskClientSerializer
         $canEdit = $this->access->canEditBoard($reader, $board);
 
         return [
-            'id'          => $board->getId(),
-            'title'       => $board->getName(),
-            'icon'        => $board->getIcon(),
-            'color'       => null,
-            'archived'    => false,
-            'group'       => $group,
-            'columns'     => array_map(fn (BoardColumn $column): array => $this->column($column, $columns), $columns),
-            'permissions' => ['canCreate' => $canEdit, 'canMove' => $canEdit],
-            'webUrl'      => $this->webUrls?->board($reader, $board, $contextKey),
+            'id'           => $board->getId(),
+            'title'        => $board->getName(),
+            'icon'         => $board->getIcon(),
+            'color'        => null,
+            'archived'     => false,
+            'group'        => $group,
+            'columns'      => array_map(fn (BoardColumn $column): array => $this->column($column, $columns), $columns),
+            'permissions'  => ['canCreate' => $canEdit, 'canMove' => $canEdit],
+            'votesEnabled' => $board->isVotesEnabled(),
+            'webUrl'       => $this->webUrls?->board($reader, $board, $contextKey),
         ] + ($counts === null ? [] : ['counts' => $counts]);
     }
 
@@ -136,10 +141,11 @@ final readonly class TaskClientSerializer
      * @param array<string, int> $commentCounts by task id
      * @param object|null $reader since 3.20.0: the reader, for `webUrl`
      * @param string|null $contextKey since 3.20.0: the client API context of the request
+     * @param bool $writes since 3.22.0: whether the token may write (scope `task-board:write`), for `permissions.canVote`
      *
      * @return array<string, mixed>
      */
-    public function card(Task $task, TaskApiTaskPage $page, array $openQuestions = [], array $waiting = [], array $commentCounts = [], ?object $reader = null, ?string $contextKey = null): array
+    public function card(Task $task, TaskApiTaskPage $page, array $openQuestions = [], array $waiting = [], array $commentCounts = [], ?object $reader = null, ?string $contextKey = null, bool $writes = false): array
     {
         $board   = $task->getBoard();
         $columns = ColumnTypes::ordered($board);
@@ -185,6 +191,8 @@ final readonly class TaskClientSerializer
             'voted'     => isset($page->votedTasks[$task->getId()]),
             'updatedAt' => self::date($task->getUpdatedAt()),
             'webUrl'    => $reader === null ? null : $this->webUrls?->task($reader, $task, $contextKey),
+            // Since 3.22.0: whether the vote button works for this reader (the same rule as the vote route).
+            'permissions' => ['canVote' => $writes && $reader !== null && $board->isVotesEnabled() && !$task->isArchived() && $this->comments->canVote($reader, $task)],
         ];
     }
 
@@ -222,7 +230,17 @@ final readonly class TaskClientSerializer
             }
         }
 
-        return $this->card($task, $page, $openQuestions, $waiting, $commentCounts, $reader, $call->contextKey) + [
+        $card = $this->card($task, $page, $openQuestions, $waiting, $commentCounts, $reader, $call->contextKey, $writes);
+        $card['permissions'] += [
+            'canEdit'      => $writes && $canEdit,
+            'canMove'      => $writes && $canEdit,
+            'canComment'   => false,
+            'canAssign'    => $writes && $canEdit,
+            'canAsk'       => false,
+            'canTrackTime' => $this->access->canTrackTime($reader, $task),
+        ];
+
+        return $card + [
             'description'  => $this->text->of($task->getDescription(), $reader),
             'parent'       => $parent instanceof Task ? $this->otherTask($call, $parent) : null,
             'members'      => $members,
@@ -234,14 +252,6 @@ final readonly class TaskClientSerializer
             'updatedBy'    => $this->user($page->profileOf($task->getUpdatedBy())),
             'channel'      => $task->getChannel()?->value,
             'createdAt'    => self::date($task->getCreatedAt()),
-            'permissions'  => [
-                'canEdit'      => $writes && $canEdit,
-                'canMove'      => $writes && $canEdit,
-                'canComment'   => false,
-                'canAssign'    => $writes && $canEdit,
-                'canAsk'       => false,
-                'canTrackTime' => $this->access->canTrackTime($reader, $task),
-            ],
         ];
     }
 
