@@ -511,6 +511,7 @@ New authenticated surface (immediate audit per the Beacon Desktop plan): `/task-
 | Replay of a create | `Idempotency-Key` required on creates; keyed to the token; a replay re-checks reach. |
 | CSRF / sessions | Bearer only; cookies, sessions and CSRF are never read; answers never set a cookie; `Cache-Control: no-store, private`. |
 | Hidden rows in cursors and counts | Cursors are sealed (encrypted and authenticated with keys from `kernel.secret`, audit ZCS-L2); `counts.open` counts the tasks the reader may open, and only on `GET boards/{id}`. |
+| The board index's meta line | The index meta line counts a listed board's tasks as the board page shows them (every live task of a board the reader may view), not per-task access as `counts.open` does (audit ZKQ-I-1). Only boards that passed the list's access filter are summarised. |
 | A heavy description | tokens/1 is linear and bounded (4 KB lines, 16 KB, 256 spans, 64 KB cut on a character; audit ZCS-M1, ZCS-I4). |
 | A host context of everything | Refused: `500 server_error`, logged (audit ZCS-L1). |
 | Probing | Every refusal (including each `404` of an authenticated call) dispatches `TaskClientApiDeniedEvent` (ids, codes and the `/24` or `/64` network only). |

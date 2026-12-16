@@ -4,6 +4,7 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 
 ## Table of contents
 
+- [To 3.20.1](#to-3201)
 - [To 3.20.0](#to-3200)
   - [Client API webUrl](#client-api-weburl)
   - [Header actions slot](#header-actions-slot)
@@ -287,6 +288,10 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
   - [Install](#install)
 - [Future 1.x releases](#future-1x-releases)
   - [FormKitBundle (admin forms)](#formkitbundle-admin-forms)
+
+## To 3.20.1
+
+From **3.20.0**. A patch release: no action is needed.
 
 ## To 3.20.0
 

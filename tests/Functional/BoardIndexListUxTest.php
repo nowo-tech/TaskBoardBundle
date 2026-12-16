@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace Nowo\TaskBoardBundle\Tests\Functional;
 
 use Nowo\TaskBoardBundle\Controller\TaskBoardManageController;
+use Nowo\TaskBoardBundle\Entity\TaskBoard;
 use Nowo\TaskBoardBundle\Entity\TaskMember;
 use Nowo\TaskBoardBundle\Enum\TaskMemberRole;
+use Nowo\TaskBoardBundle\Tests\Functional\App\Entity\AppUser;
 use Nowo\TaskBoardBundle\Tests\Functional\App\PreferredViewResolver;
 use Nowo\TaskBoardBundle\Trash\TaskBoardTrash;
 use Symfony\Component\DomCrawler\Crawler;
@@ -94,6 +96,65 @@ final class BoardIndexListUxTest extends FunctionalTestCase
         $dialog = $this->client->request('GET', self::BASE . '/board/' . $roadmap->getId() . '/delete', server: ['HTTP_X_NOWO_DIALOG' => '1', 'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest', 'HTTP_ACCEPT' => 'text/html']);
         self::assertResponseIsSuccessful();
         self::assertStringNotContainsString('danger', (string) $dialog->filter('[data-testid="nowo-task-board-delete-submit"]')->attr('class'));
+    }
+
+    /** ZKQ-L-2: the count holds only the batches of this tenant that the viewer may manage. */
+    public function testTrashCountLeavesOutBatchesTheViewerMayNotManage(): void
+    {
+        $trash = self::getContainer()->get(TaskBoardTrash::class);
+        self::assertInstanceOf(TaskBoardTrash::class, $trash);
+        $bob = $this->user('bob@example.com');
+        // The owner's batch, on a board Bob did not create (resource scoping is on): not Bob's to manage.
+        $trash->trashBoard($this->board('Owners'), $this->owner);
+        $mine = $this->board('Mine', creator: $bob);
+        $this->login($bob);
+
+        $crawler = $this->client->request('GET', self::BASE);
+        self::assertSame('Trash', $crawler->filter('[data-testid="nowo-task-board-trash-link"]')->text(), 'another manager\'s batch is not counted');
+        self::assertSame('Trash', $crawler->filter('[data-testid="nowo-task-board-trash-action"]')->text());
+
+        // The private manager is dropped at every request boundary: read the board again.
+        $mine = $this->em->find(TaskBoard::class, $mine->getId());
+        self::assertInstanceOf(TaskBoard::class, $mine);
+        $trash->trashBoard($mine, $this->em->find(AppUser::class, $bob->getId()) ?? $bob);
+        $crawler = $this->client->request('GET', self::BASE);
+        self::assertSame('Trash (1)', $crawler->filter('[data-testid="nowo-task-board-trash-link"]')->text(), 'only his own batch');
+    }
+
+    /** ZKQ-L-2: another tenant's batch is not counted. */
+    public function testTrashCountLeavesOutAnotherTenantsBatch(): void
+    {
+        self::$taskBoardConfig = ['trash' => ['enabled' => true], 'tenancy' => ['enabled' => true, 'tenant_paths' => [['path' => '/t/{tenantSlug}', 'name_prefix' => 't_']]]];
+        self::ensureKernelShutdown();
+        $this->setUp();
+        $trash = self::getContainer()->get(TaskBoardTrash::class);
+        self::assertInstanceOf(TaskBoardTrash::class, $trash);
+        $this->board('Acme', tenantKey: 'acme');
+        $trash->trashBoard($this->board('Other', tenantKey: 'other'), $this->owner);
+        $this->login($this->owner);
+
+        $crawler = $this->client->request('GET', '/t/acme');
+        self::assertResponseIsSuccessful();
+        self::assertSame('Trash', $crawler->filter('[data-testid="nowo-task-board-trash-link"]')->text());
+        $trash->trashBoard($this->board('Acme two', tenantKey: 'acme'), $this->owner);
+        $crawler = $this->client->request('GET', '/t/acme');
+        self::assertSame('Trash (1)', $crawler->filter('[data-testid="nowo-task-board-trash-link"]')->text());
+    }
+
+    /** ZKQ-I-3: with `trash.page: false` there is no link and no count is computed. */
+    public function testNoTrashPageMeansNoCountAndNoLink(): void
+    {
+        self::$taskBoardConfig = ['trash' => ['enabled' => true, 'page' => false]];
+        self::ensureKernelShutdown();
+        $this->setUp();
+        $trash = self::getContainer()->get(TaskBoardTrash::class);
+        self::assertInstanceOf(TaskBoardTrash::class, $trash);
+        $trash->trashBoard($this->board('Old'), $this->owner);
+        $this->login($this->owner);
+
+        $crawler = $this->client->request('GET', self::BASE);
+        self::assertResponseIsSuccessful();
+        self::assertCount(0, $crawler->filter('[data-testid="nowo-task-board-trash-link"]'));
     }
 
     /** Owner rule: the card header's actions and the page's actions come from one definition — both or neither. */

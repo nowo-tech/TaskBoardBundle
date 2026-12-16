@@ -5,14 +5,20 @@ declare(strict_types=1);
 namespace Nowo\TaskBoardBundle\Tests\Unit\ClientApi\WebUrl;
 
 use Nowo\TaskBoardBundle\Api\Hook\TaskApiUsersInterface;
+use Nowo\TaskBoardBundle\Api\TaskApiRefusal;
+use Nowo\TaskBoardBundle\ClientApi\Contract\TaskBoardWebUrlResolverInterface;
 use Nowo\TaskBoardBundle\ClientApi\Model\TaskBoardWebUrlTarget;
 use Nowo\TaskBoardBundle\ClientApi\WebUrl\NullTaskBoardWebUrlResolver;
 use Nowo\TaskBoardBundle\ClientApi\WebUrl\TaskBoardWebUrls;
+use Nowo\TaskBoardBundle\Entity\Task;
+use Nowo\TaskBoardBundle\Entity\TaskBoard;
 use Nowo\TaskBoardBundle\Repository\TeamMemberRepositoryInterface;
 use Nowo\TaskBoardBundle\Security\NullTaskBoardTeamMembershipResolver;
 use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
+use Nowo\TaskBoardBundle\Tests\Stub\TestUser;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\LoggerInterface;
 use ReflectionMethod;
 use RuntimeException;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
@@ -85,6 +91,82 @@ final class TaskBoardWebUrlsTest extends TestCase
         self::assertNull($this->own($working, ''));
         self::assertNull($this->own($failing, 'board'));
         self::assertSame('https://app.example/b/1', $this->own($working, 'board'));
+    }
+
+    /** ZKQ-L-1: a users hook that refuses the reader gives null (and a log line), not an error. */
+    public function testAUsersHookThatRefusesTheReaderGivesNull(): void
+    {
+        $users = $this->createStub(TaskApiUsersInterface::class);
+        $users->method('apiId')->willThrowException(new TaskApiRefusal(403, 'FORBIDDEN', 'unknown reader'));
+        $resolver = $this->createMock(TaskBoardWebUrlResolverInterface::class);
+        $resolver->expects(self::never())->method('urlFor');
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects(self::exactly(2))->method('error')->with(self::anything(), self::callback(static fn (array $context): bool => ($context['exception'] ?? null) === TaskApiRefusal::class));
+        $webUrls = $this->webUrls($resolver, $users, null, $logger);
+        $board   = $this->board();
+
+        self::assertNull($webUrls->board(new TestUser('1', 'a@example.com'), $board));
+        self::assertNull($webUrls->task(new TestUser('1', 'a@example.com'), $this->task($board)));
+    }
+
+    /** A host resolver gets the reader's public id and the target. */
+    public function testAHostResolverReceivesTheTarget(): void
+    {
+        $users = $this->createStub(TaskApiUsersInterface::class);
+        $users->method('apiId')->willReturn('u-1');
+        $seen     = [];
+        $resolver = $this->createStub(TaskBoardWebUrlResolverInterface::class);
+        $resolver->method('urlFor')->willReturnCallback(static function (TaskBoardWebUrlTarget $target) use (&$seen): string {
+            $seen[] = $target;
+
+            return 'https://app.example/x';
+        });
+        $webUrls = $this->webUrls($resolver, $users);
+        $board   = $this->board();
+        $task    = $this->task($board);
+
+        self::assertSame('https://app.example/x', $webUrls->board(new TestUser('1', 'a@example.com'), $board));
+        self::assertSame('https://app.example/x', $webUrls->task(new TestUser('1', 'a@example.com'), $task));
+        self::assertSame([TaskBoardWebUrlTarget::BOARD, TaskBoardWebUrlTarget::TASK], [$seen[0]->type, $seen[1]->type]);
+        self::assertSame(['u-1', 'u-1'], [$seen[0]->viewerPublicId, $seen[1]->viewerPublicId]);
+        self::assertSame($task->getId(), $seen[1]->taskId);
+    }
+
+    /** ZKQ-L-1: the default resolver never reads the target, so the reader's id is not looked up (and may even be refused). */
+    public function testTheDefaultResolverDoesNotLookUpTheReader(): void
+    {
+        $users = $this->createMock(TaskApiUsersInterface::class);
+        $users->expects(self::never())->method('apiId');
+        $urls = $this->createStub(UrlGeneratorInterface::class);
+        $urls->method('generate')->willReturn('https://app.example/b/1');
+        $webUrls = $this->webUrls(new NullTaskBoardWebUrlResolver(), $users, $urls);
+        $board   = $this->board();
+
+        self::assertSame('https://app.example/b/1', $webUrls->board(new TestUser('1', 'a@example.com'), $board));
+        self::assertSame('https://app.example/b/1', $webUrls->task(new TestUser('1', 'a@example.com'), $this->task($board)));
+    }
+
+    private function webUrls(TaskBoardWebUrlResolverInterface $resolver, TaskApiUsersInterface $users, ?UrlGeneratorInterface $urls = null, ?LoggerInterface $logger = null): TaskBoardWebUrls
+    {
+        return new TaskBoardWebUrls(
+            $resolver,
+            new TaskBoardResourceAccessChecker($this->createStub(TeamMemberRepositoryInterface::class), new NullTaskBoardTeamMembershipResolver(), scopingEnabled: false),
+            $users,
+            $urls,
+            'board',
+            'task',
+            $logger,
+        );
+    }
+
+    private function board(): TaskBoard
+    {
+        return new TaskBoard('Roadmap', 'roadmap', new TestUser('9', 'owner@example.com'));
+    }
+
+    private function task(TaskBoard $board): Task
+    {
+        return new Task($board, 'Task', new TestUser('9', 'owner@example.com'));
     }
 
     private function own(?UrlGeneratorInterface $urls, ?string $route): ?string

@@ -267,10 +267,10 @@ final class TaskBoardManageController extends AbstractController
         self::DIALOG_TIME_UNVOID    => ['@NowoTaskBoardBundle/manage/_task_time_void_dialog.html.twig', 'task_board.time.unvoid'],
     ];
 
-    /** Route variables never forwarded from the query by the default-view redirect (audit EX-L1). */
     /** Since 3.20.0: the board index's "Trash (N)" counts at most this many batches (then "N+"). */
     public const TRASH_COUNT_CAP = 50;
 
+    /** Route variables never forwarded from the query by the default-view redirect (audit EX-L1). */
     private const DEFAULT_VIEW_DROPPED_KEYS = ['boardId', 'board', 'tenantSlug', 'taskId'];
 
     /**
@@ -3354,11 +3354,13 @@ final class TaskBoardManageController extends AbstractController
 
     /**
      * Since 3.20.0 (Beacon 2026-12-15): how many trash batches of this tenant the user may manage, for the list's quiet
-     * "Trash (N)" link — at most {@see self::TRASH_COUNT_CAP} + 1 read (one query; null without the trash).
+     * "Trash (N)" link — at most {@see self::TRASH_COUNT_CAP} + 1 read (one query; null where {@see self::trashAction()}
+     * shows no link: no trash, `trash.page: false` or no `board_trash` route). The cap is applied before the access filter,
+     * so a viewer who may manage few of the recent batches sees N undercounted, never overcounted.
      */
     private function trashCount(UserInterface $user, ?TaskBoardTenant $tenant): ?int
     {
-        if (!$this->trash instanceof TaskBoardTrash) {
+        if (!$this->trash instanceof TaskBoardTrash || !$this->trashPage || !isset($this->routes['board_trash'])) {
             return null;
         }
         $count = 0;

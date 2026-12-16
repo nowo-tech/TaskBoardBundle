@@ -33,7 +33,8 @@ use function strtolower;
  * - A comment's URL is its task's URL with `#` and {@see TaskBoardWebUrlTarget::commentAnchor()} (a fragment the task's
  *   URL had is replaced).
  * - Null whenever the reader may not open the page in the web UI (the board's or the task's view check), and for any URL
- *   {@see self::isAcceptable()} refuses. A resolver that throws is logged by class name only and gives null.
+ *   {@see self::isAcceptable()} refuses. A resolver that throws, or a users hook that refuses the
+ *   reader's id, is logged by class name only and gives null.
  *
  * Stateless (worker mode): nothing is kept between calls.
  */
@@ -71,7 +72,7 @@ final readonly class TaskBoardWebUrls
             return null;
         }
 
-        return $this->resolve(new TaskBoardWebUrlTarget(TaskBoardWebUrlTarget::BOARD, $this->users->apiId($reader), $board->getId(), $board->getTenantKey(), null, $contextKey), $this->boardRoute, ['boardId' => $board->getId()]);
+        return $this->resolve($reader, TaskBoardWebUrlTarget::BOARD, $board, null, $contextKey, $this->boardRoute, ['boardId' => $board->getId()]);
     }
 
     /**
@@ -84,7 +85,7 @@ final readonly class TaskBoardWebUrls
         }
         $board = $task->getBoard();
 
-        return $this->resolve(new TaskBoardWebUrlTarget(TaskBoardWebUrlTarget::TASK, $this->users->apiId($reader), $board->getId(), $board->getTenantKey(), $task->getId(), $contextKey), $this->taskRoute, ['taskId' => $task->getId()]);
+        return $this->resolve($reader, TaskBoardWebUrlTarget::TASK, $board, $task->getId(), $contextKey, $this->taskRoute, ['taskId' => $task->getId()]);
     }
 
     /**
@@ -132,12 +133,18 @@ final readonly class TaskBoardWebUrls
     }
 
     /**
+     * The target is built inside the `try` (audit ZKQ-L-1): the users hook's `apiId()` may refuse a reader (`TaskApiRefusal`),
+     * which must give `null`, not an error page. The default resolver never reads the target, so the reader's id is not
+     * looked up for it.
+     *
      * @param array<string, string> $parameters
      */
-    private function resolve(TaskBoardWebUrlTarget $target, ?string $route, array $parameters): ?string
+    private function resolve(object $reader, string $kind, TaskBoard $board, ?string $taskId, ?string $contextKey, ?string $route, array $parameters): ?string
     {
         try {
-            $url = $this->resolver instanceof NullTaskBoardWebUrlResolver ? $this->own($route, $parameters) : $this->resolver->urlFor($target);
+            $url = $this->resolver instanceof NullTaskBoardWebUrlResolver
+                ? $this->own($route, $parameters)
+                : $this->resolver->urlFor(new TaskBoardWebUrlTarget($kind, $this->users->apiId($reader), $board->getId(), $board->getTenantKey(), $taskId, $contextKey));
         } catch (Throwable $exception) {
             // Class names only: the message could hold ids.
             $this->logger?->error('TaskBoard web URL resolver {resolver} failed ({exception}).', ['bundle' => 'nowo_task_board', 'resolver' => $this->resolver::class, 'exception' => $exception::class]);
