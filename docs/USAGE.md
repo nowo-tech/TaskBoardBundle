@@ -185,6 +185,11 @@ before a board switched voting off are kept but ignored by every sort. Sort with
 `TaskBoardEvents::TASK_VOTED` / `TASK_UNVOTED` for audit. The personal-data export has a `votes` section and the
 erasure deletes the person's votes.
 
+Since 3.22 the client API (Beacon Desktop) votes too: `PUT` / `DELETE /api/task-board/v1/tasks/{id}/vote` (scope
+`task-board:write`, the same right as the web route) answer `200 {ok, votes, voted}` and are idempotent; boards carry
+`votesEnabled`, cards and the detail `votes`, `voted` and `permissions.canVote`, and `GET boards/{id}/tasks?sort=votes`
+(alias `order_by=votes`) sorts by votes. See [CLIENT-API.md](CLIENT-API.md).
+
 ## Task operations
 
 | Action | Route key | Description |

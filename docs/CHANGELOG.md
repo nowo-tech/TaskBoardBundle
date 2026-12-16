@@ -162,6 +162,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Client API votes (Beacon Desktop, 3.22.0).** `PUT` and `DELETE /api/task-board/v1/tasks/{id}/vote` (scope
+  `task-board:write`, budget `write`, `Idempotency-Key` optional): `200 {ok, votes, voted}`, idempotent both ways, through the
+  Task API's vote operation (the right to vote is `TaskCommentPolicy::canVote()`: view + comment, as the web route and
+  `PUT /v2/task/{id}/vote`; the audit and the vote manager are shared). Refusals in the client's shape: `404 not_found`
+  (out of reach: nothing tells the card exists), `403 forbidden`, `409 votes_disabled`, `409 task_archived`.
+- Boards carry `votesEnabled`; cards and the task detail carry `permissions.canVote` (write scope, votes on, card not
+  archived, the right to vote), and the detail `votes` / `voted`; `GET boards/{id}/tasks?sort=votes` (alias `order_by=votes`)
+  sorts by votes with the 3.21.0 subselect (`TaskVoteManager::COUNT_DQL`, boards with votes off count none).
+- `docs/openapi/task-board-client-v1.yaml` documents the routes, `docs/CLIENT-API.md` and `docs/USAGE.md` the behaviour.
+
+### Changed
+
+- `TaskClientSerializer` takes `TaskCommentPolicy` (new required argument, wired by the bundle). The detail's `permissions`
+  object now starts with `canVote`.
+
 ## [3.21.0] - 2026-12-16
 
 ### Added

@@ -12,7 +12,6 @@ use Nowo\TaskBoardBundle\Dto\BoardCriteria;
 use Nowo\TaskBoardBundle\Dto\TaskCriteria;
 use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
-use Nowo\TaskBoardBundle\Entity\TaskVote;
 use Nowo\TaskBoardBundle\Enum\TaskSort;
 use Nowo\TaskBoardBundle\Support\ActorId;
 use Nowo\TaskBoardBundle\Support\ExactKey;
@@ -133,7 +132,7 @@ final readonly class TaskBoardQuery implements TaskBoardQueryInterface
             TaskSort::UpdatedDesc => $builder->orderBy('t.updatedAt', 'DESC')->addOrderBy('t.id', 'DESC'),
             // Since 3.21.0: most votes first.
             // @igor-ignore - A query builder created in this call; nothing is kept on the service.
-            TaskSort::VotesDesc => $builder->addSelect('(SELECT COUNT(v.id) FROM ' . TaskVote::class . ' v JOIN v.task vt JOIN vt.board vb WHERE vt.id = t.id AND vb.votesEnabled = true) AS HIDDEN voteCount')->orderBy('voteCount', 'DESC')->addOrderBy('t.createdAt', 'DESC')->addOrderBy('t.id', 'DESC'),
+            TaskSort::VotesDesc => $builder->addSelect(TaskVoteManager::countDql() . ' AS HIDDEN voteCount')->orderBy('voteCount', 'DESC')->addOrderBy('t.createdAt', 'DESC')->addOrderBy('t.id', 'DESC'),
             // Tasks without a due date last on every platform.
             // @igor-ignore - A query builder created in this call; nothing is kept on the service.
             TaskSort::DueAsc => $builder->addSelect('CASE WHEN t.dueAt IS NULL THEN 1 ELSE 0 END AS HIDDEN noDue')->orderBy('noDue', 'ASC')->addOrderBy('t.dueAt', 'ASC')->addOrderBy('t.id', 'ASC'),

@@ -74,6 +74,9 @@ final readonly class TaskClientApiController
         'task_comment_create'  => ['POST', '/tasks/{taskId}/comments', 'commentCreate', TaskClientPrincipal::SCOPE_WRITE],
         'task_question_create' => ['POST', '/tasks/{taskId}/questions', 'questionCreate', TaskClientPrincipal::SCOPE_WRITE],
         'question_answer'      => ['POST', '/questions/{questionId}/answer', 'questionAnswer', TaskClientPrincipal::SCOPE_WRITE],
+        // Since 3.22.0 (Beacon Desktop): vote for a card or take the vote back.
+        'task_vote_put'    => ['PUT', '/tasks/{taskId}/vote', 'votePut', TaskClientPrincipal::SCOPE_WRITE],
+        'task_vote_delete' => ['DELETE', '/tasks/{taskId}/vote', 'voteDelete', TaskClientPrincipal::SCOPE_WRITE],
     ];
 
     /**
@@ -92,6 +95,8 @@ final readonly class TaskClientApiController
         'task_comment_create'   => [TaskApiKindRateLimiterInterface::KIND_WRITE, TaskApiKindRateLimiterInterface::KIND_COMMENT],
         'task_question_create'  => [TaskApiKindRateLimiterInterface::KIND_WRITE, TaskApiKindRateLimiterInterface::KIND_COMMENT],
         'question_answer'       => [TaskApiKindRateLimiterInterface::KIND_WRITE],
+        'task_vote_put'         => [TaskApiKindRateLimiterInterface::KIND_WRITE],
+        'task_vote_delete'      => [TaskApiKindRateLimiterInterface::KIND_WRITE],
     ];
 
     public function __construct(
@@ -163,6 +168,18 @@ final readonly class TaskClientApiController
 
             return [$this->json($answer), $task->getBoard()];
         });
+    }
+
+    /** Since 3.22.0: `PUT tasks/{id}/vote` — `200 {ok, votes, voted}`; `Idempotency-Key` optional (voting twice is the same answer). */
+    public function votePut(Request $request, string $taskId): Response
+    {
+        return $this->vote($request, $taskId, true);
+    }
+
+    /** Since 3.22.0: `DELETE tasks/{id}/vote` — `200 {ok, votes, voted}`; taking back a vote there is none is the same answer. */
+    public function voteDelete(Request $request, string $taskId): Response
+    {
+        return $this->vote($request, $taskId, false);
     }
 
     public function me(Request $request): JsonResponse
@@ -368,6 +385,19 @@ final readonly class TaskClientApiController
         $this->events?->dispatch(new TaskClientLoggedOutEvent($principal->tokenId, SyncUser::id($principal->user), $this->revoker instanceof TaskClientTokenRevokerInterface, TaskClientAuthenticator::ipPrefix($request->getClientIp())), TaskBoardEvents::CLIENT_API_LOGGED_OUT);
 
         return TaskClientAuthenticator::signedOut();
+    }
+
+    private function vote(Request $request, string $taskId, bool $up): Response
+    {
+        $call       = TaskClientCall::of($request);
+        $discussion = $this->discussion ?? throw TaskClientApiException::notFound();
+
+        // @igor-ignore - The closure runs once, now, inside run(); the stateless helper keeps no reference to it.
+        return $this->idempotency->run($request, $call, false, function () use ($call, $taskId, $up, $discussion): array {
+            [$answer, $task] = $discussion->vote($call, $this->taskId($taskId), $up);
+
+            return [$this->json($answer), $task->getBoard()];
+        });
     }
 
     /**

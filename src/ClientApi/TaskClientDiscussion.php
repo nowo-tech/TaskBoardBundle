@@ -11,6 +11,7 @@ use Nowo\TaskBoardBundle\Api\TaskApiRefusal;
 use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Question\Entity\TaskQuestion;
 use Nowo\TaskBoardBundle\Question\TaskQuestionManager;
+use Nowo\TaskBoardBundle\Service\TaskCommentPolicy;
 use Symfony\Component\HttpFoundation\Response;
 
 use function array_key_exists;
@@ -91,6 +92,22 @@ final readonly class TaskClientDiscussion
         }
 
         return [['comment' => $this->reader->commentRow($call, $comment)], $task];
+    }
+
+    /**
+     * Since 3.22.0: `PUT tasks/{id}/vote` (`$up`) and `DELETE tasks/{id}/vote`: `200 {ok: true, votes, voted}` through the Task
+     * API's vote operation (reach, the right to vote = view + comment as {@see TaskCommentPolicy::canVote()},
+     * the vote manager, the audit). Idempotent. Refusals: `404 not_found` (out of reach), `403 forbidden`, `409 votes_disabled`,
+     * `409 task_archived`.
+     *
+     * @return array{0: array<string, mixed>, 1: Task}
+     */
+    public function vote(TaskClientCall $call, string $taskId, bool $up): array
+    {
+        // @igor-ignore - Call on a stateless readonly service (persists through Doctrine); no state kept in the worker.
+        $result = $this->tasks->vote($call->principal, $taskId, $up);
+
+        return [['ok' => true, 'votes' => $result['votes'], 'voted' => $result['voted']], $result['task']];
     }
 
     /**
