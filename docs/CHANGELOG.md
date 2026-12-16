@@ -180,6 +180,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Host read port**: `TaskSort::VotesDesc`.
 - **Personal data**: the export has a `votes` section and the erasure and `TaskSyncPeopleReassigner` delete the person's
   votes (`ReassignReport::$votes`).
+- Voting takes the comment right: the web route answers 403 and the button is disabled for a reader of a host with
+  `comments.readers_can_comment: false`, as the Task API does (`TaskCommentPolicy::canVote()`). `order_by=votes` and
+  `TaskSort::VotesDesc` ignore the votes of a board with voting off. A board that switches voting off between the check
+  and the vote answers "Voting is off on this board." instead of "archived".
 - The `thumb-up` icon name, translations in every locale and the demo migration `Version20261216100000`.
 
 ## [3.20.1] - 2026-12-16

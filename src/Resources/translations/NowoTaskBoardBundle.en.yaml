@@ -1478,6 +1478,7 @@ task_board.vote.button_count: "{0} Vote for “%title%”, no votes yet|{1} Vote
 task_board.vote.sort_votes: "Sort by votes"
 task_board.vote.sort_default: "Sort by board order"
 task_board.vote.flash.archived: "An archived card takes no vote."
+task_board.vote.flash.disabled: "Voting is off on this board."
 task_board.form.board.votes: "Votes on cards"
 task_board.form.board.votes_help: "People who can see a card can vote for it once and take the vote back. The cards show their votes and the board and list can be sorted by votes. Votes already cast are kept when this is turned off."
 task_board.form.board.votes_off: "Off"

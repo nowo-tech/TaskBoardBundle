@@ -68,6 +68,23 @@ final class TaskVoteApiTest extends ApiTestCase
         $this->assertRefused(400, 'INPUT_002');
     }
 
+    /** Audit ZLG-I-1: votes cast before a board switched voting off no longer order it. */
+    public function testOrderByVotesIgnoresTheVotesOfABoardWithVotesOff(): void
+    {
+        $this->send('PUT', '/api/tasks/v2/task/' . $this->second->getId() . '/vote');
+        $this->get('/api/tasks/v2/list/' . $this->board->getId() . '/task?order_by=votes&reverse=true');
+        self::assertSame(['Export to CSV', 'Dark mode'], array_column($this->listOf('tasks'), 'name'));
+
+        $board = $this->em->find(TaskBoard::class, $this->board->getId());
+        self::assertInstanceOf(TaskBoard::class, $board);
+        $board->setVotesEnabled(false);
+        $this->em->flush();
+        $this->get('/api/tasks/v2/list/' . $this->board->getId() . '/task?order_by=votes&reverse=true');
+        $byVotes = array_column($this->listOf('tasks'), 'name');
+        $this->get('/api/tasks/v2/list/' . $this->board->getId() . '/task?order_by=id&reverse=true');
+        self::assertSame(array_column($this->listOf('tasks'), 'name'), $byVotes, 'with votes off the order is the default one');
+    }
+
     public function testABoardWithVotesOffShowsNoVotesAndTakesNone(): void
     {
         $other = $this->board('Plain', tenantKey: 'tenant-a');

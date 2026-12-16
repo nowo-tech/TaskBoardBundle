@@ -1478,6 +1478,7 @@ task_board.vote.button_count: "{0} Stem op “%title%”, nog geen stemmen|{1} S
 task_board.vote.sort_votes: "Sorteren op stemmen"
 task_board.vote.sort_default: "Sorteren zoals op het bord"
 task_board.vote.flash.archived: "Een gearchiveerde kaart neemt geen stemmen aan."
+task_board.vote.flash.disabled: "Stemmen staat uit op dit bord."
 task_board.form.board.votes: "Stemmen op kaarten"
 task_board.form.board.votes_help: "Wie een kaart kan zien, kan er één keer op stemmen en de stem intrekken. De kaarten tonen hun stemmen en het bord en de lijst kunnen op stemmen worden gesorteerd. Uitgebrachte stemmen blijven bewaard als dit wordt uitgezet."
 task_board.form.board.votes_off: "Uit"

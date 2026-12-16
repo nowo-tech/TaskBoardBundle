@@ -1478,6 +1478,7 @@ task_board.vote.button_count: "{0} Voter pour « %title% », aucun vote|{1} Vote
 task_board.vote.sort_votes: "Trier par votes"
 task_board.vote.sort_default: "Trier comme dans le tableau"
 task_board.vote.flash.archived: "Une carte archivée n’accepte aucun vote."
+task_board.vote.flash.disabled: "Les votes sont désactivés sur ce tableau."
 task_board.form.board.votes: "Votes sur les cartes"
 task_board.form.board.votes_help: "Toute personne qui voit une carte peut voter une fois pour elle et retirer son vote. Les cartes affichent leurs votes et le tableau et la liste peuvent être triés par votes. Les votes déjà émis sont conservés à la désactivation."
 task_board.form.board.votes_off: "Désactivés"

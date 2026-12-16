@@ -1478,6 +1478,7 @@ task_board.vote.button_count: "{0} Votar «%title%», aún sin votos|{1} Votar �
 task_board.vote.sort_votes: "Ordenar por votos"
 task_board.vote.sort_default: "Ordenar como en el tablero"
 task_board.vote.flash.archived: "Una tarjeta archivada no admite votos."
+task_board.vote.flash.disabled: "Los votos están desactivados en este tablero."
 task_board.form.board.votes: "Votos en las tarjetas"
 task_board.form.board.votes_help: "Quien puede ver una tarjeta puede votarla una vez y retirar su voto. Las tarjetas muestran sus votos y el tablero y la lista se pueden ordenar por votos. Los votos emitidos se conservan al desactivarlo."
 task_board.form.board.votes_off: "Desactivados"

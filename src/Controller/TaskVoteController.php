@@ -11,6 +11,7 @@ use Nowo\TaskBoardBundle\Provenance\WriteChannel;
 use Nowo\TaskBoardBundle\Repository\TaskRepositoryInterface;
 use Nowo\TaskBoardBundle\Security\TaskBoardAccessCheckerInterface;
 use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
+use Nowo\TaskBoardBundle\Service\TaskCommentPolicy;
 use Nowo\TaskBoardBundle\Service\TaskVoteManager;
 use Nowo\TaskBoardBundle\Tenancy\TaskBoardTenantContext;
 use Nowo\UiKitBundle\Dialog\RemoteDialogTarget;
@@ -56,6 +57,7 @@ final class TaskVoteController extends AbstractController
         private readonly TaskBoardResourceAccessChecker $resourceAccessChecker,
         private readonly TaskRepositoryInterface $taskRepository,
         private readonly TaskVoteManager $votes,
+        private readonly TaskCommentPolicy $comments,
         private readonly array $routes,
         private readonly ?TaskBoardTenantContext $tenantContext = null,
         private readonly LoggerInterface $logger = new NullLogger(),
@@ -73,6 +75,10 @@ final class TaskVoteController extends AbstractController
         if (!$task instanceof Task || $this->tenantContext?->owns($task->getBoard(), $user) === false || !$this->resourceAccessChecker->canViewTask($user, $task) || !$task->getBoard()->isVotesEnabled()) {
             throw new NotFoundHttpException('Task not found.');
         }
+        // Since 3.21.0 (ZLG-L-1): voting takes the comment right too, as the Task API does; a reader who may not comment gets 403.
+        if (!$this->comments->canVote($user, $task)) {
+            throw $this->createAccessDeniedException();
+        }
         if (!$this->isCsrfTokenValid(self::CSRF_TOKEN_ID, $request->request->getString('_token'))) {
             $this->logger->warning('TaskBoard write refused: {reason}', ['bundle' => 'nowo_task_board', 'reason' => 'csrf_invalid', 'route' => 'task_vote']);
 
@@ -88,8 +94,9 @@ final class TaskVoteController extends AbstractController
             if ($changed) {
                 $this->logger->info('TaskBoard write: {action}', ['bundle' => 'nowo_task_board', 'action' => 'task_vote_' . $wanted, 'task_id' => $taskId, 'board_id' => $task->getBoard()->getId()]);
             }
-        } catch (TaskVoteRefusedException) {
-            $this->addFlash('error', 'task_board.vote.flash.archived');
+        } catch (TaskVoteRefusedException $refused) {
+            // Since 3.21.0 (ZLG-I-2): voting switched off between the check and the vote says so, not "archived".
+            $this->addFlash('error', $refused->reason === TaskVoteRefusedException::DISABLED ? 'task_board.vote.flash.disabled' : 'task_board.vote.flash.archived');
         }
 
         if ($request->getPreferredFormat() === 'json') {

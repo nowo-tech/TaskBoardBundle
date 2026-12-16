@@ -112,7 +112,7 @@ final readonly class TaskApiQueryRepository
         if ($filter->orderBy === 'votes') {
             // Since 3.21.0: the number of votes, only to order by.
             // @igor-ignore - QueryBuilder created per call by filtered(); not shared.
-            $qb->addSelect('(SELECT COUNT(v.id) FROM ' . TaskVote::class . ' v WHERE v.task = t) AS HIDDEN voteCount');
+            $qb->addSelect('(SELECT COUNT(v.id) FROM ' . TaskVote::class . ' v JOIN v.task vt JOIN vt.board vb WHERE vt.id = t.id AND vb.votesEnabled = true) AS HIDDEN voteCount');
         }
         /** @var list<array{id: string}> $rows */
         // @igor-ignore - QueryBuilder created per call by filtered(); not shared.

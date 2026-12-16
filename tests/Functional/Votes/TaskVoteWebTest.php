@@ -341,6 +341,25 @@ final class TaskVoteWebTest extends FunctionalTestCase
         self::assertSame([$this->second->getId(), $this->first->getId()], array_values(array_map(static fn (TaskView $view): string => $view->id, $page->items)));
     }
 
+    /** Audit ZLG-I-1: votes cast before a board switched voting off no longer order it. */
+    public function testTheHostReadPortIgnoresVotesOfABoardWithVotesOff(): void
+    {
+        $this->votes()->vote($this->reloadTask($this->second), $this->reload($this->ana));
+        $query = self::getContainer()->get(TaskBoardQueryInterface::class);
+        self::assertInstanceOf(TaskBoardQueryInterface::class, $query);
+        $criteria = TaskCriteria::forBoards([$this->board->getId()])->sortedBy(TaskSort::VotesDesc);
+        $voting   = array_map(static fn (TaskView $view): string => $view->id, $query->findTasks($criteria)->items);
+        self::assertSame($this->second->getId(), $voting[0]);
+
+        $board = $this->em->find(TaskBoard::class, $this->board->getId());
+        self::assertInstanceOf(TaskBoard::class, $board);
+        $board->setVotesEnabled(false);
+        $this->em->flush();
+        $off     = array_map(static fn (TaskView $view): string => $view->id, $query->findTasks($criteria)->items);
+        $created = array_map(static fn (TaskView $view): string => $view->id, $query->findTasks(TaskCriteria::forBoards([$this->board->getId()])->sortedBy(TaskSort::CreatedDesc))->items);
+        self::assertSame($created, $off, 'with votes off the order is the default one');
+    }
+
     public function testTheTaskAndTheUserTakeTheirVotesWithThem(): void
     {
         $this->votes()->vote($this->reloadTask($this->first), $this->reload($this->ana));

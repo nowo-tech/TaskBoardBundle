@@ -22,7 +22,7 @@ final readonly class TaskVoteView
 
     public const SORT_VOTES = 'votes';
 
-    public function __construct(private TaskVoteManager $votes)
+    public function __construct(private TaskVoteManager $votes, private TaskCommentPolicy $comments)
     {
     }
 
@@ -49,6 +49,8 @@ final readonly class TaskVoteView
             'voteCounts'   => $counts,
             'votedTasks'   => $this->votes->votedBy($user, $ids),
             'voteSort'     => $bySort,
+            // Since 3.21.0 (ZLG-L-1): the cards whose vote button is shown but disabled (the person may not vote on them).
+            'voteLocked' => array_fill_keys(array_map(static fn (Task $task): string => $task->getId(), array_filter($tasks, fn (Task $task): bool => !$this->comments->canVote($user, $task))), true),
         ]];
     }
 }

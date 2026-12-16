@@ -1478,6 +1478,7 @@ task_board.vote.button_count: "{0} Für „%title%“ stimmen, noch keine Stimme
 task_board.vote.sort_votes: "Nach Stimmen sortieren"
 task_board.vote.sort_default: "Wie im Board sortieren"
 task_board.vote.flash.archived: "Eine archivierte Karte nimmt keine Stimmen an."
+task_board.vote.flash.disabled: "Das Abstimmen ist auf diesem Board ausgeschaltet."
 task_board.form.board.votes: "Stimmen auf Karten"
 task_board.form.board.votes_help: "Wer eine Karte sehen kann, kann einmal dafür stimmen und die Stimme zurücknehmen. Die Karten zeigen ihre Stimmen, und Board und Liste lassen sich nach Stimmen sortieren. Bereits abgegebene Stimmen bleiben beim Ausschalten erhalten."
 task_board.form.board.votes_off: "Aus"

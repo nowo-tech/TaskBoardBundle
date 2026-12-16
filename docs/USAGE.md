@@ -176,9 +176,11 @@ nowo_ui_kit:
 ### Votes on cards (since 3.21)
 
 Turn on **Votes** in a board's settings (off by default) and every card and list row shows a vote button with the count
-(`aria-pressed`, one shared CSRF form per page). One vote per person and card; pressing again takes it back. Anyone who can
-see a card can vote on it; a board with votes off and a card the person cannot see answer 404, an archived card keeps its
-votes and refuses changes. Sort with `?sort=votes` (a link on the page), through the Task API with
+(`aria-pressed`, one shared CSRF form per page). One vote per person and card; pressing again takes it back. Whoever can
+see a card and may comment on it can vote (readers do unless `comments.readers_can_comment` is false; then only editors of
+the task, with the button shown disabled to the others and 403 on the route, as the Task API refuses them); a board with
+votes off and a card the person cannot see answer 404, an archived card keeps its votes and refuses changes. Votes cast
+before a board switched voting off are kept but ignored by every sort. Sort with `?sort=votes` (a link on the page), through the Task API with
 `order_by=votes&reverse=true`, or from the host read port with `TaskSort::VotesDesc`. Listen to
 `TaskBoardEvents::TASK_VOTED` / `TASK_UNVOTED` for audit. The personal-data export has a `votes` section and the
 erasure deletes the person's votes.
