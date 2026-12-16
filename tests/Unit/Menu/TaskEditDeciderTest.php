@@ -95,7 +95,7 @@ final class TaskEditDeciderTest extends TestCase
         self::assertNull($twig->context($board));
         self::assertNull($twig->taskMenu($task, null));
         self::assertNull($twig->menuForm('/menu'));
-        self::assertSame(['nowo_task_board_menu_context', 'nowo_task_board_task_menu', 'nowo_task_board_context_menus', 'nowo_task_board_menu_form'], array_map(static fn (TwigFunction $function): string => $function->getName(), $twig->getFunctions()));
+        self::assertSame(['nowo_task_board_menu_context', 'nowo_task_board_task_menu', 'nowo_task_board_context_menus', 'nowo_task_board_menu_form', 'nowo_task_board_vote_form'], array_map(static fn (TwigFunction $function): string => $function->getName(), $twig->getFunctions()));
     }
 
     public function testATaskOfAnotherBoardGetsNoMenuFromThisPage(): void
