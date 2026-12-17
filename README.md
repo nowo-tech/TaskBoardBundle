@@ -81,20 +81,20 @@ board next to the timer when you want to try both bundles together.
 - [Installation](docs/INSTALLATION.md)
 - [Configuration](docs/CONFIGURATION.md)
 - [Usage](docs/USAGE.md)
-- [Client API v1](docs/CLIENT-API.md)
 - [Contributing](docs/CONTRIBUTING.md)
 - [Code of Conduct](CODE_OF_CONDUCT.md)
 - [Changelog](docs/CHANGELOG.md)
 - [Upgrading](docs/UPGRADING.md)
-- [Roadmap](docs/ROADMAP.md)
 - [Release](docs/RELEASE.md)
 - [Security](docs/SECURITY.md)
 - [Engram](docs/ENGRAM.md)
 - [Spec-driven development](docs/SPEC-DRIVEN-DEVELOPMENT.md)
 - [GitHub Spec Kit](docs/SPEC-KIT.md)
+- [Roadmap](docs/ROADMAP.md)
 
 ### Additional documentation
 
+- [Client API v1](docs/CLIENT-API.md)
 - [PSR evaluation (REQ-CS-007)](docs/PSR.md)
 - [GitHub Actions CI requirements](docs/GITHUB_CI.md)
 - [Demo notes](docs/DEMO-FRANKENPHP.md)
@@ -112,11 +112,11 @@ make release-check
 
 | Language | Suite | Coverage | Gate |
 | --- | --- | --- | --- |
-| PHP | PHPUnit 11: `unit` + `functional` (HTTP pages and writes, Doctrine repositories on SQLite; MySQL in CI), `make test-coverage` | **100%** (26468/26468 statements, 30573/30573 elements) | `make test-coverage-100` / `scripts/check-coverage.php` (100%, CI coverage job) |
-| TS/JS | Vitest + v8, `make test-ts` (prints the global % with `.scripts/ts-coverage-percent.sh`) | **100%** (min of statements / branches / functions / lines; 338/338 lines, 397/397 branches) | `vitest.config.ts` thresholds (100%) |
+| PHP | PHPUnit 11: `unit` + `functional` (HTTP pages and writes, Doctrine repositories on SQLite; MySQL in CI), `make test-coverage` | **100%** (36393/36393 statements, 41808/41808 elements) | `make test-coverage-100` / `scripts/check-coverage.php` (100%, CI coverage job) |
+| TS/JS | Vitest + v8, `make test-ts` (prints the global % with `.scripts/ts-coverage-percent.sh`) | **100%** (min of statements / branches / functions / lines; 787/787 lines, 740/740 branches) | `vitest.config.ts` thresholds (100%) |
 | Python | — | N/A | — |
 
-Figures from CI (`ci.yml`, Code Coverage job) on `main` at 2.20.0 (2026-11-15). Only `src/Resources` (Twig,
+Figures from CI (`ci.yml`, Code Coverage job) on `main` at 3.22.0 (`6490d69`, 2026-12-17). Only `src/Resources` (Twig,
 translations, config, built assets) is outside the PHP measure; see [CONTRIBUTING](docs/CONTRIBUTING.md#test-suites-req-test-003).
 
 ## License

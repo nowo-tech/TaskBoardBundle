@@ -2,7 +2,7 @@
 
 **Baseline spec**: [`spec.md`](spec.md)  
 **Package**: `nowo-tech/task-board-bundle`  
-**Last audited**: 2026-12-13 (3.19.0: 3 files — Trello provider; FR-SYNC-020); 2026-12-13 (3.18.0: Jira OAuth 2.0 (3LO) — 2 files; FR-SYNC-019); 2026-12-03 (3.17.0: modal-only form pages, trash batch, question decisions and reminders — 10 files; FR-MODAL-ONLY-001, FR-TRASH-002, FR-TRASH-003, FR-QUESTION-DECISIONS-001, FR-QUESTION-REMIND-001); 2026-12-02 (3.16.0: Gantt / List fold, the remote creator on cards and rows, the panel that stays open — 9 files; FR-TREE-FOLD-001/002, FR-SYNC-CREATOR-001/002, FR-DRAWER-STAY-001/002); 2026-12-02 (3.15.0: trash — audits ZHF, ZHJ, ZHR; `Move/MoveBoardLock.php` and the `Trash/` files; FR-TRASH-001); 2026-12-02 (3.14.0: 5 files — board fit, pan, column width, channel icons; FR-BOARD-FIT-001, FR-BOARD-PAN-001, FR-BOARD-WIDTH-001, FR-HUMANS-ICON-001, FR-VIA-ICON-001); 2026-12-01 (3.12.0: 5 files — Jira Cloud provider, attachment URL resolver port; FR-SYNC-018); 2026-12-01 (3.11.1: 1 file — client API question recipients by public id; FR-CLIENT-008); 2026-12-01 (3.11.0: 20 files — board management UI, quick add of several tasks; FR-BOARD-MANAGE-001, FR-BOARD-MANAGE-002); 2026-11-30 (3.9.0: 14 files — voided time entries, task totals follow TimeTrack; FR-TIME-003, FR-TIME-004); 2026-11-28 (3.7.0: 13 files of 3.3.0–3.7.0 added, `add-column-modal-controller.ts` row removed; 3.4.0: client API v1, personal-data export, Forget this person, token page way back; FR-CLIENT-001, FR-PD-001, FR-SYNC-016, FR-SYNC-017); 2026-11-26 (3.3.0: native custom fields from the import and the Custom fields page, FR-FIELD-002); 2026-11-25 (3.2.0: ClickUp import plans, FR-SYNC-015); 2026-11-25 (3.1.0: ClickUp OAuth, FR-SYNC-014); 2026-11-24 (3.0.0: every tracked file of `src/`, releases 1.10–3.0; 2026-11-22: v2.30.0)
+**Last audited**: 2026-12-17 (3.19.1-3.22.0: 22 files, FR-TITLE-001, FR-WEBURL-001, FR-HEADER-001, FR-INDEX-001, FR-VOTE-001..003); 2026-12-13 (3.19.0: 3 files — Trello provider; FR-SYNC-020); 2026-12-13 (3.18.0: Jira OAuth 2.0 (3LO) — 2 files; FR-SYNC-019); 2026-12-03 (3.17.0: modal-only form pages, trash batch, question decisions and reminders — 10 files; FR-MODAL-ONLY-001, FR-TRASH-002, FR-TRASH-003, FR-QUESTION-DECISIONS-001, FR-QUESTION-REMIND-001); 2026-12-02 (3.16.0: Gantt / List fold, the remote creator on cards and rows, the panel that stays open — 9 files; FR-TREE-FOLD-001/002, FR-SYNC-CREATOR-001/002, FR-DRAWER-STAY-001/002); 2026-12-02 (3.15.0: trash — audits ZHF, ZHJ, ZHR; `Move/MoveBoardLock.php` and the `Trash/` files; FR-TRASH-001); 2026-12-02 (3.14.0: 5 files — board fit, pan, column width, channel icons; FR-BOARD-FIT-001, FR-BOARD-PAN-001, FR-BOARD-WIDTH-001, FR-HUMANS-ICON-001, FR-VIA-ICON-001); 2026-12-01 (3.12.0: 5 files — Jira Cloud provider, attachment URL resolver port; FR-SYNC-018); 2026-12-01 (3.11.1: 1 file — client API question recipients by public id; FR-CLIENT-008); 2026-12-01 (3.11.0: 20 files — board management UI, quick add of several tasks; FR-BOARD-MANAGE-001, FR-BOARD-MANAGE-002); 2026-11-30 (3.9.0: 14 files — voided time entries, task totals follow TimeTrack; FR-TIME-003, FR-TIME-004); 2026-11-28 (3.7.0: 13 files of 3.3.0–3.7.0 added, `add-column-modal-controller.ts` row removed; 3.4.0: client API v1, personal-data export, Forget this person, token page way back; FR-CLIENT-001, FR-PD-001, FR-SYNC-016, FR-SYNC-017); 2026-11-26 (3.3.0: native custom fields from the import and the Custom fields page, FR-FIELD-002); 2026-11-25 (3.2.0: ClickUp import plans, FR-SYNC-015); 2026-11-25 (3.1.0: ClickUp OAuth, FR-SYNC-014); 2026-11-24 (3.0.0: every tracked file of `src/`, releases 1.10–3.0; 2026-11-22: v2.30.0)
 
 Production scope excludes Vitest sources (`*.test.ts`).
 
@@ -1450,6 +1450,43 @@ removed (their rows are gone).
 | `Sync/Provider/Trello/TrelloCardMapper.php` | Trello card, comment, checklist, attachment, member mapping (3.19.0) | FR-SYNC-020 |
 | `Sync/Provider/Trello/TrelloTaskProvider.php` | Trello adapter: tree, cards, people, comments, attachments (3.19.0) | FR-SYNC-020 |
 
+## Additions 3.19.1 (task title field that wraps)
+
+| Source file | Spec section | Requirement IDs |
+| --- | --- | --- |
+| `Resources/assets/src/title-field-controller.ts` | Stimulus controller of the one-row wrapping title textarea: Enter saves, a pasted line break becomes a space (3.19.1, TB-NARROW) | FR-TITLE-001 |
+
+## Additions 3.20.0 (client API `webUrl`, header actions slot, "Your boards" meta line)
+
+| Source file | Spec section | Requirement IDs |
+| --- | --- | --- |
+| `ClientApi/Contract/TaskBoardWebUrlResolverInterface.php` | Host port of the client API `webUrl` of a board, task or comment (`client_api.web_url_resolver`, 3.20.0) | FR-WEBURL-001 |
+| `ClientApi/Model/TaskBoardWebUrlTarget.php` | Scalar target of a web link: reader public id, board, tenant, task (3.20.0) | FR-WEBURL-001 |
+| `ClientApi/WebUrl/NullTaskBoardWebUrlResolver.php` | Default resolver: no host URL, the bundle links its own pages (3.20.0) | FR-WEBURL-001 |
+| `ClientApi/WebUrl/TaskBoardWebUrls.php` | Builds `webUrl` for boards, tasks and comments: null for a refused reader, only safe `https://` URLs (3.20.0, 3.20.1) | FR-WEBURL-001 |
+| `Ui/TaskBoardHeaderSubjects.php` | Subject types passed to UiKit's header actions slot (`board`, `task`) (3.20.0) | FR-HEADER-001 |
+| `Resources/views/manage/_header_slot.html.twig` | Host header actions slot partial of the board and task pages (3.20.0) | FR-HEADER-001 |
+| `Repository/BoardIndexSummaries.php` | Meta line of every board of an index page in a fixed number of queries (3.20.0) | FR-INDEX-001 |
+| `View/BoardIndexSummary.php` | Value of one board's meta line: open / total tasks, last activity, people (3.20.0) | FR-INDEX-001 |
+| `Resources/views/manage/_board_item_meta.html.twig` | Muted meta line of a board row, UiKit avatar group (3.20.0) | FR-INDEX-001 |
+| `Resources/views/manage/_board_list_card_header.html.twig` | Header of the boards list card: title, quiet Trash (N), primary New board (3.20.0) | FR-INDEX-001 |
+
+## Additions 3.21.0 (card votes; 3.22.0 adds the client API routes without a new file)
+
+| Source file | Spec section | Requirement IDs |
+| --- | --- | --- |
+| `Entity/TaskVote.php` | One person's vote on one task, unique (task, user), cascade delete (3.21.0) | FR-VOTE-001 |
+| `Resources/config/doctrine-xml/core/TaskVote.orm.xml` | Generated XML mapping of `TaskVote` (table `task_board_task_votes`) (3.21.0) | FR-VOTE-001 |
+| `Service/TaskVoteManager.php` | Votes on cards of a board with votes on: idempotent vote / unvote, count read from rows (3.21.0, 3.22.0) | FR-VOTE-001, FR-VOTE-003 |
+| `Service/TaskVoteView.php` | Vote counts, the person's votes and the `?sort=votes` order for a page (3.21.0) | FR-VOTE-001 |
+| `Controller/TaskVoteController.php` | `POST /tools/task-board/task/{taskId}/vote` with CSRF, JSON answer on request (3.21.0) | FR-VOTE-001 |
+| `Event/AbstractTaskVoteEvent.php` | Base of the vote events: task, voter, count after the change (3.21.0) | FR-VOTE-002 |
+| `Event/TaskVotedEvent.php` | Dispatched after a vote is stored, only for a real change (3.21.0) | FR-VOTE-002 |
+| `Event/TaskUnvotedEvent.php` | Dispatched after a vote is taken back, only for a real change (3.21.0) | FR-VOTE-002 |
+| `Exception/TaskVoteRefusedException.php` | A vote or unvote the task cannot take; nothing was written (3.21.0) | FR-VOTE-001 |
+| `Resources/views/manage/_task_vote.html.twig` | Vote toggle button of a card or list row, works without JavaScript (3.21.0) | FR-VOTE-001 |
+| `Resources/views/manage/_vote_controls.html.twig` | Sort link and the page's one CSRF-only vote form (3.21.0) | FR-VOTE-001 |
+
 ## Coverage summary
 
 | Section | Rows |
@@ -1479,10 +1516,13 @@ removed (their rows are gone).
 | Additions 3.17.0 (modal-only form pages, trash batch, question decisions and reminders) | 10 |
 | Additions 3.18.0 (Jira OAuth 2.0 (3LO)) | 2 |
 | Additions 3.19.0 (Trello provider) | 3 |
-| **Rows in this file** | **1306** |
+| Additions 3.19.1 (task title field that wraps) | 1 |
+| Additions 3.20.0 (client API `webUrl`, header actions slot, "Your boards" meta line) | 10 |
+| Additions 3.21.0 (card votes; 3.22.0 adds no file) | 11 |
+| **Rows in this file** | **1328** |
 
-Production files under `src/` (everything tracked except co-located Vitest files): **1306**, all named in this inventory, one row per file (rows = production files; the co-located Vitest files below have no row).
+Production files under `src/` (everything tracked except co-located Vitest files): **1328**, all named in this inventory, one row per file (rows = production files; the co-located Vitest files below have no row).
 
-Excluded (29 co-located Vitest files, test artifacts): `Resources/assets/src/anchor-utils.test.ts`, `Resources/assets/src/board-layout.test.ts`, `Resources/assets/src/drawer-stay.test.ts`, `Resources/assets/src/tree-fold.test.ts`, `Resources/assets/src/board-manage-utils.test.ts`, `Resources/assets/src/ask-confirm.test.ts`, `Resources/assets/src/board-create-steps-controller.test.ts`, `Resources/assets/src/board-openers.test.ts`, `Resources/assets/src/calendar-utils.test.ts`, `Resources/assets/src/column-collapse.test.ts`, `Resources/assets/src/css-vars.test.ts`, `Resources/assets/src/edit-column-current-icon.test.ts`, `Resources/assets/src/edit-column-delete-warning.test.ts`, `Resources/assets/src/edit-column-humans-only.test.ts`, `Resources/assets/src/filter-fold.test.ts`, `Resources/assets/src/gantt-scale.test.ts`, `Resources/assets/src/list-filter-utils.test.ts`, `Resources/assets/src/list-sort-utils.test.ts`, `Resources/assets/src/logger.test.ts`, `Resources/assets/src/mention-utils.test.ts`, `Resources/assets/src/option-filter-utils.test.ts`, `Resources/assets/src/storage.test.ts`, `Resources/assets/src/sync-utils.test.ts`, `Resources/assets/src/task-board-css.test.ts`, `Resources/assets/src/task-board.test.ts`, `Resources/assets/src/task-menu-shared.test.ts`, `Resources/assets/src/task-nav-utils.test.ts`, `Resources/assets/src/task-questions.test.ts`, `Resources/assets/src/time-utils.test.ts`.
+Excluded (30 co-located Vitest files, test artifacts): `Resources/assets/src/anchor-utils.test.ts`, `Resources/assets/src/board-layout.test.ts`, `Resources/assets/src/drawer-stay.test.ts`, `Resources/assets/src/tree-fold.test.ts`, `Resources/assets/src/board-manage-utils.test.ts`, `Resources/assets/src/ask-confirm.test.ts`, `Resources/assets/src/board-create-steps-controller.test.ts`, `Resources/assets/src/board-openers.test.ts`, `Resources/assets/src/calendar-utils.test.ts`, `Resources/assets/src/column-collapse.test.ts`, `Resources/assets/src/css-vars.test.ts`, `Resources/assets/src/edit-column-current-icon.test.ts`, `Resources/assets/src/edit-column-delete-warning.test.ts`, `Resources/assets/src/edit-column-humans-only.test.ts`, `Resources/assets/src/filter-fold.test.ts`, `Resources/assets/src/gantt-scale.test.ts`, `Resources/assets/src/list-filter-utils.test.ts`, `Resources/assets/src/list-sort-utils.test.ts`, `Resources/assets/src/logger.test.ts`, `Resources/assets/src/mention-utils.test.ts`, `Resources/assets/src/option-filter-utils.test.ts`, `Resources/assets/src/storage.test.ts`, `Resources/assets/src/sync-utils.test.ts`, `Resources/assets/src/task-board-css.test.ts`, `Resources/assets/src/task-board.test.ts`, `Resources/assets/src/task-menu-shared.test.ts`, `Resources/assets/src/task-nav-utils.test.ts`, `Resources/assets/src/task-questions.test.ts`, `Resources/assets/src/time-utils.test.ts`, `Resources/assets/src/title-field.test.ts`.
 
-Audit command: `git ls-files src | wc -l` → **1335** (2026-12-13, 3.19.0); `git ls-files src | grep -vc '\.test\.ts$'` → **1306** production files.
+Audit command: `git ls-files src | wc -l` → **1358** (2026-12-17, 3.22.0); `git ls-files src | grep -vc '\.test\.ts$'` → **1328** production files.
