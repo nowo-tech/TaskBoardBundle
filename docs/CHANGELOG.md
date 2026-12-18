@@ -163,6 +163,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`web_ui.index.card_title` (TB-INDEX-EMPTY, default `true`).** `false` drops the "Boards" title from the header of the
+  boards index card (it repeated the page title and, in a host's organization view, the active tab): the header then holds
+  only Trash (N) and New board at the end, and is not drawn while the list is empty. `true` keeps the 3.22 markup.
+- **Illustrated empty state with its own New board.** The empty index is UiKit's illustrated layout (a `layout-kanban` icon
+  in a circle, the title, the hint, a primary New board, generous padding); the button is
+  `data-testid="nowo-task-board-new-empty"` and opens the same dialog as the page header's. A viewer who may not create
+  boards sees the icon and the title only. Existing translations in every locale.
+
+### Changed
+
+- **Index card header alignment.** `.nowo-task-board-index__header` has no `padding-inline` of its own (it sat 16 px right of the
+  rows inside the list card's own inset): the title, the rows and the empty text share one left edge. The CSS custom
+  property `--nowo-task-board-index-inset` (default `0`) sets it back for a card that does not inset its content. Hosts
+  with custom CSS on that header: see UPGRADING, "To 3.23.0".
+- **One New board while the list is empty.** The card header no longer repeats New board over an empty list (it is in the
+  empty state, per the empty-state pattern); Trash (N) stays in the header only when the trash holds something. With boards
+  nothing changes: Trash (N) and New board at the top right.
+
+
 ## [3.22.0] - 2026-12-16
 
 ### Added

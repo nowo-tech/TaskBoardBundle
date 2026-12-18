@@ -387,6 +387,8 @@ final class TaskBoardManageController extends AbstractController
         private readonly bool $showTrashedPage = false,
         // Since 3.16.0 (TB-DRAWER-STAY): `web_ui.drawer_stay` — a dialog write sent from the task panel keeps the panel.
         private readonly bool $drawerStay = false,
+        // Since 3.23.0 (TB-INDEX-EMPTY): `web_ui.index.card_title` — the "Boards" title in the index card's header.
+        private readonly bool $indexCardTitle = true,
         // Since 3.16.0 (TB-SYNC-CREATOR): set with `sync.enabled` and `sync.creator.on_list` only — the list's Created by.
         private readonly ?SyncPeopleViewProvider $syncPeople = null,
         // Since 3.17.0 (TB-MODAL-ONLY): a board opened to reopen one of its dialogs (UiKit's direct GET, `?_dialog=`) keeps the board view.
@@ -3223,12 +3225,14 @@ final class TaskBoardManageController extends AbstractController
             // Since 3.20.0 (Beacon 2026-12-15): the quiet Trash (N) of the list's card header (New board is the page's
             // card-primary action, drawn there by UiKit 2.86) and the rows' meta line.
             'boardCardActions' => $this->trashAction($trashCount, true),
-            'boardSummaries'   => $this->boardSummaries($user, $boards),
-            'trashCount'       => $trashCount,
-            'boards'           => $boards,
-            'boardForm'        => $form,
-            'dashboardRoute'   => $this->dashboardRoute,
-            'tenant'           => $tenant,
+            // Since 3.23.0 (TB-INDEX-EMPTY): `web_ui.index.card_title`.
+            'boardIndexCardTitle' => $this->indexCardTitle,
+            'boardSummaries'      => $this->boardSummaries($user, $boards),
+            'trashCount'          => $trashCount,
+            'boards'              => $boards,
+            'boardForm'           => $form,
+            'dashboardRoute'      => $this->dashboardRoute,
+            'tenant'              => $tenant,
             // Since 1.24: the New board dialog (shown to whoever may create a board here) and its <noscript> copy.
             'canCreateBoard'    => $canCreate,
             'boardFormFallback' => $fallbackForm,
@@ -3264,9 +3268,13 @@ final class TaskBoardManageController extends AbstractController
             new PageHeader(TaskBoardPages::label('task_board.index.title'), TaskBoardPages::label('task_board.index.subtitle'), $actions),
             [new Column('name', TaskBoardPages::label('task_board.index.column_board'), required: true), new Column('views', TaskBoardPages::label('task_board.index.column_actions'), align: 'end')],
             $boards,
+            // Since 3.23.0 (TB-INDEX-EMPTY): the illustrated empty state carries the one New board while the list is empty (the
+            // card header has none then); without the right to create, the icon and the title only (no hint, no button).
             empty: new EmptyState(
-                TaskBoardPages::label('task_board.index.no_boards'),
-                $canCreate ? TaskBoardPages::label('task_board.index.empty_hint') : null,
+                title: TaskBoardPages::label('task_board.index.no_boards'),
+                message: $canCreate ? TaskBoardPages::label('task_board.index.empty_hint') : '',
+                action: $canCreate ? $this->newBoardAction('nowo-task-board-new-empty') : null,
+                icon: $this->iconName('layout-kanban'),
             ),
             bundle: TaskBoardPages::BUNDLE,
             layout: $this->pageLayout(),

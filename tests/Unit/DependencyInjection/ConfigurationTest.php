@@ -45,6 +45,16 @@ final class ConfigurationTest extends TestCase
         self::assertSame('app.width', $board['column_width_preference']);
     }
 
+    /** Since 3.23.0 (TB-INDEX-EMPTY): `web_ui.index.card_title` defaults to true (the 3.22 markup). */
+    public function testTheIndexCardTitleDefaultsToTrue(): void
+    {
+        $config = (new Processor())->processConfiguration(new Configuration(), [['user_class' => User::class]]);
+        self::assertSame(['card_title' => true], $config['web_ui']['index']);
+
+        $config = (new Processor())->processConfiguration(new Configuration(), [['user_class' => User::class, 'web_ui' => ['index' => ['card_title' => false]]]]);
+        self::assertFalse($config['web_ui']['index']['card_title']);
+    }
+
     public function testTheOptionsOf3160DefaultToOff(): void
     {
         $config = (new Processor())->processConfiguration(new Configuration(), [['user_class' => User::class]]);

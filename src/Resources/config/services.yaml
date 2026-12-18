@@ -190,6 +190,8 @@ services:
             $remoteDialog: '@?Nowo\UiKitBundle\Dialog\RemoteDialogResponder'
             # Since 3.16.0 (TB-DRAWER-STAY).
             $drawerStay: '%nowo_task_board.web_ui.drawer_stay%'
+            # Since 3.23.0 (TB-INDEX-EMPTY): the "Boards" title of the index card.
+            $indexCardTitle: '%nowo_task_board.web_ui.index.card_title%'
             # Since 3.16.0 (TB-SYNC-CREATOR): set by the extension with sync.creator.on_list only (never autowired).
             $syncPeople: null
             # Since 3.17.0 (TB-MODAL-ONLY): UiKit's direct-GET map (its reopen parameter name), when UiKit is installed.

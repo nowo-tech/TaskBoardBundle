@@ -46,10 +46,22 @@
 {#-
     Since 3.20.0 (Beacon 2026-12-15, CARD-PRIMARY): the header row of the boards' card — inside the list card (also when
     there are no boards): the title, then at the top right the quiet Trash (N) and New board, the page header's own action
-    drawn again by UiKit 2.86 (same instance: one gate, one dialog; test id `<testid>-card`).
+    drawn again by UiKit 2.86 (same instance: one gate, one dialog; test id `<testid>-card`). Since 3.23.0: the title is
+    optional (`boardIndexCardTitle`) and the header holds no New board while the list is empty.
 -#}
 {% block nowo_ui_list_card_header %}
-    {{- include('@NowoTaskBoardBundle/manage/_board_list_card_header.html.twig', {actions: boardCardActions|default([]), primary: nowo_ui_card_primary_actions(page), bundle: page.bundle}, with_context: false) -}}
+    {#-
+        Since 3.23.0 (TB-INDEX-EMPTY): while the list is empty the empty state carries the one New board (test id
+        `nowo-task-board-new-empty`), so the card header gets no copy of it; Trash (N) stays only when the trash holds
+        something. `boardIndexCardTitle` is `web_ui.index.card_title`.
+    -#}
+    {%- set _has_rows = page.rows is not empty -%}
+    {{- include('@NowoTaskBoardBundle/manage/_board_list_card_header.html.twig', {
+        title: boardIndexCardTitle is not defined or boardIndexCardTitle is not same as(false),
+        actions: (_has_rows or trashCount|default(0) > 0) ? boardCardActions|default([]) : [],
+        primary: _has_rows ? nowo_ui_card_primary_actions(page) : [],
+        bundle: page.bundle,
+    }, with_context: false) -}}
 {% endblock %}
 
 {% block nowo_ui_list_after %}
