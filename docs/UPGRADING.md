@@ -4,6 +4,7 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 
 ## Table of contents
 
+- [To 3.23.0](#to-3230)
 - [To 3.21.0](#to-3210)
 - [To 3.20.1](#to-3201)
 - [To 3.20.0](#to-3200)
@@ -289,6 +290,37 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
   - [Install](#install)
 - [Future 1.x releases](#future-1x-releases)
   - [FormKitBundle (admin forms)](#formkitbundle-admin-forms)
+
+## To 3.23.0
+
+The boards index card (`/tasks`, a person's boards, a project's boards): one left edge, an illustrated empty state that
+carries New board, and an optional card title. No schema change, no BC break; the new option's default keeps the 3.22
+header. `composer update nowo-tech/task-board-bundle`.
+
+1. **New option.** `nowo_task_board.web_ui.index.card_title` (default `true`). `false` drops the "Boards" title from the card
+   header (a host whose page or tab already says "Boards"); the header then holds only Trash (N) and New board, at the end.
+2. **CSS change.** `.nowo-task-board-index__header` no longer has `padding-inline` (it had `1rem`): it sits inside the list
+   card, which insets its content already, so the title started 16 px to the right of the rows. Its block padding
+   (`.75rem`) and the divider are unchanged, and `.nowo-task-board-index__actions` gets `margin-inline-start: auto`. A host whose
+   card does not inset its content while its table cells do (UiKit's demo shell) sets `--nowo-task-board-index-inset` on
+   `.nowo-task-board-index` to the cells' inline padding (the demo does). **A host with custom CSS on that header should
+   check it** (a rule that added its own inline padding now doubles the card's).
+3. **Empty list: header.** While the list is empty the card header has no New board (the empty state carries it, see 4). With
+   `card_title: true` (default) the header stays with the title (and Trash (N) when the trash holds something); with
+   `card_title: false` it is **not drawn at all** unless the trash holds something, in which case it holds only Trash (N)
+   (an empty trash is reached from the page header's Trash). Hosts that styled or tested the empty card's header for New
+   board: `nowo-task-board-new-card` exists only while there are boards.
+4. **Empty list: empty state.** The state is now UiKit's illustrated layout (a `tabler:layout-kanban` icon in a circle, the
+   title "No boards yet.", the hint and a primary New board, with vertical padding) instead of two bare lines. That button is
+   `data-testid="nowo-task-board-new-empty"` and opens the same dialog as the page header's New board. A viewer who may not
+   create boards sees the icon and the title only (no hint, no button). The strings are the existing
+   `task_board.index.no_boards` and `task_board.index.empty_hint` in every shipped locale: nothing to translate.
+5. **Test ids.** `nowo-task-board-new-card`, `nowo-task-board-index-header` and `nowo-task-board-index` keep their meaning;
+   `nowo-task-board-new-empty` is new. A host test that looked for `nowo-task-board-new-card` on an empty list looks for
+   `nowo-task-board-new-empty` there.
+6. **Controller.** `TaskBoardManageController` takes `$indexCardTitle` (bool, default `true`) after `$drawerStay`; a host
+   that builds it by hand passes it by name. The index template gets `boardIndexCardTitle`, and
+   `_board_list_card_header.html.twig` the variable `title`.
 
 ## To 3.22.0
 

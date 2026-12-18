@@ -52,7 +52,7 @@ empty to remove it). The viewer is the signed-in user; UiKit drops hidden and un
 `manage/index.html.twig` gets `boardCardActions` (Trash (N) of the list's card header, the same definition as the page
 action; New board is the page's `cardPrimary` action, drawn again in the card by UiKit 2.86 with the test id
 `nowo-task-board-new-card`; the header, in the block `nowo_ui_list_card_header`, is `manage/_board_list_card_header.html.twig`,
-variables `actions`, `primary`, `bundle`), `boardSummaries` (`View\BoardIndexSummary` by board id: open / total tasks, last
+variables `actions`, `primary`, `bundle` and, since 3.23.0, `title`: `web_ui.index.card_title`; the template gets it as `boardIndexCardTitle`, and draws no header at all when it would be empty — over an empty list the empty state carries New board, test id `nowo-task-board-new-empty`), `boardSummaries` (`View\BoardIndexSummary` by board id: open / total tasks, last
 activity, people, the default view) and `trashCount`. Rows: `_board_row` → `_board_item_main` (with `row_link`,
 `summary`), `_board_item_meta`, `_board_item_views` (`icons_only`, `current`), `_board_manage_actions` (`kebab`).
 

@@ -4,11 +4,18 @@
     and then `primary`, the page header's New board marked `cardPrimary` (UiKit 2.86: the same View\Action instance as the
     page's, drawn with `card_copy` so its test id is `<testid>-card`). Every action is rendered by UiKit's `action`
     partial (escaped). Variables: actions (list of View\Action), primary (list of View\Action), bundle.
+    Since 3.23.0 (TB-INDEX-EMPTY): `title` (bool, `web_ui.index.card_title`, default true) draws the "Boards" title; without it
+    the header holds the actions only, at the end. The header is not drawn at all (nothing, not an empty element) when there
+    is no title and no action; the index passes no `primary` while the list is empty (the empty state carries New board).
 -#}
+{#- not `|default(true)`: it would turn false back into true -#}
+{%- set _title = title is not same as(false) -%}
+{%- if _title or actions is not empty or primary is not empty -%}
 <header class="nowo-task-board-index__header" data-testid="nowo-task-board-index-header" data-nowo-ui-region="card-actions">
-    <h2 class="nowo-task-board-index__title">{{ 'task_board.index.boards'|trans({}, 'NowoTaskBoardBundle') }}</h2>
+    {% if _title %}<h2 class="nowo-task-board-index__title">{{ 'task_board.index.boards'|trans({}, 'NowoTaskBoardBundle') }}</h2>{% endif %}
     <div class="nowo-task-board-index__actions">
         {%- for _action in actions %}{{ include(nowo_ui_partial('action', bundle), {action: _action, context: 'toolbar', bundle: bundle}, false) }}{% endfor -%}
         {%- for _action in primary %}{{ include(nowo_ui_partial('action', bundle), {action: _action, context: 'toolbar', card_copy: true, bundle: bundle}, false) }}{% endfor -%}
     </div>
 </header>
+{%- endif -%}

@@ -4989,7 +4989,12 @@ textarea.nowo-task-inline-add__input {
     align-items: center;
     justify-content: space-between;
     gap: 0.5rem 1rem;
-    padding: 0.75rem 1rem;
+    /* Since 3.23.0: no inline padding of its own. The header sits in the list card, which insets its content already (a
+       host's panel), so a fixed 1rem put the title that much to the right of the rows: now the title, the rows and the empty
+       text share one left edge. A host whose card does not inset its content, and whose table cells do, sets
+       --nowo-task-board-index-inset to the cells' inline padding (e.g. 1rem). */
+    padding-block: 0.75rem;
+    padding-inline: var(--nowo-task-board-index-inset, 0);
     border-block-end: 1px solid var(--nowo-task-border, var(--nowo-ui-border));
 }
 
@@ -5000,10 +5005,17 @@ textarea.nowo-task-inline-add__input {
 }
 
 .nowo-task-board-index__actions {
+    /* Since 3.23.0: at the end of the header also when there is no title. */
+    margin-inline-start: auto;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 0.5rem 1rem;
+}
+
+/* Since 3.23.0: no hint (the viewer may not create boards) leaves the empty state with its icon and title only. */
+.nowo-task-board-index .nowo-ui-empty__message:empty {
+    display: none;
 }
 
 .nowo-task-board-index__trash {

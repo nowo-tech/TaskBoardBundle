@@ -15,3 +15,9 @@
 } %}
 
 {% block nowo_ui_document_title %}{% block title %}Task Board Demo{% endblock %} — Symfony 8{% endblock %}
+
+{#- Since 3.23.0 (TB-INDEX-EMPTY): the demo shell's card does not inset its content and its table cells do (--nowo-ui-space-3; a phone's row card: its padding and border), so the boards card's header takes the same inset and its title lines up with the rows. A host whose panel insets the content leaves --nowo-task-board-index-inset unset. -#}
+{% block nowo_ui_styles %}
+    {{ parent() }}
+    <style>.nowo-task-board-index { --nowo-task-board-index-inset: var(--nowo-ui-space-3); } @media (max-width: 40rem) { .nowo-task-board-index { --nowo-task-board-index-inset: calc(0.75rem + 1px); } }</style>
+{% endblock %}
