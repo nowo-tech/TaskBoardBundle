@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+- [[3.23.0] - 2026-12-18](#3230---2026-12-18)
 - [[3.22.0] - 2026-12-16](#3220---2026-12-16)
 - [[3.21.0] - 2026-12-16](#3210---2026-12-16)
 - [[3.20.1] - 2026-12-16](#3201---2026-12-16)
@@ -163,6 +164,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.23.0] - 2026-12-18
+
 ### Added
 
 - **`web_ui.index.card_title` (TB-INDEX-EMPTY, default `true`).** `false` drops the "Boards" title from the header of the
@@ -182,7 +185,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **One New board while the list is empty.** The card header no longer repeats New board over an empty list (it is in the
   empty state, per the empty-state pattern); Trash (N) stays in the header only when the trash holds something. With boards
   nothing changes: Trash (N) and New board at the top right.
-
 
 ## [3.22.0] - 2026-12-16
 
@@ -5041,7 +5043,7 @@ First stable release of **TaskBoard Bundle**.
 - Doctrine ORM ^2.15 || ^3.0
 - `nowo-tech/time-track-bundle` ^1.0 (required in 1.0.x; optional from 1.1.0)
 
-[Unreleased]: https://github.com/nowo-tech/TaskBoardBundle/compare/v3.22.0...HEAD
+[Unreleased]: https://github.com/nowo-tech/TaskBoardBundle/compare/v3.23.0...HEAD
 [1.9.0]: https://github.com/nowo-tech/TaskBoardBundle/compare/v1.8.4...v1.9.0
 [1.8.4]: https://github.com/nowo-tech/TaskBoardBundle/compare/v1.8.3...v1.8.4
 [1.8.3]: https://github.com/nowo-tech/TaskBoardBundle/compare/v1.8.2...v1.8.3
