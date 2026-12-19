@@ -399,6 +399,8 @@ final class TaskBoardManageController extends AbstractController
         private readonly bool $trashPage = false,
         // Since 3.21.0: the vote counts, the person's votes and the vote order of the board and list pages.
         private readonly ?TaskVoteView $voteView = null,
+        // Since 3.24.0 (TB-IMPORT-HOST): `web_ui.import_dialog.actions_order` — primary_first (Import, Cancel) or cancel_first.
+        private readonly string $importDialogActionsOrder = 'primary_first',
     ) {
     }
 
@@ -1198,9 +1200,15 @@ final class TaskBoardManageController extends AbstractController
 
         // Since 3.6.0 (owner rule 2026-11-23): UiKit's remote dialog gets the form as a fragment, 422 in place when invalid.
         if ($this->remoteDialog()->isDialog($request)) {
-            return $this->remoteDialog()->fragment($this->render('@NowoTaskBoardBundle/manage/_import_dialog.html.twig', [
-                'board'      => $board,
-                'importForm' => $view,
+            // Since 3.24.0 (TB-IMPORT-HOST): `templates.import_dialog` (a host's dialog content); the access checks above stay.
+            return $this->remoteDialog()->fragment($this->render($this->templates['import_dialog'] ?? '@NowoTaskBoardBundle/manage/_import_dialog.html.twig', [
+                'board'         => $board,
+                'importForm'    => $view,
+                'action'        => $view->vars['action'],
+                'help_link'     => null,
+                'help_id'       => 'board-' . $board->getId(),
+                'actions_order' => $this->importDialogActionsOrder,
+                'dialog'        => true,
             ], new Response(status: $form->isSubmitted() ? Response::HTTP_UNPROCESSABLE_ENTITY : Response::HTTP_OK)));
         }
 

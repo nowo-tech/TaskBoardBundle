@@ -1,0 +1,11 @@
+{#- Since 3.24.0 (TB-IMPORT-HOST): a host's Import dialog content (templates.import_dialog) — prints its context. -#}
+<div data-testid="host-import-dialog" data-board="{{ board.id }}" data-action="{{ action }}" data-help-link="{{ help_link is null ? 'null' : 'set' }}" data-help-id="{{ help_id }}" data-order="{{ actions_order }}" data-dialog="{{ dialog ? 'true' : 'false' }}">
+    {{ form_start(importForm, {attr: {id: 'host-import-form', 'data-nowo-ui-remote-form-native': ''}}) }}
+        {{ form_rest(importForm) }}
+    {{ form_end(importForm) }}
+    <div data-nowo-ui-dialog-actions>
+        <button type="button" data-nowo-ui-dialog-close>Cancel</button>
+        <button type="submit" form="host-import-form">Import</button>
+    </div>
+    {{ include('@NowoTaskBoardBundle/manage/_import_help.html.twig', {scope: 'board', helpId: help_id}) }}
+</div>

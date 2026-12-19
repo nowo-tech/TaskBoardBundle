@@ -72,6 +72,9 @@ final class Configuration implements ConfigurationInterface
     /** Default `board.max_tasks` (since 1.21). */
     public const DEFAULT_MAX_TASKS = 500;
 
+    /** Since 3.24.0 (TB-IMPORT-HOST): the values of `web_ui.import_dialog.actions_order`. */
+    public const IMPORT_DIALOG_ACTIONS_ORDERS = ['primary_first', 'cancel_first'];
+
     /** @var list<string> Curated Tabler icons of `board.column_icons` (since 1.11). */
     public const DEFAULT_COLUMN_ICONS = [
         'tabler:circle',
@@ -1085,7 +1088,7 @@ final class Configuration implements ConfigurationInterface
                             ->info('Layout the pages extend. null = nowo_ui_kit.layouts.admin. Since 3.0.0 a layout without the UiKit canonical blocks fails when a page is rendered (its 2.x bridge was removed).')
                         ->end()
                         ->arrayNode('templates')
-                            ->info('Template per page id (index, board, list, gantt, task, import, connection, connection_people, task_panel, task_time_before, ...). Wins over the same key of templates.')
+                            ->info('Template per page id (index, board, list, gantt, task, import, import_dialog (since 3.24.0), connection, connection_people, task_panel, task_time_before, ...). Wins over the same key of templates.')
                             ->useAttributeAsKey('page')
                             ->scalarPrototype()->end()
                             ->defaultValue([])
@@ -1120,6 +1123,17 @@ final class Configuration implements ConfigurationInterface
                                 ->end()
                             ->end()
                         ->end()
+                        ->arrayNode('import_dialog')
+                            ->addDefaultsIfNotSet()
+                            ->info('Since 3.24.0 (TB-IMPORT-HOST): the Import tasks dialog (the content of board_import answered to a remote dialog request, templates.import_dialog).')
+                            ->children()
+                                ->enumNode('actions_order')
+                                    ->values(self::IMPORT_DIALOG_ACTIONS_ORDERS)
+                                    ->defaultValue('primary_first')
+                                    ->info('Since 3.24.0 (TB-IMPORT-HOST): order of the buttons at the end of the dialog footer (Help stays on the left). primary_first (default, as in 3.17-3.23) = Import, then Cancel. cancel_first = Cancel, then Import last, on the right (the order of UiKit\'s dialog footers). The DOM order is the visual and the focus order. The template gets it as actions_order.')
+                                ->end()
+                            ->end()
+                        ->end()
                         ->booleanNode('drawer_stay')
                             ->defaultFalse()
                             ->info('Since 3.16.0 (TB-DRAWER-STAY): a dialog opened from the task panel (people, priority, import subtasks, log / void / restore time, add / edit link, add dependency, the questions, a host\'s time-row dialogs) keeps the panel open on the task after a save: the panel is refreshed in place with the changed section open and in view, instead of the page behind loading. false = the 3.15 behaviour (the dialog goes to the page behind).')
@@ -1149,6 +1163,8 @@ final class Configuration implements ConfigurationInterface
                         ->scalarNode('tasks')->defaultValue('@NowoTaskBoardBundle/manage/tasks.html.twig')->end()
                         ->scalarNode('task')->defaultValue('@NowoTaskBoardBundle/manage/task.html.twig')->end()
                         ->scalarNode('import')->defaultValue('@NowoTaskBoardBundle/manage/import.html.twig')->end()
+                        // Since 3.24.0 (TB-IMPORT-HOST): the content of board_import answered to a remote dialog request.
+                        ->scalarNode('import_dialog')->defaultValue('@NowoTaskBoardBundle/manage/_import_dialog.html.twig')->end()
                         // Since 2.3.0 (spec 217, with move.enabled).
                         ->scalarNode('task_move')->defaultValue('@NowoTaskBoardBundle/manage/task_move.html.twig')->end()
                         ->scalarNode('task_duplicate')->defaultValue('@NowoTaskBoardBundle/manage/task_duplicate.html.twig')->end()

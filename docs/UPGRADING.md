@@ -4,6 +4,7 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 
 ## Table of contents
 
+- [To 3.24.0](#to-3240)
 - [To 3.23.0](#to-3230)
 - [To 3.21.0](#to-3210)
 - [To 3.20.1](#to-3201)
@@ -290,6 +291,26 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
   - [Install](#install)
 - [Future 1.x releases](#future-1x-releases)
   - [FormKitBundle (admin forms)](#formkitbundle-admin-forms)
+
+## To 3.24.0
+
+The Import dialog's content becomes a host template, and its button order an option. No schema change, no BC break: both
+defaults keep the 3.23 dialog. `composer update nowo-tech/task-board-bundle`.
+
+1. **New template key.** `nowo_task_board.web_ui.templates.import_dialog` (or `templates.import_dialog`; default
+   `@NowoTaskBoardBundle/manage/_import_dialog.html.twig`) is what `board_import` answers to a remote dialog request
+   (`X-Nowo-Dialog: 1`), after the same checks as before (the board lookup, then `canImportTasks`). The template gets
+   `board`, `importForm`, `action`, `help_link` (`null`), `help_id` (`board-<id>`), `actions_order` and `dialog` (`true`).
+   The answers are unchanged (`200`, `422` with the form on a refused upload, `204` + `X-Nowo-Redirect` after a done
+   import, `Vary: X-Nowo-Dialog`). A host that renders the import form inline on its board or list pages can drop it: point
+   a UiKit `remote_form_dialog` shell at `board_import` and set this key to its own content. See
+   [USAGE](USAGE.md#your-own-import-dialog-since-3240).
+2. **New option.** `nowo_task_board.web_ui.import_dialog.actions_order` (default `primary_first`: *Import*, then *Cancel*).
+   `cancel_first` = *Cancel*, then *Import* last, on the right. A host template reads it as `actions_order`.
+3. **Template change.** `_import_dialog.html.twig` reads `help_id` (default `board-<id>`, as before) and `actions_order`, and
+   its *Cancel* has `data-testid="nowo-task-board-import-cancel"`. An override that copied the 3.23 file keeps working.
+4. **Controller.** `TaskBoardManageController` takes `$importDialogActionsOrder` (string, default `primary_first`) after
+   `$voteView`; a host that builds it by hand passes it by name.
 
 ## To 3.23.0
 

@@ -21,6 +21,7 @@
   - [Task totals follow TimeTrack (since 3.9)](#task-totals-follow-timetrack-since-39)
 - [Teams](#teams)
 - [Import tasks from ClickUp, Jira, or Trello](#import-tasks-from-clickup-jira-or-trello)
+  - [Your own Import dialog (since 3.24.0)](#your-own-import-dialog-since-3240)
 - [Custom access control](#custom-access-control)
   - [Route-level checker](#route-level-checker)
   - [Event listeners](#event-listeners)
@@ -587,6 +588,50 @@ under the **Source** select:
       globals:
           nowo_task_board_import_help_link: { url: '/manual/tasks/import', label: 'Format and examples', anchor_from: source }
   ```
+
+### Your own Import dialog (since 3.24.0)
+
+The board's **Import** action opens a remote dialog that loads its content on open: a `GET` of `board_import`
+(`/tools/task-board/board/{boardId}/import`, or the tenant copy of the route) with UiKit's dialog header
+(`X-Nowo-Dialog: 1`). The route runs its own checks first (the board is found for the viewer, then
+`canImportTasks`): a person who may not import gets the 404 / 403 and the template is never rendered. A host that builds
+its own *Import* entry point opens a UiKit `remote_form_dialog` shell on that URL; nothing renders the form on the page
+before the dialog is opened.
+
+- **`web_ui.templates.import_dialog`** (or `templates.import_dialog`; default
+  `@NowoTaskBoardBundle/manage/_import_dialog.html.twig`): the content the route answers to a dialog request. Its
+  Twig context:
+
+  | Variable | Type | Value |
+  | --- | --- | --- |
+  | `board` | `TaskBoard` | the board (already checked) |
+  | `importForm` | `FormView` | `TaskImportFormType` (fields `source`, `file`, `createMissingColumns`, the CSRF token); its errors after a refused upload |
+  | `action` | `string` | the form's action URL (`board_import` of this board, the tenant copy included) |
+  | `help_link` | `null` | the bundle's template falls back to the Twig global `nowo_task_board_import_help_link`, then `import.help_link` (`nowo_task_board_configured_help_link()`) |
+  | `help_id` | `string` | `board-<boardId>`: the format help dialog is `nowo-task-import-help-<help_id>` |
+  | `actions_order` | `string` | `web_ui.import_dialog.actions_order`: `primary_first` or `cancel_first` |
+  | `dialog` | `bool` | `true` |
+
+  The answers do not change with the template: `200` on the GET, `422` with the template and the form's errors on a
+  refused upload, `204` + `X-Nowo-Redirect` to the board after a done import (the summary is a flash), `Vary:
+  X-Nowo-Dialog`. A request without the dialog header still gets the import page (`templates.import`).
+- **Format help.** Include `@NowoTaskBoardBundle/manage/_import_help.html.twig` with `{scope: 'board', helpId: help_id}`
+  and open it with `data-nowo-ui-dialog-open="nowo-task-import-help-{{ help_id }}"`; the id is stable for a board.
+- **Native post.** A host form marked `data-nowo-ui-remote-form-native` posts as a normal form: the board with the
+  import summary flashed after a done import, the import page with the errors after a refused one. The route answers
+  both; nothing to configure.
+- **`web_ui.import_dialog.actions_order`** (default `primary_first`): the order of the buttons at the end of the bundle's
+  footer (Help stays on the left). `primary_first` = *Import*, then *Cancel* (3.17 to 3.23); `cancel_first` = *Cancel*,
+  then *Import* last, on the right, like UiKit's dialog footers. The DOM order is the visual and the focus order.
+
+```yaml
+nowo_task_board:
+    web_ui:
+        templates:
+            import_dialog: 'tasks/_import_dialog_form.html.twig'
+        import_dialog:
+            actions_order: cancel_first
+```
 
 ## Custom access control
 

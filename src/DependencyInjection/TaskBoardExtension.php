@@ -417,6 +417,8 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
         $container->setParameter('nowo_task_board.web_ui.tree_fold', (bool) $config['web_ui']['tree_fold']);
         $container->setParameter('nowo_task_board.web_ui.drawer_stay', (bool) $config['web_ui']['drawer_stay']);
         $container->setParameter('nowo_task_board.web_ui.index.card_title', (bool) $config['web_ui']['index']['card_title']);
+        // Since 3.24.0 (TB-IMPORT-HOST).
+        $container->setParameter('nowo_task_board.web_ui.import_dialog.actions_order', $config['web_ui']['import_dialog']['actions_order']);
         // Since 3.16.0 (TB-SYNC-CREATOR): read by the Twig extension even without sync.enabled (then nothing is shown).
         $container->setParameter('nowo_task_board.sync.creator.on_cards', (bool) $config['sync']['creator']['on_cards']);
         $container->setParameter('nowo_task_board.sync.creator.on_list', (bool) $config['sync']['creator']['on_list']);
