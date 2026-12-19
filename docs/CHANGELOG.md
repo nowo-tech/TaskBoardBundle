@@ -164,6 +164,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`web_ui.templates.import_dialog` (TB-IMPORT-HOST, default `@NowoTaskBoardBundle/manage/_import_dialog.html.twig`).**
+  The content `board_import` answers to a remote dialog request is now configurable (also `templates.import_dialog`), so
+  a host application loads its own Import dialog on open from the bundle's route without re-implementing its access
+  checks (the board lookup and `canImportTasks` still run first). The template gets `board`, `importForm`, `action`,
+  `help_link` (`null`), `help_id` (`board-<id>`, the format help dialog's id suffix), `actions_order` and `dialog`
+  (`true`). Status codes, `Vary`, `204` + `X-Nowo-Redirect` and `422` are unchanged. A host form marked
+  `data-nowo-ui-remote-form-native` posts as a normal form, documented in USAGE.
+- **`web_ui.import_dialog.actions_order` (TB-IMPORT-HOST, default `primary_first`).** `cancel_first` puts *Cancel* first
+  and *Import* last in the bundle's Import dialog footer (UiKit's dialog footer order). The default keeps the 3.23 order.
+- **`data-testid="nowo-task-board-import-cancel"`** on the Import dialog's *Cancel*.
+
 ## [3.23.0] - 2026-12-18
 
 ### Added

@@ -55,6 +55,21 @@ final class ConfigurationTest extends TestCase
         self::assertFalse($config['web_ui']['index']['card_title']);
     }
 
+    /** Since 3.24.0 (TB-IMPORT-HOST): the Import dialog template and its button order default to the 3.23 dialog. */
+    public function testTheImportDialogDefaultsToThe3230Dialog(): void
+    {
+        $config = (new Processor())->processConfiguration(new Configuration(), [['user_class' => User::class]]);
+        self::assertSame(['actions_order' => 'primary_first'], $config['web_ui']['import_dialog']);
+        self::assertSame('@NowoTaskBoardBundle/manage/_import_dialog.html.twig', $config['templates']['import_dialog']);
+
+        $config = (new Processor())->processConfiguration(new Configuration(), [['user_class' => User::class, 'web_ui' => ['import_dialog' => ['actions_order' => 'cancel_first'], 'templates' => ['import_dialog' => 'host/_import.html.twig']]]]);
+        self::assertSame('cancel_first', $config['web_ui']['import_dialog']['actions_order']);
+        self::assertSame('host/_import.html.twig', $config['web_ui']['templates']['import_dialog']);
+
+        $this->expectException(InvalidConfigurationException::class);
+        (new Processor())->processConfiguration(new Configuration(), [['user_class' => User::class, 'web_ui' => ['import_dialog' => ['actions_order' => 'reversed']]]]);
+    }
+
     public function testTheOptionsOf3160DefaultToOff(): void
     {
         $config = (new Processor())->processConfiguration(new Configuration(), [['user_class' => User::class]]);

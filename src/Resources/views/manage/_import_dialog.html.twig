@@ -4,7 +4,14 @@
     a request without it. A refused upload answers 422 with this form and its errors; a done import answers 204 +
     `X-Nowo-Redirect` (the flash with the summary follows). Variables: board, importForm (TaskImportFormType view);
     optional help_link as on the page. Since 3.17.0 (TB-MODAL-ONLY) the board's Import action opens it, with the format help.
+    Since 3.24.0 (TB-IMPORT-HOST) the template is templates.import_dialog (a host's own content replaces it) and the controller
+    passes action (the form's action URL), help_link (null: the Twig global nowo_task_board_import_help_link, then
+    import.help_link), help_id (the format help's id suffix, board-<id>: the dialog is nowo-task-import-help-<help_id>),
+    actions_order (web_ui.import_dialog.actions_order: primary_first = Import, Cancel; cancel_first = Cancel, Import) and
+    dialog (true).
 #}
+{% set _helpId = help_id|default('board-' ~ board.id) %}
+{% set _cancelFirst = actions_order|default('primary_first') == 'cancel_first' %}
 {{ form_start(importForm, {attr: {id: 'nowo-task-board-import-form', class: 'nowo-task-dialog__body', 'data-testid': 'nowo-task-board-import-form'}}) }}
     {{ form_errors(importForm) }}
     {{ form_row(importForm.source) }}
@@ -17,14 +24,18 @@
         {% endif %}
     {% endfor %}
 {{ form_end(importForm, {render_rest: false}) }}
-{#- Since 3.17.0 (TB-MODAL-ONLY): Help on the left; Import first, then Cancel (UiKit form actions: primary first). -#}
+{#- Since 3.17.0 (TB-MODAL-ONLY): Help on the left; Import first, then Cancel (UiKit form actions: primary first). Since 3.24.0
+    (TB-IMPORT-HOST) web_ui.import_dialog.actions_order cancel_first puts Cancel first and Import last (the DOM order is the
+    visual and the focus order). -#}
+{% set _cancel %}<button type="button" class="{{ nowo_ui_class('btn_secondary', 'NowoTaskBoardBundle') }}" data-nowo-ui-dialog-close data-testid="nowo-task-board-import-cancel">{{ 'task_board.action.cancel'|trans({}, 'NowoTaskBoardBundle') }}</button>{% endset %}
 <div class="nowo-task-dialog__footer nowo-task-dialog__actions nowo-task-dialog__actions--split" data-nowo-ui-dialog-actions>
-    <button type="button" class="{{ nowo_ui_class('btn_secondary', 'NowoTaskBoardBundle') }} nowo-task-subtask-import__help" data-nowo-ui-dialog-open="nowo-task-import-help-board-{{ board.id }}" aria-haspopup="dialog" data-testid="nowo-task-board-import-help">
+    <button type="button" class="{{ nowo_ui_class('btn_secondary', 'NowoTaskBoardBundle') }} nowo-task-subtask-import__help" data-nowo-ui-dialog-open="nowo-task-import-help-{{ _helpId }}" aria-haspopup="dialog" data-testid="nowo-task-board-import-help">
         {{ include('@NowoTaskBoardBundle/manage/_icon.html.twig', {name: 'help'}) }}{{ 'task_board.import.help.open'|trans({}, 'NowoTaskBoardBundle') }}
     </button>
     <div class="nowo-task-dialog__actions-end">
+        {% if _cancelFirst %}{{ _cancel }}{% endif %}
         <button type="submit" form="nowo-task-board-import-form" class="{{ nowo_ui_class('btn_primary', 'NowoTaskBoardBundle') }}" data-testid="nowo-task-board-import-submit">{{ include('@NowoTaskBoardBundle/manage/_icon.html.twig', {name: 'upload'}) }}{{ 'task_board.import.form.submit'|trans({}, 'NowoTaskBoardBundle') }}</button>
-        <button type="button" class="{{ nowo_ui_class('btn_secondary', 'NowoTaskBoardBundle') }}" data-nowo-ui-dialog-close>{{ 'task_board.action.cancel'|trans({}, 'NowoTaskBoardBundle') }}</button>
+        {% if not _cancelFirst %}{{ _cancel }}{% endif %}
     </div>
 </div>
-{{ include('@NowoTaskBoardBundle/manage/_import_help.html.twig', {scope: 'board', helpId: 'board-' ~ board.id}) }}
+{{ include('@NowoTaskBoardBundle/manage/_import_help.html.twig', {scope: 'board', helpId: _helpId}) }}
