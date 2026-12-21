@@ -2690,10 +2690,14 @@ final readonly class WriteProvenance implements WriteProvenanceProviderInterface
 
     public function current(): ?WriteProvenance
     {
-        $path = $this->requests->getMainRequest()?->getPathInfo();
+        $request = $this->requests->getMainRequest();
+        if ($request === null) {
+            return null; // console, Messenger: nothing recorded
+        }
+        // getPathInfo() is the path as sent; the router matches it decoded once, so compare it decoded once too.
+        $path = rawurldecode($request->getPathInfo());
 
         return match (true) {
-            $path === null                    => null,
             str_starts_with($path, '/api/')   => new WriteProvenance(WriteChannel::Api, $this->tokens->currentName()),
             str_starts_with($path, '/mcp/')   => new WriteProvenance(WriteChannel::Mcp, $this->tokens->currentName()),
             default                           => new WriteProvenance(WriteChannel::Web),

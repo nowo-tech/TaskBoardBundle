@@ -136,6 +136,14 @@ final class TaskClientApiListenerTest extends TestCase
         self::assertNull(TaskClientAuthenticator::ipPrefix('not an ip'));
         self::assertSame('203.0.113.0/24', TaskClientAuthenticator::ipPrefix('203.0.113.9'));
         self::assertSame('2001:db8:1:2::/64', TaskClientAuthenticator::ipPrefix('2001:db8:1:2:3:4:5:6'));
+        // Since 3.24.1: a request is the client API's by its route's scope, else by the path decoded once.
+        $authenticator = new TaskClientAuthenticator($this->resolver(), '/v1');
+        $routed        = Request::create('/mounted/elsewhere/me');
+        self::assertFalse($authenticator->supports($routed));
+        $routed->attributes->set(TaskClientApiListener::ROUTE_SCOPE, TaskClientApiListener::NO_SCOPE);
+        self::assertTrue($authenticator->supports($routed));
+        self::assertTrue($authenticator->supports(Request::create('/%761/me')));
+        self::assertFalse($authenticator->supports(Request::create('/%25761/me')));
         self::assertNull((new TaskClientAuthenticator($this->resolver(), '/v1'))->onAuthenticationSuccess(Request::create('/v1/me'), new NullToken(), 'main'));
     }
 

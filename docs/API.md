@@ -388,7 +388,7 @@ Any write may carry `Idempotency-Key` (1 to 255 characters, else 400 `IDEMP_003`
 
 ## Errors
 
-Every refusal is `{"err": "…", "ECODE": "…"}` (since 2.16.0 `TASK_409` adds `current_revision`, `BULK_001` adds `failures`, and `TASK_003` adds `task_id` and `scope`); `err` names no id or person. Answers carry `X-RateLimit-Limit`, `-Remaining`, `-Reset` (Unix seconds) and `Cache-Control: no-store, private`. The credential is read only from the `Authorization` header, with or without `Bearer`, and never logged.
+Every refusal is `{"err": "…", "ECODE": "…"}` (since 2.16.0 `TASK_409` adds `current_revision`, `BULK_001` adds `failures`, and `TASK_003` adds `task_id` and `scope`); `err` names no id or person. Answers carry `X-RateLimit-Limit`, `-Remaining`, `-Reset` (Unix seconds), `Cache-Control: no-store, private` and `X-Content-Type-Options: nosniff`. The credential is read only from the `Authorization` header, with or without `Bearer`, and never logged.
 
 | ECODE | HTTP | When |
 |---|---|---|

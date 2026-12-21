@@ -10,6 +10,7 @@ use Nowo\TaskBoardBundle\Provenance\WriteProvenanceProviderInterface;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
 
+use function rawurldecode;
 use function str_starts_with;
 
 /**
@@ -34,7 +35,7 @@ final class PathWriteProvenance implements WriteProvenanceProviderInterface
         if (!$request instanceof Request) {
             return self::$console;
         }
-        $path = $request->getPathInfo();
+        $path = rawurldecode($request->getPathInfo());
 
         return match (true) {
             str_starts_with($path, '/api/') => new WriteProvenance(WriteChannel::Api, self::$label),

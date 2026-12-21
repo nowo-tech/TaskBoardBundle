@@ -52,6 +52,7 @@ use function is_string;
 use function json_decode;
 use function max;
 use function preg_match;
+use function rawurldecode;
 use function sprintf;
 use function str_starts_with;
 use function strlen;
@@ -179,6 +180,7 @@ final readonly class TaskClientApiListener implements EventSubscriberInterface
         }
         $response = $event->getResponse();
         $response->headers->set('Cache-Control', 'no-store, private');
+        $response->headers->set('X-Content-Type-Options', 'nosniff');
         // Stateless: never a cookie (a session a listener opened, a remember-me).
         foreach ($response->headers->getCookies() as $cookie) {
             $response->headers->removeCookie($cookie->getName(), $cookie->getPath(), $cookie->getDomain());
@@ -382,8 +384,9 @@ final readonly class TaskClientApiListener implements EventSubscriberInterface
             return true;
         }
 
-        // No route matched: an unknown path under the prefix answers like the rest of the client API.
-        return !$request->attributes->has('_route') && str_starts_with($request->getPathInfo(), $this->v1Prefix . '/');
+        // No route matched: an unknown path under the prefix answers like the rest of the client API (decoded once,
+        // as the router reads it).
+        return !$request->attributes->has('_route') && str_starts_with(rawurldecode($request->getPathInfo()), $this->v1Prefix . '/');
     }
 
     /**
