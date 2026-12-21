@@ -39,6 +39,7 @@ use function array_filter;
 use function in_array;
 use function is_scalar;
 use function method_exists;
+use function rawurldecode;
 use function str_starts_with;
 
 /**
@@ -123,6 +124,7 @@ final readonly class TaskApiRequestListener implements EventSubscriberInterface
         }
         $response = $event->getResponse();
         $response->headers->set('Cache-Control', 'no-store, private');
+        $response->headers->set('X-Content-Type-Options', 'nosniff');
         $state = $request->attributes->get(self::RATE_LIMIT);
         if ($state instanceof TaskApiRateLimitState) {
             $response->headers->set('X-RateLimit-Limit', (string) $state->limit);
@@ -249,8 +251,9 @@ final readonly class TaskApiRequestListener implements EventSubscriberInterface
             return true;
         }
 
-        // No route matched: an unknown path under the prefix answers like the rest of the API.
-        return !$request->attributes->has('_route') && str_starts_with($request->getPathInfo() . '/', $this->prefix . '/');
+        // No route matched: an unknown path under the prefix answers like the rest of the API (decoded once, as the
+        // router reads it).
+        return !$request->attributes->has('_route') && str_starts_with(rawurldecode($request->getPathInfo()) . '/', $this->prefix . '/');
     }
 
     private function refusalFor(Throwable $throwable, ?Request $request = null): TaskApiRefusal

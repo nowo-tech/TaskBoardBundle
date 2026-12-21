@@ -32,6 +32,7 @@ use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 
 use function filter_var;
 use function max;
+use function rawurldecode;
 use function str_contains;
 use function str_starts_with;
 use function strlen;
@@ -94,7 +95,8 @@ final class TaskClientAuthenticator extends AbstractAuthenticator implements Aut
 
     public function supports(Request $request): bool
     {
-        return str_starts_with($request->getPathInfo(), $this->v1Prefix . '/');
+        // The matched route decides; without one, the path decoded once, as the router and the firewall read it.
+        return $request->attributes->has(TaskClientApiListener::ROUTE_SCOPE) || str_starts_with(rawurldecode($request->getPathInfo()), $this->v1Prefix . '/');
     }
 
     public function authenticate(Request $request): SelfValidatingPassport

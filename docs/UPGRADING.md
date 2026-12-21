@@ -4,6 +4,7 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 
 ## Table of contents
 
+- [Unreleased](#unreleased)
 - [To 3.24.0](#to-3240)
 - [To 3.23.0](#to-3230)
 - [To 3.21.0](#to-3210)
@@ -291,6 +292,23 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
   - [Install](#install)
 - [Future 1.x releases](#future-1x-releases)
   - [FormKitBundle (admin forms)](#formkitbundle-admin-forms)
+
+## Unreleased
+
+No configuration or schema change, no BC break. `composer update nowo-tech/task-board-bundle`.
+
+**Check your write provenance provider.** The example for `WriteProvenanceProviderInterface` in
+[USAGE](USAGE.md) compared `Request::getPathInfo()` as it is. That is the path as the client sent it, while the router
+matches it decoded once, so a write through the API or MCP endpoint could be recorded with the channel `web`, without
+the token name.
+The author was always right. If your host copied the example, correct your copy:
+
+```php
+$path = rawurldecode($request->getPathInfo());
+```
+
+The same goes for the `path` your ports receive (`TaskClientRequest::$path`): it is the path as sent, so
+decode it once before you compare it.
 
 ## To 3.24.0
 

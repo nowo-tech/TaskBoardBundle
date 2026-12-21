@@ -96,7 +96,7 @@ device label. The person's budgets come from `api.hooks.rate_limiter` (`consume(
 ## Conventions
 
 - **Stateless**: Bearer only (at most 4096 bytes); cookies, sessions and CSRF are never read; answers are
-  `Cache-Control: no-store, private` and never set a cookie. No CORS.
+  `Cache-Control: no-store, private` and `X-Content-Type-Options: nosniff`, and never set a cookie. No CORS.
 - **Context**: `X-Beacon-Context: personal` or `org:<uuid>` on every request (unless the token is bound to one, then a
   header naming another context is refused). Unknown, revoked and foreign contexts are one answer: `403
   context_forbidden`. A `whereFor()` that answers `TaskApiWhere::everything()` is a host error: `500 server_error`,
