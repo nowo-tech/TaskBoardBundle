@@ -5,8 +5,10 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 ## Table of contents
 
 - [Unreleased](#unreleased)
+- [To 3.24.1](#to-3241)
 - [To 3.24.0](#to-3240)
 - [To 3.23.0](#to-3230)
+- [To 3.22.0](#to-3220)
 - [To 3.21.0](#to-3210)
 - [To 3.20.1](#to-3201)
 - [To 3.20.0](#to-3200)
@@ -20,12 +22,10 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
   - [Beacon adoption (TB-MODAL-ONLY, TB-TRASH-BATCH, spec 242)](#beacon-adoption-tb-modal-only-tb-trash-batch-spec-242)
 - [To 3.16.0](#to-3160)
   - [Beacon adoption (TB-GANTT-FOLD, TB-SYNC-CREATOR, TB-DRAWER-STAY)](#beacon-adoption-tb-gantt-fold-tb-sync-creator-tb-drawer-stay)
-
 - [To 3.15.0](#to-3150)
   - [Schema change when you turn the trash on](#schema-change-when-you-turn-the-trash-on)
   - [Turning the trash on (opt-in)](#turning-the-trash-on-opt-in)
   - [Beacon adoption (spec 274)](#beacon-adoption-spec-274)
-
 - [To 3.14.0](#to-3140)
   - [Schema change: the column width](#schema-change-the-column-width)
   - [Board that fits the screen, pan, column width, humans-only icon](#board-that-fits-the-screen-pan-column-width-humans-only-icon)
@@ -294,6 +294,14 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
   - [FormKitBundle (admin forms)](#formkitbundle-admin-forms)
 
 ## Unreleased
+
+## To 3.24.1
+
+From **3.24.0**:
+
+```bash
+composer update nowo-tech/task-board-bundle
+```
 
 No configuration or schema change, no BC break. `composer update nowo-tech/task-board-bundle`.
 

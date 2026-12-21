@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+- [[3.24.1] - 2026-12-21](#3241---2026-12-21)
 - [[3.24.0] - 2026-12-19](#3240---2026-12-19)
 - [[3.23.0] - 2026-12-18](#3230---2026-12-18)
 - [[3.22.0] - 2026-12-16](#3220---2026-12-16)
@@ -165,6 +166,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.24.1] - 2026-12-21
+
 ### Fixed
 
 - **Client API and Task API: a request path with percent-encoded characters is recognised like the plain one.** The client
@@ -175,7 +178,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Every answer of both APIs carries `X-Content-Type-Options: nosniff`**, next to `Cache-Control: no-store, private`.
   Before, only the client API's logout did.
 - **Documentation:** the write provenance example in [USAGE](USAGE.md) compared the path as sent; it now decodes it
-  first. A host that copied the example should correct its copy, see [UPGRADING](UPGRADING.md#unreleased).
+  first. A host that copied the example should correct its copy, see [UPGRADING](UPGRADING.md#to-3241).
 
 ## [3.24.0] - 2026-12-19
 
@@ -5071,7 +5074,7 @@ First stable release of **TaskBoard Bundle**.
 - Doctrine ORM ^2.15 || ^3.0
 - `nowo-tech/time-track-bundle` ^1.0 (required in 1.0.x; optional from 1.1.0)
 
-[Unreleased]: https://github.com/nowo-tech/TaskBoardBundle/compare/v3.24.0...HEAD
+[Unreleased]: https://github.com/nowo-tech/TaskBoardBundle/compare/v3.24.1...HEAD
 [1.9.0]: https://github.com/nowo-tech/TaskBoardBundle/compare/v1.8.4...v1.9.0
 [1.8.4]: https://github.com/nowo-tech/TaskBoardBundle/compare/v1.8.3...v1.8.4
 [1.8.3]: https://github.com/nowo-tech/TaskBoardBundle/compare/v1.8.2...v1.8.3
