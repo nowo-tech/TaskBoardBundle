@@ -348,6 +348,8 @@ final readonly class TaskClientReader
         $task             = $this->taskOf($call, $taskId);
         $page             = $this->reads->taskList($call->principal, [$task->getId()]);
         [$open, $waiting] = $this->questionCounts($call, [$task]);
+        // Since 3.25.0 (Beacon spec 234): one member badge call for the people of the answer.
+        $this->serializer->primeBadges($page->tasks);
 
         return ['task' => $this->serializer->detail($page->tasks[0] ?? $task, $page, $call, $open, $waiting, $this->queries->commentCounts([$task->getId()]), $this->apiQueries->dependenciesOf([$task->getId()]))];
     }
@@ -408,6 +410,8 @@ final readonly class TaskClientReader
         $last     = $rows === [] ? null : $rows[array_key_last($rows)];
         // Since 3.20.0: the task's web URL once for the page; each comment adds its anchor.
         $taskUrl = $rows === [] ? null : $this->serializer->taskWebUrl($call->principal->user, $task, $call->contextKey);
+        // Since 3.25.0 (Beacon spec 234): one member badge call for the authors of the page.
+        $this->serializer->primeBadges([], array_values($people));
 
         return [
             'comments'   => array_map(fn (TaskComment $comment): array => $this->serializer->comment($comment, $comment->getAuthor() === null ? null : $profiles[$this->apiId($comment->getAuthor()) ?? ''] ?? null, $call->principal->user, $taskUrl), $rows),
@@ -574,6 +578,8 @@ final readonly class TaskClientReader
         $page             = $this->reads->taskList($call->principal, $ids);
         [$open, $waiting] = $this->questionCounts($call, $page->tasks);
         $comments         = $this->queries->commentCounts($ids);
+        // Since 3.25.0 (Beacon spec 234): one member badge call for the assignees of the page.
+        $this->serializer->primeBadges($page->tasks);
 
         return array_map(fn (Task $task): array => $this->serializer->card($task, $page, $open, $waiting, $comments, $call->principal->user, $call->contextKey, $call->principal->level === TaskApiLevel::Tasks), $page->tasks);
     }
@@ -587,6 +593,7 @@ final readonly class TaskClientReader
     {
         $page             = $this->reads->taskList($call->principal, [$task->getId()]);
         [$open, $waiting] = $this->questionCounts($call, [$task]);
+        $this->serializer->primeBadges($page->tasks);
 
         return $this->serializer->detail($page->tasks[0] ?? $task, $page, $call, $open, $waiting, $this->queries->commentCounts([$task->getId()]), $this->apiQueries->dependenciesOf([$task->getId()]));
     }

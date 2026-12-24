@@ -1128,6 +1128,7 @@ nowo_task_board:
         max_candidates: 100    # 1-1000: the most matching rows one search reads and checks (TASK_ACCESS_CHECK)
         description_min_length: 3  # 1-32 (2.26): shorter words match task titles only, never descriptions
         custom_fields: false   # since 3.3.0: words also match the tasks' native text field values (off: personal data, no index)
+        comments: false        # since 3.25.0: words also match the tasks' comments that are not deleted (off: personal data); excerpt "Comment: …"
 ```
 
 The header search services (`Search\Header\*`) are always registered. The SearchKit groups `tasks` and `boards` are
@@ -1137,4 +1138,7 @@ them as well. With `tenancy.enabled`, a search outside a tenant page (SearchKit'
 until a `TaskBoardEvents::SEARCH_SCOPE` listener names the viewer's current tenant (see
 [USAGE](USAGE.md#header-search-since-225)). A search that stops at `max_boards` or `max_scanned_boards` is partial. Since 2.26, with `search.fulltext` on MySQL /
 MariaDB the task search matches description words through the FULLTEXT index (`search.min_token_length` applies); the
-other platforms keep an escaped `LIKE`.
+other platforms keep an escaped `LIKE`. Since 3.25.0, with `search_kit.comments`, the same words also match the body of
+the tasks' comments that are not deleted (through the comments' FULLTEXT index when `search.fulltext` and
+`search.comments` are both on, else an escaped `LIKE`); a comment adds no access rule of its own, it is found only
+through a task the viewer may see. Index DDL per platform: [UPGRADING](UPGRADING.md#unreleased).

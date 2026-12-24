@@ -23,6 +23,8 @@ use Nowo\TaskBoardBundle\Enum\TaskLinkType;
 use Nowo\TaskBoardBundle\Enum\TaskMemberRole;
 use Nowo\TaskBoardBundle\Link\TaskObjectLinkResolver;
 use Nowo\TaskBoardBundle\Link\TaskObjectLinkVisibilityInterface;
+use Nowo\TaskBoardBundle\Member\MemberBadge;
+use Nowo\TaskBoardBundle\Member\MemberBadges;
 use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
 use Nowo\TaskBoardBundle\Service\TaskCommentPolicy;
 use Nowo\TaskBoardBundle\Support\ColumnTypes;
@@ -61,7 +63,30 @@ final readonly class TaskClientSerializer
         private ?TaskObjectLinkVisibilityInterface $linkVisibility = null,
         // Since 3.20.0 (Beacon Desktop): `webUrl` of boards, tasks and comments.
         private ?TaskBoardWebUrls $webUrls = null,
+        // Since 3.25.0 (Beacon spec 234): the people's `badges` (the host's member_badge_provider).
+        private ?MemberBadges $badges = null,
     ) {
+    }
+
+    /**
+     * Since 3.25.0 (Beacon spec 234): one member badge call for the members of `$tasks` and `$users` (comment authors),
+     * before their cards, details or comments are serialized. Without a provider nothing is asked.
+     *
+     * @param iterable<Task> $tasks
+     * @param iterable<object|null> $users
+     */
+    public function primeBadges(iterable $tasks, iterable $users = []): void
+    {
+        $people = [];
+        foreach ($tasks as $task) {
+            foreach ($task->getMembers() as $member) {
+                $people[] = $member->getUser();
+            }
+        }
+        foreach ($users as $user) {
+            $people[] = $user;
+        }
+        $this->badges?->prime($people);
     }
 
     /**
@@ -226,7 +251,7 @@ final readonly class TaskClientSerializer
         foreach ($task->getMembers() as $member) {
             $profile = $this->user($page->profileOf($member->getUser()));
             if ($profile !== null) {
-                $members[] = ['user' => $profile, 'role' => $member->getMemberRole()->value];
+                $members[] = ['user' => $profile + ['badges' => $this->badgesOf($member->getUser())], 'role' => $member->getMemberRole()->value];
             }
         }
 
@@ -256,7 +281,8 @@ final readonly class TaskClientSerializer
     }
 
     /**
-     * A comment: `{id, author, body (tokens/1), createdAt, editedAt, canEdit, webUrl}`. Since 3.20.0 `webUrl`: its task's
+     * A comment: `{id, author, body (tokens/1), createdAt, editedAt, canEdit, webUrl}`. Since 3.25.0 the author carries
+     * `badges` (as the cards' assignees and the detail's members). Since 3.20.0 `webUrl`: its task's
      * `webUrl` (`$taskWebUrl`, asked once per page) with the comment's anchor.
      *
      * @return array<string, mixed>
@@ -265,7 +291,7 @@ final readonly class TaskClientSerializer
     {
         return [
             'id'        => $comment->getId(),
-            'author'    => $this->user($author),
+            'author'    => ($profile = $this->user($author)) === null ? null : $profile + ['badges' => $this->badgesOf($comment->getAuthor())],
             'body'      => $this->text->of($comment->getBody(), $reader),
             'createdAt' => self::date($comment->getCreatedAt()),
             'editedAt'  => self::date($comment->getEditedAt()),
@@ -329,7 +355,20 @@ final readonly class TaskClientSerializer
     }
 
     /**
-     * @return list<array{id: string, name: string, initials: string, avatarUrl: string|null}>
+     * Since 3.25.0 (Beacon spec 234): a person's member badges, `[{label, variant, title, icon}]` (plain text, an
+     * allow-listed variant); `[]` without a provider. Asked from the memo of {@see self::primeBadges()}.
+     *
+     * @return list<array{label: string, variant: string, title: string|null, icon: string|null}>
+     */
+    private function badgesOf(?object $user): array
+    {
+        return array_map(static fn (MemberBadge $badge): array => $badge->toArray(), $this->badges?->of($user) ?? []);
+    }
+
+    /**
+     * Since 3.25.0 each person carries `badges` ({@see self::badgesOf()}).
+     *
+     * @return list<array{id: string, name: string, initials: string, avatarUrl: string|null, badges: list<array<string, string|null>>}>
      */
     private function people(Task $task, TaskApiTaskPage $page, TaskMemberRole $role): array
     {
@@ -338,7 +377,7 @@ final readonly class TaskClientSerializer
             if ($member->getMemberRole() === $role) {
                 $profile = $this->user($page->profileOf($member->getUser()));
                 if ($profile !== null) {
-                    $people[] = $profile;
+                    $people[] = $profile + ['badges' => $this->badgesOf($member->getUser())];
                 }
             }
         }

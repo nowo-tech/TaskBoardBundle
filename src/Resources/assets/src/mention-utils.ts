@@ -3,7 +3,30 @@
  * start of a person's name; picking a candidate writes "@Name " into the text and remembers the person's id, so the
  * server stores the mention structured (ids) and the text stays plain.
  */
-export type MentionCandidate = { id: string; label: string };
+/** Since 3.25.0 (Beacon spec 234): a member badge of a candidate — plain text and the class the server chose. */
+export type MentionBadge = { label: string; variant: string; title: string | null; icon: string | null; class: string };
+
+export type MentionCandidate = { id: string; label: string; badges?: MentionBadge[] };
+
+/**
+ * Since 3.25.0: the badge pills of a candidate's option, as elements built with textContent (never HTML from the host);
+ * a badge without a label is skipped.
+ */
+export function badgeElements(doc: Document, candidate: MentionCandidate): HTMLElement[] {
+    return (candidate.badges ?? [])
+        .filter((badge) => typeof badge.label === 'string' && badge.label !== '')
+        .map((badge) => {
+            const pill = doc.createElement('span');
+            pill.className = typeof badge.class === 'string' ? badge.class : 'nowo-task-badge nowo-task-member-badge';
+            pill.dataset.testid = 'nowo-task-member-badge';
+            pill.textContent = badge.label;
+            if (typeof badge.title === 'string' && badge.title !== '') {
+                pill.title = badge.title;
+            }
+
+            return pill;
+        });
+}
 
 export type MentionQuery = { start: number; query: string };
 
@@ -43,18 +66,20 @@ export function insertMention(text: string, start: number, caret: number, label:
     return { text: text.slice(0, start) + inserted + text.slice(caret), caret: start + inserted.length };
 }
 
-/** The picked people still written in the text ("@Label"), once each. */
+/** The picked people still written in the text ("@Label"), once each, as `{id, label}` (since 3.25.0 without badges). */
 export function keptMentions(text: string, picked: MentionCandidate[]): MentionCandidate[] {
     const seen = new Set<string>();
 
-    return picked.filter((candidate) => {
-        if (seen.has(candidate.id) || !text.includes(`@${candidate.label}`)) {
-            return false;
-        }
-        seen.add(candidate.id);
+    return picked
+        .filter((candidate) => {
+            if (seen.has(candidate.id) || !text.includes(`@${candidate.label}`)) {
+                return false;
+            }
+            seen.add(candidate.id);
 
-        return true;
-    });
+            return true;
+        })
+        .map(({ id, label }) => ({ id, label }));
 }
 
 /** The next active option index for ArrowDown / ArrowUp (wrapping), -1 without options. */

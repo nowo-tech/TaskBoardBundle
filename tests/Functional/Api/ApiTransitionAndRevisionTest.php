@@ -192,6 +192,13 @@ final class ApiTransitionAndRevisionTest extends ApiTestCase
         self::assertSame(['repo:core-nowo', 'capa:src_new'], RecordingTransitionPolicy::$asked[0]->tags);
         $audit = $this->audit();
         self::assertSame(['task.bulk_update', 'task.bulk_update'], array_map(static fn (TaskApiWriteEvent $event): string => $event->operation, $audit->events));
+        // Since 3.25.0 (Beacon spec 235): before → after of the task fields, the description only as its lengths.
+        $changes = $audit->events[0]->changes;
+        self::assertSame(['changed' => true, 'from_len' => 0, 'to_len' => 20], $changes['description'] ?? null);
+        self::assertSame(['from' => 'normal', 'to' => 'high'], $changes['priority'] ?? null);
+        self::assertSame(['from' => [], 'to' => ['capa:src_new', 'repo:core-nowo']], $changes['tags'] ?? null);
+        self::assertArrayHasKey('column', $changes);
+        self::assertSame(['changed' => true, 'from_len' => 0, 'to_len' => 10], $audit->events[1]->changes['description'] ?? null);
         self::assertCount(1, $audit->bulk);
         self::assertSame([2, 'mcp', 'tenant-a'], [$audit->bulk[0]->count, $audit->bulk[0]->channel, $audit->bulk[0]->tenantKey]);
         self::assertCount(1, $this->statusEvents);

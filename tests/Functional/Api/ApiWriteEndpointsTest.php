@@ -172,6 +172,7 @@ final class ApiWriteEndpointsTest extends ApiTestCase
         $task->addMember(new TaskMember(task: $task, user: $this->colleague, memberRole: TaskMemberRole::Assignee));
         $this->em->flush();
         $this->events = [];
+        $fromColumn   = $task->getColumn()?->getId();
 
         $this->send('PUT', '/api/tasks/v2/task/' . $task->getId(), [
             'status'          => 'Done',
@@ -194,6 +195,15 @@ final class ApiWriteEndpointsTest extends ApiTestCase
         self::assertContains(TaskBoardEvents::TASK_COMPLETED, $this->events);
         self::assertContains(TaskBoardEvents::TASK_MOVED, $this->events);
         self::assertSame(['status', 'fields', 'assignees', 'watchers'], end($this->audit()->events)->changedFields);
+        // Since 3.25.0 (Beacon spec 235): the task fields before → after.
+        $changes = end($this->audit()->events)->changes;
+        self::assertSame(['from' => 'Move me', 'to' => 'Moved'], $changes['title'] ?? null);
+        $doneColumn = null;
+        foreach ($this->roadmap->getColumns() as $column) {
+            $doneColumn = $column->getName() === 'Done' ? $column->getId() : $doneColumn;
+        }
+        self::assertSame(['from' => $fromColumn, 'to' => $doneColumn], $changes['column'] ?? null);
+        self::assertArrayNotHasKey('description', $changes, 'unchanged fields are left out');
         $this->send('PUT', '/api/tasks/v2/task/' . $task->getId(), ['tags' => ['ignored']]);
         self::assertSame([['field' => 'tags', 'reason' => 'not_supported']], $this->json()['warnings'], 'tags go through the tag endpoints');
         self::assertSame([], $this->json()['tags']);

@@ -7,6 +7,7 @@ namespace Nowo\TaskBoardBundle\Search\Header;
 use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 use Doctrine\ORM\QueryBuilder;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
+use Nowo\TaskBoardBundle\Entity\TaskComment;
 use Nowo\TaskBoardBundle\Entity\TaskCustomFieldValue;
 use Nowo\TaskBoardBundle\Entity\TaskLink;
 use Nowo\TaskBoardBundle\Enum\CustomFieldType;
@@ -24,6 +25,10 @@ use function preg_match;
  *   `search.fulltext`, a description word of letters and digits at least `search.min_token_length` long uses the
  *   FULLTEXT index (`+word*`); every other one is an escaped `LIKE`. Shorter words never scan descriptions. Since 3.3.0,
  *   with `search_kit.custom_fields`, such a word also matches the task's native **text** field values (escaped `LIKE`).
+ *   Since 3.25.0 (Beacon spec 240, T019), with `search_kit.comments`, such a word also matches the body of one of the
+ *   task's comments that is not deleted: an escaped `LIKE`, or on MySQL / MariaDB with `search.fulltext` and
+ *   `search.comments` (the comments' FULLTEXT index) the same `+word*` term on that index. A comment adds no access
+ *   rule: it is found only through its task, so on the boards, tenants and tasks the caller's query already keeps.
  * - **References** ({@see TaskReference}): a query of one token also finds the task whose number it names (`#123`,
  *   `123`, or `DEV-123` with the board's numbering prefix) or whose stored external id it is, by exact match on bound
  *   parameters. Number matches are ordered first.
@@ -39,6 +44,10 @@ final readonly class TaskTextMatch
         private int $minTokenLength = 3,
         // Since 3.3.0: `search_kit.custom_fields` — words also match the tasks' native text field values.
         private bool $customFields = false,
+        // Since 3.25.0 (Beacon spec 240, T019): `search_kit.comments` — words also match the comments that are not deleted.
+        private bool $comments = false,
+        // Since 3.25.0: `search.fulltext` and `search.comments` both on: the comments' body has its FULLTEXT index.
+        private bool $commentsFulltext = false,
     ) {
     }
 
@@ -65,11 +74,20 @@ final readonly class TaskTextMatch
                 if ($fulltext && mb_strlen($word) >= $this->minTokenLength && preg_match('/^[\p{L}\p{N}]+$/uD', $word) === 1) {
                     $any[] = TaskTextMatchFunction::NAME . "({$alias}.title, {$alias}.description, :tbAgainst{$index}) > 0";
                     $qb->setParameter('tbAgainst' . $index, '+' . $word . '*');
+                    if ($this->comments) {
+                        $any[] = $this->comment($alias, $index, $this->commentsFulltext
+                            ? TaskCommentTextMatchFunction::NAME . "(tbComment{$index}.body, :tbAgainst{$index}) > 0"
+                            : "LOWER(tbComment{$index}.body) LIKE :tbWord{$index} ESCAPE '!'");
+                    }
                     $all[] = '(' . implode(' OR ', $any) . ')';
                     continue;
                 }
                 // @codeCoverageIgnoreEnd
                 $any[] = "LOWER({$alias}.description) LIKE :tbWord{$index} ESCAPE '!'";
+                if ($this->comments) {
+                    // Since 3.25.0: the body of a comment of the task that is not deleted.
+                    $any[] = $this->comment($alias, $index, "LOWER(tbComment{$index}.body) LIKE :tbWord{$index} ESCAPE '!'");
+                }
                 if ($this->customFields) {
                     // Since 3.3.0: a native text field's value (dropdown values are option ids, numbers are not text).
                     $any[] = 'EXISTS (SELECT tbField' . $index . '.id FROM ' . TaskCustomFieldValue::class . ' tbField' . $index . ' JOIN tbField' . $index . '.field tbFieldDef' . $index
@@ -106,5 +124,12 @@ final readonly class TaskTextMatch
         $qb->andWhere($named === [] ? $condition : '(' . $condition . ' OR ' . implode(' OR ', $named) . ')');
 
         return $reference;
+    }
+
+    /** Since 3.25.0: "a comment of the task, not deleted, matches `$condition`" (its own alias per word). */
+    private function comment(string $alias, int $index, string $condition): string
+    {
+        return 'EXISTS (SELECT tbComment' . $index . '.id FROM ' . TaskComment::class . ' tbComment' . $index
+            . " WHERE tbComment{$index}.task = {$alias} AND tbComment{$index}.deletedAt IS NULL AND " . $condition . ')';
     }
 }

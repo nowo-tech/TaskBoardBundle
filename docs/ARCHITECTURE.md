@@ -69,7 +69,7 @@ rate limiter / idempotency store, the providers, ...) already take values only.
 | `api.hooks.members` | `Api\Hook\TaskApiMembersInterface` (default `EmptyTaskApiMembers`) | `Api\Value\TaskApiMember` |
 | `api.hooks.comment_edit_policy` | `Api\Hook\TaskApiCommentEditPolicyInterface` (default `AuthorOnlyTaskApiCommentEditPolicy`) | `ValueObject\TaskCommentSnapshot` |
 | `search.provider` | `Search\TaskTextSearchInterface` (default `DoctrineTaskTextSearch`) | `ValueObject\TaskTextQuery` |
-| `member_badge_provider` (2.18) | `Member\MemberBadgeProviderInterface` (default: none; `NoMemberBadges`) | `ValueObject\TaskBoardUserRef` in, `Member\MemberBadge` (`MemberBadgeVariant`) out |
+| `member_badge_provider` (2.18) | `Member\MemberBadgeProviderInterface` (default: none; `NoMemberBadges`) | `ValueObject\TaskBoardUserRef` in, `Member\MemberBadge` (`MemberBadgeVariant`, since 3.25 an optional Tabler `icon`) out; `badgesForMany()` once per page or client API answer (Twig and JSON payloads) |
 | `write_provenance_provider` (2.18) | `Provenance\WriteProvenanceProviderInterface` (default `NoWriteProvenance`) | `Provenance\WriteProvenance` (`WriteChannel`, actor label) |
 | `task_questions.recipient_resolver` (2.23) | `Question\TaskQuestionRecipientResolverInterface` (default `DefaultTaskQuestionRecipientResolver`) | `TaskSnapshot`, `TaskBoardSnapshot` in, `Question\TaskQuestionRecipientCandidate` and subject ids out |
 | `task_questions.external_answers` (2.23) | `Question\TaskQuestionExternalAnswerInterface` (default: none) | `Question\TaskQuestionSnapshot` in, a URL out |

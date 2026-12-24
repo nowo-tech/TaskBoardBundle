@@ -17,6 +17,7 @@ use Nowo\TaskBoardBundle\Event\SearchScopeEvent;
 use Nowo\TaskBoardBundle\Search\Header\SearchBoardScope;
 use Nowo\TaskBoardBundle\Search\Header\SearchText;
 use Nowo\TaskBoardBundle\Search\Header\SearchViewer;
+use Nowo\TaskBoardBundle\Search\Header\TaskCommentMatch;
 use Nowo\TaskBoardBundle\Search\Header\TaskReference;
 use Nowo\TaskBoardBundle\Search\Header\TaskSearchExtras;
 use Nowo\TaskBoardBundle\Search\Header\TaskTextMatch;
@@ -41,6 +42,10 @@ use function is_array;
  * `search_kit.description_min_length` characters or more, FULLTEXT where enabled, and a task number, key or external id,
  * number matches first), and the rows carry the column (or "Done") as their badge and the assignee initials, loaded once
  * per page in prepareItems().
+ *
+ * Since 3.25.0 (Beacon spec 240, T019), with `search_kit.comments`, a word also matches the comments that are not deleted
+ * of those same tasks; a row found that way shows a plain-text excerpt of the newest matching comment ("Comment: …") and
+ * links to it (one more query per page, in prepareItems()).
  */
 final class TaskSearchDefinition extends TaskBoardSearchDefinition
 {
@@ -49,6 +54,9 @@ final class TaskSearchDefinition extends TaskBoardSearchDefinition
 
     /** The SearchItemContext key of the assignee initials. */
     private const ASSIGNEES = 'task_board_assignees';
+
+    /** Since 3.25.0: the SearchItemContext key of the comments the shown rows matched through. */
+    private const COMMENTS = 'task_board_comments';
 
     public function group(): string
     {
@@ -146,14 +154,23 @@ final class TaskSearchDefinition extends TaskBoardSearchDefinition
     {
         $tasks = array_values(array_filter($shownRows, static fn (array|object $row): bool => $row instanceof Task));
         $context->set(self::ASSIGNEES, $this->extras?->assigneeInitials($tasks) ?? []);
+        // Since 3.25.0 (Beacon spec 240, `search_kit.comments`): the comment each row matched through, in one query.
+        $context->set(self::COMMENTS, $this->extras?->commentMatches($tasks, SearchText::words($query->text)) ?? []);
     }
 
     /** Since 2.26.0: the row with its status badge and assignee initials (from prepareItems()). */
     public function toPreparedItem(array|object $row, SearchQuery $query, SearchItemContext $context): SearchItem
     {
         $assignees = $context->get(self::ASSIGNEES, []);
+        $comments  = $context->get(self::COMMENTS, []);
+        $comment   = is_array($comments) && $row instanceof Task ? ($comments[$row->getId()] ?? null) : null;
 
-        return $this->item($row, $query, is_array($assignees) && $row instanceof Task && is_array($assignees[$row->getId()] ?? null) ? array_values(array_filter($assignees[$row->getId()], is_string(...))) : []);
+        return $this->item(
+            $row,
+            $query,
+            is_array($assignees) && $row instanceof Task && is_array($assignees[$row->getId()] ?? null) ? array_values(array_filter($assignees[$row->getId()], is_string(...))) : [],
+            $comment instanceof TaskCommentMatch ? $comment : null,
+        );
     }
 
     /** The row without the assignees (a caller that does not run prepareItems()). */
@@ -164,18 +181,19 @@ final class TaskSearchDefinition extends TaskBoardSearchDefinition
 
     /**
      * The palette row: the title; the number, board and tenant, the description excerpt and the assignee initials in the
-     * subtitle; "Done" (success) or the column name in the badge; a number match scores first.
+     * subtitle; "Done" (success) or the column name in the badge; a number match scores first. Since 3.25.0 a row found
+     * through a comment shows "Comment: <excerpt>" and links to the comment.
      *
      * @param array<string, mixed>|object $row
      * @param list<string> $assignees
      */
-    private function item(array|object $row, SearchQuery $query, array $assignees): SearchItem
+    private function item(array|object $row, SearchQuery $query, array $assignees, ?TaskCommentMatch $comment = null): SearchItem
     {
         $viewer = $this->viewer($query);
         if (!$row instanceof Task || !$viewer instanceof SearchViewer) {
             throw new LogicException('A task row of the signed-in viewer is expected.');
         }
-        $hit   = $this->mapper->task($row, $this->tenantOf($row->getBoard(), $viewer), SearchText::words($query->text), $assignees, TaskReference::parse($query->text));
+        $hit   = $this->mapper->task($row, $this->tenantOf($row->getBoard(), $viewer), SearchText::words($query->text), $assignees, TaskReference::parse($query->text), $comment);
         $badge = $hit->done
             ? new SearchBadge($this->translated('task_board.search.done', 'Done', $query), 'success')
             : ($hit->status !== null ? new SearchBadge($hit->status) : null);
@@ -183,7 +201,7 @@ final class TaskSearchDefinition extends TaskBoardSearchDefinition
         return new SearchItem(
             $hit->title,
             $hit->url,
-            self::subtitle([$hit->subtitle, $hit->excerpt, $hit->assignees !== [] ? implode(', ', $hit->assignees) : null]),
+            self::subtitle([$hit->subtitle, $hit->commentId !== null && $hit->excerpt !== null ? $this->translated('task_board.search.comment_excerpt', 'Comment: %excerpt%', $query, ['%excerpt%' => $hit->excerpt]) : $hit->excerpt, $hit->assignees !== [] ? implode(', ', $hit->assignees) : null]),
             badge: $badge,
             score: $hit->byNumber ? self::NUMBER_MATCH_SCORE : null,
             date: $hit->updatedAt,

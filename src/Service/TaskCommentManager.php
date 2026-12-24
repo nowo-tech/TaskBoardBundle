@@ -79,11 +79,13 @@ final readonly class TaskCommentManager implements TaskCommentManagerInterface
         $comment                = $this->own($comment);
         $body                   = $this->normalize($body);
         $before                 = $comment->getMentionedIds();
+        $length                 = mb_strlen($comment->getBody());
         [$mentions, $mentioned] = $this->resolveMentions($comment->getTask(), $body, $mentionIds);
 
         $comment->edit($body, $mentions, $editor, $this->provenance?->current());
         $this->comments->save($comment);
-        $this->dispatch(new TaskCommentEvent($editor, $comment, TaskCommentEvent::EDITED), TaskBoardEvents::TASK_COMMENT);
+        // Since 3.25.0 (Beacon spec 235): the event's `changes` gives the body's lengths before and after (never its text).
+        $this->dispatch(new TaskCommentEvent($editor, $comment, TaskCommentEvent::EDITED, $length), TaskBoardEvents::TASK_COMMENT);
         $this->dispatchMentions($editor, $comment, $mentioned, $before);
     }
 

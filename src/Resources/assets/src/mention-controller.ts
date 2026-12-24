@@ -1,5 +1,5 @@
 import { Controller } from '@hotwired/stimulus';
-import { filterCandidates, findMentionQuery, insertMention, keptMentions, moveActive, parsePicked, type MentionCandidate, type MentionQuery } from './mention-utils';
+import { badgeElements, filterCandidates, findMentionQuery, insertMention, keptMentions, moveActive, parsePicked, type MentionCandidate, type MentionQuery } from './mention-utils';
 
 /**
  * Since 1.16: @mentions in a comment box (a combobox over the textarea): typing "@" lists the candidates (the people
@@ -94,6 +94,11 @@ export default class MentionController extends Controller<HTMLFormElement> {
                 option.setAttribute('aria-selected', index === this.active ? 'true' : 'false');
                 option.className = 'nowo-task-mention-list__option';
                 option.textContent = candidate.label;
+                // Since 3.25.0 (Beacon spec 234): the candidate's member badges after the name.
+                const badges = badgeElements(document, candidate);
+                if (badges.length > 0) {
+                    option.append(' ', ...badges);
+                }
                 option.addEventListener('mousedown', (event) => {
                     event.preventDefault();
                     this.pick(index);

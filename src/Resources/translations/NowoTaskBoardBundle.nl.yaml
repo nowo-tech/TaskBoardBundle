@@ -1107,6 +1107,7 @@ task_board.question.mine.see_all: "Alles bekijken"
 task_board.search.group.tasks: Taken
 task_board.search.group.boards: Borden
 task_board.search.done: Klaar
+task_board.search.comment_excerpt: 'Opmerking: %excerpt%'
 # Since 3.2.0 (CU-2): the guided import from ClickUp.
 task_board.import_plan.index_action: "Importeren uit ClickUp"
 task_board.import_plan.title: "Importeren uit ClickUp"

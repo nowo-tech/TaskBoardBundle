@@ -1113,7 +1113,7 @@ final class TaskBoardManageControllerAccessTest extends TestCase
         self::assertInstanceOf(FormView::class, $this->rendered['commentForm']);
         self::assertSame([$mine->getId()], array_keys($this->rendered['commentEditForms']));
         self::assertSame([$mine->getId() => true, $theirs->getId() => true], $this->rendered['commentDeletable']);
-        self::assertSame([['id' => '1', 'label' => 'owner'], ['id' => '2', 'label' => 'attacker']], $this->rendered['mentionCandidates']);
+        self::assertSame([['id' => '1', 'label' => 'owner', 'badges' => []], ['id' => '2', 'label' => 'attacker', 'badges' => []]], $this->rendered['mentionCandidates']);
         self::assertSame('1', $this->rendered['viewerId']);
 
         $this->controller($this->attacker, realFormFactory: $this->realFormFactory(), dispatcher: $this->readOnlyDispatcher(), readersCanComment: false)->task($this->task->getId(), Request::create('/'));

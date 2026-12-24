@@ -26,6 +26,7 @@ use Twig\Environment;
 
 use function array_filter;
 use function array_values;
+use function json_decode;
 use function str_contains;
 use function str_repeat;
 use function str_starts_with;
@@ -195,6 +196,52 @@ final class MemberBadgesAndProvenanceTest extends FunctionalTestCase
         self::assertCount(2, $crawler->filter('.nowo-task-member-badge--warning'));
         // The avatar titles keep the plain name (no badge markup inside an attribute).
         self::assertSame([], array_values(array_filter($crawler->filter('[title]')->each(static fn ($node): string => (string) $node->attr('title')), static fn (string $title): bool => str_contains($title, 'nowo-task-member-badge'))));
+    }
+
+    /** Since 3.25.0 (Beacon spec 234): the board's assignee chips, the "Manage people" list and the mention candidates. */
+    public function testBoardChipsTheMemberListAndTheMentionCandidatesCarryTheBadges(): void
+    {
+        $board = $this->board();
+        $task  = $this->task($board, 'Plan');
+        $other = $this->task($board, 'Other', 1);
+        $agent = $this->user('bot@example.com');
+        $task->addMember(new TaskMember($task, $agent, TaskMemberRole::Assignee));
+        $other->addMember(new TaskMember($other, $this->owner, TaskMemberRole::Assignee));
+        $this->em->flush();
+        ScriptedMemberBadges::$badges[(string) $agent->getId()] = [new MemberBadge('<b>Agent</b>', 'agent', 'Service account', 'robot')];
+        $this->login($this->owner);
+
+        $crawler = $this->client->request('GET', '/tools/task-board/board/' . $board->getId());
+        self::assertResponseIsSuccessful();
+        $chip = $crawler->filter('.nowo-task-avatars [data-testid="nowo-task-member-badge"]');
+        self::assertSame(['<b>Agent</b>'], $chip->each(static fn ($node): string => $node->text()));
+        self::assertCount(1, $chip->filter('.nowo-task-member-badge__icon'), 'the icon through the UiKit icon set');
+        self::assertCount(1, ScriptedMemberBadges::$batches, 'one call for every card of the board');
+        self::assertEqualsCanonicalizing([(string) $agent->getId(), (string) $this->owner->getId()], ScriptedMemberBadges::$batches[0]);
+
+        ScriptedMemberBadges::$batches = [];
+        $crawler                       = $this->client->request('GET', '/tools/task-board/task/' . $task->getId() . '/member');
+        self::assertResponseIsSuccessful();
+        self::assertSame(['<b>Agent</b>'], $crawler->filter('.nowo-task-members__name [data-testid="nowo-task-member-badge"]')->each(static fn ($node): string => $node->text()));
+        self::assertCount(1, ScriptedMemberBadges::$batches);
+
+        ScriptedMemberBadges::$batches = [];
+        $crawler                       = $this->client->request('GET', '/tools/task-board/task/' . $task->getId());
+        self::assertResponseIsSuccessful();
+        self::assertCount(1, ScriptedMemberBadges::$batches, 'the mention candidates join the page\'s one call');
+        $candidates = json_decode((string) $crawler->filter('[data-nowo-task-board-mention-candidates-value]')->first()->attr('data-nowo-task-board-mention-candidates-value'), true);
+        self::assertIsArray($candidates);
+        $badges = [];
+        foreach ($candidates as $candidate) {
+            self::assertIsArray($candidate);
+            self::assertArrayHasKey('badges', $candidate);
+            $badges = [...$badges, ...(array) $candidate['badges']];
+        }
+        self::assertCount(1, $badges);
+        self::assertIsArray($badges[0]);
+        self::assertSame(['<b>Agent</b>', 'agent', 'Service account', 'robot'], [$badges[0]['label'], $badges[0]['variant'], $badges[0]['title'], $badges[0]['icon']]);
+        self::assertStringContainsString('nowo-task-member-badge--agent', (string) $badges[0]['class']);
+        self::assertStringNotContainsString('<b>Agent', (string) $this->client->getResponse()->getContent(), 'escaped in the attribute');
     }
 
     public function testNoBadgeOfOneRequestReachesTheNextInOneKernel(): void

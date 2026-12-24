@@ -32,6 +32,7 @@ use function is_string;
 use function max;
 use function min;
 use function preg_match;
+use function strtr;
 
 /**
  * Since 2.25.0: what the SearchKit groups `tasks` and `boards` share (SearchKit >= 1.9, {@see EntitySearchDefinition}).
@@ -146,9 +147,12 @@ abstract class TaskBoardSearchDefinition extends EntitySearchDefinition
     }
 
     /** The translated label of `task_board.search.group.<group>`. */
-    protected function translated(string $key, string $fallback, SearchQuery $query): string
+    /**
+     * @param array<string, string> $parameters since 3.25.0: placeholders (`%name%`), also replaced in `$fallback`
+     */
+    protected function translated(string $key, string $fallback, SearchQuery $query, array $parameters = []): string
     {
-        return $this->translator?->trans($key, [], TaskBoardBundle::TRANSLATION_DOMAIN, $query->locale) ?? $fallback;
+        return $this->translator?->trans($key, $parameters, TaskBoardBundle::TRANSLATION_DOMAIN, $query->locale) ?? strtr($fallback, $parameters);
     }
 
     /** The board's tenant for the viewer (its URL and label), or null without tenancy. */

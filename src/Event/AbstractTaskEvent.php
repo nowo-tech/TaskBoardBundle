@@ -78,6 +78,18 @@ abstract class AbstractTaskEvent extends Event
         return $this->actorId;
     }
 
+    /**
+     * Since 3.25.0 (Beacon spec 235): what the write changed, `{field: {from, to}}` in the shape of AuditKit's `ChangeSet`
+     * ({@see TaskChangeMap}: a description or a comment body only as `{changed: true, from_len, to_len}`). Empty for an
+     * event that changes no field (created, archived, ...): the events that do override it.
+     *
+     * @return array<string, array{changed: true, from_len?: int, to_len?: int}|array{from: mixed, to: mixed}>
+     */
+    public function getChanges(): array
+    {
+        return [];
+    }
+
     /** Since 2.15.0: the task as a framework-free snapshot, copied on each call. */
     public function getTaskSnapshot(): TaskSnapshot
     {

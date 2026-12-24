@@ -186,6 +186,7 @@ use Nowo\TaskBoardBundle\Search\Header\SearchBoardScope;
 use Nowo\TaskBoardBundle\Search\Header\SearchHitMapper;
 use Nowo\TaskBoardBundle\Search\Header\SearchTenants;
 use Nowo\TaskBoardBundle\Search\Header\SearchViewers;
+use Nowo\TaskBoardBundle\Search\Header\TaskCommentTextMatchFunction;
 use Nowo\TaskBoardBundle\Search\Header\TaskHeaderSearch;
 use Nowo\TaskBoardBundle\Search\Header\TaskSearchExtras;
 use Nowo\TaskBoardBundle\Search\Header\TaskTextMatch;
@@ -790,7 +791,8 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
         $container->setDefinition(TaskClientSerializer::class, (new Definition(TaskClientSerializer::class))
             ->setAutowired(true)
             ->setArgument('$linkVisibility', $optional($client['link_visibility']))
-            ->setArgument('$webUrls', new Reference(TaskBoardWebUrls::class)));
+            ->setArgument('$webUrls', new Reference(TaskBoardWebUrls::class))
+            ->setArgument('$badges', new Reference(MemberBadges::class)));
         $container->setDefinition(TaskClientReader::class, (new Definition(TaskClientReader::class))
             ->setAutowired(true)
             ->setArgument('$contexts', new Reference(TaskClientContextPolicyInterface::class))
@@ -1609,7 +1611,7 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
      * on the bundle's manager, and, when SearchKit >= 1.9 is installed and `search_kit.enabled`, the SearchKit groups `tasks`
      * and `boards` ({@see TaskSearchDefinition}, {@see BoardSearchDefinition}, tagged for SearchKit's provider pass).
      *
-     * @param array{enabled: bool, tasks: array{enabled: bool, sensitive: bool}, boards: array{enabled: bool}, priority: int, max_boards: int, max_scanned_boards: int, max_candidates: int, description_min_length: int, custom_fields: bool} $searchKit
+     * @param array{enabled: bool, tasks: array{enabled: bool, sensitive: bool}, boards: array{enabled: bool}, priority: int, max_boards: int, max_scanned_boards: int, max_candidates: int, description_min_length: int, custom_fields: bool, comments: bool} $searchKit
      * @param array{provider: string|null, fulltext: bool, comments: bool, min_token_length: int, max_matches: int} $search
      */
     private function registerHeaderSearch(ContainerBuilder $container, array $searchKit, string $emName, array $search): void
@@ -1620,10 +1622,15 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
             ->setArgument('$descriptionMinLength', $searchKit['description_min_length'])
             ->setArgument('$fulltext', $search['fulltext'])
             ->setArgument('$minTokenLength', $search['min_token_length'])
-            ->setArgument('$customFields', $searchKit['custom_fields']));
+            ->setArgument('$customFields', $searchKit['custom_fields'])
+            // Since 3.25.0 (Beacon spec 240, T019): comments, on their FULLTEXT index when it is mapped.
+            ->setArgument('$comments', $searchKit['comments'])
+            ->setArgument('$commentsFulltext', $search['fulltext'] && $search['comments']));
         $container->setDefinition(TaskSearchExtras::class, (new Definition(TaskSearchExtras::class))
             ->setArgument('$entityManager', $em)
-            ->setArgument('$users', new Reference(TaskBoardUsers::class)));
+            ->setArgument('$users', new Reference(TaskBoardUsers::class))
+            ->setArgument('$comments', $searchKit['comments'])
+            ->setArgument('$descriptionMinLength', $searchKit['description_min_length']));
         $container->setDefinition(SearchViewers::class, (new Definition(SearchViewers::class))
             ->setArgument('$tokenStorage', new Reference('security.token_storage', ContainerInterface::NULL_ON_INVALID_REFERENCE)));
         $container->setDefinition(SearchHitMapper::class, (new Definition(SearchHitMapper::class))
@@ -1952,7 +1959,8 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
 
         // Since 2.26.0: the FULLTEXT function of the header search (used only on MySQL / MariaDB with search.fulltext).
         if ($container->hasExtension('doctrine')) {
-            $container->prependExtensionConfig('doctrine', ['orm' => ['dql' => ['string_functions' => [TaskTextMatchFunction::NAME => TaskTextMatchFunction::class]]]]);
+            // Since 3.25.0: and the one on the comments' body (search_kit.comments with search.fulltext and search.comments).
+            $container->prependExtensionConfig('doctrine', ['orm' => ['dql' => ['string_functions' => [TaskTextMatchFunction::NAME => TaskTextMatchFunction::class, TaskCommentTextMatchFunction::NAME => TaskCommentTextMatchFunction::class]]]]);
         }
 
         // Since 2.2.0 (spec 213, audit IA-L3): the JSON-as-text function of the API's tag filter, only with api.enabled.

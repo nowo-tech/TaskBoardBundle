@@ -26,7 +26,9 @@ use function min;
  * FULLTEXT where enabled, and since 2.26.0 a task number, key or external id, ranked first), the most recently changed
  * first, at most `search_kit.max_candidates`; one more query loads the assignees of the shown rows. Each one then passes TASK_ACCESS_CHECK
  * ({@see TaskBoardResourceAccessChecker::taskViewDecider()}): a deny hides it. The rows are cut to the limit after
- * that check, and the total counts only the tasks that passed it. Stateless (FrankenPHP worker mode).
+ * that check, and the total counts only the tasks that passed it. Since 3.25.0, with `search_kit.comments`, a word also
+ * matches those tasks' comments that are not deleted; one more query gives the rows found that way the excerpt of the
+ * newest matching comment ({@see TaskSearchExtras::commentMatches()}). Stateless (FrankenPHP worker mode).
  */
 final readonly class TaskHeaderSearch
 {
@@ -92,8 +94,11 @@ final readonly class TaskHeaderSearch
             }
         }
         // Since 2.26.0: the assignees of the shown rows, in one query.
-        $initials = $this->extras?->assigneeInitials(array_map(static fn (array $row): Task => $row[0], $shown)) ?? [];
-        $hits     = array_map(fn (array $row): SearchHit => $this->mapper->task($row[0], $row[1], $words, $initials[$row[0]->getId()] ?? [], $reference), $shown);
+        $shownTasks = array_map(static fn (array $row): Task => $row[0], $shown);
+        $initials   = $this->extras?->assigneeInitials($shownTasks) ?? [];
+        // Since 3.25.0 (Beacon spec 240, `search_kit.comments`): the comment each row matched through, in one query.
+        $comments = $this->extras?->commentMatches($shownTasks, $words) ?? [];
+        $hits     = array_map(fn (array $row): SearchHit => $this->mapper->task($row[0], $row[1], $words, $initials[$row[0]->getId()] ?? [], $reference, $comments[$row[0]->getId()] ?? null), $shown);
 
         return new SearchHits($hits, $total, count($tasks) >= $scan || $boards->capped);
     }

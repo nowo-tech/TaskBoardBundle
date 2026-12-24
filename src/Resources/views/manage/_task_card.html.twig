@@ -74,6 +74,8 @@
             <span class="nowo-task-avatars">
                 {% for member in task.members|slice(0, 3) %}
                     {{ include('@NowoTaskBoardBundle/manage/_task_member_avatar.html.twig', {user: member.user, class: 'nowo-task-avatar', size: 24, labelled: true}, with_context: false) }}
+                    {#- Since 3.25.0 (Beacon spec 234): the host's badges of the chip's member (asked once for the board). -#}
+                    {{- memberUi.member_badges(member.user) -}}
                 {% endfor %}
                 {% if task.members|length > 3 %}<span class="nowo-task-avatar nowo-task-avatar--more">+{{ task.members|length - 3 }}</span>{% endif %}
             </span>

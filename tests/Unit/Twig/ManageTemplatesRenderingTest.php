@@ -1200,7 +1200,7 @@ final class ManageTemplatesRenderingTest extends TestCase
         self::assertStringContainsString('id="nowo-task-comment-edit-' . $mine->getId() . '"', $html);
         self::assertMatchesRegularExpression('/role="combobox"[^>]*aria-autocomplete="list"[^>]*aria-expanded="false"[^>]*aria-controls="nowo-task-mention-list-task_comment"/', $html);
         self::assertStringContainsString('role="listbox"', $html);
-        self::assertStringContainsString('data-nowo-task-board-mention-candidates-value="[{&quot;id&quot;:&quot;2&quot;,&quot;label&quot;:&quot;bob@example.com&quot;}]"', $html);
+        self::assertStringContainsString('data-nowo-task-board-mention-candidates-value="[{&quot;id&quot;:&quot;2&quot;,&quot;label&quot;:&quot;bob@example.com&quot;,&quot;badges&quot;:[]}]"', $html);
         // The stream is in time order: the history entry (added first) before the comments.
         self::assertLessThan(strpos($html, 'data-comment-id="' . $mine->getId() . '"'), strpos($html, 'task_board.history.type.priority'));
         self::assertSame(substr_count($html, '<summary'), substr_count($html, 'data-controller="disclosure-icon"'));
