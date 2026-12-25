@@ -296,6 +296,37 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 
 ## Unreleased
 
+No schema change. `composer update nowo-tech/task-board-bundle`.
+
+1. **Template overrides of the import plan.** `manage/import_plan.html.twig` and its partials changed shape: the page
+   has a stepper (`_import_plan_steps.html.twig`, vars `stepItems` and `stepCompact`), a sticky footer
+   (`_import_plan_actions.html.twig`; `_import_plan_next.html.twig` now forwards to it — Back first, the primary last),
+   cards for the connections, the layouts and the re-import mode (UiKit `option_cards`), and the tree has its own block
+   `nowo-task-plan-tree__*` (it no longer uses `nowo-task-tree__toggle`). The node label no longer contains "(type)":
+   the type is a badge. An override of these templates keeps working but shows the old layout; compare it with the
+   bundle's copy (see [TEMPLATES](TEMPLATES.md)).
+2. **The stepper has eight markers** (Connect … Preview); Run is not a marker. A started plan shows every marker done
+   and none as a link.
+3. **`nowo_ui_chrome`.** The wizard renders with `nowo_ui_chrome: 'compact'`; a host layout may read it to fold its
+   own header. Nothing to do otherwise.
+4. **New descriptions, host-overridable.** Every option has a `task_board.import_plan.<area>.<option>_help` key. Override
+   any of them in your translations (for example `option.timeEntries_help` when tracked time lands elsewhere). Fill the
+   empty slots `task_board.import_plan.people.match_rule_help` and `task_board.import_plan.connect.storage_help` to
+   explain your own matching rule or where credentials are kept; empty, they are not rendered.
+5. **The tree fragment (script).** The bundle's script opens a tree level with a POST carrying `fragment=level`. A host
+   that proxies or caches the plan pages must let that POST through (it is answered `Cache-Control: no-store`).
+6. **"Lists become tags" (Q-IU-6).** A per-folder or single-board plan with a folder or space source now asks on the
+   Boards step (default on) and stores the answer on the connection (`options.listAsTag`), where it wins over
+   `sync.list_as_tag`. Connections made before keep the global flag. `SyncOptions` gains a last optional argument
+   `listAsTag` (null = the global flag) and `ConnectionChoice` a last optional `connectedAt`; named arguments are
+   unaffected.
+7. **Plan choices on the connection (Q-C-2, Q-C-3, Q-C-5).** New plan connections carry `checklists` and `timeEntries`;
+   a later Refresh of such a board honours *no checklists*. Inline pictures follow `importAttachments`. A People save of
+   a board an active plan fills no longer starts an import (`TaskBoardConnectionController` gets an optional
+   `$importPlans`; a host that defines the controller itself may pass `ImportPlanStore`).
+8. **Run page hint.** With the inline plan runner the run page says "Keep this page open"; a template override of
+   `_import_plan_run.html.twig` may read the new `advancesOnPoll` variable.
+
 ## To 3.25.0
 
 From **3.24.1**:
