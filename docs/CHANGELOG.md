@@ -169,6 +169,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A tree level opened in place no longer comes back as "not found" when many levels are open (audit ZPY-v2 L1).**
+  The fragment request now sends the level's ancestors (`path`, top first); those among the opened levels are read
+  first, so the read budget is never spent on other opened levels before the level asked for is known. Ids outside
+  `opened` are ignored. Before, the plain page fallback opened the level, so nothing was lost.
+- **Past 20 open levels a ticked box is no longer dropped without notice (audit ZPY-v2 L2).** A level with a ticked box
+  is never closed to make room. When every level that could go holds a tick, the level asked for is not opened and the
+  Lists step answers 422 with "Up to 20 levels can be open at once…" next to the tree, every tick kept
+  (`task_board.import_plan.tree.too_many_open`, 7 locales). The script does the same check and lets the page say it.
+- **The list-tag upgrade rule compares the list tag by value (audit ZPY-v2 N1).** Whether a tags baseline predates the
+  list tag no longer depends on the list tag being the last of the task's tags.
+
 ## [3.26.0] - 2026-12-25
 
 ### Added

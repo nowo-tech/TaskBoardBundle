@@ -71,10 +71,51 @@ function chevronOf(form: HTMLFormElement, id: string): HTMLButtonElement | null 
     return Array.from(form.querySelectorAll<HTMLButtonElement>('button[name="open"]')).find((button) => button.value === id) ?? null;
 }
 
+interface ReadLevel {
+    id: string;
+    button: HTMLButtonElement | null;
+    group: HTMLElement | null;
+}
+
+const ticked = (group: HTMLElement | null): boolean => group !== null && group.querySelector(`${CHECK}:checked`) !== null;
+
+/**
+ * The read level that may go to keep `keep`: no ancestor of another read level or of `keep`, and (audit ZPY-v2 L2)
+ * none with a ticked box — a closed one first, then the oldest. Undefined when none may go.
+ */
+function evictable(form: HTMLFormElement, ids: string[], keep: HTMLButtonElement): ReadLevel | undefined {
+    const levels: ReadLevel[] = ids.map((id) => {
+        const button = chevronOf(form, id);
+
+        return { id, button, group: button === null ? null : groupOf(button) };
+    });
+    const leaves = levels.filter(
+        ({ id, group }) =>
+            id !== keep.value &&
+            (group === null ||
+                (!group.contains(keep) && !levels.some((other) => other.id !== id && other.button !== null && group.contains(other.button)))),
+    );
+
+    return leaves.find(({ group }) => group === null || (group.hidden && !ticked(group))) ?? leaves.find(({ group }) => !ticked(group));
+}
+
+/**
+ * Audit ZPY-v2 L2: whether `keep` can be opened within `max` read levels without dropping a ticked box. When it
+ * cannot, the plain submit asks the server, which keeps the page as it is and says why.
+ */
+export function hasRoom(form: HTMLFormElement, opened: HTMLInputElement, keep: HTMLButtonElement, max: number = MAX_OPEN): boolean {
+    const ids = withOpened(opened.value, keep.value, true)
+        .split(',')
+        .filter((value) => value !== '');
+
+    return ids.length <= max || evictable(form, ids, keep) !== undefined;
+}
+
 /**
  * Audit ZPY-v L1: past MAX_OPEN read levels one goes that is no ancestor of another read level or of `keep` — first a
- * closed one with no ticked box, then the oldest with no ticked box, then the oldest. Its boxes leave the form (the
- * server would not accept them); opened again, it is read again. Returns the ids that went.
+ * closed one with no ticked box, then the oldest with no ticked box. Audit ZPY-v2 L2: a level with a ticked box never
+ * goes. Its boxes leave the form (the server would not accept them); opened again, it is read again. Returns the ids
+ * that went.
  */
 export function trimOpened(form: HTMLFormElement, opened: HTMLInputElement, keep: HTMLButtonElement, max: number = MAX_OPEN): string[] {
     const evicted: string[] = [];
@@ -83,22 +124,7 @@ export function trimOpened(form: HTMLFormElement, opened: HTMLInputElement, keep
         if (ids.length <= max) {
             return evicted;
         }
-        const levels = ids.map((id) => {
-            const button = chevronOf(form, id);
-
-            return { id, button, group: button === null ? null : groupOf(button) };
-        });
-        const leaves = levels.filter(
-            ({ id, group }) =>
-                id !== keep.value &&
-                (group === null ||
-                    (!group.contains(keep) && !levels.some((other) => other.id !== id && other.button !== null && group.contains(other.button)))),
-        );
-        const ticked = (group: HTMLElement | null): boolean => group !== null && group.querySelector(`${CHECK}:checked`) !== null;
-        const leaf =
-            leaves.find(({ group }) => group === null || (group.hidden && !ticked(group))) ??
-            leaves.find(({ group }) => !ticked(group)) ??
-            leaves[0];
+        const leaf = evictable(form, ids, keep);
         if (leaf === undefined) {
             return evicted;
         }
@@ -135,11 +161,38 @@ function setOpen(button: HTMLElement, group: HTMLElement, open: boolean, opened:
 /** The response header that marks the answer as a tree level (a login page or any other page is not one). */
 export const FRAGMENT_HEADER = 'X-Nowo-Task-Plan-Fragment';
 
-/** The level as HTML: the step's own POST with the chevron's value and the fragment marker. Throws when refused. */
+/**
+ * Audit ZPY-v2 L1: the ids of the levels around a chevron, top first (each element holding it that a chevron of the
+ * form controls).
+ */
+export function ancestorsOf(form: HTMLFormElement, button: HTMLButtonElement): string[] {
+    const controls = new Map<string, string>();
+    form.querySelectorAll<HTMLButtonElement>('button[name="open"]').forEach((chevron) => {
+        const id = chevron.getAttribute('aria-controls');
+        if (id !== null && chevron !== button) {
+            controls.set(id, chevron.value);
+        }
+    });
+    const ids: string[] = [];
+    for (let node = button.parentElement; node !== null && node !== form; node = node.parentElement) {
+        const id = node.id === '' ? undefined : controls.get(node.id);
+        if (id !== undefined) {
+            ids.unshift(id);
+        }
+    }
+
+    return ids;
+}
+
+/**
+ * The level as HTML: the step's own POST with the chevron's value, the fragment marker and (audit ZPY-v2 L1) the
+ * level's ancestors, which the server reads first. Throws when refused.
+ */
 export async function fetchLevel(form: HTMLFormElement, button: HTMLButtonElement, fetcher: Fetcher): Promise<string> {
     const data = new FormData(form);
     data.set(button.name, button.value);
     data.set('fragment', 'level');
+    data.set('path', ancestorsOf(form, button).join(','));
     const response = await fetcher(form.action, {
         method: 'POST',
         body: data,
@@ -179,6 +232,12 @@ export async function toggleLevel(
     }
     if (group.dataset.loaded === '1') {
         setOpen(button, group, true, opened);
+
+        return;
+    }
+    if (opened !== null && !hasRoom(form, opened, button)) {
+        // Audit ZPY-v2 L2: opening it would drop a ticked box; the server's page keeps everything and says why.
+        form.requestSubmit(button);
 
         return;
     }
