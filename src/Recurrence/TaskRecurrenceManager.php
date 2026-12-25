@@ -348,6 +348,8 @@ final readonly class TaskRecurrenceManager
         try {
             // @igor-ignore - Closure runs synchronously inside wrapInTransaction() and is never stored.
             $write = fn (): Task => $this->entityManager->wrapInTransaction(function () use ($series, $key, $source, $options, $actor, $date, $missed, $tree): Task {
+                // Since 3.27.0 (audit ZQC M2): the columns the copies enter, as the unit's first statement.
+                $this->copier->lockTargets($source, $options, $tree);
                 $occurrence = new TaskOccurrence($series, $key);
                 $this->entityManager->persist($occurrence);
                 foreach ($missed as $day) {

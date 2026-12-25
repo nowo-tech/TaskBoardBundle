@@ -122,7 +122,8 @@ final class TaskClientInput
         $fields = is_array($value) ? ($value['customFields'] ?? []) : null;
         if (!is_array($value) || ($value !== [] && array_is_list($value)) || array_diff(array_keys($value), ['reason', 'customFields']) !== []
             || ($reason !== null && (!is_string($reason) || mb_strlen(trim($reason)) > TransitionField::REASON_MAX))
-            || !is_array($fields) || ($fields !== [] && array_is_list($fields))) {
+            || !is_array($fields) || ($fields !== [] && array_is_list($fields)) || count($fields) > TransitionInput::MAX_FIELDS) {
+            // Since 3.27.0 (audit ZQC): at most TransitionInput::MAX_FIELDS values.
             throw TaskClientApiException::invalidField('transition');
         }
         $values = [];

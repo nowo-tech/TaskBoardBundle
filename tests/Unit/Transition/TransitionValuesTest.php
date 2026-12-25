@@ -21,6 +21,10 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
 
+use function array_combine;
+use function array_fill;
+use function array_map;
+use function range;
 use function str_repeat;
 
 /**
@@ -72,6 +76,19 @@ final class TransitionValuesTest extends TestCase
         self::assertFalse((new TransitionInput(null, ['a' => null]))->isEmpty());
     }
 
+    public function testBlankIsReadWithUnicodeWhiteSpaceAsTheLockedCheckReadsIt(): void
+    {
+        // Audit ZQC: a no-break space, an ideographic space, a zero-width space and a byte order mark are blank too.
+        $input = new TransitionInput("\u{00A0}Ready\u{3000}", ['a' => "\u{00A0}\u{2003}", 'b' => "\u{200B}\u{FEFF}", 'c' => "\u{00A0}x"]);
+        self::assertSame('Ready', $input->reasonText());
+        self::assertSame([false, false, true], [$input->hasValue('a'), $input->hasValue('b'), $input->hasValue('c')]);
+        self::assertNull((new TransitionInput("\u{3000}\t\n"))->reasonText());
+        self::assertTrue(TransitionInput::isBlank("\u{00A0} \u{200B}"));
+        self::assertFalse(TransitionInput::isBlank(' x '));
+        // Not UTF-8: the ASCII trim.
+        self::assertSame("\xFF", TransitionInput::trim(" \xFF "));
+    }
+
     public function testTheTaskApiReadsTheTransitionObject(): void
     {
         self::assertTrue(TaskApiTransitionInput::read(new TaskApiInput([]))->isEmpty());
@@ -102,6 +119,7 @@ final class TransitionValuesTest extends TestCase
         yield 'a field with another key' => [['custom_fields' => [['id' => 'f1', 'value' => 'x', 'name' => 'y']]]];
         yield 'a field value that is a list' => [['custom_fields' => [['id' => 'f1', 'value' => ['x']]]]];
         yield 'a field value that is a boolean' => [['custom_fields' => [['id' => 'f1', 'value' => true]]]];
+        yield 'more fields than any board needs' => [['custom_fields' => array_fill(0, TransitionInput::MAX_FIELDS + 1, ['id' => 'f1', 'value' => 'x'])]];
     }
 
     #[DataProvider('badTaskApiTransitions')]
@@ -141,6 +159,7 @@ final class TransitionValuesTest extends TestCase
         yield 'a bad field id' => [['customFields' => ['not an id' => 'x']]];
         yield 'a value that is a list' => [['customFields' => ['f1' => ['x']]]];
         yield 'a value that is a boolean' => [['customFields' => ['f1' => false]]];
+        yield 'more fields than any board needs' => [['customFields' => array_combine(array_map(static fn (int $i): string => 'f' . $i, range(0, TransitionInput::MAX_FIELDS)), array_fill(0, TransitionInput::MAX_FIELDS + 1, 'x'))]];
     }
 
     #[DataProvider('badClientTransitions')]

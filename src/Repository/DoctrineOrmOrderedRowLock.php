@@ -99,6 +99,11 @@ final readonly class DoctrineOrmOrderedRowLock implements OrderedRowLockInterfac
         return $revisions === [] ? null : (int) $revisions[0];
     }
 
+    public function inTransaction(): bool
+    {
+        return $this->entityManager->getConnection()->getTransactionNestingLevel() > 0;
+    }
+
     public function columnTaskCount(string $columnId): int
     {
         return (int) $this->entityManager->createQuery('SELECT COUNT(t.id) FROM ' . Task::class . ' t WHERE IDENTITY(t.column) = :column AND t.archivedAt IS NULL')

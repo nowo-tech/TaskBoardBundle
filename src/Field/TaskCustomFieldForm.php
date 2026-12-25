@@ -12,6 +12,7 @@ use Nowo\TaskBoardBundle\Enum\CustomFieldType;
 use Nowo\TaskBoardBundle\Exception\TaskChangedException;
 use Symfony\Component\Form\FormInterface;
 
+use function in_array;
 use function is_array;
 use function is_float;
 use function is_int;
@@ -78,17 +79,22 @@ final readonly class TaskCustomFieldForm
      *
      * @param FormInterface<mixed> $form
      * @param list<string>|null $changed set to the names of the fields not saved because they changed meanwhile
+     * @param list<string> $written since 3.27.0 (audit ZQC L3): the ids of the fields the save's column change already
+     *                              wrote (the values its transition required), skipped here
      *
      * @param-out list<string> $changed
      *
      * @return list<string> the names of the fields whose value was refused
      */
-    public function save(FormInterface $form, Task $task, object $actor, ?array &$changed = null): array
+    public function save(FormInterface $form, Task $task, object $actor, ?array &$changed = null, array $written = []): array
     {
         $base    = $this->postedBase($form);
         $refused = [];
         $changed = [];
         foreach ($this->options($task->getBoard(), $task) as $row) {
+            if (in_array($row['id'], $written, true)) {
+                continue;
+            }
             $posted = $form->has($row['name_attr']) ? $form->get($row['name_attr'])->getData() : $row['value'];
             $posted = is_float($posted) || is_int($posted) ? (string) $posted : $posted;
             $value  = is_string($posted) ? $posted : null;

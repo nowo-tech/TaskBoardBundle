@@ -7,6 +7,7 @@ namespace Nowo\TaskBoardBundle\Transition;
 use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
 use Nowo\TaskBoardBundle\Field\TaskCustomFieldManager;
+use Nowo\TaskBoardBundle\Field\TaskCustomFieldRefusedException;
 use Nowo\TaskBoardBundle\Port\Internal\TaskMentionCandidatesResolverInterface;
 use Nowo\TaskBoardBundle\Service\TaskCommentManager;
 use Nowo\TaskBoardBundle\ValueObject\ColumnTransition;
@@ -14,7 +15,9 @@ use Nowo\TaskBoardBundle\ValueObject\ColumnTransitionDecision;
 
 use function array_keys;
 use function array_values;
+use function count;
 use function in_array;
+use function is_string;
 use function str_contains;
 
 /**
@@ -122,13 +125,48 @@ final readonly class TransitionFields
     }
 
     /**
-     * Writes what `$input` sends: each custom field value, then the reason as a comment by `$actor` (its "@Name" mentions
-     * of the task's candidates are mentions, as in the comment box). Inside the caller's transaction.
+     * Since 3.27.0 (audit ZQC M1): what `$input` may write for a transition that requires `$required` (from
+     * {@see self::required()}, under the write's locks): a value for each custom field it names, never for another field
+     * (a token that changes statuses must not set or clear any field of the board through `transition`), never an empty
+     * value (that would clear a field the task holds), at most {@see TransitionInput::MAX_FIELDS} of them. A reason is
+     * always taken (it is a comment by the actor, and a policy may ask for one). Nothing is written when it refuses.
+     *
+     * @param list<TransitionField> $required
+     *
+     * @throws TaskCustomFieldRefusedException `not_allowed`
+     */
+    public function assertWritable(array $required, TransitionInput $input): void
+    {
+        $allowed = [];
+        foreach ($required as $field) {
+            if ($field->kind === TransitionFieldKind::CustomField) {
+                $allowed[$field->id] = true;
+            }
+        }
+        if (count($input->customFields) > TransitionInput::MAX_FIELDS) {
+            throw new TaskCustomFieldRefusedException(TaskCustomFieldRefusedException::NOT_ALLOWED);
+        }
+        foreach (array_keys($input->customFields) as $fieldId) {
+            if (!isset($allowed[(string) $fieldId]) || !$input->hasValue((string) $fieldId)) {
+                throw new TaskCustomFieldRefusedException(TaskCustomFieldRefusedException::NOT_ALLOWED);
+            }
+        }
+    }
+
+    /**
+     * Writes what `$input` sends, once {@see self::assertWritable()} took it for `$required` (the fields the transition
+     * requires, asked under the write's locks): each custom field value, then the reason as a comment by `$actor` (its
+     * "@Name" mentions of the task's candidates are mentions, as in the comment box). Inside the caller's transaction.
+     *
+     * @param list<TransitionField> $required
+     *
+     * @throws TaskCustomFieldRefusedException `not_allowed` (see assertWritable()), or a value the field does not take
      *
      * @return string|null the reason written, trimmed
      */
-    public function write(Task $task, TransitionInput $input, object $actor): ?string
+    public function write(Task $task, TransitionInput $input, object $actor, array $required = []): ?string
     {
+        $this->assertWritable($required, $input);
         foreach ($input->customFields as $fieldId => $value) {
             // @igor-ignore - A write of the task's value through the stateless field service, not a change of its state.
             $this->fields->setField($task, (string) $fieldId, $value, $actor);
@@ -155,7 +193,11 @@ final readonly class TransitionFields
     {
         $ids = [];
         foreach ($this->fields->valuesOf([$task->getId()])[$task->getId()] ?? [] as $value) {
-            $ids[] = $value->getField()->getId();
+            // Since 3.27.0 (audit ZQC): a blank stored text is empty, as the locked check reads it.
+            $text = $value->getTextValue();
+            if ($value->getNumberValue() !== null || (is_string($text) && !TransitionInput::isBlank($text))) {
+                $ids[] = $value->getField()->getId();
+            }
         }
 
         return $ids;

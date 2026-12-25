@@ -30,6 +30,7 @@ use Nowo\TaskBoardBundle\Port\Snapshots;
 use Nowo\TaskBoardBundle\Service\TaskChangeRecorder;
 use Nowo\TaskBoardBundle\Support\Text;
 use Nowo\TaskBoardBundle\Sync\Field\SyncNativeFieldReread;
+use Nowo\TaskBoardBundle\Transition\TransitionInput;
 use Throwable;
 
 use function abs;
@@ -793,7 +794,8 @@ final readonly class TaskCustomFieldManager
             ->getArrayResult();
         $filled = [];
         foreach ($rows as $row) {
-            if ($row['number'] !== null || trim((string) $row['text']) !== '') {
+            // Since 3.27.0 (audit ZQC): blank as the sent value's check reads it (Unicode white space too).
+            if ($row['number'] !== null || !TransitionInput::isBlank((string) $row['text'])) {
                 $filled[] = (string) $row['field'];
             }
         }

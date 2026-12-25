@@ -225,6 +225,7 @@ use function str_repeat;
 use function str_replace;
 use function str_starts_with;
 use function strcmp;
+use function strval;
 use function trim;
 use function usort;
 
@@ -1241,6 +1242,10 @@ final class TaskBoardManageController extends AbstractController
             // Since 2.16.0 (spec 234): the host's column transition policy refused the column.
             $this->logRefused('task_transition_policy');
             $this->addFlash('error', $refused->decision->requiresFields() ? 'task_board.transition.fields_required' : $this->transitionMessage($refused));
+        } catch (TaskCustomFieldRefusedException) {
+            // Since 3.27.0 (audit ZQC L1): a value the required field does not take (an option removed meanwhile).
+            $this->logRefused('task_transition_value');
+            $this->addFlash('error', 'task_board.transition.value_refused');
         } catch (TaskTreeRefusedException $refused) {
             // Since 3.11.0: the chosen parent is at `max_subtask_depth`, or its tree changed meanwhile.
             $this->logRefused('task_subtask_' . $refused->reason);
@@ -1970,10 +1975,14 @@ final class TaskBoardManageController extends AbstractController
             try {
                 // Since 2.31.0 (REQ-RUNTIME-003 rule 4): a custom field changed meanwhile refuses the save before anything is written.
                 $this->customFieldForm?->assertUnchanged($taskForm, $task);
-                $this->taskManager->update($task, $data, $user);
-                // Since 2.19.0 (FR-028): the custom field rows, each through TaskCustomFieldManager::setField().
+                // Since 3.27.0 (audit ZQC L3): a column change takes the values of the fields its transition requires from
+                // the form's own custom field rows, so the save is not refused for fields filled in the same form.
+                $transition = $this->editTransitionInput($taskForm, $task, $data, $user);
+                $this->taskManager->update($task, $data, $user, null, $transition);
+                // Since 2.19.0 (FR-028): the custom field rows, each through TaskCustomFieldManager::setField() (since
+                // 3.27.0 not those the column change wrote).
                 $changedFields = [];
-                foreach ($this->customFieldForm?->save($taskForm, $task, $user, $changedFields) ?? [] as $refusedField) {
+                foreach ($this->customFieldForm?->save($taskForm, $task, $user, $changedFields, array_map(strval(...), array_keys($transition->customFields))) ?? [] as $refusedField) {
                     $this->addFlash('warning', $this->translator->trans('task_board.custom_field.refused', ['%field%' => $refusedField], 'NowoTaskBoardBundle'));
                 }
                 // Since 2.31.0 (REQ-RUNTIME-003 rule 4): a custom field someone else changed between the checks and its write.
@@ -1986,6 +1995,10 @@ final class TaskBoardManageController extends AbstractController
                 // Since 2.16.0 (spec 234): the host's column transition policy refused the column; nothing is saved.
                 $this->logRefused('task_transition_policy');
                 $this->addFlash('error', $this->transitionMessage($refused));
+            } catch (TaskCustomFieldRefusedException) {
+                // Since 3.27.0 (audit ZQC L3): a required field's value the field does not take; nothing is saved.
+                $this->logRefused('task_transition_value');
+                $this->addFlash('error', 'task_board.transition.value_refused');
             } catch (TaskReopenRefusedException) {
                 // Since 2.2.1: a column change in the form is a move, so the host's limit refuses it as on the board; nothing is saved.
                 $this->logRefused('task_reopen_limit');
@@ -3519,12 +3532,37 @@ final class TaskBoardManageController extends AbstractController
         foreach ($required as $field) {
             $name = TaskCustomFieldForm::PREFIX . str_replace('-', '_', $field->id);
             if ($field->kind === TransitionFieldKind::CustomField && $form->has($name)) {
-                $value              = $form->get($name)->getData();
-                $values[$field->id] = is_string($value) || is_int($value) || is_float($value) ? $value : null;
+                $value = $form->get($name)->getData();
+                // Since 3.27.0 (audit ZQC M1): an empty row is not sent (the field stays missing: the form again, 422).
+                if (is_int($value) || is_float($value) || (is_string($value) && !TransitionInput::isBlank($value))) {
+                    $values[$field->id] = $value;
+                }
             }
         }
 
         return $values;
+    }
+
+    /**
+     * Since 3.27.0 (audit ZQC L3): what the edit form sends for the transition of a column change: the values of its
+     * custom field rows for the fields that transition requires (none without a column change or a required field).
+     *
+     * @param FormInterface<TaskFormData> $form
+     */
+    private function editTransitionInput(FormInterface $form, Task $task, TaskFormData $data, UserInterface $user): TransitionInput
+    {
+        $column = null;
+        foreach ($task->getBoard()->getColumns() as $candidate) {
+            if ($candidate->getId() === $data->columnId && $candidate->getId() !== $task->getColumn()?->getId()) {
+                $column = $candidate;
+            }
+        }
+        if (!$column instanceof BoardColumn) {
+            return TransitionInput::none();
+        }
+        $required = $this->taskManager->checkTransition($task->getBoard(), $task, $column, $user, ColumnTransitionVia::web(), $data->tags)->required;
+
+        return new TransitionInput(null, $this->transitionValues($form, $required));
     }
 
     /**

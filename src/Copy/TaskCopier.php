@@ -22,6 +22,7 @@ use Nowo\TaskBoardBundle\Exception\UnassignableUserException;
 use Nowo\TaskBoardBundle\Move\TaskMovePlanner;
 use Nowo\TaskBoardBundle\Repository\TaskRepositoryInterface;
 use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
+use Nowo\TaskBoardBundle\Service\OrderedRowLockInterface;
 use Nowo\TaskBoardBundle\Service\TaskBoardQuota;
 use Nowo\TaskBoardBundle\Service\TaskChangeRecorder;
 use Nowo\TaskBoardBundle\Service\TaskEventDeferral;
@@ -45,6 +46,7 @@ use function spl_object_id;
 use function usort;
 
 use const JSON_THROW_ON_ERROR;
+use const SORT_STRING;
 
 /**
  * Since 2.3.0 (specs 215, 217): copies a task, with no `Request`: the duplicate of spec 217 and the occurrences of spec 215
@@ -84,6 +86,8 @@ final readonly class TaskCopier
         // Since 3.0.0 (audit ZAS-V1): TaskBoard rows the application's manager holds are read again by id at each write
         // entry (none: a service built by hand works on the rows it is given, as in 2.x).
         private ?TaskBoardEntityManager $rows = null,
+        // Since 3.27.0 (audit ZQC M2): the columns the copies enter are locked as the copy's first statement.
+        private ?OrderedRowLockInterface $rowLock = null,
     ) {
     }
 
@@ -179,6 +183,8 @@ final readonly class TaskCopier
         $target = $options->targetBoard ?? $source->getBoard();
         // @igor-ignore - Closure runs synchronously inside wrapInTransaction() and is never stored.
         $write = fn (): TaskCopyResult => $this->entityManager->wrapInTransaction(function () use ($source, $options, $actor, $target, $tree): TaskCopyResult {
+            // Since 3.27.0 (audit ZQC M2): the columns first, so each create counts and positions them as committed.
+            $this->lockTargets($source, $options, $tree);
             $shift   = $this->shiftDays($source, $options);
             $copies  = [];
             $dropped = [];
@@ -214,6 +220,31 @@ final readonly class TaskCopier
         // Audit JY-I6 (since 2.10.1): the copy is committed when its events go out; a failing host listener is logged, never
         // reported as a failed copy (a retry would create a second one).
         return $this->events instanceof TaskEventDeferral ? $this->events->defer($write, false) : $write();
+    }
+
+    /**
+     * Since 3.27.0 (audit ZQC M2): inside the caller's transaction, before it reads anything, locks the rows of the columns
+     * the copies of `$tree` enter (each task's column on the target, the target's first column for one without), in
+     * ascending id order: every create then reads its column's task count and next position as committed (a REPEATABLE
+     * READ snapshot is taken at the transaction's first plain read). A no-op without the bundle's lock service.
+     *
+     * @param list<Task> $tree what {@see self::check()} returned
+     */
+    public function lockTargets(Task $source, TaskCopyOptions $options, array $tree): void
+    {
+        $target = $options->targetBoard ?? $source->getBoard();
+        $first  = $target->getColumns()->first();
+        $ids    = [];
+        foreach ($tree as $task) {
+            $column = TaskColumnRule::target($target, $task->getColumn(), false, $task === $source ? $options->columnId : null) ?? ($first instanceof BoardColumn ? $first : null);
+            if ($column instanceof BoardColumn) {
+                $ids[$column->getId()] = $column->getId();
+            }
+        }
+        sort($ids, SORT_STRING);
+        if ($ids !== []) {
+            $this->rowLock?->lockColumns($ids);
+        }
     }
 
     /**

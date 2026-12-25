@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\TaskBoardBundle\Transition;
 
 use function is_string;
+use function preg_replace;
 use function trim;
 
 /**
@@ -14,6 +15,9 @@ use function trim;
  */
 final readonly class TransitionInput
 {
+    /** Since 3.27.0 (audit ZQC): the most custom field values one write may send (a transition requires fewer). */
+    public const MAX_FIELDS = 100;
+
     /**
      * @param array<string, float|int|string|null> $customFields field id => value
      */
@@ -28,20 +32,35 @@ final readonly class TransitionInput
         return new self();
     }
 
-    /** The reason, trimmed; null when none was sent or it is blank. */
+    /** The reason, trimmed ({@see self::trim()}); null when none was sent or it is blank. */
     public function reasonText(): ?string
     {
-        $reason = is_string($this->reason) ? trim($this->reason) : '';
+        $reason = is_string($this->reason) ? self::trim($this->reason) : '';
 
         return $reason === '' ? null : $reason;
     }
 
-    /** Whether a non-blank value was sent for the field. */
+    /** Whether a non-blank value was sent for the field (blank: {@see self::isBlank()}). */
     public function hasValue(string $fieldId): bool
     {
         $value = $this->customFields[$fieldId] ?? null;
 
-        return $value !== null && (!is_string($value) || trim($value) !== '');
+        return $value !== null && (!is_string($value) || !self::isBlank($value));
+    }
+
+    /**
+     * Since 3.27.0 (audit ZQC): `$text` without leading and trailing white space, Unicode's included (a no-break space,
+     * an ideographic space, a zero-width space, a byte order mark), as every check of a required field trims it.
+     */
+    public static function trim(string $text): string
+    {
+        return preg_replace('/^[\s\p{Z}\x{200B}\x{FEFF}]+|[\s\p{Z}\x{200B}\x{FEFF}]+$/u', '', $text) ?? trim($text);
+    }
+
+    /** Since 3.27.0 (audit ZQC): whether a stored or sent text leaves a required field empty ({@see self::trim()}). */
+    public static function isBlank(string $text): bool
+    {
+        return self::trim($text) === '';
     }
 
     public function isEmpty(): bool

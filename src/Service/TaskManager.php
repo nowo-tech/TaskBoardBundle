@@ -30,6 +30,7 @@ use Nowo\TaskBoardBundle\Exception\ColumnTransitionRefusedException;
 use Nowo\TaskBoardBundle\Exception\InvalidTaskScheduleException;
 use Nowo\TaskBoardBundle\Exception\TaskChangedException;
 use Nowo\TaskBoardBundle\Exception\TaskReopenRefusedException;
+use Nowo\TaskBoardBundle\Field\TaskCustomFieldRefusedException;
 use Nowo\TaskBoardBundle\Port\Internal\SyncLimitCheckerInterface;
 use Nowo\TaskBoardBundle\Port\Snapshots;
 use Nowo\TaskBoardBundle\Repository\TaskRepositoryInterface;
@@ -117,9 +118,17 @@ final readonly class TaskManager implements TaskManagerInterface
         $input ??= TransitionInput::none();
         $via ??= ColumnTransitionVia::web(ColumnTransitionVia::OP_CREATE);
         $column = $this->resolveColumn($board, $data->columnId);
+        $lock   = $this->rowLock;
+        // Since 3.27.0 (audit ZQC M2): inside a caller's transaction the column's row is locked before anything else is
+        // read here, so the count and the position the create reads after it are as committed when the caller has read
+        // nothing yet (the bundle's callers lock it as their unit's first statement).
+        if ($column instanceof BoardColumn && $lock instanceof OrderedRowLockInterface && $lock instanceof ColumnTaskCountInterface && $lock->inTransaction()) {
+            $lock->lockColumns([$column->getId()]);
+        }
+        $required = [];
         if ($column instanceof BoardColumn) {
             // Before anything is locked: a refused column costs no transaction.
-            $this->assertTransition($board, null, $column, $creator, $via, $data->tags, $input);
+            $required = $this->assertTransition($board, null, $column, $creator, $via, $data->tags, $input);
         }
         if ($parent instanceof Task && $this->treeLimits->maxSubtaskDepth !== null) {
             if (!$this->tree instanceof TaskTreeStoreInterface) {
@@ -128,7 +137,7 @@ final readonly class TaskManager implements TaskManagerInterface
                     throw TaskTreeRefusedException::tooDeep();
                 }
 
-                return $this->createTask($board, $data, $creator, $parent, $context, $via, $input);
+                return $this->createTask($board, $data, $creator, $parent, $context, $via, $input, null, $required);
             }
 
             $tree = $this->tree;
@@ -146,7 +155,6 @@ final readonly class TaskManager implements TaskManagerInterface
                 return $this->createTask($board, $data, $creator, $parent, $context, $via, $input, $locked);
             }));
         }
-        $lock = $this->rowLock;
         if ($column instanceof BoardColumn && $lock instanceof OrderedRowLockInterface && $lock instanceof ColumnTaskCountInterface) {
             // Since 3.27.0 (Beacon minor B): the column's row locked, then the policy and the required fields asked again
             // on the column as committed (its task count), in one transaction with the insert; the events after it.
@@ -154,7 +162,7 @@ final readonly class TaskManager implements TaskManagerInterface
             return $this->held(fn (): Task => $lock->transactional(fn (): Task => $this->createTask($board, $data, $creator, $parent, $context, $via, $input, $this->lockedColumnEntry($column))));
         }
 
-        return $this->createTask($board, $data, $creator, $parent, $context, $via, $input);
+        return $this->createTask($board, $data, $creator, $parent, $context, $via, $input, null, $required);
     }
 
     /**
@@ -206,12 +214,13 @@ final readonly class TaskManager implements TaskManagerInterface
      * @param array{position: int, count: int}|null $locked from {@see self::lockedColumnEntry()}: the column as committed
      *                                                      under its lock, where the policy and the required fields are
      *                                                      asked again; null: no lock (asked once, by the caller)
+     * @param list<TransitionField> $required what the caller's check found the transition requires (without `$locked`)
      */
-    private function createTask(TaskBoard $board, TaskFormData $data, object $creator, ?Task $parent, ?string $context, ColumnTransitionVia $via, TransitionInput $input, ?array $locked = null): Task
+    private function createTask(TaskBoard $board, TaskFormData $data, object $creator, ?Task $parent, ?string $context, ColumnTransitionVia $via, TransitionInput $input, ?array $locked = null, array $required = []): Task
     {
         $column = $this->resolveColumn($board, $data->columnId);
         if ($column instanceof BoardColumn && $locked !== null) {
-            $this->assertTransition($board, null, $column, $creator, $via, $data->tags, $input, $locked['count']);
+            $required = $this->assertTransition($board, null, $column, $creator, $via, $data->tags, $input, $locked['count']);
         }
 
         $task = new Task(
@@ -232,8 +241,8 @@ final readonly class TaskManager implements TaskManagerInterface
 
         $this->changeRecorder->recordCreated($task, $creator, $context);
         $this->taskRepository->save($task);
-        // Since 3.27.0: what the first column's transition required, in the same unit as the task.
-        $this->transitionFields?->write($task, $input, $creator);
+        // Since 3.27.0: what the first column's transition required (only that, audit ZQC M1), in the same unit as the task.
+        $this->transitionFields?->write($task, $input, $creator, $required);
         $this->dispatch(new TaskCreatedEvent($task, $creator), TaskBoardEvents::TASK_CREATED);
 
         return $task;
@@ -334,14 +343,16 @@ final readonly class TaskManager implements TaskManagerInterface
             if ($moves) {
                 // @igor-ignore - The closure runs once, now (inside transactional() or directly), and is never stored.
                 $this->lockedColumnWrite($task, $newColumn, $checked, $newColumn instanceof BoardColumn, $newColumn instanceof BoardColumn, function (array $siblings, int $next) use ($task, $newColumn, $write, $user, $via, $data, $input, &$reason): void {
+                    $required = [];
                     if ($newColumn instanceof BoardColumn) {
-                        // Since 3.27.0: asked again on the column as committed, under its lock.
-                        $this->assertTransition($task->getBoard(), $task, $newColumn, $user, $via ?? ColumnTransitionVia::web(), $data->tags, $input, count($siblings));
+                        // Since 3.27.0: asked again on the column as committed, under its lock (audit ZQC: `locked` only
+                        // when a lock was taken; a hand-built manager reads the column without one).
+                        $required = $this->assertTransition($task->getBoard(), $task, $newColumn, $user, $via ?? ColumnTransitionVia::web(), $data->tags, $input, $this->rowLock instanceof OrderedRowLockInterface ? count($siblings) : null);
                         // @igor-ignore - Request data: the row the caller passed, or TaskBoard's own copy of it (own(), audit ZAS-1); not service state.
                         $task->setPosition($next);
                     }
                     $write();
-                    $reason = $this->transitionFields?->write($task, $input, $user);
+                    $reason = $this->transitionFields?->write($task, $input, $user, $required);
                 });
             } else {
                 $write();
@@ -524,8 +535,9 @@ final readonly class TaskManager implements TaskManagerInterface
         // The write is built here, not inside the arrow function below: an arrow function captures `$reason` by value.
         // @igor-ignore - The closure runs once, now (inside transactional() or directly), and is never stored.
         $write = function (array $siblings, int $next) use ($task, $column, $position, $renumberSiblings, $columns, $user, $oldColumn, $wasCompleted, $enters, $via, $input, $counted, &$reason): void {
+            $required = [];
             if ($enters && $column instanceof BoardColumn) {
-                $this->assertTransition($task->getBoard(), $task, $column, $user, $via, null, $input, $counted ? count($siblings) : null);
+                $required = $this->assertTransition($task->getBoard(), $task, $column, $user, $via, null, $input, $counted ? count($siblings) : null);
             }
             $at = $position ?? $next;
             $task
@@ -545,7 +557,7 @@ final readonly class TaskManager implements TaskManagerInterface
 
             $this->taskRepository->save($task);
             if ($enters) {
-                $reason = $this->transitionFields?->write($task, $input, $user);
+                $reason = $this->transitionFields?->write($task, $input, $user, $required);
             }
         };
         $this->held(fn () => $this->lockedColumnWrite($task, $column, $checked, $renumberSiblings || ($enters && $counted), $position === null, $write));
@@ -683,10 +695,13 @@ final readonly class TaskManager implements TaskManagerInterface
     public function checkTransition(TaskBoard $board, ?Task $task, BoardColumn $to, object $actor, ColumnTransitionVia $via, ?array $tags = null): TransitionCheck
     {
         $transition = $this->transition($board, $task, $to, $actor, $via, $tags, TransitionInput::none(), null);
-        $decision   = $this->transitions?->decide($transition) ?? ColumnTransitionDecision::allow();
+        $decision   = $this->visibleDecision($this->transitions?->decide($transition) ?? ColumnTransitionDecision::allow(), $board);
         $required   = $this->transitionFields?->required($transition, $board) ?? [];
+        $missing    = $this->transitionFields?->missing($required, TransitionInput::none(), $task, false) ?? [];
+        // Audit ZQC: the fields only the policy names are asked for too (a form shows them; the write takes them).
+        $named = $decision->requiresFields() ? $decision->fields : [];
 
-        return new TransitionCheck($required, $this->transitionFields?->missing($required, TransitionInput::none(), $task, false) ?? [], $decision);
+        return new TransitionCheck(self::union($required, $named), self::union($missing, $named), $decision);
     }
 
     /**
@@ -695,31 +710,104 @@ final readonly class TaskManager implements TaskManagerInterface
      * (a full column is answered before empty fields), and, with `$toTaskCount` (the column's tasks as committed, the
      * moving task not counted), again inside the write's transaction under the column's lock.
      *
+     * Since 3.27.0 (audit ZQC M1) `$input` may only fill the fields the transition requires (any other field, an empty
+     * value or a reason nobody asked for: {@see TaskCustomFieldRefusedException}), and the fields required are returned,
+     * for the write. A policy's `fieldsRequired()` that names nothing the board shows is a plain refusal (`STATUS_REFUSED`).
+     *
      * @param list<string>|null $tags the tags the task will have (null: its current ones)
      *
      * @throws ColumnTransitionRefusedException
+     * @throws TaskCustomFieldRefusedException `not_allowed`, when `$input` sends what the transition does not require
+     *
+     * @return list<TransitionField> the fields the transition requires ([] for a retag)
      */
-    private function assertTransition(TaskBoard $board, ?Task $task, BoardColumn $to, object $actor, ColumnTransitionVia $via, ?array $tags = null, ?TransitionInput $input = null, ?int $toTaskCount = null): void
+    private function assertTransition(TaskBoard $board, ?Task $task, BoardColumn $to, object $actor, ColumnTransitionVia $via, ?array $tags = null, ?TransitionInput $input = null, ?int $toTaskCount = null): array
     {
         if (!$this->transitions instanceof ColumnTransitionPolicyInterface && !$this->transitionFields instanceof TransitionFields) {
-            return;
+            return [];
         }
         $transition = $this->transition($board, $task, $to, $actor, $via, $tags, $input ?? TransitionInput::none(), $toTaskCount);
         $decision   = $this->transitions?->decide($transition) ?? ColumnTransitionDecision::allow();
         if (!$decision->allowed) {
             // Since 3.27.0 (Beacon minor B): a policy's empty fields name only what the board shows (Beacon S-1).
-            if ($decision->requiresFields()) {
-                $decision = ColumnTransitionDecision::fieldsRequired($this->transitionFields?->visible($decision->fields, $board) ?? array_values(array_filter($decision->fields, static fn (TransitionField $field): bool => $field->kind === TransitionFieldKind::Reason)), $decision->message);
-            }
+            throw new ColumnTransitionRefusedException($transition, $this->visibleDecision($decision, $board));
+        }
+        if (!$this->transitionFields instanceof TransitionFields || $via->operation === ColumnTransitionVia::OP_RETAG) {
+            return [];
+        }
+        $required = $this->transitionFields->required($transition, $board);
+        $writable = $required;
+        if ($this->transitions instanceof ColumnTransitionPolicyInterface && self::sendsOther($transition->input, $required)) {
+            // Audit ZQC M1: a value for a field the requirements do not name is taken only when the policy names it (asked
+            // without the input and outside the locks, as a form asks it), else refused below.
+            $probe    = $this->visibleDecision($this->transitions->decide($this->transition($board, $task, $to, $actor, $via, $tags, TransitionInput::none(), null)), $board);
+            $writable = self::union($required, $probe->requiresFields() ? $probe->fields : []);
+        }
+        $this->transitionFields->assertWritable($writable, $transition->input);
+        $missing = $this->transitionFields->missing($required, $transition->input, $task, $transition->locked);
+        if ($missing !== []) {
+            throw new ColumnTransitionRefusedException($transition, ColumnTransitionDecision::fieldsRequired($missing));
+        }
 
-            throw new ColumnTransitionRefusedException($transition, $decision);
+        return $writable;
+    }
+
+    /**
+     * Since 3.27.0 (Beacon S-1, audit ZQC): a policy's `fieldsRequired()` names only what the board shows; with nothing
+     * left to fill it is a plain refusal (`STATUS_REFUSED`, the policy's message), never a 422 asking for nothing.
+     */
+    private function visibleDecision(ColumnTransitionDecision $decision, TaskBoard $board): ColumnTransitionDecision
+    {
+        if (!$decision->requiresFields()) {
+            return $decision;
         }
-        if ($this->transitionFields instanceof TransitionFields && $via->operation !== ColumnTransitionVia::OP_RETAG) {
-            $missing = $this->transitionFields->missing($this->transitionFields->required($transition, $board), $transition->input, $task, $transition->locked);
-            if ($missing !== []) {
-                throw new ColumnTransitionRefusedException($transition, ColumnTransitionDecision::fieldsRequired($missing));
+        $named = $this->transitionFields?->visible($decision->fields, $board) ?? array_values(array_filter($decision->fields, static fn (TransitionField $field): bool => $field->kind === TransitionFieldKind::Reason));
+
+        return $named === [] ? ColumnTransitionDecision::refuse(ColumnTransitionDecision::CODE_REFUSED, $decision->message) : ColumnTransitionDecision::fieldsRequired($named, $decision->message);
+    }
+
+    /**
+     * Whether `$input` sends a custom field value `$required` does not name.
+     *
+     * @param list<TransitionField> $required
+     */
+    private static function sendsOther(TransitionInput $input, array $required): bool
+    {
+        $named = [];
+        foreach ($required as $field) {
+            $named[$field->id] = true;
+        }
+        foreach (array_keys($input->customFields) as $fieldId) {
+            if (!isset($named[(string) $fieldId])) {
+                return true;
             }
         }
+
+        return false;
+    }
+
+    /**
+     * `$fields` then those of `$more` it does not hold (by kind and id), in order.
+     *
+     * @param list<TransitionField> $fields
+     * @param list<TransitionField> $more
+     *
+     * @return list<TransitionField>
+     */
+    private static function union(array $fields, array $more): array
+    {
+        $seen = [];
+        foreach ($fields as $field) {
+            $seen[$field->kind->value . ':' . $field->id] = true;
+        }
+        foreach ($more as $field) {
+            if (!isset($seen[$field->kind->value . ':' . $field->id])) {
+                $seen[$field->kind->value . ':' . $field->id] = true;
+                $fields[]                                     = $field;
+            }
+        }
+
+        return $fields;
     }
 
     /**

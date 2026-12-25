@@ -9,6 +9,7 @@ use Nowo\TaskBoardBundle\Transition\TransitionInput;
 
 use function array_diff_key;
 use function array_is_list;
+use function count;
 use function is_array;
 use function is_float;
 use function is_int;
@@ -42,7 +43,8 @@ final class TaskApiTransitionInput
             throw self::invalid();
         }
         $fields = $value['custom_fields'] ?? [];
-        if (!is_array($fields) || !array_is_list($fields)) {
+        // Since 3.27.0 (audit ZQC): at most TransitionInput::MAX_FIELDS values.
+        if (!is_array($fields) || !array_is_list($fields) || count($fields) > TransitionInput::MAX_FIELDS) {
             throw self::invalid();
         }
         $values = [];

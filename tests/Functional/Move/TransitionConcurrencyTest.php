@@ -6,6 +6,8 @@ namespace Nowo\TaskBoardBundle\Tests\Functional\Move;
 
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Nowo\TaskBoardBundle\Api\TaskApiRefusal;
+use Nowo\TaskBoardBundle\Copy\TaskCopier;
+use Nowo\TaskBoardBundle\Copy\TaskCopyOptions;
 use Nowo\TaskBoardBundle\Dto\TaskFormData;
 use Nowo\TaskBoardBundle\Entity\BoardColumn;
 use Nowo\TaskBoardBundle\Entity\Task;
@@ -15,6 +17,7 @@ use Nowo\TaskBoardBundle\Entity\TaskCustomFieldValue;
 use Nowo\TaskBoardBundle\Enum\CustomFieldType;
 use Nowo\TaskBoardBundle\Exception\ColumnTransitionRefusedException;
 use Nowo\TaskBoardBundle\Field\TaskCustomFieldManager;
+use Nowo\TaskBoardBundle\Service\TaskCommandsInterface;
 use Nowo\TaskBoardBundle\Service\TaskManager;
 use Nowo\TaskBoardBundle\Tests\Functional\App\ScriptedTransitionPolicy;
 use Nowo\TaskBoardBundle\Tests\Functional\App\ScriptedTransitionRequirements;
@@ -23,6 +26,7 @@ use Nowo\TaskBoardBundle\Transition\TransitionField;
 use Nowo\TaskBoardBundle\Transition\TransitionInput;
 use Nowo\TaskBoardBundle\ValueObject\ColumnTransition;
 use Nowo\TaskBoardBundle\ValueObject\ColumnTransitionDecision;
+use Nowo\TaskBoardBundle\ValueObject\UserRef;
 use Symfony\Bridge\Doctrine\Middleware\Debug\DebugDataHolder;
 use Throwable;
 
@@ -51,7 +55,8 @@ use const PHP_BINARY;
  *    (no locking read on the range its INSERT writes into: the MySQL/MariaDB rule), and a move reads the task's values
  *    under row locks by primary key only;
  *  - a real second connection (MySQL, MariaDB and PostgreSQL; skipped on SQLite, which serialises writers): two moves,
- *    or two creates, into a column at its limit less one end with one write and one 409 `WIP_LIMIT`; a field required (or
+ *    or two creates (also through TaskCommandsInterface and a Duplicate, audit ZQC M2), into a column at its limit less
+ *    one end with one write and one 409 `WIP_LIMIT`; a field required (or
  *    emptied) by another connection between the pre-check and the lock refuses the move with 422 and writes nothing.
  */
 final class TransitionConcurrencyTest extends FunctionalTestCase
@@ -154,6 +159,48 @@ final class TransitionConcurrencyTest extends FunctionalTestCase
         $this->assertWipLimit($failure);
         self::assertSame(2, $this->tasksIn($limited));
         self::assertSame(0, (int) $this->em->getConnection()->fetchOne('SELECT COUNT(*) FROM task_board_tasks WHERE title = ?', ['From this process']), 'nothing was written');
+    }
+
+    public function testTwoPortCreatesIntoAColumnAtItsLimitLessOneEndWithOneTaskAndOneWipLimit(): void
+    {
+        // Audit ZQC M2: TaskCommandsInterface::createTask() opens its unit and locks the column as its first statement,
+        // so the count the create reads under that lock is as committed (REPEATABLE READ takes its snapshot at the
+        // transaction's first plain read).
+        $this->requireRowLocks();
+        $board   = $this->board('WIP port creates', ['To do', 'Limited', 'Done']);
+        $limited = $this->column($board, 1);
+        $this->task($board, 'Already there', 1);
+        $this->em->clear();
+        $commands = $this->service(TaskCommandsInterface::class);
+        $owner    = UserRef::ofId((string) $this->owner->getId());
+
+        [$failure, $other] = $this->withWorker(['create', $board->getId(), $limited->getId(), (string) self::OTHER_WAIT], static fn () => $commands->createTask($owner, $board->getId(), new TaskFormData('From this process', columnId: $limited->getId())));
+
+        self::assertSame('created', $other, 'the first create went in');
+        $this->assertWipLimit($failure);
+        self::assertSame(2, $this->tasksIn($limited));
+        self::assertSame(0, (int) $this->em->getConnection()->fetchOne('SELECT COUNT(*) FROM task_board_tasks WHERE title = ?', ['From this process']), 'nothing was written');
+    }
+
+    public function testADuplicateIntoAColumnAtItsLimitLessOneRacingACreateEndsWithOneTaskAndOneWipLimit(): void
+    {
+        // Audit ZQC M2: TaskCopier::copyChecked() locks the columns its copies enter as its unit's first statement.
+        $this->requireRowLocks();
+        $board   = $this->board('WIP duplicates', ['To do', 'Limited', 'Done']);
+        $limited = $this->column($board, 1);
+        $this->task($board, 'Already there', 1);
+        $source = $this->task($board, 'Source', 0);
+        $this->em->clear();
+        $source = $this->reloaded($source);
+        $copier = $this->service(TaskCopier::class);
+        $actor  = $source->getCreator() ?? $source;
+
+        [$failure, $other] = $this->withWorker(['create', $board->getId(), $limited->getId(), (string) self::OTHER_WAIT], static fn () => $copier->copy($source, new TaskCopyOptions(columnId: $limited->getId(), subtasks: false, title: 'Copy'), $actor));
+
+        self::assertSame('created', $other, 'the create went in');
+        $this->assertWipLimit($failure);
+        self::assertSame(2, $this->tasksIn($limited));
+        self::assertSame(0, (int) $this->em->getConnection()->fetchOne('SELECT COUNT(*) FROM task_board_tasks WHERE title = ?', ['Copy']), 'nothing was copied');
     }
 
     public function testAFieldRequiredBetweenThePreCheckAndTheLockRefusesTheMoveWith422AndWritesNothing(): void

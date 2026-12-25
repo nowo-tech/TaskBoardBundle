@@ -138,7 +138,17 @@ final readonly class TaskCommands implements TaskCommandsInterface
             throw new TaskReopenRefusedException($refusal);
         }
 
-        return $this->unit(function () use ($board, $data, $actor, $parent, $completed): TaskView {
+        // Since 3.27.0 (audit ZQC M2): the column the task enters (its first when none is named), locked as the unit's
+        // first statement, so the create counts and positions it as committed.
+        $entered = null;
+        foreach ($board->getColumns() as $column) {
+            if ($data->columnId === null || $data->columnId === '' ? $entered === null : $column->getId() === $data->columnId) {
+                $entered = $column->getId();
+            }
+        }
+
+        return $this->unit(function () use ($board, $data, $actor, $parent, $completed, $entered): TaskView {
+            $this->lockColumn($entered);
             $task = $this->tasks->create($board, $data, $actor, $parent);
             if ($completed) {
                 $this->tasks->complete($task, $actor);

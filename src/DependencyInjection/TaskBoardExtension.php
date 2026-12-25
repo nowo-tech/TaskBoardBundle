@@ -1132,7 +1132,9 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
         $container->getDefinition(TaskCopier::class)
             ->setArgument('$entityManager', $manager)
             ->setArgument('$maxSubtasks', $move['max_subtasks'])
-            ->setArgument('$syncEnabled', $sync);
+            ->setArgument('$syncEnabled', $sync)
+            // Since 3.27.0 (audit ZQC M2): the columns the copies enter, locked first.
+            ->setArgument('$rowLock', new Reference(OrderedRowLockInterface::class, ContainerInterface::NULL_ON_INVALID_REFERENCE));
         $container->getDefinition(TaskMovePlanner::class)
             ->setArgument('$entityManager', $manager)
             ->setArgument('$maxSubtasks', $move['max_subtasks'])

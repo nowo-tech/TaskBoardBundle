@@ -220,6 +220,85 @@ final class ApiTransitionRequirementsTest extends ApiTestCase
         self::assertResponseStatusCodeSame(403);
     }
 
+    public function testAMyTasksTokenFillsOnlyTheRequiredFieldsOfASingleUpdate(): void
+    {
+        // Audit ZQC M1: a My-tasks token may not edit fields (a direct field write is 403); `transition` takes only the
+        // fields the status requires, with a value: another field id, a null clear, or values without a status change
+        // are 400 INPUT_002, and nothing is written.
+        $budget = $this->fields()->define($this->owner, $this->roadmap, null, 'Budget', CustomFieldType::Text);
+        $task   = $this->task($this->roadmap, 'Fix', 1);
+        $this->fields()->setField($task, $this->cause->getId(), 'Known', $this->owner);
+        $this->fields()->setField($task, $budget->getId(), '100', $this->owner);
+        $this->issueToken(TaskApiLevel::MyTasks);
+
+        $this->send('POST', '/api/tasks/v2/task/' . $task->getId() . '/field/' . $budget->getId(), ['value' => '0']);
+        $this->assertRefused(403, 'TOKEN_001');
+
+        foreach ([
+            ['status' => 'Review', 'transition' => ['reason' => 'Why', 'custom_fields' => [['id' => $this->cause->getId(), 'value' => 'Cache'], ['id' => $budget->getId(), 'value' => '0']]]],
+            ['status' => 'Review', 'transition' => ['reason' => 'Why', 'custom_fields' => [['id' => $budget->getId(), 'value' => null]]]],
+            ['status' => 'Review', 'transition' => ['reason' => 'Why', 'custom_fields' => [['id' => $this->cause->getId(), 'value' => null]]]],
+            ['status' => 'Review', 'transition' => ['reason' => 'Why', 'custom_fields' => [['id' => $this->cause->getId(), 'value' => "\u{00A0} "]]]],
+            ['transition' => ['custom_fields' => [['id' => $budget->getId(), 'value' => '0']]]],
+            ['status' => 'Doing', 'transition' => ['custom_fields' => [['id' => $budget->getId(), 'value' => '0']]]],
+        ] as $body) {
+            $this->send('PUT', '/api/tasks/v2/task/' . $task->getId(), $body);
+            $this->assertRefused(400, 'INPUT_002');
+        }
+        self::assertSame(['Doing', 'Known', '100'], $this->state($task, $budget));
+        self::assertSame(0, $this->em->getRepository(TaskComment::class)->count([]));
+
+        // The required field only: taken.
+        $this->send('PUT', '/api/tasks/v2/task/' . $task->getId(), ['status' => 'Review', 'transition' => ['reason' => 'Why', 'custom_fields' => [['id' => $this->cause->getId(), 'value' => 'Cache']]]]);
+        self::assertResponseIsSuccessful();
+        self::assertSame(['Review', 'Cache', '100'], $this->state($task, $budget));
+    }
+
+    public function testAMyTasksTokenFillsOnlyTheRequiredFieldsOfABulkUpdate(): void
+    {
+        $budget = $this->fields()->define($this->owner, $this->roadmap, null, 'Budget', CustomFieldType::Text);
+        $a      = $this->task($this->roadmap, 'A', 1);
+        $b      = $this->task($this->roadmap, 'B', 1);
+        $this->fields()->setField($a, $this->cause->getId(), 'Known', $this->owner);
+        $this->fields()->setField($a, $budget->getId(), '100', $this->owner);
+        $this->issueToken(TaskApiLevel::MyTasks);
+        $ok = ['id' => $b->getId(), 'status' => 'Review', 'transition' => ['reason' => 'Why', 'custom_fields' => [['id' => $this->cause->getId(), 'value' => 'Cache']]]];
+
+        foreach ([
+            ['reason' => 'Why', 'custom_fields' => [['id' => $budget->getId(), 'value' => '0']]],
+            ['reason' => 'Why', 'custom_fields' => [['id' => $budget->getId(), 'value' => null]]],
+            ['reason' => 'Why', 'custom_fields' => [['id' => $this->cause->getId(), 'value' => null]]],
+        ] as $transition) {
+            $this->send('POST', '/api/tasks/v2/task/bulk', ['tasks' => [['id' => $a->getId(), 'status' => 'Review', 'transition' => $transition], $ok]]);
+            self::assertResponseStatusCodeSame(409);
+            self::assertSame('BULK_001', $this->json()['ECODE']);
+            self::assertSame([0, 400, 'INPUT_002'], [$this->json()['failures'][0]['index'] ?? null, $this->json()['failures'][0]['status'] ?? null, $this->json()['failures'][0]['ECODE'] ?? null]);
+        }
+        // Values without a status change.
+        $this->send('POST', '/api/tasks/v2/task/bulk', ['tasks' => [['id' => $a->getId(), 'transition' => ['custom_fields' => [['id' => $budget->getId(), 'value' => '0']]]], $ok]]);
+        self::assertSame([0, 400, 'INPUT_002'], [$this->json()['failures'][0]['index'] ?? null, $this->json()['failures'][0]['status'] ?? null, $this->json()['failures'][0]['ECODE'] ?? null]);
+        self::assertSame(['Doing', 'Known', '100'], $this->state($a, $budget));
+        self::assertSame(['Doing', null, null], $this->state($b, $budget), 'all or none');
+
+        $this->send('POST', '/api/tasks/v2/task/bulk', ['tasks' => [$ok]]);
+        self::assertResponseIsSuccessful();
+        self::assertSame(['Review', 'Cache', null], $this->state($b, $budget));
+    }
+
+    /**
+     * @return array{0: string|null, 1: string|null, 2: string|null} the task's column, its root cause and its budget
+     */
+    private function state(Task $task, TaskCustomField $budget): array
+    {
+        $task   = $this->reloaded($task);
+        $values = [];
+        foreach ($this->em->getRepository(TaskCustomFieldValue::class)->findBy(['task' => $task]) as $value) {
+            $values[$value->getField()->getId()] = $value->getTextValue();
+        }
+
+        return [$task->getColumn()?->getName(), $values[$this->cause->getId()] ?? null, $values[$budget->getId()] ?? null];
+    }
+
     private function fields(): TaskCustomFieldManager
     {
         $fields = self::getContainer()->get(TaskCustomFieldManager::class);

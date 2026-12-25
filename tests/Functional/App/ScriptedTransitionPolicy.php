@@ -27,11 +27,20 @@ final class ScriptedTransitionPolicy implements ColumnTransitionPolicyInterface
     /** Since 3.27.0: the work-in-progress limit of the column named "Limited". */
     public static int $limit = 2;
 
+    /** Since 3.27.0 (audit ZQC): decides instead of the rules above when set; null: none. */
+    public static ?Closure $decider = null;
+
     public function decide(ColumnTransition $transition): ColumnTransitionDecision
     {
         self::$asked[] = $transition;
         if (self::$meanwhile instanceof Closure) {
             (self::$meanwhile)($transition);
+        }
+        if (self::$decider instanceof Closure) {
+            $decision = (self::$decider)($transition);
+            if ($decision instanceof ColumnTransitionDecision) {
+                return $decision;
+            }
         }
 
         if ($transition->to->name === 'Limited' && $transition->toTaskCount !== null && $transition->toTaskCount >= self::$limit) {

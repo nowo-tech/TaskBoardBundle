@@ -373,8 +373,8 @@ final readonly class TaskApiTaskOperations
         }
         $this->applyFields($data, $input);
         $status = $input->has('status') ? $this->columnOf($board, $input->string('status', true)) : null;
-        // Since 3.27.0 (Beacon minor B): what the status's transition requires.
-        $transition = TaskApiTransitionInput::read($input);
+        // Since 3.27.0 (Beacon minor B): what the status's transition requires (audit ZQC M1: only with a status change).
+        $transition = self::transitionOf($input, $task, $status);
         $assignees  = $input->addRemove('assignees');
         $watchers   = $input->addRemove('watchers');
         $add        = [
@@ -562,6 +562,24 @@ final readonly class TaskApiTaskOperations
     }
 
     /**
+     * Since 3.27.0 (audit ZQC M1): the `transition` of an update, taken only with a status the task enters: values sent
+     * without one (no status, or the task's own) are 400 `INPUT_002`, never written. With one, the task manager takes only
+     * the fields that transition requires (any other field id, or an empty value, is 400 `INPUT_002` too), so a token
+     * that changes statuses cannot set or clear the board's fields through it.
+     *
+     * @throws TaskApiRefusal
+     */
+    private static function transitionOf(TaskApiInput $input, Task $task, ?BoardColumn $status): TransitionInput
+    {
+        $transition = TaskApiTransitionInput::read($input);
+        if (!$transition->isEmpty() && (!$status instanceof BoardColumn || $status->getId() === $task->getColumn()?->getId())) {
+            throw new TaskApiRefusal(400, 'INPUT_002', 'Invalid transition: the status does not change');
+        }
+
+        return $transition;
+    }
+
+    /**
      * What one bulk item changes, checked: nothing is written here.
      *
      * @throws TaskApiRefusal
@@ -578,13 +596,16 @@ final readonly class TaskApiTaskOperations
             $data->tags = $this->tags($item->strings('tags'));
         }
         $status = $item->has('status') ? $this->columnOf($board, $item->string('status', true)) : null;
-        // Since 3.27.0 (Beacon minor B): what the status's transition requires.
-        $transition = TaskApiTransitionInput::read($item);
+        // Since 3.27.0 (Beacon minor B): what the status's transition requires (audit ZQC M1: only with a status change).
+        $transition = self::transitionOf($item, $task, $status);
         if ($status instanceof BoardColumn) {
             try {
                 $this->tasks->assertCanEnter($task, $status, $principal->user, self::via($principal, ColumnTransitionVia::OP_BULK), $data->tags, $transition);
             } catch (ColumnTransitionRefusedException $refused) {
                 throw TaskApiRefusal::transitionRefused($refused);
+            } catch (TaskCustomFieldRefusedException) {
+                // Since 3.27.0 (audit ZQC M1): a field the status's transition does not require, or an empty value.
+                throw new TaskApiRefusal(400, 'INPUT_002', 'Invalid transition');
             }
         }
         $assignees = $item->addRemove('assignees');

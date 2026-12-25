@@ -11,6 +11,7 @@ use Nowo\TaskBoardBundle\Copy\TaskCopyPreview;
 use Nowo\TaskBoardBundle\Entity\BoardColumn;
 use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
+use Nowo\TaskBoardBundle\Exception\ColumnTransitionRefusedException;
 use Nowo\TaskBoardBundle\Exception\TaskCopyRefusedException;
 use Nowo\TaskBoardBundle\Form\CsrfActionType;
 use Nowo\TaskBoardBundle\Form\TaskCopySelectFormType;
@@ -184,6 +185,12 @@ final class TaskCopyController extends AbstractController
                     return $this->dialog()->isDialog($request) ? $this->dialog()->redirect($url, request: $request) : $this->redirect($url);
                 } catch (TaskCopyRefusedException $exception) {
                     [$refusal, $notice, $confirm] = $this->afterRefusal($exception, self::DUPLICATE_TOKEN, $preview->fingerprint, $confirm);
+                } catch (ColumnTransitionRefusedException $refused) {
+                    // Since 3.27.0 (audit ZQC L1): the column needs fields a copy cannot fill, or the host's policy (a full
+                    // column) refused it: said on the steps (422 in the dialog), nothing copied.
+                    $this->logger->info('TaskBoard refused: {action}', ['bundle' => 'nowo_task_board', 'action' => 'task_duplicate_transition', 'task_id' => $task->getId(), 'code' => $refused->decision->code]);
+                    $notice  = $refused->decision->requiresFields() ? 'task_board.copy.refusal.fields_required' : TaskMenuController::moveRefusal($refused);
+                    $confirm = $this->confirmForm(self::DUPLICATE_TOKEN, $preview->fingerprint);
                 }
             } elseif ($confirm->isSubmitted()) {
                 throw $this->createAccessDeniedException('Invalid CSRF token.');

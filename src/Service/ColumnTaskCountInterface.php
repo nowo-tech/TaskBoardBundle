@@ -29,4 +29,10 @@ interface ColumnTaskCountInterface
      * @return int one past the highest position of the column's tasks that are not archived (0 when it has none)
      */
     public function columnNextPosition(string $columnId): int;
+
+    /**
+     * Since 3.27.0 (audit ZQC M2): whether a transaction is open on the connection (a caller's unit), so a create locks
+     * the column's row before it reads anything else.
+     */
+    public function inTransaction(): bool;
 }
