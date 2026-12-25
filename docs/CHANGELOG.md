@@ -167,6 +167,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **The import plan and connection container trees no longer inherit the tree-fold toggle size.** Both provider browsers
+  shared the `nowo-task-tree__*` classes with the tree-fold of the list and gantt views, whose `.nowo-task-tree__toggle`
+  (a fixed 1.5rem square, no padding) collapsed their text buttons into a column and spilled the text over the next rows.
+  Their classes are now `nowo-task-browse-tree__group`, `__node`, `__node--list`, `__toggle` and `__children`, so hosts
+  that styled the old classes inside those two trees should rename them. The tree-fold keeps `nowo-task-tree__*`.
+
 ## [3.25.0] - 2026-12-25
 
 ### Added

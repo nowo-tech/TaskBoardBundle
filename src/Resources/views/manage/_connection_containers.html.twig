@@ -12,13 +12,13 @@
 {% elseif level.items is empty %}
     <p class="{{ nowo_ui_class('muted', 'NowoTaskBoardBundle') }} nowo-task-small nowo-task-mb-0" data-testid="nowo-task-sync-empty">{{ 'task_board.sync.browser.empty'|trans({}, 'NowoTaskBoardBundle') }}</p>
 {% else %}
-    <ul class="nowo-task-tree__group nowo-task-plain-list" data-depth="{{ depth }}">
+    <ul class="nowo-task-browse-tree__group nowo-task-plain-list" data-depth="{{ depth }}">
         {% for item in level.items %}
             {% if not item.selectable %}
                 {% set groupId = 'nowo-task-tree-' ~ item.id|replace({':': '-'}) %}
                 {% set isOpen = tree[item.id] is defined %}
-                <li class="nowo-task-tree__node">
-                    <button type="submit" class="{{ nowo_ui_class('btn_link', 'NowoTaskBoardBundle') }} nowo-task-tree__toggle"
+                <li class="nowo-task-browse-tree__node">
+                    <button type="submit" class="{{ nowo_ui_class('btn_link', 'NowoTaskBoardBundle') }} nowo-task-browse-tree__toggle"
                         formaction="{{ path(nowo_task_board_route('board_connection_containers'), {boardId: board.id, open: open|default([])}) }}"
                         formmethod="post" formnovalidate name="parent" value="{{ item.id }}"
                         aria-expanded="{{ isOpen ? 'true' : 'false' }}" aria-controls="{{ groupId }}"
@@ -26,7 +26,7 @@
                         {{ include('@NowoTaskBoardBundle/manage/_icon.html.twig', {name: item.type.value == 'workspace' ? 'building' : (item.type.value == 'space' ? 'layout-grid' : 'folder')}) }}{{ item.name }}
                         <span class="visually-hidden">({{ ('task_board.sync.browser.type.' ~ item.type.value)|trans({}, 'NowoTaskBoardBundle') }})</span>
                     </button>
-                    <div id="{{ groupId }}" class="nowo-task-tree__children" aria-busy="false"{% if not isOpen %} hidden{% endif %} data-loaded="{{ isOpen ? '1' : '0' }}">
+                    <div id="{{ groupId }}" class="nowo-task-browse-tree__children" aria-busy="false"{% if not isOpen %} hidden{% endif %} data-loaded="{{ isOpen ? '1' : '0' }}">
                         {% if isOpen %}
                             {{ include(templates.connection_containers, {level: tree[item.id], levelForm: levelForms[item.id], parent: item.id, depth: depth + 1}) }}
                         {% endif %}
@@ -35,7 +35,7 @@
             {% endif %}
         {% endfor %}
         {% for radio in levelForm.container %}
-            <li class="nowo-task-tree__node nowo-task-tree__node--list form-check">
+            <li class="nowo-task-browse-tree__node nowo-task-browse-tree__node--list form-check">
                 {{ form_widget(radio, {attr: {class: 'form-check-input', 'data-testid': 'nowo-task-sync-list'}}) }}
                 {{ form_label(radio, null, {label_attr: {class: 'form-check-label'}}) }}
             </li>
