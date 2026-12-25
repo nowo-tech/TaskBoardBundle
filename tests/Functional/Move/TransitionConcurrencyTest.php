@@ -101,6 +101,32 @@ final class TransitionConcurrencyTest extends FunctionalTestCase
         self::assertSame(0, $policy[0]->toTaskCount);
     }
 
+    public function testADuplicateLocksTheColumnsAsTheFirstStatementOfItsUnit(): void
+    {
+        // CI on db751a7: the target's columns were lazy-loaded inside the unit, a plain read before the lock, so on MySQL
+        // and MariaDB the copy counted the column as it was before the other write committed.
+        $board   = $this->board('Log duplicate', ['To do', 'Limited', 'Done']);
+        $limited = $this->column($board, 1);
+        $source  = $this->task($board, 'Source', 0);
+        $this->em->clear();
+        $source = $this->reloaded($source);
+        $copier = $this->service(TaskCopier::class);
+
+        $queries = $this->logged(static fn () => $copier->copy($source, new TaskCopyOptions(columnId: $limited->getId(), subtasks: false, title: 'Copy'), $source->getCreator() ?? $source));
+
+        $start = null;
+        foreach ($queries as $index => $query) {
+            if (preg_match('/START TRANSACTION|BEGIN/i', $query['sql']) === 1) {
+                $start = $index;
+
+                break;
+            }
+        }
+        self::assertNotNull($start, 'the copy opens its unit');
+        self::assertArrayHasKey($start + 1, $queries);
+        self::assertMatchesRegularExpression('/^SELECT .* FROM task_board_columns \w+ WHERE \w+\.id IN/', $queries[$start + 1]['sql'], 'the column\'s row is the unit\'s first statement');
+    }
+
     public function testAMoveReadsTheTaskValuesUnderRowLocksByIdOnly(): void
     {
         $board = $this->board('Values', ['To do', 'Doing', 'Done']);

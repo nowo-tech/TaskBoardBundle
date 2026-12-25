@@ -345,12 +345,14 @@ final readonly class TaskRecurrenceManager
         // Audit IC-I3: every refusal before the transaction, which therefore never closes the entity manager on one, so a
         // host's block() still works; the events of the new tasks wait for the commit.
         $tree = $this->copier->check($source, $options, $actor);
+        // Since 3.27.0 (audit ZQC M2): resolved before the unit, whose first statement then locks them.
+        $columns = $this->copier->targetColumnIds($source, $options, $tree);
 
         try {
             // @igor-ignore - Closure runs synchronously inside wrapInTransaction() and is never stored.
-            $write = fn (): Task => $this->entityManager->wrapInTransaction(function () use ($series, $key, $source, $options, $actor, $date, $missed, $tree): Task {
+            $write = fn (): Task => $this->entityManager->wrapInTransaction(function () use ($series, $key, $source, $options, $actor, $date, $missed, $tree, $columns): Task {
                 // Since 3.27.0 (audit ZQC M2): the columns the copies enter, as the unit's first statement.
-                $this->copier->lockTargets($source, $options, $tree);
+                $this->copier->lockTargets($columns);
                 $occurrence = new TaskOccurrence($series, $key);
                 $this->entityManager->persist($occurrence);
                 foreach ($missed as $day) {
