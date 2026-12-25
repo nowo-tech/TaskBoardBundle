@@ -31,7 +31,8 @@ use function method_exists;
  *   (`2026-12-24T10:00:00Z`), a column or a parent task as its id, a list of tags as the list;
  * - `{changed: true, from_len, to_len}`: a long text ({@see self::LONG_TEXT}: a description, a comment body) or any string
  *   over {@see self::VALUE_MAX} characters — never the text itself, only its lengths in characters;
- * - `{changed: true}`: a value with no plain form (an object without an id).
+ * - `{changed: true}`: a value with no plain form (an object without an id, a list holding a list or a string over
+ *   {@see self::VALUE_MAX} characters).
  *
  * Never a secret: no field of a task holds one. Stateless.
  *
@@ -152,8 +153,9 @@ final class TaskChangeMap
         if (is_array($value) && array_is_list($value)) {
             $list = [];
             foreach ($value as $item) {
-                $item   = self::present($item, $plain);
-                $plain  = $plain && !is_array($item);
+                $item = self::present($item, $plain);
+                // Audit ZPS-N1: an item is bounded as a value is (a list holding a long string has no plain form).
+                $plain  = $plain && !is_array($item) && !self::long($item);
                 $list[] = $item;
             }
 

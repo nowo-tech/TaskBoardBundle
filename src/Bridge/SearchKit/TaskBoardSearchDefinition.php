@@ -46,6 +46,8 @@ use function strtr;
  *   SEARCH_SCOPE listener accepts), in SQL; any other scope finds nothing.
  *
  * Stateless (FrankenPHP worker mode): the viewer and the boards are resolved on every call.
+ *
+ * @internal the bundle's own SearchKit groups extend it (since 3.25.0, audit ZPS-N6): not an extension point
  */
 abstract class TaskBoardSearchDefinition extends EntitySearchDefinition
 {

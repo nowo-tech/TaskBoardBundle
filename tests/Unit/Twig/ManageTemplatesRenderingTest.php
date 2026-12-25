@@ -55,6 +55,7 @@ use Nowo\TaskBoardBundle\Import\TaskImportSource;
 use Nowo\TaskBoardBundle\Link\TaskObjectBadge;
 use Nowo\TaskBoardBundle\Link\TaskObjectLinkResolver;
 use Nowo\TaskBoardBundle\Link\TaskObjectLinkResolverInterface;
+use Nowo\TaskBoardBundle\Member\MemberBadge;
 use Nowo\TaskBoardBundle\Provenance\WriteChannel;
 use Nowo\TaskBoardBundle\Repository\TaskRepositoryInterface;
 use Nowo\TaskBoardBundle\Routing\TaskBoardRouteLoader;
@@ -80,6 +81,7 @@ use Nowo\UiKitBundle\View\ListPage;
 use Nowo\UiKitBundle\View\PageHeader;
 use Nowo\UiKitBundle\View\ShowPage;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 use Symfony\Bridge\Twig\AppVariable;
 use Symfony\Bridge\Twig\Extension\FormExtension;
 use Symfony\Bridge\Twig\Extension\RoutingExtension;
@@ -806,6 +808,22 @@ final class ManageTemplatesRenderingTest extends TestCase
         $none->addGlobal('nowo_ui_kit_icon_set', 'none');
         self::assertSame('', trim($none->render('@NowoTaskBoardBundle/manage/_column_icon.html.twig', ['icon' => 'tabler:inbox'])));
         self::assertSame('', trim($this->twig()->render('@NowoTaskBoardBundle/manage/_column_icon.html.twig', ['icon' => null])));
+    }
+
+    /** Since 3.25.0 (audit ZPS-L1): a host badge icon the set cannot draw is left out; the badge and the page stay. */
+    public function testABadgeIconTheIconSetCannotDrawIsLeftOut(): void
+    {
+        $ux = $this->twig();
+        $ux->addGlobal('nowo_ui_kit_icon_set', 'ux_icon');
+        $ux->addFunction(new TwigFunction('ux_icon', static fn (string $name): string => $name === 'tabler:shield-check' ? '<svg data-icon="' . $name . '"></svg>' : throw new RuntimeException('Icon "' . $name . '" not found.'), ['is_safe' => ['html']]));
+        $badges = [new MemberBadge('Agent', 'agent', 'Service account', 'shield-check'), new MemberBadge('Bot', 'info', null, 'robot')];
+
+        $html  = $ux->render('@NowoTaskBoardBundle/manage/_member_label_suffix.html.twig', ['badges' => $badges]);
+        $spans = (new Crawler('<div>' . $html . '</div>'))->filter('[data-testid="nowo-task-member-badge"]');
+        self::assertCount(2, $spans);
+        self::assertCount(1, $spans->eq(0)->filter('.nowo-task-member-badge__icon svg[data-icon="tabler:shield-check"]'));
+        self::assertSame('Bot', trim($spans->eq(1)->text()));
+        self::assertCount(0, $spans->eq(1)->filter('.nowo-task-member-badge__icon'), 'the unknown icon is dropped');
     }
 
     /** Since 2.9.0 (audit JI-L3): the dependency key is a CSS swatch; Bootstrap Icons get their own names, the Tabler font as before. */

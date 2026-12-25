@@ -1630,7 +1630,9 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
             ->setArgument('$entityManager', $em)
             ->setArgument('$users', new Reference(TaskBoardUsers::class))
             ->setArgument('$comments', $searchKit['comments'])
-            ->setArgument('$descriptionMinLength', $searchKit['description_min_length']));
+            ->setArgument('$descriptionMinLength', $searchKit['description_min_length'])
+            ->setArgument('$fulltext', $search['fulltext'])
+            ->setArgument('$minTokenLength', $search['min_token_length']));
         $container->setDefinition(SearchViewers::class, (new Definition(SearchViewers::class))
             ->setArgument('$tokenStorage', new Reference('security.token_storage', ContainerInterface::NULL_ON_INVALID_REFERENCE)));
         $container->setDefinition(SearchHitMapper::class, (new Definition(SearchHitMapper::class))

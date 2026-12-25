@@ -54,6 +54,8 @@ use Nowo\UiKitBundle\View\Table;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
 use Symfony\Component\Security\Core\User\UserInterface;
+use Twig\Environment;
+use Twig\Error\Error as TwigError;
 use Twig\Extension\AbstractExtension;
 use Twig\Extension\GlobalsInterface;
 use Twig\TwigFilter;
@@ -478,6 +480,20 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
         return [['href' => $this->urls->generate($this->routeName('calendar'), ['boardId' => $board->getId()]), 'icon' => 'calendar', 'label' => $label]];
     }
 
+    /**
+     * Since 3.25.0 (audit ZPS-L1): the icon of a host {@see MemberBadge}, through `manage/_icon.html.twig`. The name
+     * comes from the host's provider, so an icon the set cannot draw (with `ux_icon`, one the host never imported and
+     * that on-demand Iconify cannot fetch) drops the icon and keeps the badge instead of failing the whole page.
+     */
+    public static function badgeIcon(Environment $twig, string $name): string
+    {
+        try {
+            return $twig->render('@NowoTaskBoardBundle/manage/_icon.html.twig', ['name' => $name, 'class' => 'nowo-task-member-badge__icon']);
+        } catch (TwigError) {
+            return '';
+        }
+    }
+
     public function getFunctions(): array
     {
         return [
@@ -542,6 +558,7 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
             new TwigFunction('nowo_task_board_column_icon_storable', static fn (string $icon): bool => ColumnIcon::normalize($icon) !== null),
             // Since 2.18.0 (Beacon spec 234): the host's member badges (values; printed escaped).
             new TwigFunction('nowo_task_board_member_badges', $this->memberBadges(...)),
+            new TwigFunction('nowo_task_board_badge_icon', self::badgeIcon(...), ['needs_environment' => true, 'is_safe' => ['html']]),
             // Since 2.23.0 (Beacon spec 242): questions on tasks (nothing with task_questions.enabled: false).
             new TwigFunction('nowo_task_board_questions_enabled', fn (): bool => $this->questions instanceof TaskQuestionView),
             new TwigFunction('nowo_task_board_questions', $this->questions(...)),

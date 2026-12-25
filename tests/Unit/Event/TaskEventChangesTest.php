@@ -86,7 +86,7 @@ final class TaskEventChangesTest extends TestCase
 
         $comment = new TaskComment($task, $ana, 'Edited body');
         self::assertSame(['body' => ['changed' => true, 'from_len' => 4, 'to_len' => 11]], (new TaskCommentEvent($ana, $comment, TaskCommentEvent::EDITED, 4))->getChanges(), 'never the text');
-        self::assertSame(['body' => ['changed' => true, 'from_len' => 0, 'to_len' => 11]], (new TaskCommentEvent($ana, $comment, TaskCommentEvent::EDITED))->getChanges());
+        self::assertSame(['body' => ['changed' => true, 'to_len' => 11]], (new TaskCommentEvent($ana, $comment, TaskCommentEvent::EDITED))->getChanges(), 'no previous length: no from_len');
         self::assertSame([], (new TaskCommentEvent($ana, $comment, TaskCommentEvent::CREATED))->getChanges());
         self::assertSame([], (new TaskCreatedEvent($task, $ana))->getChanges());
     }
@@ -120,6 +120,8 @@ final class TaskEventChangesTest extends TestCase
 
         self::assertSame(['changed' => true, 'from_len' => 3, 'to_len' => TaskChangeMap::VALUE_MAX + 1], TaskChangeMap::entry('title', 'abc', $long), 'a string over the limit: only lengths');
         self::assertSame(['changed' => true, 'from_len' => 0, 'to_len' => 2], TaskChangeMap::entry('body', null, 'hi'));
+        self::assertSame(['changed' => true], TaskChangeMap::entry('tags', ['a'], ['a', $long]), 'a list item over the limit: no values');
+        self::assertSame(['from' => ['a'], 'to' => ['a', 'b']], TaskChangeMap::entry('tags', ['a'], ['a', 'b']));
         self::assertSame(['from' => 'uuid-1', 'to' => 5], TaskChangeMap::entry('x', $stringId, $intId));
         self::assertSame(['from' => 'ReadOwn', 'to' => 'reviewer'], TaskChangeMap::entry('x', TaskApiCapability::ReadOwn, TaskMemberRole::Reviewer));
         self::assertSame(['from' => 1.5, 'to' => true], TaskChangeMap::entry('x', 1.5, true));

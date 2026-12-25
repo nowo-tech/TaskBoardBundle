@@ -33,7 +33,8 @@ final class TaskCommentEvent extends AbstractTaskEvent
 
     /**
      * Since 3.25.0 (Beacon spec 235): an edit gives `{body: {changed: true, from_len, to_len}}` — never the text; a new
-     * comment changes no field (empty).
+     * comment changes no field (empty). `from_len` is left out when the event was built without the previous length
+     * (the bundle's own edits always give it).
      */
     public function getChanges(): array
     {
@@ -41,7 +42,14 @@ final class TaskCommentEvent extends AbstractTaskEvent
             return [];
         }
 
-        return ['body' => ['changed' => true, 'from_len' => $this->previousBodyLength ?? 0, 'to_len' => $this->bodyLength]];
+        // Audit ZPS-N2: no `from_len` when the writer did not give the previous length (never a misleading 0).
+        $body = ['changed' => true];
+        if ($this->previousBodyLength !== null) {
+            $body['from_len'] = $this->previousBodyLength;
+        }
+        $body['to_len'] = $this->bodyLength;
+
+        return ['body' => $body];
     }
 
     /** Since 2.10.0 (DDD audit G2). */

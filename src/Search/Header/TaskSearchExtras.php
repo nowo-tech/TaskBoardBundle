@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\TaskBoardBundle\Search\Header;
 
+use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 use Doctrine\ORM\EntityManagerInterface;
 use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Entity\TaskComment;
@@ -13,21 +14,22 @@ use Nowo\TaskBoardBundle\Support\UserLabel;
 use Nowo\TaskBoardBundle\User\TaskBoardUsers;
 use SortDirection;
 
+use function array_diff_key;
 use function array_filter;
-use function array_keys;
 use function array_map;
-use function array_merge;
 use function array_slice;
-use function array_unique;
 use function array_values;
 use function count;
 use function implode;
+use function is_array;
 use function is_string;
 use function mb_stripos;
 use function mb_strlen;
 use function mb_strtoupper;
 use function mb_substr;
 use function min;
+use function preg_match;
+use function preg_quote;
 use function preg_split;
 use function sort;
 use function str_contains;
@@ -55,20 +57,29 @@ final readonly class TaskSearchExtras
     /**
      * @param bool $comments since 3.25.0: `search_kit.comments` (else {@see self::commentMatches()} reads nothing)
      * @param int $descriptionMinLength since 3.25.0: `search_kit.description_min_length` (shorter words never match comments)
+     * @param bool $fulltext since 3.25.0: `search.fulltext` — on MySQL / MariaDB a description word of letters and
+     *                       digits at least `$minTokenLength` long matched at a word start (`+word*`), as in
+     *                       {@see TaskTextMatch}, so a description holds such a word only where one of its words starts
+     *                       with it (a title, and the escaped `LIKE`, anywhere)
+     * @param int $minTokenLength since 3.25.0: `search.min_token_length`
      */
     public function __construct(
         private EntityManagerInterface $entityManager,
         private ?TaskBoardUsers $users = null,
         private bool $comments = false,
         private int $descriptionMinLength = 3,
+        private bool $fulltext = false,
+        private int $minTokenLength = 3,
     ) {
     }
 
     /**
      * Since 3.25.0 (Beacon spec 240, T019, `search_kit.comments`): for each shown task whose title and description miss
-     * a query word (so that word matched through a comment), the newest comment that is not deleted and holds one of the
-     * missing words (the excerpt is cut around it), in **one** query for the page (at most {@see self::MAX_COMMENT_ROWS} rows, read as arrays). Only the tasks the
-     * caller already shows are read: a comment adds no access rule of its own.
+     * a query word (so that word matched through a comment), the newest comment that is not deleted and holds one of
+     * **that task's** missing words (the excerpt is cut around it). One query for the page reads at most
+     * {@see self::MAX_COMMENT_ROWS} rows as arrays; when one busy task fills that cap, one more bounded query reads the
+     * tasks still without a comment (audit ZPS-L2), so two queries at most. Only the tasks the caller already shows are
+     * read: a comment adds no access rule of its own.
      *
      * @param list<Task> $tasks
      * @param list<string> $words the query words ({@see SearchText::words()})
@@ -82,47 +93,95 @@ final readonly class TaskSearchExtras
             return [];
         }
         // The words each task holds neither in its title nor in its description: those came from a comment.
-        $missing = [];
+        $missing   = [];
+        $wordStart = $this->fulltext && $this->entityManager->getConnection()->getDatabasePlatform() instanceof AbstractMySQLPlatform;
         foreach ($tasks as $task) {
-            $text  = $task->getTitle() . ' ' . ($task->getDescription() ?? '');
-            $words = array_values(array_filter($long, static fn (string $word): bool => mb_stripos($text, $word) === false));
-            if ($words !== []) {
-                $missing[$task->getId()] = $words;
+            $notHeld = array_values(array_filter($long, fn (string $word): bool => !$this->holds($task, $word, $wordStart)));
+            if ($notHeld !== []) {
+                $missing[$task->getId()] = $notHeld;
             }
         }
-        if ($missing === []) {
-            return [];
+        $matches = [];
+        for ($pass = 0; $pass < 2 && $missing !== []; ++$pass) {
+            $limit = min(self::MAX_COMMENT_ROWS, count($missing) * 10);
+            $rows  = $this->commentRows($missing, $limit);
+            foreach ($rows as $row) {
+                $task    = is_string($row['task'] ?? null) ? $row['task'] : '';
+                $body    = is_string($row['body'] ?? null) ? $row['body'] : '';
+                $excerpt = isset($matches[$task]) || !isset($missing[$task]) ? null : SearchText::excerpt($body, $missing[$task]);
+                // The newest comment that holds one of the words this task is missing.
+                if ($excerpt !== null) {
+                    $matches[$task] = new TaskCommentMatch((string) $row['id'], $excerpt);
+                }
+            }
+            // Only a full read can have left a task out: the second pass reads the tasks still without a comment.
+            $missing = count($rows) < $limit ? [] : array_diff_key($missing, $matches);
+        }
+
+        return $matches;
+    }
+
+    /**
+     * The newest comments that are not deleted and hold one of their own task's missing words: tasks missing the same
+     * words share one condition (`c.task IN (…) AND (LOWER(c.body) LIKE … OR …)`), every word a bound parameter.
+     *
+     * @param non-empty-array<string, list<string>> $missing the missing words by task id
+     *
+     * @return list<array<mixed>>
+     */
+    private function commentRows(array $missing, int $limit): array
+    {
+        $groups = [];
+        foreach ($missing as $taskId => $taskWords) {
+            $groups[implode("\0", $taskWords)]['words']   = $taskWords;
+            $groups[implode("\0", $taskWords)]['tasks'][] = $taskId;
         }
         $qb = $this->entityManager->createQueryBuilder()
             ->select('c.id AS id', 'IDENTITY(c.task) AS task', 'c.body AS body')
             ->from(TaskComment::class, 'c')
-            ->where('c.task IN (:tasks)')
-            ->andWhere('c.deletedAt IS NULL')
-            ->setParameter('tasks', array_keys($missing))
+            ->where('c.deletedAt IS NULL')
             ->orderBy('c.createdAt', SortDirection::Descending)
             ->addOrderBy('c.id', SortDirection::Descending)
-            ->setMaxResults(min(self::MAX_COMMENT_ROWS, count($missing) * 10));
+            ->setMaxResults($limit);
         $any = [];
-        foreach (array_values(array_unique(array_merge(...array_values($missing)))) as $index => $word) {
-            $any[] = "LOWER(c.body) LIKE :tbCommentWord{$index} ESCAPE '!'";
-            $qb->setParameter('tbCommentWord' . $index, SearchText::contains($word));
+        $n   = 0;
+        foreach (array_values($groups) as $index => $group) {
+            $like = [];
+            foreach ($group['words'] as $word) {
+                $like[] = "LOWER(c.body) LIKE :tbCommentWord{$n} ESCAPE '!'";
+                $qb->setParameter('tbCommentWord' . $n++, SearchText::contains($word));
+            }
+            $any[] = "(c.task IN (:tbCommentTasks{$index}) AND (" . implode(' OR ', $like) . '))';
+            $qb->setParameter('tbCommentTasks' . $index, $group['tasks']);
         }
-        $qb->andWhere('(' . implode(' OR ', $any) . ')');
-        $matches = [];
+        $qb->andWhere(implode(' OR ', $any));
+
+        $rows = [];
         foreach ($qb->getQuery()->getArrayResult() as $row) {
-            $task = is_string($row['task'] ?? null) ? $row['task'] : '';
-            $body = is_string($row['body'] ?? null) ? $row['body'] : '';
-            // The newest comment that holds one of the words this task is missing.
-            if (isset($matches[$task]) || !isset($missing[$task]) || !self::mentions($body, $missing[$task])) {
-                continue;
-            }
-            $excerpt = SearchText::excerpt($body, $missing[$task]);
-            if ($excerpt !== null) {
-                $matches[$task] = new TaskCommentMatch((string) $row['id'], $excerpt);
-            }
+            $rows[] = is_array($row) ? $row : [];
         }
 
-        return $matches;
+        return $rows;
+    }
+
+    /**
+     * Whether the task's title or description holds `$word` the way {@see TaskTextMatch} matched it: the title and the
+     * `LIKE` anywhere, the description's FULLTEXT (`$wordStart`, MySQL / MariaDB) at a word start only.
+     */
+    private function holds(Task $task, string $word, bool $wordStart): bool
+    {
+        $description = $task->getDescription() ?? '';
+        if (mb_stripos($task->getTitle(), $word) !== false) {
+            return true;
+        }
+        // MySQL / MariaDB only: covered by the MySQL and MariaDB jobs (HeaderSearchCommentFulltextTest).
+        // @codeCoverageIgnoreStart
+        if ($wordStart && mb_strlen($word) >= $this->minTokenLength && preg_match('/^[\p{L}\p{N}]+$/uD', $word) === 1) {
+            return preg_match('/(?<![\p{L}\p{N}])' . preg_quote($word, '/') . '/iu', $description) === 1;
+        }
+        // @codeCoverageIgnoreEnd
+
+        return mb_stripos($description, $word) !== false;
     }
 
     /**
@@ -179,21 +238,5 @@ final readonly class TaskSearchExtras
         $first = array_slice($words, 0, 2);
 
         return $first === [] ? '?' : mb_strtoupper(implode('', array_map(static fn (string $word): string => mb_substr($word, 0, 1), $first)));
-    }
-
-    /**
-     * Whether `$text` holds one of `$words` (case-insensitive).
-     *
-     * @param list<string> $words
-     */
-    private static function mentions(string $text, array $words): bool
-    {
-        foreach ($words as $word) {
-            if (mb_stripos($text, $word) !== false) {
-                return true;
-            }
-        }
-
-        return false;
     }
 }

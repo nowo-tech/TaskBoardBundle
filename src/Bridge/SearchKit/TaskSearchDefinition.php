@@ -45,7 +45,7 @@ use function is_array;
  *
  * Since 3.25.0 (Beacon spec 240, T019), with `search_kit.comments`, a word also matches the comments that are not deleted
  * of those same tasks; a row found that way shows a plain-text excerpt of the newest matching comment ("Comment: …") and
- * links to it (one more query per page, in prepareItems()).
+ * links to it (one more query per page, two when one busy task fills the first read, in prepareItems()).
  */
 final class TaskSearchDefinition extends TaskBoardSearchDefinition
 {
@@ -154,7 +154,7 @@ final class TaskSearchDefinition extends TaskBoardSearchDefinition
     {
         $tasks = array_values(array_filter($shownRows, static fn (array|object $row): bool => $row instanceof Task));
         $context->set(self::ASSIGNEES, $this->extras?->assigneeInitials($tasks) ?? []);
-        // Since 3.25.0 (Beacon spec 240, `search_kit.comments`): the comment each row matched through, in one query.
+        // Since 3.25.0 (Beacon spec 240, `search_kit.comments`): the comment each row matched through (one query, two at most).
         $context->set(self::COMMENTS, $this->extras?->commentMatches($tasks, SearchText::words($query->text)) ?? []);
     }
 

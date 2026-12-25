@@ -156,6 +156,26 @@ final class HeaderSearchCommentsTest extends HeaderSearchTestCase
         self::assertLessThanOrEqual(6, $queries, 'boards, tasks, assignees and one query for the comments of the page');
     }
 
+    /** Audit ZPS-L2: a busy task that fills the first read leaves a second, bounded read for the quiet one. */
+    public function testABusyTaskDoesNotStarveTheExcerptOfAQuietOne(): void
+    {
+        $board = $this->board();
+        $quiet = $this->described($board, 'Quiet', null);
+        $this->em->persist($old = new TaskComment($quiet, $this->owner, 'milestone reached', [], new DateTimeImmutable('-1 day')));
+        $busy = $this->described($board, 'Busy', null);
+        for ($index = 0; $index < 25; ++$index) {
+            $this->em->persist(new TaskComment($busy, $this->owner, 'milestone chatter ' . $index));
+        }
+        $this->em->flush();
+
+        $extras  = new TaskSearchExtras($this->em, null, true, 3);
+        $queries = $this->queries(static fn (): array => $extras->commentMatches([$busy, $quiet], ['milestone']));
+        $matches = $extras->commentMatches([$busy, $quiet], ['milestone']);
+        self::assertSame([$old->getId(), 'milestone reached'], [$matches[$quiet->getId()]->id, $matches[$quiet->getId()]->excerpt]);
+        self::assertStringStartsWith('milestone chatter', $matches[$busy->getId()]->excerpt);
+        self::assertSame(2, $queries, 'one full read, then one read of the task still without a comment');
+    }
+
     public function testEachTaskTakesTheNewestCommentHoldingAWordItsOwnTextMisses(): void
     {
         $board = $this->board();

@@ -42,11 +42,23 @@ final class HeaderSearchCommentFulltextTest extends HeaderSearchTestCase
         self::assertSame(['Invoice run'], self::titles($this->search()->search($this->viewer($this->owner), 'invoice ledger', 10)->hits));
     }
 
+    /** Audit ZPS-N4: "run" inside "brunch" is no word start, so the description misses it and the comment shows. */
+    public function testAWordInsideADescriptionWordStillShowsTheComment(): void
+    {
+        $task = $this->described($this->board(), 'Weekend', 'brunch booked');
+        $this->em->persist($comment = new TaskComment($task, $this->owner, 'running late'));
+        $this->em->flush();
+
+        $hits = $this->search()->search($this->viewer($this->owner), 'run', 10)->hits;
+        self::assertSame(['Weekend'], self::titles($hits));
+        self::assertSame([$comment->getId(), 'running late'], [$hits[0]->commentId, $hits[0]->excerpt]);
+    }
+
     private function search(): TaskHeaderSearch
     {
         $checker = self::getContainer()->get(TaskBoardResourceAccessChecker::class);
         self::assertInstanceOf(TaskBoardResourceAccessChecker::class, $checker);
 
-        return new TaskHeaderSearch($this->scope(), $this->em, $checker, $this->mapper(), 100, new TaskTextMatch(3, true, 3, false, true, true), new TaskSearchExtras($this->em, null, true));
+        return new TaskHeaderSearch($this->scope(), $this->em, $checker, $this->mapper(), 100, new TaskTextMatch(3, true, 3, false, true, true), new TaskSearchExtras($this->em, null, true, 3, true, 3));
     }
 }
