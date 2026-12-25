@@ -104,7 +104,7 @@ final class TaskClientInput
     }
 
     /**
-     * Since 3.26.0 (Beacon minor B): `transition` of `POST tasks` and `POST tasks/{id}/move`, what the column's transition
+     * Since 3.27.0 (Beacon minor B): `transition` of `POST tasks` and `POST tasks/{id}/move`, what the column's transition
      * requires: `{"reason": "…", "customFields": {"<field id>": value}}` (absent or null: nothing). Any other shape is
      * `400 invalid_field` (`field: transition`).
      *

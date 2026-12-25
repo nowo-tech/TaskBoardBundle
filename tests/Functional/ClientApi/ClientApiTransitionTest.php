@@ -18,7 +18,7 @@ use Nowo\TaskBoardBundle\Transition\TransitionField;
 use Nowo\TaskBoardBundle\ValueObject\ColumnTransitionDecision;
 
 /**
- * Since 3.26.0 (Beacon minor B): the client API's answers to a column whose transition requires fields — `422
+ * Since 3.27.0 (Beacon minor B): the client API's answers to a column whose transition requires fields — `422
  * fields_required` with the fields (a dropdown's options inline, Q-B-7) and `409 wip_limit` — the `transition` input of
  * `POST tasks` and `POST tasks/{id}/move`, and `GET tasks/{id}/move-requirements` with the access of the move (S-1).
  */

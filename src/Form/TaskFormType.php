@@ -48,7 +48,7 @@ use function is_string;
 final class TaskFormType extends AbstractType
 {
     use FormOptionsTrait;
-    /** Since 3.26.0: the unmapped reason field of the add task dialog when the start column requires one. */
+    /** Since 3.27.0: the unmapped reason field of the add task dialog when the start column requires one. */
     public const TRANSITION_REASON = 'transitionReason';
     /** Since 1.15: the longest title (task_board_tasks.title is VARCHAR(255)). */
     public const TITLE_MAX = TaskConstraints::TITLE_MAX;
@@ -234,7 +234,7 @@ final class TaskFormType extends AbstractType
         if ((bool) $options['base_digest'] && $options['custom_fields'] !== []) {
             $builder->add(TaskCustomFieldForm::BASE_FIELD, HiddenType::class, ['mapped' => false, 'required' => false, 'label' => false, 'data' => TaskCustomFieldForm::encodeBase($options['custom_fields'])]);
         }
-        // Since 3.26.0 (Beacon minor B): the add task dialog's rows are the fields the start column requires (each required),
+        // Since 3.27.0 (Beacon minor B): the add task dialog's rows are the fields the start column requires (each required),
         // and the reason when it requires one (unmapped `transitionReason`).
         $required = (bool) $options['required_custom_fields'];
         if ((bool) $options['transition_reason']) {
@@ -278,7 +278,7 @@ final class TaskFormType extends AbstractType
             'wrap_title' => false,
             // Since 3.11.0: the parents the add task dialog offers, task id => label ([] = no parent field).
             'parent_choices' => [],
-            // Since 3.26.0 (Beacon minor B): the start column's transition requires a reason / the `custom_fields` rows.
+            // Since 3.27.0 (Beacon minor B): the start column's transition requires a reason / the `custom_fields` rows.
             'transition_reason'      => false,
             'required_custom_fields' => false,
         ]);

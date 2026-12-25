@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\TaskBoardBundle\Sync\Dto;
 
 use DateTimeImmutable;
+use Nowo\TaskBoardBundle\Sync\Entity\TaskBoardConnection;
 
 /**
  * Since 1.23: the options of one run.
@@ -48,6 +49,11 @@ final readonly class SyncOptions
          * left untouched (counted as unchanged) and remote deletions are not archived.
          */
         public bool $createOnly = false,
+        /**
+         * Unreleased (Q-IU-6): tag each task "list:<name>" in this run; null: the global `sync.list_as_tag`. Read from the
+         * connection ({@see TaskBoardConnection::listAsTag()}) set by an import plan.
+         */
+        public ?bool $listAsTag = null,
     ) {
     }
 }

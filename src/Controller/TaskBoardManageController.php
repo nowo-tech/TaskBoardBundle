@@ -269,7 +269,7 @@ final class TaskBoardManageController extends AbstractController
     /** Since 3.9.0: the "Restore time entry" dialog (the required reason). */
     public const DIALOG_TIME_UNVOID = 'time_unvoid';
 
-    /** Since 3.26.0 (Beacon minor B): the "Move task" dialog of a column whose transition requires fields. */
+    /** Since 3.27.0 (Beacon minor B): the "Move task" dialog of a column whose transition requires fields. */
     public const DIALOG_TRANSITION = 'transition';
 
     private const TASK_DIALOGS = [
@@ -601,7 +601,7 @@ final class TaskBoardManageController extends AbstractController
      * Since 3.6.0 (owner rule 2026-11-23, every dialog loads its content on demand): the add task dialog, the GET of a
      * route of its own with the access of the write (the board must be editable). `?column=<id>` (a column of this board)
      * and `?due=<Y-m-d>` pre-fill it, `?calendar=1&_target_path=` bring it back to the calendar, `?taskTemplate=` /
-     * `?taskTitle=` apply a template. Answers the fragment for `X-Nowo-Dialog: 1`; since 3.26.0 (Beacon minor B) any other
+     * `?taskTitle=` apply a template. Answers the fragment for `X-Nowo-Dialog: 1`; since 3.27.0 (Beacon minor B) any other
      * request a page with the same form (no JavaScript), and the form has the fields the start column requires.
      */
     #[Route('/tools/task-board/board/{boardId}/task/new', name: 'nowo_task_board_task_new', methods: ['GET'])]
@@ -626,7 +626,7 @@ final class TaskBoardManageController extends AbstractController
         $calendar = $request->query->getBoolean('calendar');
         $picker   = $calendar ? [] : $this->templatePicker($user, $board, $data);
         // Since 3.11.0 (Beacon 2026-12-01): the parent among the board's tasks.
-        // Since 3.26.0 (Beacon minor B): the fields the start column requires.
+        // Since 3.27.0 (Beacon minor B): the fields the start column requires.
         $required = $this->createRequirements($board, $data, $user);
         $form     = $this->createAddTaskForm($board, $data, false, $this->parentTasks($board, $user), $required);
 
@@ -634,7 +634,7 @@ final class TaskBoardManageController extends AbstractController
     }
 
     /**
-     * Since 3.26.0 (Beacon minor B): the add task form (`$inline`: the quick add of a column), with the rows of the fields
+     * Since 3.27.0 (Beacon minor B): the add task form (`$inline`: the quick add of a column), with the rows of the fields
      * `$required` (the start column's transition).
      *
      * @param array<string, array{0: Task, 1: string}> $parents
@@ -667,7 +667,7 @@ final class TaskBoardManageController extends AbstractController
     }
 
     /**
-     * Since 3.26.0: the fields a new task in `$data`'s column requires (none without a column of the board).
+     * Since 3.27.0: the fields a new task in `$data`'s column requires (none without a column of the board).
      *
      * @return list<TransitionField>
      */
@@ -683,7 +683,7 @@ final class TaskBoardManageController extends AbstractController
     }
 
     /**
-     * Since 3.26.0: the add task dialog — the remote dialog's fragment, else a page with the same form (no JavaScript);
+     * Since 3.27.0: the add task dialog — the remote dialog's fragment, else a page with the same form (no JavaScript);
      * `$status` 422 shows a refused post again, with what was entered.
      *
      * @param FormInterface<TaskFormData> $form
@@ -1124,7 +1124,7 @@ final class TaskBoardManageController extends AbstractController
         $parents = $inline ? [] : $this->parentTasks($board, $user);
         $form    = $this->createAddTaskForm($board, new TaskFormData(), $inline, $parents, []);
         $form->handleRequest($request);
-        // Since 3.26.0 (Beacon minor B): the add task dialog takes the fields the chosen column requires (the form again
+        // Since 3.27.0 (Beacon minor B): the add task dialog takes the fields the chosen column requires (the form again
         // with their rows, on the same post).
         $required = [];
         if (!$inline && $form->isSubmitted()) {
@@ -1155,7 +1155,7 @@ final class TaskBoardManageController extends AbstractController
                 return $this->renderAddTask($request, $board, $again, $required, [], Response::HTTP_UNPROCESSABLE_ENTITY);
             }
         } elseif ($form->isSubmitted() && !$inline) {
-            // Since 3.26.0 (Beacon minor B): the dialog (and its page) shows a refused post again with its errors, 422.
+            // Since 3.27.0 (Beacon minor B): the dialog (and its page) shows a refused post again with its errors, 422.
             return $this->renderAddTask($request, $board, $form, $required, [], Response::HTTP_UNPROCESSABLE_ENTITY);
         } elseif ($form->isSubmitted()) {
             // Since 1.15: a refused task (e.g. a title over 255 characters) says why instead of vanishing.
@@ -1169,7 +1169,7 @@ final class TaskBoardManageController extends AbstractController
     }
 
     /**
-     * Since 3.26.0: the reason and the custom field values of the add task form (the fields `$required` only).
+     * Since 3.27.0: the reason and the custom field values of the add task form (the fields `$required` only).
      *
      * @param FormInterface<TaskFormData> $form
      * @param list<TransitionField> $required
@@ -1182,7 +1182,7 @@ final class TaskBoardManageController extends AbstractController
     }
 
     /**
-     * Since 3.26.0: the error "This column requires this field." on each of `$missing` the form has.
+     * Since 3.27.0: the error "This column requires this field." on each of `$missing` the form has.
      *
      * @param FormInterface<mixed> $form
      * @param list<TransitionField> $missing
@@ -1232,7 +1232,7 @@ final class TaskBoardManageController extends AbstractController
                 ++$created;
             }
         } catch (ColumnTransitionRefusedException $refused) {
-            // Since 3.26.0 (Beacon minor B): empty required fields go back to the dialog (`$fieldsToCaller`).
+            // Since 3.27.0 (Beacon minor B): empty required fields go back to the dialog (`$fieldsToCaller`).
             if ($fieldsToCaller && $created === 0 && $refused->decision->requiresFields()) {
                 $this->logRefused('task_transition_fields');
 
@@ -2045,7 +2045,7 @@ final class TaskBoardManageController extends AbstractController
             $this->addFlash('error', 'task_board.flash.task_reopen_refused');
             $success = false;
         } catch (ColumnTransitionRefusedException $refused) {
-            // Since 3.26.0 (Beacon minor B): empty required fields go to the "Move task" dialog's page.
+            // Since 3.27.0 (Beacon minor B): empty required fields go to the "Move task" dialog's page.
             if ($refused->decision->requiresFields() && isset($this->routes['task_transition']) && !$this->isPanelRequest($request)) {
                 $this->logRefused('task_transition_fields');
                 $url = $this->transitionUrl($task, $refused->transition->to->id, null);
@@ -2099,7 +2099,7 @@ final class TaskBoardManageController extends AbstractController
                 return new JsonResponse(['refused' => $exception->refusal->code, 'message' => $this->translator->trans('task_board.flash.task_reopen_refused', [], 'NowoTaskBoardBundle')], Response::HTTP_CONFLICT);
             }
         } catch (ColumnTransitionRefusedException $refused) {
-            // Since 3.26.0 (Beacon minor B): empty required fields open the "Move task" dialog (422 with its URL), a page
+            // Since 3.27.0 (Beacon minor B): empty required fields open the "Move task" dialog (422 with its URL), a page
             // post goes to that dialog's page; nothing was written.
             if ($refused->decision->requiresFields() && isset($this->routes['task_transition'])) {
                 $this->logRefused('task_transition_fields');
@@ -2130,7 +2130,7 @@ final class TaskBoardManageController extends AbstractController
     }
 
     /**
-     * Since 3.26.0 (Beacon minor B): moves the task to a column whose transition requires fields (a reason, custom
+     * Since 3.27.0 (Beacon minor B): moves the task to a column whose transition requires fields (a reason, custom
      * fields) — GET answers the "Move task" dialog (the remote dialog's fragment, else a page with the same form), POST +
      * CSRF writes the move with what was entered, in one transaction (the re-check under the locks refuses a field that
      * became required meanwhile: the dialog again, 422, nothing written). The access of the move (the edit right on the
@@ -3442,13 +3442,13 @@ final class TaskBoardManageController extends AbstractController
     /**
      * Since 2.16.0 (spec 234): the message of a refused move: the host policy's own, else the bundle's.
      */
-    /** Since 3.26.0: the "Move task" dialog's URL for the task into `$columnId` (at `$position`, else the column's end). */
+    /** Since 3.27.0: the "Move task" dialog's URL for the task into `$columnId` (at `$position`, else the column's end). */
     private function transitionUrl(Task $task, string $columnId, ?int $position): string
     {
         return $this->generateUrl($this->routes['task_transition']['name'], ['taskId' => $task->getId(), 'columnId' => $columnId] + ($position === null ? [] : ['position' => $position]));
     }
 
-    /** Since 3.26.0: the column of the task's board with exactly this id, else not found. */
+    /** Since 3.27.0: the column of the task's board with exactly this id, else not found. */
     private function boardColumn(Task $task, string $columnId): BoardColumn
     {
         foreach ($task->getBoard()->getColumns() as $column) {
@@ -3460,14 +3460,14 @@ final class TaskBoardManageController extends AbstractController
         throw new NotFoundHttpException('Column not found.');
     }
 
-    /** Since 3.26.0: the position after the column's last task. */
+    /** Since 3.27.0: the position after the column's last task. */
     private function columnEnd(BoardColumn $column): int
     {
         return $column->getTasks()->count();
     }
 
     /**
-     * Since 3.26.0: the "Move task" form for the fields `$required`; its action is the route with the column and the
+     * Since 3.27.0: the "Move task" form for the fields `$required`; its action is the route with the column and the
      * position, never the request's URL.
      *
      * @param list<TransitionField> $required
@@ -3506,7 +3506,7 @@ final class TaskBoardManageController extends AbstractController
     }
 
     /**
-     * Since 3.26.0: the custom field values the form posted, by field id (the required ones only).
+     * Since 3.27.0: the custom field values the form posted, by field id (the required ones only).
      *
      * @param FormInterface<mixed> $form
      * @param list<TransitionField> $required

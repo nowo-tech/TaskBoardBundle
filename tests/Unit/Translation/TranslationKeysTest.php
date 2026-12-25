@@ -20,6 +20,7 @@ use RecursiveIteratorIterator;
 use SplFileInfo;
 use Symfony\Component\Yaml\Yaml;
 
+use function in_array;
 use function is_array;
 use function sprintf;
 
@@ -29,6 +30,9 @@ use function sprintf;
 final class TranslationKeysTest extends TestCase
 {
     private const LOCALES = ['en', 'es', 'de', 'fr', 'it', 'nl', 'pt'];
+
+    /** Unreleased (import-plan wizard): host slots, empty in every locale and rendered only when a host fills them. */
+    private const HOST_SLOTS = ['task_board.import_plan.people.match_rule_help', 'task_board.import_plan.connect.storage_help'];
 
     private const SRC = __DIR__ . '/../../../src';
 
@@ -61,6 +65,10 @@ final class TranslationKeysTest extends TestCase
         self::assertSame([], array_values(array_diff(array_keys($catalogue), array_keys($english))), 'Extra keys compared to en');
 
         foreach ($catalogue as $key => $value) {
+            if (in_array($key, self::HOST_SLOTS, true)) {
+                self::assertSame('', $value, sprintf('%s is a host slot: empty in %s', $key, $locale));
+                continue;
+            }
             self::assertNotSame('', trim($value), sprintf('%s is empty in %s', $key, $locale));
         }
     }

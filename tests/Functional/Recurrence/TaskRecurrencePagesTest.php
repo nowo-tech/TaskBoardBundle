@@ -194,7 +194,7 @@ final class TaskRecurrencePagesTest extends CopyTestCase
         return $fresh;
     }
 
-    /** Since 3.26.0 (Beacon minor B, Q-B-9): Repeat opens in the task's remote dialog and comes back to the task. */
+    /** Since 3.27.0 (Beacon minor B, Q-B-9): Repeat opens in the task's remote dialog and comes back to the task. */
     public function testRepeatInTheRemoteDialog(): void
     {
         $task   = $this->task($this->board(), 'Invoices');

@@ -30,7 +30,7 @@ use function str_repeat;
 use function str_replace;
 
 /**
- * Since 3.26.0 (Beacon minor B): the board UI asks for the fields a column requires in one "Move task" form — the remote
+ * Since 3.27.0 (Beacon minor B): the board UI asks for the fields a column requires in one "Move task" form — the remote
  * dialog the drag opens (422 with its URL) and the same form as a page without JavaScript (the column buttons and the
  * card menu go there) — with the CSRF token kept, every entered value kept on a 422, and a redirect built from the route
  * (Beacon S-4, S-5). The add task dialog asks for the start column's fields and has its own page too.

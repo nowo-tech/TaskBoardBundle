@@ -2020,6 +2020,9 @@ one workspace into boards of the tenant — connect, workspace, tree, boards, st
 duration estimate, then a background run with progress and a summary (re-import, retry failed lists, JSON report).
 One board per list by default; one per folder or one for everything as options. Re-running a plan never duplicates a
 board, task or comment. Host setup: [sync.md](sync.md#guided-import-from-clickup-import-plans-since-320).
+Unreleased: every step shows a stepper and a sticky Back / Next footer, every option says what it does, the Lists tree
+opens levels in place, and a per-folder or single-board plan asks whether **lists become tags** (`list:<name>` on each
+task; stored on the connection, it wins over `sync.list_as_tag`, Q-IU-6).
 
 **What a linked board brings (since 1.27.0).** Managers map remote people to host users on the *People* page of the
 connection; a candidate of the same name is suggested, never selected for them. The task panel shows the typed custom fields and a read-only *From ClickUp* section: custom task id

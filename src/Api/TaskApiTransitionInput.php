@@ -17,7 +17,7 @@ use function mb_strlen;
 use function trim;
 
 /**
- * Since 3.26.0 (Beacon minor B): the `transition` object of a Task API write that sets a status (`POST /v2/list/{id}/task`,
+ * Since 3.27.0 (Beacon minor B): the `transition` object of a Task API write that sets a status (`POST /v2/list/{id}/task`,
  * `PUT /v2/task/{id}`, a bulk item): `{"reason": "…", "custom_fields": [{"id": "<field id>", "value": …}]}`, what the
  * status's transition requires. Absent or null: nothing. Any other shape is a 400 `INPUT_002` naming `transition`.
  */

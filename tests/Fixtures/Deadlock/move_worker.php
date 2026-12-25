@@ -12,7 +12,7 @@ declare(strict_types=1);
  *  - enter:   TaskManager::moveToColumn() of the task (the column's next free position);
  *  - subtask: TaskManager::create() of a subtask of the task, in the column, with `max_subtask_depth: 7` (Beacon's), on
  *             the real code's own locks: no lock is taken first. It says "locked" from inside the create, when the column
- *             transition policy is asked under the create's locks (since 3.26.0 it is also asked before them), waits,
+ *             transition policy is asked under the create's locks (since 3.27.0 it is also asked before them), waits,
  *             then inserts.
  */
 
@@ -36,7 +36,7 @@ if ($mode === 'subtask') {
     assert($em instanceof EntityManagerInterface);
     $manager = $container->get(TaskManager::class);
     assert($manager instanceof TaskManager);
-    // Since 3.26.0 the policy is asked before the locks too: only the ask under the locks holds them.
+    // Since 3.27.0 the policy is asked before the locks too: only the ask under the locks holds them.
     ScriptedTransitionPolicy::$meanwhile = static function (ColumnTransition $transition) use ($wait): void {
         if (!$transition->locked) {
             return;

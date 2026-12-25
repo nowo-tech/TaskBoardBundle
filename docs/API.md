@@ -188,7 +188,7 @@ Since audit PC the policy is also asked when the tags of a task that stays in it
 deletion moves (operation `column_delete`, all or none). A refusal decided while a bulk update writes is still 409
 `BULK_001` with that item in `failures`.
 
-**Since 3.26.0 (Beacon minor B).** A `WIP_LIMIT` refusal is **409** (`{"err", "ECODE": "WIP_LIMIT", "limit"?}`; it was
+**Since 3.27.0 (Beacon minor B).** A `WIP_LIMIT` refusal is **409** (`{"err", "ECODE": "WIP_LIMIT", "limit"?}`; it was
 403). With `column_transition_requirements`, a status whose transition requires fields answers **422**
 `{"err": "Fill in the fields this status requires", "ECODE": "STATUS_FIELDS_REQUIRED", "fields": [{"kind", "id",
 "name", "type"}]}` (only the empty ones, only fields the board shows); send them in `transition` on the same write

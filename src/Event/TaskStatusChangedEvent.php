@@ -19,7 +19,7 @@ use Symfony\Contracts\EventDispatcher\Event;
  * done; on a board none of whose columns carries a type the last column is `closed`. A listener built by other code
  * may still see null and must treat it as "unknown".
  *
- * Since 3.26.0 (Beacon minor B) `$reason` is the reason the person gave when the transition required one (plain text,
+ * Since 3.27.0 (Beacon minor B) `$reason` is the reason the person gave when the transition required one (plain text,
  * also kept as a comment of the task); null otherwise.
  */
 final class TaskStatusChangedEvent extends Event

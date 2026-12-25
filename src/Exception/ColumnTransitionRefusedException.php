@@ -12,7 +12,7 @@ use RuntimeException;
 /**
  * Since 2.16.0 (spec 234): the host's column transition policy refused a task entering a column. Nothing was written.
  * The Task API answers 403 with the decision's code as `ECODE` and its message; the board UI shows the message. Since
- * 3.26.0 a `WIP_LIMIT` refusal answers 409 and a `STATUS_FIELDS_REQUIRED` one 422 with the empty fields
+ * 3.27.0 a `WIP_LIMIT` refusal answers 409 and a `STATUS_FIELDS_REQUIRED` one 422 with the empty fields
  * ({@see self::missingFields()}).
  */
 final class ColumnTransitionRefusedException extends RuntimeException
@@ -23,7 +23,7 @@ final class ColumnTransitionRefusedException extends RuntimeException
     }
 
     /**
-     * Since 3.26.0: the fields the transition requires that are still empty ([] for any other refusal).
+     * Since 3.27.0: the fields the transition requires that are still empty ([] for any other refusal).
      *
      * @return list<TransitionField>
      */
@@ -32,7 +32,7 @@ final class ColumnTransitionRefusedException extends RuntimeException
         return $this->decision->fields;
     }
 
-    /** Since 3.26.0: whether the column is full (409 `WIP_LIMIT`). */
+    /** Since 3.27.0: whether the column is full (409 `WIP_LIMIT`). */
     public function isWipLimit(): bool
     {
         return $this->decision->isWipLimit();

@@ -73,7 +73,7 @@ use function trim;
  * URLs, hex task and column colours, at most {@see TaskConstraints::TAGS_MAX} tags, comment / note / label / external id
  * lengths) before anything is written; a value the forms refuse is an {@see InvalidArgumentException}.
  *
- * Since 3.26.0 (Beacon minor B) also the work of {@see TaskTransitionRequirements} (the fields a column transition
+ * Since 3.27.0 (Beacon minor B) also the work of {@see TaskTransitionRequirements} (the fields a column transition
  * requires, with the move's access, and the move that supplies them), on `@internal` methods.
  */
 final readonly class TaskCommands implements TaskCommandsInterface
@@ -178,7 +178,7 @@ final readonly class TaskCommands implements TaskCommandsInterface
     }
 
     /**
-     * @internal since 3.26.0, {@see TaskTransitionRequirements::requiredFieldsFor()}
+     * @internal since 3.27.0, {@see TaskTransitionRequirements::requiredFieldsFor()}
      */
     public function transitionCheck(UserRef $actor, string $taskId, string $columnId, string $channel): TransitionCheck
     {
@@ -189,7 +189,7 @@ final readonly class TaskCommands implements TaskCommandsInterface
     }
 
     /**
-     * @internal since 3.26.0, {@see TaskTransitionRequirements::requiredFieldsForCreate()}
+     * @internal since 3.27.0, {@see TaskTransitionRequirements::requiredFieldsForCreate()}
      *
      * @param list<string> $tags
      */
@@ -205,7 +205,7 @@ final readonly class TaskCommands implements TaskCommandsInterface
     }
 
     /**
-     * @internal since 3.26.0, {@see TaskTransitionRequirements::moveTask()}: {@see self::moveTask()} with `$input`, into a
+     * @internal since 3.27.0, {@see TaskTransitionRequirements::moveTask()}: {@see self::moveTask()} with `$input`, into a
      *           column of the task's board
      */
     public function moveTaskWith(UserRef $actor, string $taskId, string $columnId, int $position, TransitionInput $input, ?int $expectedRevision): TaskView
@@ -558,7 +558,7 @@ final readonly class TaskCommands implements TaskCommandsInterface
         return $board;
     }
 
-    /** Since 3.26.0: the column of `$board` with exactly this id, else the one refusal. */
+    /** Since 3.27.0: the column of `$board` with exactly this id, else the one refusal. */
     private function columnOf(TaskBoard $board, string $columnId): BoardColumn
     {
         foreach ($board->getColumns() as $column) {

@@ -749,7 +749,7 @@ paths:
       - {name: status_id, in: path, required: true, schema: {type: string}, description: 'A status (column) id of the task''s list'}
     get:
       operationId: task_transition_requirements
-      summary: 'What the task needs to enter a status (since 3.26.0)'
+      summary: 'What the task needs to enter a status (since 3.27.0)'
       description: 'Least level: My tasks (own), as a status change. The access of PUT /v2/task/{task_id} with only status; a task or a status out of reach (another list''s, another tenant''s, unknown) is 404 ACCESS_001 alike. Writes and locks nothing.'
       responses:
         '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/TransitionCheck'}}}}
@@ -1223,7 +1223,7 @@ components:
       schema: {type: string, maxLength: 255}
   responses:
     Error:
-      description: 'Every refusal: {"err", "ECODE"}, plus the detail of some codes (TASK_409: current_revision; BULK_001: failures; TASK_003: task_id and scope; since 3.13.0 a refused time log: reason; since 3.26.0 422 STATUS_FIELDS_REQUIRED: fields, 409 WIP_LIMIT: limit when the policy gives it — WIP_LIMIT was 403 before 3.26.0). 404 ACCESS_001 for anything out of reach. Since 2.22.0 a database lock conflict is 409 (the host''s policy may keep 503) CONFLICT_001 with Retry-After, or CONFLICT_002 without it after a partial commit.'
+      description: 'Every refusal: {"err", "ECODE"}, plus the detail of some codes (TASK_409: current_revision; BULK_001: failures; TASK_003: task_id and scope; since 3.13.0 a refused time log: reason; since 3.27.0 422 STATUS_FIELDS_REQUIRED: fields, 409 WIP_LIMIT: limit when the policy gives it — WIP_LIMIT was 403 before 3.27.0). 404 ACCESS_001 for anything out of reach. Since 2.22.0 a database lock conflict is 409 (the host''s policy may keep 503) CONFLICT_001 with Retry-After, or CONFLICT_002 without it after a partial commit.'
       content:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}
@@ -1249,11 +1249,11 @@ components:
           description: 'TASK_409 only (since 2.16.0): the task''s revision now.'
         fields:
           type: array
-          description: 'STATUS_FIELDS_REQUIRED only (since 3.26.0, 422): the fields the status''s transition requires that are empty. Send them in `transition`.'
+          description: 'STATUS_FIELDS_REQUIRED only (since 3.27.0, 422): the fields the status''s transition requires that are empty. Send them in `transition`.'
           items: {$ref: '#/components/schemas/TransitionField'}
         limit:
           type: integer
-          description: 'WIP_LIMIT only (since 3.26.0, 409), when the host''s policy gives it: how many tasks the status may hold.'
+          description: 'WIP_LIMIT only (since 3.27.0, 409), when the host''s policy gives it: how many tasks the status may hold.'
         task_id:
           type: string
           description: 'TASK_003 only (since 2.16.0): the task that could not be numbered.'
@@ -1423,17 +1423,17 @@ components:
       type: object
       properties: {templates: {type: array, items: {type: object, properties: {id: {type: string}, name: {type: string}, scope: {type: string, enum: [board, tenant]}, description: {type: string, description: 'The Markdown body'}, tags: {type: array, items: {type: object, properties: {name: {type: string}}}}, status: {type: [object, 'null'], description: 'The default column, as a task''s status (a tenant template: the board''s column with exactly its default column name); null: the board''s first column'}}}}}
     TransitionField:
-      description: 'Since 3.26.0: a field a status''s transition requires — the reason (kind reason, id reason), or a custom field of the board (kind custom_field, its id and type; its options from GET /v2/list/{list_id}/field).'
+      description: 'Since 3.27.0: a field a status''s transition requires — the reason (kind reason, id reason), or a custom field of the board (kind custom_field, its id and type; its options from GET /v2/list/{list_id}/field).'
       type: object
       required: [kind, id, name, type]
       properties: {kind: {type: string, enum: [reason, custom_field]}, id: {type: string}, name: {type: string}, type: {type: [string, 'null'], enum: [text, number, dropdown, null]}}
     Transition:
-      description: 'Since 3.26.0: what a status''s transition requires, sent with the write that sets the status (create, update, bulk item). The reason is stored as a comment by the caller (plain text, mentions as in a comment) and given on TASK_STATUS_CHANGED; each custom field value is written as POST /v2/task/{task_id}/field/{field_id} would (a dropdown takes an option id or its exact name). Any other shape, or a value the field does not take: 400 INPUT_002 "Invalid transition".'
+      description: 'Since 3.27.0: what a status''s transition requires, sent with the write that sets the status (create, update, bulk item). The reason is stored as a comment by the caller (plain text, mentions as in a comment) and given on TASK_STATUS_CHANGED; each custom field value is written as POST /v2/task/{task_id}/field/{field_id} would (a dropdown takes an option id or its exact name). Any other shape, or a value the field does not take: 400 INPUT_002 "Invalid transition".'
       type: object
       additionalProperties: false
       properties: {reason: {type: [string, 'null'], maxLength: 1000}, custom_fields: {type: array, items: {type: object, additionalProperties: false, required: [id], properties: {id: {type: string}, value: {type: [string, number, 'null']}}}}}
     TransitionCheck:
-      description: 'Since 3.26.0: what a task needs to enter a status: the fields required, the empty ones, and whether the host''s policy lets it in now (ECODE its refusal, else null). A hint: the write checks again under its locks.'
+      description: 'Since 3.27.0: what a task needs to enter a status: the fields required, the empty ones, and whether the host''s policy lets it in now (ECODE its refusal, else null). A hint: the write checks again under its locks.'
       type: object
       required: [required, missing, allowed, ECODE]
       properties: {required: {type: array, items: {$ref: '#/components/schemas/TransitionField'}}, missing: {type: array, items: {$ref: '#/components/schemas/TransitionField'}}, allowed: {type: boolean}, ECODE: {type: [string, 'null']}}

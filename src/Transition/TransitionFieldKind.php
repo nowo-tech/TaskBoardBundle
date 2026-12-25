@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Nowo\TaskBoardBundle\Transition;
 
 /**
- * Since 3.26.0 (Beacon minor B): what a column transition may require before a task enters the column.
+ * Since 3.27.0 (Beacon minor B): what a column transition may require before a task enters the column.
  */
 enum TransitionFieldKind: string
 {

@@ -517,7 +517,7 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
         $container->getDefinition(HumansOnlyColumnTransitionPolicy::class)->setArgument('$allowChecklist', $config['humans_only_policy']['allow_checklist']);
         // Since 2.16.0 (spec 234, FR-014): whether a task may enter a column; default: always.
         $container->setAlias(ColumnTransitionPolicyInterface::class, $this->serviceOr($config['column_transition_policy'], AllowAllColumnTransitionPolicy::class));
-        // Since 3.26.0 (Beacon minor B): the fields a transition requires; default: none.
+        // Since 3.27.0 (Beacon minor B): the fields a transition requires; default: none.
         $container->setAlias(ColumnTransitionRequirementsInterface::class, $this->serviceOr($config['column_transition_requirements'], NoColumnTransitionRequirements::class));
         $this->registerMemberBadgesAndProvenance($container, $config);
         $this->registerTimelineSource($container, $emName);

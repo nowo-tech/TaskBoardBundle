@@ -83,7 +83,7 @@ final readonly class TaskApiWriteController
     }
 
     /**
-     * Since 3.26.0 (Beacon minor B): what the task needs to enter a status (`{required, missing, allowed, ECODE}`), with
+     * Since 3.27.0 (Beacon minor B): what the task needs to enter a status (`{required, missing, allowed, ECODE}`), with
      * the access of a status change. A read, on this controller because it answers for a write.
      */
     #[Route('/v2/task/{taskId}/status/{statusId}/requirements', name: 'nowo_task_board_api_task_transition_requirements', methods: ['GET'])]

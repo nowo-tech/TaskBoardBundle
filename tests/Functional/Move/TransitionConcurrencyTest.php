@@ -45,7 +45,7 @@ use const JSON_THROW_ON_ERROR;
 use const PHP_BINARY;
 
 /**
- * Since 3.26.0 (Beacon minor B, S-3): the column transition is decided again under the write's locks, on the column as
+ * Since 3.27.0 (Beacon minor B, S-3): the column transition is decided again under the write's locks, on the column as
  * committed. Two kinds of proof:
  *  - the query log (every platform): a create locks the column's row first and then counts and positions with plain reads
  *    (no locking read on the range its INSERT writes into: the MySQL/MariaDB rule), and a move reads the task's values

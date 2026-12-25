@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 /*
- * Since 3.26.0 (Beacon minor B): a concurrent write through the real `TaskManager`, in its own process, kernel and
+ * Since 3.27.0 (Beacon minor B): a concurrent write through the real `TaskManager`, in its own process, kernel and
  * connection, with the scripted column transition policy (a column named "Limited" holds at most 2 tasks) and the
  * scripted required fields. It says "locked" on stdout while it holds the column's row, waits, then commits.
  *

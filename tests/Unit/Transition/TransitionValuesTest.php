@@ -24,7 +24,7 @@ use ReflectionClass;
 use function str_repeat;
 
 /**
- * Since 3.26.0 (Beacon minor B): the values of a column transition's required fields and how both APIs read the
+ * Since 3.27.0 (Beacon minor B): the values of a column transition's required fields and how both APIs read the
  * `transition` object of a write.
  */
 final class TransitionValuesTest extends TestCase

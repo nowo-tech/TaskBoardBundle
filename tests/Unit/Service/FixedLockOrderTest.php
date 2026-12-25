@@ -86,7 +86,7 @@ final class FixedLockOrderTest extends TestCase
     public function testASubtaskWithADepthLimitLocksItsColumnBeforeTheParentAndTakesTheCommittedPosition(): void
     {
         // Audit SF-D1: the column first (as a move takes it), then the parent's rows; the position from the column as
-        // committed. Without a lock service the position is read as before. Since 3.26.0 (Q-B-8) the column's row only,
+        // committed. Without a lock service the position is read as before. Since 3.27.0 (Q-B-8) the column's row only,
         // then its next position (and count) read without a lock: no locking read of the range the insert goes into.
         foreach ([true, false] as $locked) {
             $this->log                 = [];

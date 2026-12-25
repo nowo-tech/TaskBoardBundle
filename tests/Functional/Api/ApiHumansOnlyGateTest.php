@@ -304,7 +304,7 @@ final class ApiHumansOnlyGateTest extends ApiTestCase
         $this->send('POST', '/api/tasks/v2/task/' . $task->getId() . '/tag/repo:core', null, [], 'bt_mcp');
         self::assertResponseStatusCodeSame(409);
         self::assertSame(['err' => 'One task per repository in Doing', 'ECODE' => 'WIP_LIMIT'], $this->json());
-        // Since 3.26.0 a move is asked twice (before the locks and under them): the retag is the last question.
+        // Since 3.27.0 a move is asked twice (before the locks and under them): the retag is the last question.
         $asked = RecordingTransitionPolicy::$asked[array_key_last(RecordingTransitionPolicy::$asked)];
         self::assertSame(['mcp', 'retag', 'Doing', 'Doing', ['repo:core']], [$asked->via->channel, $asked->via->operation, $asked->from?->name, $asked->to->name, $asked->tags]);
 

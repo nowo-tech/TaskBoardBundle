@@ -123,7 +123,7 @@ final class TaskMenuController extends AbstractController
         try {
             $done = $this->operate($operation, $task, $value, $user);
         } catch (ColumnTransitionRefusedException $refused) {
-            // Since 3.26.0 (Beacon minor B): a status whose transition requires fields opens the "Move task" dialog's page.
+            // Since 3.27.0 (Beacon minor B): a status whose transition requires fields opens the "Move task" dialog's page.
             return $this->redirectToRoute($this->routes['task_transition']['name'], ['taskId' => $taskId, 'columnId' => $refused->transition->to->id], Response::HTTP_SEE_OTHER);
         }
         if ($done) {

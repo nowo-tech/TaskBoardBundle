@@ -11,9 +11,9 @@
 {% for warning in preview.warnings %}
     <p class="{{ nowo_ui_class('flash_warning', _b) }}" role="status" data-testid="nowo-task-plan-warning-{{ warning }}">{{ ('task_board.import_plan.preview.warning.' ~ warning)|trans({'%count%': preview.people.unreviewed}, _b) }}</p>
 {% endfor %}
-<div class="{{ nowo_ui_class('table_wrap', _b) }} nowo-task-mb-3">
+<div class="{{ nowo_ui_class('table_wrap', _b) }} nowo-task-mb-3" tabindex="0" role="region" aria-labelledby="nowo-task-plan-preview-caption">
     <table class="{{ nowo_ui_class('table', _b) }}" data-testid="nowo-task-plan-preview">
-        <caption class="visually-hidden">{{ 'task_board.import_plan.preview.title'|trans({}, _b) }}</caption>
+        <caption id="nowo-task-plan-preview-caption" class="visually-hidden">{{ 'task_board.import_plan.preview.title'|trans({}, _b) }}</caption>
         <thead>
             <tr>
                 <th scope="col">{{ 'task_board.import_plan.preview.board'|trans({}, _b) }}</th>
@@ -66,13 +66,17 @@
 {% if form %}
     {{ form_start(form, {attr: {id: 'nowo-task-plan-start-form', class: 'nowo-task-plan__form'}}) }}
         {{ form_widget(form.version) }}
-        {{ form_row(form.mode) }}
-        <div class="nowo-task-flex nowo-task-wrap nowo-task-gap nowo-task-plan__actions">
-            <button type="button" class="{{ nowo_ui_class('btn_primary', _b) }}" data-nowo-ui-dialog-open="nowo-task-plan-start" data-testid="nowo-task-plan-start"{% if preview.refusal or preview.hasWarning('workspace_busy') %} disabled aria-disabled="true"{% endif %}>
+        {% set _modeMeta = {} %}
+        {% for _value, _stem in {update: 'update', add_new: 'add_new'} %}{% set _modeMeta = _modeMeta|merge({(_value): {description: ('task_board.import_plan.mode.' ~ _stem ~ '_help')|trans({}, _b), attr: _value == 'update' ? {class: 'nowo-task-plan__option--warning'} : {}}}) %}{% endfor %}
+        {{ include(nowo_ui_partial('option_cards', _b), {field: form.mode, columns: 2, bundle: _b, options_meta: _modeMeta, attr: {class: 'nowo-task-plan__section'}}, false) }}
+        {#- Unreleased: the sticky step footer — Back on the left, Start (opens the confirm dialog) on the right. -#}
+        {% set _start %}
+            <button type="button" class="{{ nowo_ui_class('btn_primary', _b) }}" data-nowo-ui-dialog-open="nowo-task-plan-start" aria-describedby="nowo-task-plan-start-help" data-testid="nowo-task-plan-start"{% if preview.refusal or preview.hasWarning('workspace_busy') %} disabled aria-disabled="true"{% endif %}>
                 {{ include('@NowoTaskBoardBundle/manage/_icon.html.twig', {name: 'download'}) }}{{ 'task_board.import_plan.preview.start'|trans({}, _b) }}
             </button>
-            <a class="{{ nowo_ui_class('btn_secondary', _b) }}" href="{{ path(nowo_task_board_route('import_plan'), {planId: plan.id, step: 'people'}) }}" data-testid="nowo-task-plan-back">{{ 'task_board.import_plan.back'|trans({}, _b) }}</a>
-        </div>
+        {% endset %}
+        <p class="nowo-task-plan__help" id="nowo-task-plan-start-help" data-testid="nowo-task-plan-start-help">{{ 'task_board.import_plan.preview.start_help'|trans({}, _b) }}</p>
+        {{ include('@NowoTaskBoardBundle/manage/_import_plan_actions.html.twig', {submit: false, extra_actions: _start}) }}
         <noscript><p><button type="submit" class="{{ nowo_ui_class('btn_primary', _b) }}">{{ 'task_board.import_plan.preview.start'|trans({}, _b) }}</button></p></noscript>
     {{ form_end(form) }}
     {% set _body %}

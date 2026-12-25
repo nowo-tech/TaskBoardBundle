@@ -762,7 +762,7 @@ final readonly class TaskCustomFieldManager
     }
 
     /**
-     * Since 3.26.0 (Beacon minor B): which of `$fieldIds` hold a value on `$task`, read under locks for a move that checks
+     * Since 3.27.0 (Beacon minor B): which of `$fieldIds` hold a value on `$task`, read under locks for a move that checks
      * the fields its transition requires. The caller holds the task's row lock (every value write takes it first), so no
      * value of the task is written meanwhile. The task's existing value rows are found by a plain read, then locked by
      * primary key (ascending, existing rows only: no range or gap lock, so the move may insert values afterwards on

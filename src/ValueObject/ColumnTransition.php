@@ -15,7 +15,7 @@ use Nowo\TaskBoardBundle\Transition\TransitionInput;
  * task's, or the item's of a bulk update that also sets them). `$actor` is the host's user object that asks (the
  * `user_class` instance the bundle already passes to every write), `$actorId` its `getId()` as a string.
  *
- * Since 3.26.0 (Beacon minor B) a write asks the policy twice: before anything changes (`$locked` false,
+ * Since 3.27.0 (Beacon minor B) a write asks the policy twice: before anything changes (`$locked` false,
  * `$toTaskCount` null) and again inside its transaction, once the column's row is locked and its tasks read again as
  * committed (`$locked` true). Then `$toTaskCount` is the number of tasks in `$to` (not archived; the moving task not
  * counted), so a work-in-progress limit decides on the committed column, not on what the request loaded. `$input` is
@@ -33,11 +33,11 @@ final readonly class ColumnTransition
         public ColumnTransitionVia $via,
         /** @var list<string> */
         public array $tags = [],
-        // Since 3.26.0: the tasks in `$to` as committed under its lock; null before the lock.
+        // Since 3.27.0: the tasks in `$to` as committed under its lock; null before the lock.
         public ?int $toTaskCount = null,
-        // Since 3.26.0: true when asked inside the write's transaction, after the re-read.
+        // Since 3.27.0: true when asked inside the write's transaction, after the re-read.
         public bool $locked = false,
-        // Since 3.26.0: the reason and custom field values sent with the write.
+        // Since 3.27.0: the reason and custom field values sent with the write.
         public TransitionInput $input = new TransitionInput(),
     ) {
     }

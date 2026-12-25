@@ -17,7 +17,7 @@ use function json_decode;
 use const JSON_THROW_ON_ERROR;
 
 /**
- * Since 3.26.0 (Beacon minor B): the host's required fields for the tests: by the entered column's name, the fields in
+ * Since 3.27.0 (Beacon minor B): the host's required fields for the tests: by the entered column's name, the fields in
  * `$fields` (none by default); every transition asked is kept. `$meanwhile` runs when asked under the locks (a field
  * that becomes required between the pre-check and the lock).
  */

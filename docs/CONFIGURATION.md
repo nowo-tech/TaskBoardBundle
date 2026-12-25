@@ -118,7 +118,7 @@ Each route has `path` and `name`. Optional `route_prefix` is prepended to every 
 | `routes.board_delete` | `/tools/task-board/board/{boardId}/delete` | `nowo_task_board_board_delete` (since 3.11.0) |
 | `routes.task_create` | `/tools/task-board/board/{boardId}/create` | `nowo_task_board_task_create` |
 | `routes.task_move` | `/tools/task-board/task/{taskId}/move` | `nowo_task_board_task_move` |
-| `routes.task_transition` | `/tools/task-board/task/{taskId}/transition` | `nowo_task_board_task_transition` (3.26.0: the "Move task" form) |
+| `routes.task_transition` | `/tools/task-board/task/{taskId}/transition` | `nowo_task_board_task_transition` (3.27.0: the "Move task" form) |
 | `routes.task_advance` | `/tools/task-board/task/{taskId}/advance` | `nowo_task_board_task_advance` |
 | `routes.task_link` | `/tools/task-board/task/{taskId}/link` | `nowo_task_board_task_link` |
 | `routes.task_link_update` | `/tools/task-board/task/{taskId}/link/{linkId}` | `nowo_task_board_task_link_update` |
@@ -281,7 +281,7 @@ nowo_task_board:
     # Service id of a Nowo\TaskBoardBundle\Transition\ColumnTransitionPolicyInterface: asked before every move (board UI,
     # Task API, MCP, bulk). null = every move is allowed.
     column_transition_policy: Nowo\TaskBoardBundle\Transition\HumansOnlyColumnTransitionPolicy
-    # Since 3.26.0: service id of a Nowo\TaskBoardBundle\Transition\ColumnTransitionRequirementsInterface: the fields
+    # Since 3.27.0: service id of a Nowo\TaskBoardBundle\Transition\ColumnTransitionRequirementsInterface: the fields
     # (reason, native custom fields) a move into a column requires. null = none.
     column_transition_requirements: ~
     humans_only_policy:
@@ -300,7 +300,7 @@ nowo_task_board:
 The policy returns a `ColumnTransitionDecision` (`allow()`, or `refuse($code, $message)`); see [API](API.md#column-transitions-revisions-and-bulk-updates-since-216)
 and [UPGRADING](UPGRADING.md#to-2160).
 
-Since 3.26.0 the policy and the requirements are asked twice per write: before anything changes
+Since 3.27.0 the policy and the requirements are asked twice per write: before anything changes
 (`ColumnTransition::$locked` false) and inside the write's transaction once the column's row is locked (`locked` true,
 `toTaskCount` the column's committed task count). Both must be stateless. `ColumnTransitionDecision::wipLimit($message,
 $limit)` answers 409 `WIP_LIMIT`; `requiredFieldsFor(ColumnTransition)` returns `TransitionField::reason()` and
@@ -841,7 +841,7 @@ nowo_task_board:
         status_history:
             max_calls_per_run: 200    # since 1.27.0: "time in status" requests per run for the tasks it writes (0 = never)
         # Since 1.25 (ClickUp full import; see sync.md):
-        list_as_tag: false            # tag "list:<name>" on tasks of a folder / space source
+        list_as_tag: false            # tag "list:<name>" on tasks of a folder / space source (an import plan's own "Lists become tags" choice wins, unreleased Q-IU-6)
         lookup:
             cache_pool: ~             # PSR-6 pool for the list search (300 s, keyed by a hash of the connection ref); null = no cache
         people:

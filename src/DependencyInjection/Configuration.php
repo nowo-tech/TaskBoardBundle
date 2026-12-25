@@ -417,7 +417,7 @@ final class Configuration implements ConfigurationInterface
                         ->scalarNode('name')->defaultValue('nowo_task_board_task_move')->end()
                     ->end()
                 ->end()
-                // Since 3.26.0 (Beacon minor B): the "Move task" dialog of a column whose transition requires fields.
+                // Since 3.27.0 (Beacon minor B): the "Move task" dialog of a column whose transition requires fields.
                 ->arrayNode('task_transition')
                     ->addDefaultsIfNotSet()
                     ->children()
@@ -1434,7 +1434,7 @@ final class Configuration implements ConfigurationInterface
                 ->end()
                 ->scalarNode('column_transition_requirements')
                     ->defaultNull()
-                    ->info('Service id of a Nowo\\TaskBoardBundle\\Transition\\ColumnTransitionRequirementsInterface (since 3.26.0, Beacon minor B): the fields a task needs before it enters a column (a reason, a custom field of its board). Asked with the column transition policy, before the write and again under its locks; an empty one refuses the write with STATUS_FIELDS_REQUIRED (422 on the APIs, the transition dialog in the board UI). null = no transition requires a field.')
+                    ->info('Service id of a Nowo\\TaskBoardBundle\\Transition\\ColumnTransitionRequirementsInterface (since 3.27.0, Beacon minor B): the fields a task needs before it enters a column (a reason, a custom field of its board). Asked with the column transition policy, before the write and again under its locks; an empty one refuses the write with STATUS_FIELDS_REQUIRED (422 on the APIs, the transition dialog in the board UI). null = no transition requires a field.')
                 ->end()
                 ->scalarNode('member_badge_provider')
                     ->defaultNull()

@@ -219,7 +219,7 @@ final class TaskCopyPagesTest extends CopyTestCase
         return self::BASE . '/task/' . $task->getId() . '/move-board' . ($choices !== [] ? '?' . http_build_query(['copy' => $choices]) : '');
     }
 
-    /** Since 3.26.0 (Beacon minor B, Q-B-9): Duplicate opens in the task's remote dialog and goes to the copy. */
+    /** Since 3.27.0 (Beacon minor B, Q-B-9): Duplicate opens in the task's remote dialog and goes to the copy. */
     public function testDuplicateInTheRemoteDialog(): void
     {
         $task   = $this->task($this->board('Source'), 'Task');

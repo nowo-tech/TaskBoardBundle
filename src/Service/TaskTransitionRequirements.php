@@ -14,7 +14,7 @@ use Nowo\TaskBoardBundle\View\TaskView;
 use function array_values;
 
 /**
- * Since 3.26.0 (Beacon minor B): the bundle's {@see TaskTransitionRequirementsInterface}, on the access checks and the
+ * Since 3.27.0 (Beacon minor B): the bundle's {@see TaskTransitionRequirementsInterface}, on the access checks and the
  * write unit of {@see TaskCommands} (same user lookup, exact ids, edit right, one refusal, locks and held events).
  * Stateless.
  */

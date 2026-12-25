@@ -36,7 +36,7 @@ services:
       timeout: 5s
       retries: 30
 
-  # Since 3.26.0: MariaDB 11.4, as the CI's mariadb job (the MySQL/MariaDB locking rule is tested on both).
+  # Since 3.27.0: MariaDB 11.4, as the CI's mariadb job (the MySQL/MariaDB locking rule is tested on both).
   mariadb:
     profiles: ["db"]
     image: mariadb:11.4

@@ -38,6 +38,8 @@ export default defineConfig({
                 'src/Resources/assets/src/transition-dialog.ts',
                 'src/Resources/assets/src/tree-fold.ts',
                 'src/Resources/assets/src/drawer-stay.ts',
+                // Unreleased (import-plan wizard): the Lists step's tree.
+                'src/Resources/assets/src/plan-tree.ts',
             ],
             thresholds: { lines: 100, functions: 100, branches: 100, statements: 100 },
             exclude: ['**/*.test.ts', '**/node_modules/**'],

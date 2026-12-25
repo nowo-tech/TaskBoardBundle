@@ -7,7 +7,7 @@ namespace Nowo\TaskBoardBundle\Transition;
 use Nowo\TaskBoardBundle\ValueObject\ColumnTransition;
 
 /**
- * Since 3.26.0 (Beacon minor B): which fields a task needs before it enters a column (a reason, a custom field). Set
+ * Since 3.27.0 (Beacon minor B): which fields a task needs before it enters a column (a reason, a custom field). Set
  * `column_transition_requirements` to a service implementing it; default {@see NoColumnTransitionRequirements}.
  *
  * Asked by every write that asks the column transition policy, once before anything changes (`$transition->locked`

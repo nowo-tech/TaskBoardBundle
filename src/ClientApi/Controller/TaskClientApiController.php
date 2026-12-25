@@ -62,7 +62,7 @@ final readonly class TaskClientApiController
         'task_create'              => ['POST', '/tasks', 'create', TaskClientPrincipal::SCOPE_WRITE],
         'task_update'              => ['PATCH', '/tasks/{taskId}', 'update', TaskClientPrincipal::SCOPE_WRITE],
         'task_move'                => ['POST', '/tasks/{taskId}/move', 'move', TaskClientPrincipal::SCOPE_WRITE],
-        // Since 3.26.0 (Beacon minor B): what a move needs; the move's scope and access.
+        // Since 3.27.0 (Beacon minor B): what a move needs; the move's scope and access.
         'task_move_requirements' => ['GET', '/tasks/{taskId}/move-requirements', 'moveRequirements', TaskClientPrincipal::SCOPE_WRITE],
         'task_member_put'        => ['PUT', '/tasks/{taskId}/members/{userId}', 'memberPut', TaskClientPrincipal::SCOPE_WRITE],
         'task_member_delete'     => ['DELETE', '/tasks/{taskId}/members/{userId}', 'memberDelete', TaskClientPrincipal::SCOPE_WRITE],
@@ -310,7 +310,7 @@ final readonly class TaskClientApiController
     }
 
     /**
-     * Since 3.26.0: `GET tasks/{id}/move-requirements?columnId=` — `{required, missing, allowed, code}` (each field `kind`,
+     * Since 3.27.0: `GET tasks/{id}/move-requirements?columnId=` — `{required, missing, allowed, code}` (each field `kind`,
      * `id`, `name`, `type`).
      */
     public function moveRequirements(Request $request, string $taskId): JsonResponse

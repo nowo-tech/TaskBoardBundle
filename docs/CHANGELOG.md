@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+- [[3.26.0] - 2026-12-25](#3260---2026-12-25)
+- [[3.25.1] - 2026-12-25](#3251---2026-12-25)
 - [[3.25.0] - 2026-12-25](#3250---2026-12-25)
 - [[3.24.1] - 2026-12-21](#3241---2026-12-21)
 - [[3.24.0] - 2026-12-19](#3240---2026-12-19)
@@ -220,6 +222,72 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   stateless; one with side effects runs them twice.
 - `task_new` answers a request that is not a remote dialog with its page (it redirected to the board); `task_create`
   answers a refused dialog post with 422 and the form (it flashed and redirected; the quick add still does).
+
+## [3.26.0] - 2026-12-25
+
+### Added
+
+- **Import-plan wizard UX (TaskBoard 3.27 contract, owner Q-W-1..15).** The guided import (`import_plan.html.twig`)
+  gets one shell: a stepper of the eight steps (UiKit `steps`; the page shown is `aria-current="step"`, the steps before
+  it link back while the plan is a draft, the next step says what opens it; on a narrow container a disclosure
+  "Step 3 of 8 · Lists"), the title "Import from ClickUp" with the workspace and source under it, and a sticky footer
+  on every step (Back on the left, the primary on the right; UiKit `form_actions`). The page passes
+  `nowo_ui_chrome: 'compact'` so a host layout may fold its own header.
+- **Every option says what it does.** Each radio, checkbox and select of the wizard has a one- or two-sentence
+  description under its label, linked with `aria-describedby`; the risky ones (delete unused columns, the *Update*
+  re-import mode) use the warning tone. Keys `task_board.import_plan.<area>.<option>_help` in the 7 locales; a host
+  translation overrides any of them (`option.timeEntries_help` is meant to be overridden by a host that keeps time
+  elsewhere). Two host slots ship empty and render only when a host fills them: `people.match_rule_help` and
+  `connect.storage_help`. The Statuses and Fields steps get a short legend of their choices.
+- **The Lists tree opens in place.** The tree has its own block (`nowo-task-plan-tree__*`): a chevron button per space
+  or folder (`aria-expanded`, a 44 px target), the checkbox, the name and a type badge. With script, opening a level
+  posts the same form with `fragment=level` and only that level comes back (HTML fragment, `Cache-Control: no-store`,
+  `nosniff`); without script the page comes back with the level open, as before. "Select all" / "Select none" and a
+  live summary ("Selected: 1 folder, 2 lists"). The fragment answers 404 for an unknown level or a plan that is not the
+  user's, 403 without the CSRF token and 422 with a message when the provider cannot be read.
+- **"Lists become tags" (Q-IU-6).** A per-folder or single-board plan with a folder or space source offers it on the
+  Boards step (on by default): each task gets `list:<list name>`. The choice is stored on the connection and wins over
+  the global `sync.list_as_tag` for that sync; per-list plans and list sources keep the global flag.
+- **One board, one simple form.** A single-board plan's Boards step is a short form (the board's name, or an existing
+  board) instead of a one-row table. Connect shows each connection as a card (with its connection date when the host
+  gives `ConnectionChoice::$connectedAt`); a workspace that is the only one is shown chosen, with a *Change* link.
+- **Field types by name (Q-C-8).** The Fields step shows "Text", "Drop-down", "Linked tasks"… (`fields.type.<type>`,
+  14 keys) instead of the provider's raw type; an unknown type keeps the raw value.
+- **The run page tells whether to stay (Q-C-4).** With the inline runner (it advances only while the page polls) the
+  page says "Keep this page open"; with a worker it keeps "You can leave this page".
+
+### Fixed
+
+- **The list tag was dropped on update (F4).** A task's `list:<name>` tag is now part of every update, so a provider tag
+  change no longer removes it. A task written before (its tags baseline has no list tag) keeps its own tags on the
+  first such update: the result is its tags plus the provider's, with no conflict note (a provider tag equal to the
+  list tag is not taken for an old baseline).
+- **Closing a tree level no longer breaks the save (audit ZPY M2).** A level opened in place and closed again stays
+  among the read levels, so its ticks are saved. A tree fragment is swapped in only when it carries
+  `X-Nowo-Task-Plan-Fragment: level` (an expired session's login page falls back to the plain submit), reads only the
+  levels above the one opened, and the newest opened level is kept past 20. The order of the opened levels no longer
+  matters (a space closed and opened again stays before its folders), and past 20 the level that goes is never the
+  space or folder above a kept one: first a closed one with nothing ticked, then the oldest (audit ZPY-v).
+- **Errors of the Lists step are shown in place (F5).** "Tick exactly one…", "Tick at least one…" and "Too many…" are
+  shown in the tree (422, the ticks kept) instead of a flash message after a redirect.
+- **A plan's choices hold for the board's later runs (Q-C-2).** The plan's *Checklists* and *Tracked time* choices are
+  stored on the connection; a later board Refresh or People save honours *no checklists* (tracked time still comes in
+  plan runs only).
+- **"Attachments" off also skips inline pictures (Q-C-3).** Pictures inside descriptions and comments are no longer
+  copied when the plan (or the connection) imports no attachments; a picture copied before is still reused, any other
+  shows as "[image not copied]" (never the provider's link).
+- **The People save of a plan's board no longer starts an import (Q-C-5).** While the board belongs to an active import
+  plan, saving its People page only saves the mapping; the plan imports the board (Resume on the plan's page).
+
+## [3.25.1] - 2026-12-25
+
+### Fixed
+
+- **The import plan and connection container trees no longer inherit the tree-fold toggle size.** Both provider browsers
+  shared the `nowo-task-tree__*` classes with the tree-fold of the list and gantt views, whose `.nowo-task-tree__toggle`
+  (a fixed 1.5rem square, no padding) collapsed their text buttons into a column and spilled the text over the next rows.
+  Their classes are now `nowo-task-browse-tree__group`, `__node`, `__node--list`, `__toggle` and `__children`, so hosts
+  that styled the old classes inside those two trees should rename them. The tree-fold keeps `nowo-task-tree__*`.
 
 ## [3.25.0] - 2026-12-25
 
@@ -5174,7 +5242,7 @@ First stable release of **TaskBoard Bundle**.
 - Doctrine ORM ^2.15 || ^3.0
 - `nowo-tech/time-track-bundle` ^1.0 (required in 1.0.x; optional from 1.1.0)
 
-[Unreleased]: https://github.com/nowo-tech/TaskBoardBundle/compare/v3.25.0...HEAD
+[Unreleased]: https://github.com/nowo-tech/TaskBoardBundle/compare/v3.26.0...HEAD
 [1.9.0]: https://github.com/nowo-tech/TaskBoardBundle/compare/v1.8.4...v1.9.0
 [1.8.4]: https://github.com/nowo-tech/TaskBoardBundle/compare/v1.8.3...v1.8.4
 [1.8.3]: https://github.com/nowo-tech/TaskBoardBundle/compare/v1.8.2...v1.8.3

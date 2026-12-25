@@ -1,5 +1,5 @@
 /**
- * Since 3.26.0 (Beacon minor B): the board's drag into a column whose transition requires fields answers 422
+ * Since 3.27.0 (Beacon minor B): the board's drag into a column whose transition requires fields answers 422
  * `{refused: "STATUS_FIELDS_REQUIRED", message, fields, dialogUrl}`. The "Move task" dialog then opens on the board, filled
  * from `dialogUrl` (UiKit's remote form dialog, through a temporary opener), or, without the dialog's shell, the page of
  * the same form. Only a same-origin `dialogUrl` is followed.

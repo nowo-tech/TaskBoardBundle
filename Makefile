@@ -74,7 +74,7 @@ test-coverage-100: ensure-up
 	$(COMPOSE) exec -T $(SERVICE_PHP) composer test-coverage-100
 
 # REQ-TEST-005: the functional suite (which includes the repository tests) against real MySQL 8.4, MySQL 9.7 (since 2.23.1),
-# MariaDB 11.4 (since 3.26.0) and PostgreSQL 16 containers of the root compose file (profile "db"), through
+# MariaDB 11.4 (since 3.27.0) and PostgreSQL 16 containers of the root compose file (profile "db"), through
 # TASK_BOARD_TEST_DATABASE_URL like the CI jobs.
 DB_URL_MYSQL    ?= mysql://root:root@mysql:3306/task_board_test?serverVersion=8.4.0&charset=utf8mb4
 DB_URL_MYSQL9   ?= mysql://root:root@mysql9:3306/task_board_test?serverVersion=9.7.0&charset=utf8mb4

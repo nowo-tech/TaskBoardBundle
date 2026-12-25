@@ -21,7 +21,7 @@ use Symfony\Component\Validator\Constraints\Length;
 use Symfony\Component\Validator\Constraints\NotBlank;
 
 /**
- * Since 3.26.0 (Beacon minor B): the "Move task" dialog of a column whose transition requires fields — one form for the
+ * Since 3.27.0 (Beacon minor B): the "Move task" dialog of a column whose transition requires fields — one form for the
  * remote dialog and the page without JavaScript. `reason` (a textarea of at most {@see TransitionField::REASON_MAX}
  * characters) when the transition requires one; one row per required custom field (`custom_fields`: the rows of
  * `TaskCustomFieldForm::options()` the transition requires, unmapped `cf_<id>`, as on the task form), each required.

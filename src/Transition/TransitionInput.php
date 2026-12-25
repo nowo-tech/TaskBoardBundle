@@ -8,7 +8,7 @@ use function is_string;
 use function trim;
 
 /**
- * Since 3.26.0 (Beacon minor B): what a caller sends with a move or a create for the fields its transition requires:
+ * Since 3.27.0 (Beacon minor B): what a caller sends with a move or a create for the fields its transition requires:
  * a reason, and custom field values by field id (a dropdown by option id or exact name, as
  * `TaskCustomFieldManager::setField()` takes them). Written in the same unit as the move. Framework-free.
  */

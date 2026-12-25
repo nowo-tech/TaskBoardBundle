@@ -118,7 +118,7 @@ final class TaskBoardRouteLoader extends Loader
         'task_delete' => TaskApiWriteController::class . '::deleteTask',
         // Since 2.16.0 (spec 234, FR-021): the atomic bulk update.
         'task_bulk' => TaskApiWriteController::class . '::updateTasks',
-        // Since 3.26.0 (Beacon minor B): what a status's transition requires.
+        // Since 3.27.0 (Beacon minor B): what a status's transition requires.
         'task_transition_requirements' => TaskApiWriteController::class . '::transitionRequirements',
         'comment_create'               => TaskApiWriteController::class . '::addComment',
         // Since 2.16.0 (spec 234).
@@ -248,7 +248,7 @@ final class TaskBoardRouteLoader extends Loader
         $this->addRoute($collection, $attributes, 'board_create', TaskBoardManageController::class . '::createBoard');
         $this->addRoute($collection, $attributes, 'task_create', TaskBoardManageController::class . '::createTask');
         $this->addRoute($collection, $attributes, 'task_move', TaskBoardManageController::class . '::moveTask');
-        // Since 3.26.0 (Beacon minor B).
+        // Since 3.27.0 (Beacon minor B).
         $this->addRoute($collection, $attributes, 'task_transition', TaskBoardManageController::class . '::transitionTask');
         $this->addRoute($collection, $attributes, 'task_advance', TaskBoardManageController::class . '::advanceTask');
         $this->addRoute($collection, $attributes, 'task_link', TaskBoardManageController::class . '::attachLink');

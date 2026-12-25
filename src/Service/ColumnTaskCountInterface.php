@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Nowo\TaskBoardBundle\Service;
 
 /**
- * Since 3.26.0 (Beacon minor B): the number of tasks in a column and its next free position, for a create that asks the column transition policy
+ * Since 3.27.0 (Beacon minor B): the number of tasks in a column and its next free position, for a create that asks the column transition policy
  * again inside its transaction. Read without a lock (the create then inserts into that column: a locking read of its
  * tasks would take gap locks there on MySQL / MariaDB), after the caller locked the column's row by primary key, which
  * every write that adds a task to the column holds until its commit. As the first plain read of the transaction it sees

@@ -17,7 +17,7 @@ use Nowo\TaskBoardBundle\View\TaskView;
 use Nowo\TransactionContract\TransientStorageFailure;
 
 /**
- * Since 3.26.0 (Beacon minor B): the fields a column transition requires, for a host by id (DDD hosts, REQ-ARCH-001
+ * Since 3.27.0 (Beacon minor B): the fields a column transition requires, for a host by id (DDD hosts, REQ-ARCH-001
  * rules 1 and 3), and the move that supplies them. Implemented by the bundle's
  * {@see TaskCommands}; kept apart from {@see TaskCommandsInterface},
  * which hosts may implement themselves.

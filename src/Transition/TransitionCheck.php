@@ -9,7 +9,7 @@ use Nowo\TaskBoardBundle\ValueObject\ColumnTransitionDecision;
 use function array_map;
 
 /**
- * Since 3.26.0 (Beacon minor B): what a transition needs, as the requirement reads answer it: the fields it requires,
+ * Since 3.27.0 (Beacon minor B): what a transition needs, as the requirement reads answer it: the fields it requires,
  * those still empty (no value stored on the task; the reason is always asked again), and the column transition
  * policy's decision on the transition as it is now (asked without locks: the move asks it again under them).
  */

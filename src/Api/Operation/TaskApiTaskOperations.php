@@ -182,7 +182,7 @@ final readonly class TaskApiTaskOperations
         $assignees  = $this->assignable($board, $input->strings('assignees'));
         $this->audit->requireTaskQuota($board, 1, $principal->user);
 
-        // Since 3.26.0 (Beacon minor B): what the status's transition requires, and the column the task enters (its row is
+        // Since 3.27.0 (Beacon minor B): what the status's transition requires, and the column the task enters (its row is
         // the transaction's first statement, so the create's count of the column's tasks reads it as committed).
         $transition = TaskApiTransitionInput::read($input);
         $first      = $board->getColumns()->first();
@@ -279,7 +279,7 @@ final readonly class TaskApiTaskOperations
     }
 
     /**
-     * Since 3.26.0 (Beacon minor B): `GET /v2/task/{id}/status/{status_id}/requirements`, what the task needs to enter the
+     * Since 3.27.0 (Beacon minor B): `GET /v2/task/{id}/status/{status_id}/requirements`, what the task needs to enter the
      * status (a column id of its board): the fields its transition requires, the empty ones and whether the policy lets
      * it in now. The reach and level of a status change (`PUT /v2/task/{id}` with only `status`); a task or a status out
      * of reach (another board's, another tenant's, unknown) is 404 `ACCESS_001` alike. Nothing is written or locked.
@@ -373,7 +373,7 @@ final readonly class TaskApiTaskOperations
         }
         $this->applyFields($data, $input);
         $status = $input->has('status') ? $this->columnOf($board, $input->string('status', true)) : null;
-        // Since 3.26.0 (Beacon minor B): what the status's transition requires.
+        // Since 3.27.0 (Beacon minor B): what the status's transition requires.
         $transition = TaskApiTransitionInput::read($input);
         $assignees  = $input->addRemove('assignees');
         $watchers   = $input->addRemove('watchers');
@@ -578,7 +578,7 @@ final readonly class TaskApiTaskOperations
             $data->tags = $this->tags($item->strings('tags'));
         }
         $status = $item->has('status') ? $this->columnOf($board, $item->string('status', true)) : null;
-        // Since 3.26.0 (Beacon minor B): what the status's transition requires.
+        // Since 3.27.0 (Beacon minor B): what the status's transition requires.
         $transition = TaskApiTransitionInput::read($item);
         if ($status instanceof BoardColumn) {
             try {
@@ -1259,7 +1259,7 @@ final readonly class TaskApiTaskOperations
             // Since 2.16.0 (spec 234, FR-015 / FR-017).
             throw TaskApiRefusal::transitionRefused($refused);
         } catch (TaskCustomFieldRefusedException) {
-            // Since 3.26.0: a value of `transition.custom_fields` the field does not take, or a field of another board.
+            // Since 3.27.0: a value of `transition.custom_fields` the field does not take, or a field of another board.
             throw new TaskApiRefusal(400, 'INPUT_002', 'Invalid transition');
         } catch (TaskTreeRefusedException $refused) {
             // Since 2.20.0: a subtask past `max_subtask_depth` (PARENT_005). Since 2.21.0 (audit SF-2): a write on an existing

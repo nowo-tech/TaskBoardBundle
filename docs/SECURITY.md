@@ -24,7 +24,7 @@
 - [Task API (2.2)](#task-api-22)
 - [Shared write rules (2.2)](#shared-write-rules-22)
 - [Concurrency: fixed lock order (2.21)](#concurrency-fixed-lock-order-221)
-- [Column transition requirements (3.26.0)](#column-transition-requirements-3260)
+- [Column transition requirements (3.27.0)](#column-transition-requirements-3270)
 - [Task menus, context menus and focus mode (2.22)](#task-menus-context-menus-and-focus-mode-222)
 - [Lock conflicts: 409 + Retry-After (2.22)](#lock-conflicts-409--retry-after-222)
 - [Member badges and write provenance (since 2.18)](#member-badges-and-write-provenance-since-218)
@@ -316,7 +316,7 @@ Beacon spec 239, block B, FR-013 (audit SF). The multi-row writes of tasks and c
 - **Known limit: a caller's own transaction.** The fixed order holds inside the bundle's writes and the Task API, which locks the columns its `status` fields enter before its tasks. A host that locks task rows in its own transaction and then calls one of these writes takes those rows before the column. Such a host can still cross a concurrent move in that column; the database rolls one of the two back for the caller to retry. Lock the column first (`OrderedRowLockInterface` is internal; take the column's row with `SELECT … FOR UPDATE`), or retry.
 - **Known limit: import and provider sync.** The import batches (`TaskImportOrchestrator` / `ImportedTaskUpdater`) and the provider sync writers (`SyncTaskWriter`, `SyncChecklistWriter`) write in file or remote order, inside their own long transaction, without the fixed order or the read after the lock. Only one run per board goes at a time. A board move or a column change during a run can still deadlock against it, and one of the two is rolled back (the run reports it; nothing is half-written). New tasks, imported rows and synced rows take the column's next position without the column lock.
 
-## Column transition requirements (3.26.0)
+## Column transition requirements (3.27.0)
 
 - **Reads with the write's access.** `GET /v2/task/{id}/status/{statusId}/requirements` (a status change's capability),
   the client API's `GET tasks/{id}/move-requirements` (scope `task-board:write`, the edit right) and the board's

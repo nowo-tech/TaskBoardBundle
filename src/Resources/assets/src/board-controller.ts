@@ -225,7 +225,7 @@ export default class BoardController extends Controller<HTMLElement> {
                 credentials: 'same-origin',
             });
 
-            // Since 3.26.0 (Beacon minor B): 422, the column requires fields — the "Move task" dialog asks for them.
+            // Since 3.27.0 (Beacon minor B): 422, the column requires fields — the "Move task" dialog asks for them.
             if (response.status === 422) {
                 const payload: unknown = await response.json().catch(() => null);
                 if (!openTransitionDialog(document, payload, (url) => window.location.assign(url))) {

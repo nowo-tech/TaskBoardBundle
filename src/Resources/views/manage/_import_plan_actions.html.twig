@@ -1,0 +1,22 @@
+{#
+    Unreleased: the footer of an import-plan step — sticky at the bottom of the screen while the step's form scrolls;
+    *Back* (a link to the step before, nothing saved) on the left and the primary on the right (UiKit form_actions,
+    `cancel_first`: the DOM order is the visual and the focus order; Enter in a field submits the primary). The Connect
+    step has no Back. Vars: plan, step, steps; optional submit (default true; false: no submit button), submit_label,
+    extra_actions (trusted HTML printed last, e.g. a button that opens a dialog).
+#}
+{% set _b = 'NowoTaskBoardBundle' %}
+{% set _back = step.position > 0 ? path(nowo_task_board_route('import_plan'), {planId: plan.id, step: steps[step.position - 1].value}) : null %}
+<div class="nowo-task-plan__footer" data-testid="nowo-task-plan-footer">
+    {{ include(nowo_ui_partial('form_actions', _b), {
+        bundle: _b,
+        order: 'cancel_first',
+        cancel_href: _back,
+        cancel_label: 'task_board.import_plan.back'|trans({}, _b),
+        cancel_attrs: {'data-testid': 'nowo-task-plan-back'},
+        submit: submit|default(true),
+        submit_label: submit_label|default('task_board.import_plan.next'|trans({}, _b)),
+        submit_attrs: {'data-testid': 'nowo-task-plan-next'},
+        extra_actions: extra_actions|default(''),
+    }, false) }}
+</div>

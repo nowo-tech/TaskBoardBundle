@@ -134,7 +134,7 @@ final class QuickAddAndParentTest extends FunctionalTestCase
 
         // Not one of the offered choices: the form refuses it, nothing is created.
         $this->client->request('POST', self::BASE . '/board/' . $board->getId() . '/create', ['task_form' => ['title' => 'Story', 'priority' => 'normal', 'parentId' => $foreign->getId(), '_token' => PredictableCsrfTokenManager::value('task_form')]]);
-        // Since 3.26.0 the add task form answers the refused post again, 422.
+        // Since 3.27.0 the add task form answers the refused post again, 422.
         self::assertResponseStatusCodeSame(422);
         self::assertCount(0, $this->tasksOf($board));
     }

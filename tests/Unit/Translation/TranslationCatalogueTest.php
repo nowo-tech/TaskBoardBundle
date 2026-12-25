@@ -39,6 +39,10 @@ final class TranslationCatalogueTest extends TestCase
      */
     private const ALLOWED_IDENTICAL = [
         'de' => [
+            'task_board.import_plan.fields.type.labels',
+            'task_board.import_plan.fields.type.text',
+            'task_board.import_plan.subtitle_source',
+            'task_board.import_plan.tree.type.space',
             'task_board.custom_field.type.text',
             'task_board.custom_field.form.name',
             'task_board.custom_field.form.option_name',
@@ -121,6 +125,9 @@ final class TranslationCatalogueTest extends TestCase
             'task_board.sync.trigger.manual',
         ],
         'fr' => [
+            'task_board.import_plan.fields.type.email',
+            'task_board.import_plan.fields.type.date',
+            'task_board.import_plan.sources',
             'task_board.sync.people.col_actions',
             'task_board.custom_field.options',
             'task_board.custom_field.actions',
@@ -170,6 +177,7 @@ final class TranslationCatalogueTest extends TestCase
             'task_board.time.form.note',
         ],
         'it' => [
+            'task_board.import_plan.fields.type.email',
             'task_board.import_plan.subtitle_workspace',
             'task_board.import_plan.list.workspace',
             'task_board.import_plan.step.workspace',
@@ -205,6 +213,8 @@ final class TranslationCatalogueTest extends TestCase
             'task_board.sync.trigger.console',
         ],
         'nl' => [
+            'task_board.import_plan.fields.type.email',
+            'task_board.import_plan.fields.type.labels',
             'task_board.custom_field.form.type',
             'task_board.import_plan.list.heading',
             'task_board.import_plan.list.status',
@@ -264,6 +274,7 @@ final class TranslationCatalogueTest extends TestCase
             'task_board.task.workflow',
         ],
         'pt' => [
+            'task_board.import_plan.fields.type.email',
             'task_board.import_plan.connect.kind.oauth',
             'task_board.sync.connect.kind_oauth',
             'nav.brand',
@@ -302,11 +313,14 @@ final class TranslationCatalogueTest extends TestCase
             'task_board.custom_field.imported',
         ],
         'it' => [
+            'task_board.import_plan.tree.summary.list.one',
             'task_board.import_plan.fields.native_existing',
             'task_board.copy.copy_title',
             'task_board.import.help.col_priority',
         ],
         'pt' => [
+            'task_board.import_plan.tree.summary.list.one',
+            'task_board.import_plan.tree.summary.list.other',
             'task_board.import_plan.fields.import_as',
             'task_board.import_plan.fields.native_existing',
             'task_board.multi.export.custom_fields',

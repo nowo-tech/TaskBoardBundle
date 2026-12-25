@@ -24,7 +24,7 @@ use Nowo\TaskBoardBundle\ValueObject\UserRef;
 use function array_column;
 
 /**
- * Since 3.26.0 (Beacon minor B, Q-B-13): the port a DDD host asks what a move needs and moves with the fields, with the
+ * Since 3.27.0 (Beacon minor B, Q-B-13): the port a DDD host asks what a move needs and moves with the fields, with the
  * access of TaskCommandsInterface (the edit right on the task, a column of its board, a board the actor may edit).
  */
 final class TaskTransitionRequirementsPortTest extends FunctionalTestCase

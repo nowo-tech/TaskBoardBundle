@@ -5,7 +5,9 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 ## Table of contents
 
 - [Unreleased](#unreleased)
-  - [From 3.25](#from-325)
+  - [From 3.26](#from-326)
+- [To 3.26.0](#to-3260)
+- [To 3.25.1](#to-3251)
 - [To 3.25.0](#to-3250)
 - [To 3.24.1](#to-3241)
 - [To 3.24.0](#to-3240)
@@ -297,7 +299,7 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 
 ## Unreleased
 
-### From 3.25
+### From 3.26
 
 No schema change. `composer update nowo-tech/task-board-bundle`.
 
@@ -323,6 +325,70 @@ No schema change. `composer update nowo-tech/task-board-bundle`.
    New templates: `_task_transition_dialog.html.twig`, `_task_duplicate_dialog.html.twig`, `_task_recurrence_dialog.html.twig`.
 5. **Routes.** New `routes.task_transition` (default `/tools/task-board/task/{taskId}/transition`); a host that lists
    its routes by hand adds it (its tenant copy is made as for the others).
+
+## To 3.26.0
+
+From **3.25.1**:
+
+```bash
+composer update nowo-tech/task-board-bundle
+```
+
+No schema change. `composer update nowo-tech/task-board-bundle`.
+
+1. **Template overrides of the import plan.** `manage/import_plan.html.twig` and its partials changed shape: the page
+   has a stepper (`_import_plan_steps.html.twig`, vars `stepItems` and `stepCompact`), a sticky footer
+   (`_import_plan_actions.html.twig`; `_import_plan_next.html.twig` now forwards to it — Back first, the primary last),
+   cards for the connections, the layouts and the re-import mode (UiKit `option_cards`), and the tree has its own block
+   `nowo-task-plan-tree__*` (3.25.1's `nowo-task-browse-tree__*` stays the connection browser's only). The node label no longer contains "(type)":
+   the type is a badge. An override of these templates keeps working but shows the old layout; compare it with the
+   bundle's copy (see [TEMPLATES](TEMPLATES.md)).
+2. **The stepper has eight markers** (Connect … Preview); Run is not a marker. A started plan shows every marker done
+   and none as a link.
+3. **`nowo_ui_chrome`.** The wizard renders with `nowo_ui_chrome: 'compact'`; a host layout may read it to fold its
+   own header. Nothing to do otherwise.
+4. **New descriptions, host-overridable.** Every option has a `task_board.import_plan.<area>.<option>_help` key. Override
+   any of them in your translations (for example `option.timeEntries_help` when tracked time lands elsewhere). Fill the
+   empty slots `task_board.import_plan.people.match_rule_help` and `task_board.import_plan.connect.storage_help` to
+   explain your own matching rule or where credentials are kept; empty, they are not rendered.
+5. **The tree fragment (script).** The bundle's script opens a tree level with a POST carrying `fragment=level`. A host
+   that proxies or caches the plan pages must let that POST through (it is answered `Cache-Control: no-store`).
+6. **"Lists become tags" (Q-IU-6).** A per-folder or single-board plan with a folder or space source now asks on the
+   Boards step (default on) and stores the answer on the connection (`options.listAsTag`), where it wins over
+   `sync.list_as_tag`. Connections made before keep the global flag. `SyncOptions` gains a last optional argument
+   `listAsTag` (null = the global flag) and `ConnectionChoice` a last optional `connectedAt`; named arguments are
+   unaffected.
+7. **Plan choices on the connection (Q-C-2, Q-C-3, Q-C-5).** New plan connections carry `checklists` and `timeEntries`;
+   a later Refresh of such a board honours *no checklists*. Inline pictures follow `importAttachments` (off: a picture
+   not copied before shows as "[image not copied]"). A People save of
+   a board an active plan fills no longer starts an import (`TaskBoardConnectionController` gets an optional
+   `$importPlans`; a host that defines the controller itself may pass `ImportPlanStore`).
+8. **Tags of tasks synced before (F4).** The `list:<name>` tag now takes part in updates. A task whose tags baseline was
+   stored before (no tags baseline, or the provider's tags without the list tag) keeps every local tag on its next
+   update: its tags become local plus remote, no conflict note is written, and the new remote value is the baseline.
+   So on that first update after upgrading, a provider tag deleted here before the upgrade is added back once. A
+   provider tag equal to the list tag is never taken for an old baseline. Nothing to run.
+9. **Tree fragment marker.** The fragment answer carries `X-Nowo-Task-Plan-Fragment: level`; a proxy must pass it
+   through (without it the script falls back to the plain submit). A level closed again stays in `opened`, in its
+   place; the order of `opened` no longer matters, and past 20 levels the one that goes is never above a kept one.
+10. **Run page hint.** With the inline plan runner the run page says "Keep this page open"; a template override of
+   `_import_plan_run.html.twig` may read the new `advancesOnPoll` variable.
+
+## To 3.25.1
+
+From **3.25.0**:
+
+```bash
+composer update nowo-tech/task-board-bundle
+```
+
+From **3.25.0** (next patch, 3.25.1):
+
+No BC break; no schema change. The import plan tree (`manage/_import_plan_tree.html.twig`) and the connection container
+browser (`manage/_connection_containers.html.twig`) now use the BEM block `nowo-task-browse-tree` (`__group`, `__node`,
+`__node--list`, `__toggle`, `__children`) instead of `nowo-task-tree__*`, which the tree-fold of the list and gantt views
+owns. If your CSS or JS targeted `.nowo-task-tree__*` inside those two trees, rename the selectors; the tree-fold's
+classes are unchanged. Hosts that override those two templates should take the new class names too.
 
 ## To 3.25.0
 

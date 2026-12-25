@@ -18,7 +18,7 @@ use function in_array;
 use function str_contains;
 
 /**
- * Since 3.26.0 (Beacon minor B): the fields a column transition requires, as the bundle uses them. It asks the host's
+ * Since 3.27.0 (Beacon minor B): the fields a column transition requires, as the bundle uses them. It asks the host's
  * {@see ColumnTransitionRequirementsInterface}, keeps only what the task's board shows (the reason, and custom fields
  * of the board or its tenant: a field id of another board is never asked for nor named), finds the empty ones, and
  * writes what the caller sent (custom field values through `TaskCustomFieldManager::setField()`, the reason as a

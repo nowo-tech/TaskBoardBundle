@@ -335,14 +335,16 @@ final readonly class ImportPlanService
      * Step 4: per item, a new board (its name) or an existing board of the tenant.
      *
      * @param array<string, array{target: string, name: string}> $choices item id => choice (`new` or a board id)
+     * @param bool|null $listsAsTags unreleased (Q-IU-6): the "lists become tags" choice when the step offered it
+     *                               ({@see self::offersListsAsTags()}); null otherwise (the choice is dropped)
      */
-    public function chooseBoards(TaskSyncImportPlan $plan, int $version, array $choices, object $actor): void
+    public function chooseBoards(TaskSyncImportPlan $plan, int $version, array $choices, object $actor, ?bool $listsAsTags = null): void
     {
         $allowed = [];
         foreach ($this->targetBoards($plan, $actor) as $board) {
             $allowed[$board->getId()] = $board;
         }
-        $this->step($plan, $version, function (TaskSyncImportPlan $plan) use ($choices, $allowed): void {
+        $this->step($plan, $version, function (TaskSyncImportPlan $plan) use ($choices, $allowed, $listsAsTags): void {
             $used = [];
             foreach ($this->store->items($plan) as $item) {
                 $choice = $choices[$item->getId()] ?? ['target' => 'new', 'name' => $item->getBoardName()];
@@ -364,8 +366,36 @@ final readonly class ImportPlanService
                 }
                 $item->targetBoard($board->getId(), $board->getName());
             }
+            $options = $plan->getOptions();
+            unset($options[TaskSyncImportPlan::OPTION_LISTS_AS_TAGS]);
+            if ($listsAsTags !== null && $this->offersListsAsTags($plan)) {
+                $options[TaskSyncImportPlan::OPTION_LISTS_AS_TAGS] = $listsAsTags;
+            }
+            // @igor-ignore - Request data: the plan / item row read by id for this call, or a database write through the store; not service state.
+            $plan->setOptions($options);
             $plan->reach(ImportPlanStep::Boards);
         });
+    }
+
+    /**
+     * Unreleased (Q-IU-6): whether the Boards step offers "lists become tags" — a per_folder or single plan with a
+     * folder or space source (a list source holds one list).
+     */
+    public function offersListsAsTags(TaskSyncImportPlan $plan): bool
+    {
+        foreach ($this->store->items($plan) as $item) {
+            if (self::listsAsTagsApply($plan->getLayout(), $item->getSourceType())) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** Unreleased (Q-IU-6): whether the plan's "lists become tags" choice applies to a source of that type. */
+    public static function listsAsTagsApply(ImportPlanLayout $layout, string $sourceType): bool
+    {
+        return $layout !== ImportPlanLayout::PerList && in_array($sourceType, [RemoteLocationKind::Folder->value, RemoteLocationKind::Space->value], true);
     }
 
     /**

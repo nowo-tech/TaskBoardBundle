@@ -24,7 +24,7 @@ services:
             - '../../Trash/'
             - '../../Exception/'
             - '../../ValueObject/'
-            # Since 3.26.0: the transition requirement values (not services).
+            # Since 3.27.0: the transition requirement values (not services).
             - '../../Transition/TransitionField.php'
             - '../../Transition/TransitionFieldKind.php'
             - '../../Transition/TransitionInput.php'
@@ -332,7 +332,7 @@ services:
     Nowo\TaskBoardBundle\Service\TaskCommandsInterface:
         alias: Nowo\TaskBoardBundle\Service\TaskCommands
         public: true
-    # Since 3.26.0 (Beacon minor B): the fields a column transition requires, by id, and the move that supplies them.
+    # Since 3.27.0 (Beacon minor B): the fields a column transition requires, by id, and the move that supplies them.
     Nowo\TaskBoardBundle\Transition\TaskTransitionRequirementsInterface:
         alias: Nowo\TaskBoardBundle\Service\TaskTransitionRequirements
         public: true

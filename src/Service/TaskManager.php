@@ -91,7 +91,7 @@ final readonly class TaskManager implements TaskManagerInterface
         // Since 3.0.0 (audit ZAS-1 / ZAS-2): TaskBoard rows the application's manager holds are read again by id at
         // each write entry (none: a service built by hand works on the rows it is given, as in 2.x).
         private ?TaskBoardEntityManager $rows = null,
-        // Since 3.26.0 (Beacon minor B): the fields a transition requires (none: no transition requires any).
+        // Since 3.27.0 (Beacon minor B): the fields a transition requires (none: no transition requires any).
         private ?TransitionFields $transitionFields = null,
     ) {
     }
@@ -101,10 +101,10 @@ final readonly class TaskManager implements TaskManagerInterface
      *                             "recurring"), for a host's history label
      * @param ColumnTransitionVia|null $via since 2.16.0 (spec 234): how the task enters its first column, for the column
      *                                      transition policy; null: a person in the board UI (`web`, `create`)
-     * @param TransitionInput|null $input since 3.26.0: the reason and custom field values the first column's transition
+     * @param TransitionInput|null $input since 3.27.0: the reason and custom field values the first column's transition
      *                                    requires, written with the task (the reason as its first comment)
      *
-     * @throws ColumnTransitionRefusedException since 2.16.0, when the policy refuses the column (since 3.26.0 also
+     * @throws ColumnTransitionRefusedException since 2.16.0, when the policy refuses the column (since 3.27.0 also
      *                                          `STATUS_FIELDS_REQUIRED` when a required field is empty): nothing is created
      * @throws TaskTreeRefusedException since 2.20.0, `too_deep` when the new subtask would be deeper than
      *                                  `max_subtask_depth` (`conflict` when a concurrent tree change held the parent's rows):
@@ -137,7 +137,7 @@ final readonly class TaskManager implements TaskManagerInterface
             // @igor-ignore - The closure runs once, now, inside transactional(); the stateless store keeps no reference to it.
             return $this->held(fn (): Task => $tree->transactional(function () use ($board, $data, $creator, $parent, $context, $via, $input, $column): Task {
                 // Since 2.21.0 (Beacon spec 239, audit SF-D1): the column the subtask enters first, as every write that puts
-                // a task in a column (the fixed order: columns, then tasks). Since 3.26.0 its row only, by primary key, and
+                // a task in a column (the fixed order: columns, then tasks). Since 3.27.0 its row only, by primary key, and
                 // its next position and task count read after that lock without one: the INSERT that follows goes into
                 // the column's range, where a locking read would have taken gap locks (MySQL / MariaDB).
                 $locked = $this->lockedColumnEntry($column);
@@ -148,7 +148,7 @@ final readonly class TaskManager implements TaskManagerInterface
         }
         $lock = $this->rowLock;
         if ($column instanceof BoardColumn && $lock instanceof OrderedRowLockInterface && $lock instanceof ColumnTaskCountInterface) {
-            // Since 3.26.0 (Beacon minor B): the column's row locked, then the policy and the required fields asked again
+            // Since 3.27.0 (Beacon minor B): the column's row locked, then the policy and the required fields asked again
             // on the column as committed (its task count), in one transaction with the insert; the events after it.
             // @igor-ignore - The closure runs once, now, inside transactional(); the stateless lock keeps no reference to it.
             return $this->held(fn (): Task => $lock->transactional(fn (): Task => $this->createTask($board, $data, $creator, $parent, $context, $via, $input, $this->lockedColumnEntry($column))));
@@ -182,7 +182,7 @@ final readonly class TaskManager implements TaskManagerInterface
     }
 
     /**
-     * Since 3.26.0 (Beacon minor B; before, 2.21.0 audit SF-D1 locked the column's tasks too): inside a transaction, the
+     * Since 3.27.0 (Beacon minor B; before, 2.21.0 audit SF-D1 locked the column's tasks too): inside a transaction, the
      * column's row locked by primary key, then the column's next free position and its task count read as committed,
      * without a lock: every write that adds a task to the column holds that row until it commits, so nothing enters it
      * meanwhile, and as the transaction's first plain read it sees every such write committed before the lock. The
@@ -232,7 +232,7 @@ final readonly class TaskManager implements TaskManagerInterface
 
         $this->changeRecorder->recordCreated($task, $creator, $context);
         $this->taskRepository->save($task);
-        // Since 3.26.0: what the first column's transition required, in the same unit as the task.
+        // Since 3.27.0: what the first column's transition required, in the same unit as the task.
         $this->transitionFields?->write($task, $input, $creator);
         $this->dispatch(new TaskCreatedEvent($task, $creator), TaskBoardEvents::TASK_CREATED);
 
@@ -245,7 +245,7 @@ final readonly class TaskManager implements TaskManagerInterface
      * once. A caller that already moved the task passes its current column, so nothing moves twice.
      *
      * @param ColumnTransitionVia|null $via since 2.16.0: how a column change happens; null: a person in the board UI (`web`)
-     * @param TransitionInput|null $input since 3.26.0: what a column change's transition requires, written in the same unit
+     * @param TransitionInput|null $input since 3.27.0: what a column change's transition requires, written in the same unit
      *
      * @throws TaskReopenRefusedException when the column change would reopen a completed task over the host's limit: nothing changes
      * @throws ColumnNotFoundException since 2.2.1, when `columnId` is not a column of the task's board: nothing changes
@@ -327,7 +327,7 @@ final readonly class TaskManager implements TaskManagerInterface
         };
         // Since 2.21.0 (Beacon spec 239, FR-013, audits SF-L1 / SF-L3): a column change locks the column, reads it and the
         // task as committed, and takes the next free position from there, as a move does.
-        // Since 3.26.0 (Beacon minor B): the reason the transition took, for TASK_STATUS_CHANGED.
+        // Since 3.27.0 (Beacon minor B): the reason the transition took, for TASK_STATUS_CHANGED.
         $reason = null;
         // @igor-ignore - The closure runs once, now (inside transactional() or directly), and is never stored.
         $save = function () use ($moves, $task, $newColumn, $checked, $write, $user, $via, $data, $input, &$reason): void {
@@ -335,7 +335,7 @@ final readonly class TaskManager implements TaskManagerInterface
                 // @igor-ignore - The closure runs once, now (inside transactional() or directly), and is never stored.
                 $this->lockedColumnWrite($task, $newColumn, $checked, $newColumn instanceof BoardColumn, $newColumn instanceof BoardColumn, function (array $siblings, int $next) use ($task, $newColumn, $write, $user, $via, $data, $input, &$reason): void {
                     if ($newColumn instanceof BoardColumn) {
-                        // Since 3.26.0: asked again on the column as committed, under its lock.
+                        // Since 3.27.0: asked again on the column as committed, under its lock.
                         $this->assertTransition($task->getBoard(), $task, $newColumn, $user, $via ?? ColumnTransitionVia::web(), $data->tags, $input, count($siblings));
                         // @igor-ignore - Request data: the row the caller passed, or TaskBoard's own copy of it (own(), audit ZAS-1); not service state.
                         $task->setPosition($next);
@@ -492,7 +492,7 @@ final readonly class TaskManager implements TaskManagerInterface
     }
 
     /**
-     * Since 3.26.0 (Beacon minor B): a move into another column asks the column transition policy and the required fields
+     * Since 3.27.0 (Beacon minor B): a move into another column asks the column transition policy and the required fields
      * twice: before anything changes, and inside the move's transaction once the column's row is locked and its tasks
      * (and the task) are read again as committed, with the column's task count; the custom field values the task holds
      * are read under their row locks. `$input` (the reason and the custom field values the transition requires) is
@@ -659,7 +659,7 @@ final readonly class TaskManager implements TaskManagerInterface
     /**
      * Since 2.16.0 (spec 234): asks the column transition policy whether the task may enter `$to`, without changing
      * anything, for a caller that checks every item of a write before the first save (the Task API's bulk update). Staying
-     * in its column is always allowed. `$tags`: the tags the write gives the task (null: its current ones). Since 3.26.0
+     * in its column is always allowed. `$tags`: the tags the write gives the task (null: its current ones). Since 3.27.0
      * the fields the transition requires are asked too, with `$input`.
      *
      * @param list<string>|null $tags
@@ -674,7 +674,7 @@ final readonly class TaskManager implements TaskManagerInterface
     }
 
     /**
-     * Since 3.26.0 (Beacon minor B): what a task (null: one being created on `$board`) needs to enter `$to`, without
+     * Since 3.27.0 (Beacon minor B): what a task (null: one being created on `$board`) needs to enter `$to`, without
      * changing or locking anything: the fields the transition requires, the empty ones (the task's stored values count;
      * the reason never does), and the policy's decision now. The write asks both again under its locks.
      *
@@ -690,7 +690,7 @@ final readonly class TaskManager implements TaskManagerInterface
     }
 
     /**
-     * Since 2.16.0 (spec 234, FR-014): asks the column transition policy before anything changes. Since 3.26.0 (Beacon
+     * Since 2.16.0 (spec 234, FR-014): asks the column transition policy before anything changes. Since 3.27.0 (Beacon
      * minor B) also the fields the transition requires (not for a retag: the task stays in its column), after the policy
      * (a full column is answered before empty fields), and, with `$toTaskCount` (the column's tasks as committed, the
      * moving task not counted), again inside the write's transaction under the column's lock.
@@ -707,7 +707,7 @@ final readonly class TaskManager implements TaskManagerInterface
         $transition = $this->transition($board, $task, $to, $actor, $via, $tags, $input ?? TransitionInput::none(), $toTaskCount);
         $decision   = $this->transitions?->decide($transition) ?? ColumnTransitionDecision::allow();
         if (!$decision->allowed) {
-            // Since 3.26.0 (Beacon minor B): a policy's empty fields name only what the board shows (Beacon S-1).
+            // Since 3.27.0 (Beacon minor B): a policy's empty fields name only what the board shows (Beacon S-1).
             if ($decision->requiresFields()) {
                 $decision = ColumnTransitionDecision::fieldsRequired($this->transitionFields?->visible($decision->fields, $board) ?? array_values(array_filter($decision->fields, static fn (TransitionField $field): bool => $field->kind === TransitionFieldKind::Reason)), $decision->message);
             }
@@ -747,7 +747,7 @@ final readonly class TaskManager implements TaskManagerInterface
     }
 
     /**
-     * Since 3.26.0 (Beacon minor B): runs `$write` with the task events it dispatches (and those of the services it calls:
+     * Since 3.27.0 (Beacon minor B): runs `$write` with the task events it dispatches (and those of the services it calls:
      * a reason's comment) held until it returns, after its transaction committed; dropped when it throws. Without the
      * bundle's deferral (a hand-built manager) it just runs.
      *
@@ -816,7 +816,7 @@ final readonly class TaskManager implements TaskManagerInterface
             $via,
             // Since 2.19.0 (FR-033): the new column's type.
             $target->type,
-            // Since 3.26.0: the reason the transition took.
+            // Since 3.27.0: the reason the transition took.
             $reason,
         ), TaskBoardEvents::TASK_STATUS_CHANGED);
     }

@@ -114,6 +114,8 @@ services:
             $events: '@?event_dispatcher'
             $unmatchedColumnsChoice: '%nowo_task_board.sync.unmatched_columns_choice%'
             $peoplePageSize: '%nowo_task_board.sync.people.page_size%'
+            # Unreleased (Q-C-5): a board an active import plan fills is left to the plan.
+            $importPlans: '@?Nowo\TaskBoardBundle\Sync\Repository\ImportPlanStore'
 
     Nowo\TaskBoardBundle\Command\TaskBoardSyncCommand: ~
 

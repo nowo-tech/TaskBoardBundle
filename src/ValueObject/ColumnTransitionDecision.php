@@ -15,7 +15,7 @@ use function preg_match;
  * the person or the client reads as it is (the host translates it; plain text, never HTML; empty: the bundle's own text).
  * The board UI shows that message when a drag or a form is refused.
  *
- * Since 3.26.0 (Beacon minor B) two codes answer differently: {@see self::CODE_WIP_LIMIT} (the column is full) is a 409
+ * Since 3.27.0 (Beacon minor B) two codes answer differently: {@see self::CODE_WIP_LIMIT} (the column is full) is a 409
  * on every API, and {@see self::CODE_FIELDS_REQUIRED} (fields the transition requires are empty, with them in
  * `$fields`) a 422. Any other code stays a 403.
  */
@@ -25,10 +25,10 @@ final readonly class ColumnTransitionDecision
 
     public const CODE_HUMANS_ONLY = 'STATUS_HUMANS_ONLY';
 
-    /** Since 3.26.0: fields the transition requires are empty ({@see self::$fields}). */
+    /** Since 3.27.0: fields the transition requires are empty ({@see self::$fields}). */
     public const CODE_FIELDS_REQUIRED = 'STATUS_FIELDS_REQUIRED';
 
-    /** Since 3.26.0: the column holds as many tasks as it may (its work-in-progress limit). */
+    /** Since 3.27.0: the column holds as many tasks as it may (its work-in-progress limit). */
     public const CODE_WIP_LIMIT = 'WIP_LIMIT';
 
     /**
@@ -38,9 +38,9 @@ final readonly class ColumnTransitionDecision
         public bool $allowed,
         public string $code,
         public string $message,
-        // Since 3.26.0: the empty fields of a {@see self::CODE_FIELDS_REQUIRED} refusal; [] otherwise.
+        // Since 3.27.0: the empty fields of a {@see self::CODE_FIELDS_REQUIRED} refusal; [] otherwise.
         public array $fields = [],
-        // Since 3.26.0: the column's limit of a {@see self::CODE_WIP_LIMIT} refusal, when the policy gave it.
+        // Since 3.27.0: the column's limit of a {@see self::CODE_WIP_LIMIT} refusal, when the policy gave it.
         public ?int $limit = null,
     ) {
     }
@@ -56,7 +56,7 @@ final readonly class ColumnTransitionDecision
     }
 
     /**
-     * Since 3.26.0: the fields the transition requires that are still empty (the bundle builds it from
+     * Since 3.27.0: the fields the transition requires that are still empty (the bundle builds it from
      * `ColumnTransitionRequirementsInterface`; a policy may return it too).
      *
      * @param list<TransitionField> $fields
@@ -66,7 +66,7 @@ final readonly class ColumnTransitionDecision
         return new self(false, self::CODE_FIELDS_REQUIRED, $message, array_values($fields));
     }
 
-    /** Since 3.26.0: the column is full; `$limit` is its limit when the policy wants clients to show it. */
+    /** Since 3.27.0: the column is full; `$limit` is its limit when the policy wants clients to show it. */
     public static function wipLimit(string $message = '', ?int $limit = null): self
     {
         return new self(false, self::CODE_WIP_LIMIT, $message, [], $limit);

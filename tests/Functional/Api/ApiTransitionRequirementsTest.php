@@ -23,7 +23,7 @@ use Nowo\TaskBoardBundle\ValueObject\ColumnTransitionDecision;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 
 /**
- * Since 3.26.0 (Beacon minor B): the fields a status's transition requires through the Task API — 422
+ * Since 3.27.0 (Beacon minor B): the fields a status's transition requires through the Task API — 422
  * `STATUS_FIELDS_REQUIRED` with `fields`, 409 `WIP_LIMIT` (it was 403), the `transition` input of create, update and
  * bulk, `GET /v2/task/{id}/status/{status_id}/requirements` with the access of a status change (Beacon S-1), and the
  * reason stored as a comment through the comment pipeline (Beacon S-2).

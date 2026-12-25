@@ -4,8 +4,8 @@
     page holds one empty shell and the openers (links). Title, priority and column, description, estimate and due date,
     tags and the task colour; since 3.11.0 the parent task; Cancel and Add task sit in the footer, outside the scrolling form
     (form="nowo-task-board-add-task-form"). Variables: board, taskForm, addTaskQuery (calendar, _target_path),
-    taskTemplatePicker (optional), transitionFields (since 3.26.0: the fields the start column requires; their rows are
-    the form's `transitionReason` and `cf_<id>`). Since 3.26.0 also the page of the same route without JavaScript.
+    taskTemplatePicker (optional), transitionFields (since 3.27.0: the fields the start column requires; their rows are
+    the form's `transitionReason` and `cf_<id>`). Since 3.27.0 also the page of the same route without JavaScript.
 #}
 {% set _body %}
     {# Since 2.16.0 (FR-061): the Template picker, a GET form of its own (before the task form, never inside it). #}
@@ -50,7 +50,7 @@
                 groupLabel: 'task_board.form.task.color'|trans({}, 'NowoTaskBoardBundle'),
             }) }}
         {% endif %}
-        {# Since 3.26.0 (Beacon minor B): what the start column requires. #}
+        {# Since 3.27.0 (Beacon minor B): what the start column requires. #}
         {% if transitionFields|default([]) is not empty %}
             <fieldset class="nowo-task-transition" data-testid="nowo-task-add-transition-fields">
                 <legend class="nowo-task-transition__help">{{ 'task_board.transition.create_help'|trans({}, 'NowoTaskBoardBundle') }}</legend>

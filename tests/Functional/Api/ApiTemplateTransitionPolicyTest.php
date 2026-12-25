@@ -87,7 +87,7 @@ final class ApiTemplateTransitionPolicyTest extends ApiTestCase
         self::assertResponseIsSuccessful();
         self::assertSame('Doing', $this->json()['status']['status']);
         self::assertSame('Listo', $this->json()['description'], 'the template still filled the description');
-        // Since 3.26.0 asked twice: before the locks and under them.
+        // Since 3.27.0 asked twice: before the locks and under them.
         self::assertSame(['Doing', 'Doing'], array_map(static fn (ColumnTransition $transition): string => $transition->to->name, RecordingTransitionPolicy::$asked));
         self::assertSame([false, true], array_map(static fn (ColumnTransition $transition): bool => $transition->locked, RecordingTransitionPolicy::$asked));
     }

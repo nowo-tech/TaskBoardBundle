@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Nowo\TaskBoardBundle\Transition;
 
 /**
- * Since 3.26.0 (Beacon minor B): one field a column transition requires. `$id` is {@see self::REASON_KEY} for the reason
+ * Since 3.27.0 (Beacon minor B): one field a column transition requires. `$id` is {@see self::REASON_KEY} for the reason
  * and the custom field's id for a custom field. `$label` is plain text: what the host named it ('' = the bundle's own
  * label for the reason, the field's name for a custom field). `$type` is the custom field's type (`text`, `number`,
  * `dropdown`), filled by the bundle; null for the reason. `$options` are a dropdown's options (`id`, `name`), filled

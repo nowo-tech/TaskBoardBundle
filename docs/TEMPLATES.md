@@ -9,6 +9,7 @@ Since **2.0.0** every page fills the UiKit canonical blocks (REQ-UI-003). The ho
 - [Fragments](#fragments)
 - [Header actions slot (since 3.20.0)](#header-actions-slot-since-3200)
 - [Board index (since 3.20.0)](#board-index-since-3200)
+- [Import plan wizard (unreleased)](#import-plan-wizard-unreleased)
 - [Layout](#layout)
 - [Public hooks](#public-hooks)
 
@@ -55,6 +56,22 @@ action; New board is the page's `cardPrimary` action, drawn again in the card by
 variables `actions`, `primary`, `bundle` and, since 3.23.0, `title`: `web_ui.index.card_title`; the template gets it as `boardIndexCardTitle`, and draws no header at all when it would be empty — over an empty list the empty state carries New board, test id `nowo-task-board-new-empty`), `boardSummaries` (`View\BoardIndexSummary` by board id: open / total tasks, last
 activity, people, the default view) and `trashCount`. Rows: `_board_row` → `_board_item_main` (with `row_link`,
 `summary`), `_board_item_meta`, `_board_item_views` (`icons_only`, `current`), `_board_manage_actions` (`kebab`).
+
+## Import plan wizard (unreleased)
+
+`manage/import_plan.html.twig` (the guided import, with `sync.plans.enabled`) is one shell for every step: the stepper
+`manage/_import_plan_steps.html.twig` (vars `stepItems` — UiKit `steps` items — and `stepCompact`, the narrow-screen
+summary), the step's card, and the sticky footer `manage/_import_plan_actions.html.twig` (UiKit `form_actions`,
+`cancel_first`: Back, then the primary; vars `back`, `submit` (false = none), `label`, `extra_actions`). The page sets
+`nowo_ui_chrome: 'compact'`. The Lists step renders `manage/_import_plan_tree.html.twig` per level (vars `tree`,
+`parent`, `depth`, `form`; block `nowo-task-plan-tree__*`), which is also the fragment the script fetches
+(`fragment=level`); a provider failure answers `manage/_import_plan_tree_error.html.twig` (var `error`). Step blocks:
+`nowo_task_board_import_plan_<step>`. Test ids: `nowo-task-plan-steps`, `nowo-task-plan-back`, `nowo-task-plan-next`,
+`nowo-task-plan-node`, `nowo-task-plan-node-open`, `nowo-task-plan-node-check`, `nowo-task-plan-tree-summary`,
+`nowo-task-plan-tree-errors`, `nowo-task-plan-lists-as-tags`, `nowo-task-plan-board-single`,
+`nowo-task-plan-field-type`, `nowo-task-plan-run-hint`. Every option's description is a translation key
+`task_board.import_plan.<area>.<option>_help` (host-overridable); `people.match_rule_help` and `connect.storage_help` are
+empty host slots.
 
 ## Layout
 
