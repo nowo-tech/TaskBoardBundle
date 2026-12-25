@@ -167,8 +167,8 @@ final class ClientApiWriteTest extends ClientApiTestCase
 
         RecordingTransitionPolicy::$wipFull = ['Doing'];
         $this->call('POST', '/tasks/' . $second->getId() . '/move', ['columnId' => $doing->getId()], ['HTTP_IF_MATCH' => '"1"']);
-        $this->assertError(403, 'transition_refused');
-        self::assertSame('WIP_LIMIT', $this->json()['policyCode']);
+        $this->assertError(409, 'wip_limit');
+        self::assertSame('WIP_LIMIT', $this->json()['code']);
 
         // The app is a person (Q-BD-24): a humans-only column lets it in.
         RecordingTransitionPolicy::$wipFull = [];

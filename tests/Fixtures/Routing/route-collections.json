@@ -148,6 +148,25 @@
                 "condition": ""
             },
             {
+                "name": "nowo_task_board_task_transition",
+                "path": "/tools/task-board/task/{taskId}/transition",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::transitionTask"
+                },
+                "requirements": [],
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
                 "name": "nowo_task_board_task_advance",
                 "path": "/tools/task-board/task/{taskId}/advance",
                 "host": "",
@@ -1444,6 +1463,25 @@
                 "condition": ""
             },
             {
+                "name": "nowo_task_board_task_transition",
+                "path": "/acme/tools/task-board/task/{taskId}/transition",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::transitionTask"
+                },
+                "requirements": [],
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
                 "name": "nowo_task_board_task_advance",
                 "path": "/acme/tools/task-board/task/{taskId}/advance",
                 "host": "",
@@ -2353,6 +2391,27 @@
                 ],
                 "defaults": {
                     "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::moveTask"
+                },
+                "requirements": {
+                    "tenantSlug": "p\\-[A-Za-z0-9_-]+"
+                },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "app_project_nowo_task_board_task_transition",
+                "path": "/projects/{tenantSlug}/tasks/task/{taskId}/transition",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::transitionTask"
                 },
                 "requirements": {
                     "tenantSlug": "p\\-[A-Za-z0-9_-]+"
@@ -3352,6 +3411,27 @@
                 ],
                 "defaults": {
                     "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::moveTask"
+                },
+                "requirements": {
+                    "tenantSlug": "[a-z]+"
+                },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "app_team_nowo_task_board_task_transition",
+                "path": "/teams/{tenantSlug}/task/{taskId}/transition",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::transitionTask"
                 },
                 "requirements": {
                     "tenantSlug": "[a-z]+"
@@ -4880,6 +4960,40 @@
                 "condition": ""
             },
             {
+                "name": "nowo_task_board_api_task_transition_requirements",
+                "path": "/rest/tasks/v2/task/{taskId}/status/{statusId}/requirements",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Api\\Controller\\TaskApiWriteController::transitionRequirements",
+                    "_nowo_task_board_api": true,
+                    "_stateless": true
+                },
+                "requirements": {
+                    "teamId": "[^/]+",
+                    "spaceId": "[^/]+",
+                    "listId": "[^/]+",
+                    "taskId": "[^/]+",
+                    "tagName": "[^/]+",
+                    "fieldId": "[^/]+",
+                    "linksTo": "[^/]+",
+                    "checklistId": "[^/]+",
+                    "itemId": "[^/]+",
+                    "timerId": "[^/]+",
+                    "statusId": "[^/]+",
+                    "commentId": "[^/]+",
+                    "folderId": "[^/]+"
+                },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
                 "name": "nowo_task_board_api_comment_create",
                 "path": "/rest/tasks/v2/task/{taskId}/comment",
                 "host": "",
@@ -6356,6 +6470,25 @@
                 "condition": ""
             },
             {
+                "name": "nowo_task_board_task_transition",
+                "path": "/tools/task-board/task/{taskId}/transition",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::transitionTask"
+                },
+                "requirements": [],
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
                 "name": "nowo_task_board_task_advance",
                 "path": "/tools/task-board/task/{taskId}/advance",
                 "host": "",
@@ -7769,6 +7902,40 @@
                 ],
                 "defaults": {
                     "_controller": "Nowo\\TaskBoardBundle\\Api\\Controller\\TaskApiWriteController::updateTasks",
+                    "_nowo_task_board_api": true,
+                    "_stateless": true
+                },
+                "requirements": {
+                    "teamId": "[^/]+",
+                    "spaceId": "[^/]+",
+                    "listId": "[^/]+",
+                    "taskId": "[^/]+",
+                    "tagName": "[^/]+",
+                    "fieldId": "[^/]+",
+                    "linksTo": "[^/]+",
+                    "checklistId": "[^/]+",
+                    "itemId": "[^/]+",
+                    "timerId": "[^/]+",
+                    "statusId": "[^/]+",
+                    "commentId": "[^/]+",
+                    "folderId": "[^/]+"
+                },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "nowo_task_board_api_task_transition_requirements",
+                "path": "/api/tasks/v2/task/{taskId}/status/{statusId}/requirements",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Api\\Controller\\TaskApiWriteController::transitionRequirements",
                     "_nowo_task_board_api": true,
                     "_stateless": true
                 },
@@ -9236,6 +9403,25 @@
                 "condition": ""
             },
             {
+                "name": "nowo_task_board_task_transition",
+                "path": "/acme/tools/task-board/task/{taskId}/transition",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::transitionTask"
+                },
+                "requirements": [],
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
                 "name": "nowo_task_board_task_advance",
                 "path": "/acme/tools/task-board/task/{taskId}/advance",
                 "host": "",
@@ -10263,6 +10449,27 @@
                 ],
                 "defaults": {
                     "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::moveTask"
+                },
+                "requirements": {
+                    "tenantSlug": "p\\-[A-Za-z0-9_-]+"
+                },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "app_project_nowo_task_board_task_transition",
+                "path": "/projects/{tenantSlug}/tasks/tools/task-board/task/{taskId}/transition",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::transitionTask"
                 },
                 "requirements": {
                     "tenantSlug": "p\\-[A-Za-z0-9_-]+"
@@ -11367,6 +11574,27 @@
                 ],
                 "defaults": {
                     "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::moveTask"
+                },
+                "requirements": {
+                    "tenantSlug": "[a-z]+"
+                },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "app_team_nowo_task_board_task_transition",
+                "path": "/teams/{tenantSlug}/tools/task-board/task/{taskId}/transition",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::transitionTask"
                 },
                 "requirements": {
                     "tenantSlug": "[a-z]+"
@@ -12488,6 +12716,25 @@
                 "condition": ""
             },
             {
+                "name": "nowo_task_board_task_transition",
+                "path": "/tools/task-board/task/{taskId}/transition",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::transitionTask"
+                },
+                "requirements": [],
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
                 "name": "nowo_task_board_task_advance",
                 "path": "/tools/task-board/task/{taskId}/advance",
                 "host": "",
@@ -13388,6 +13635,25 @@
                 ],
                 "defaults": {
                     "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::moveTask"
+                },
+                "requirements": [],
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "nowo_task_board_task_transition",
+                "path": "/tools/task-board/task/{taskId}/transition",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::transitionTask"
                 },
                 "requirements": [],
                 "options": {
@@ -14335,6 +14601,25 @@
                 ],
                 "defaults": {
                     "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::moveTask"
+                },
+                "requirements": [],
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "nowo_task_board_task_transition",
+                "path": "/tools/task-board/task/{taskId}/transition",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::transitionTask"
                 },
                 "requirements": [],
                 "options": {
@@ -15346,6 +15631,27 @@
                 ],
                 "defaults": {
                     "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::moveTask"
+                },
+                "requirements": {
+                    "tenantSlug": "p\\-[A-Za-z0-9_-]+"
+                },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "app_project_nowo_task_board_task_transition",
+                "path": "/projects/{tenantSlug}/tasks/task/{taskId}/transition",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::transitionTask"
                 },
                 "requirements": {
                     "tenantSlug": "p\\-[A-Za-z0-9_-]+"
@@ -16448,6 +16754,27 @@
                 ],
                 "defaults": {
                     "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::moveTask"
+                },
+                "requirements": {
+                    "tenantSlug": "[a-z]+"
+                },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "app_team_nowo_task_board_task_transition",
+                "path": "/teams/{tenantSlug}/task/{taskId}/transition",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET",
+                    "POST"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::transitionTask"
                 },
                 "requirements": {
                     "tenantSlug": "[a-z]+"
@@ -18054,6 +18381,40 @@
                 ],
                 "defaults": {
                     "_controller": "Nowo\\TaskBoardBundle\\Api\\Controller\\TaskApiWriteController::updateTasks",
+                    "_nowo_task_board_api": true,
+                    "_stateless": true
+                },
+                "requirements": {
+                    "teamId": "[^/]+",
+                    "spaceId": "[^/]+",
+                    "listId": "[^/]+",
+                    "taskId": "[^/]+",
+                    "tagName": "[^/]+",
+                    "fieldId": "[^/]+",
+                    "linksTo": "[^/]+",
+                    "checklistId": "[^/]+",
+                    "itemId": "[^/]+",
+                    "timerId": "[^/]+",
+                    "statusId": "[^/]+",
+                    "commentId": "[^/]+",
+                    "folderId": "[^/]+"
+                },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "nowo_task_board_api_task_transition_requirements",
+                "path": "/api/tasks/v2/task/{taskId}/status/{statusId}/requirements",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Api\\Controller\\TaskApiWriteController::transitionRequirements",
                     "_nowo_task_board_api": true,
                     "_stateless": true
                 },

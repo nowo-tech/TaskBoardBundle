@@ -7,9 +7,13 @@ namespace Nowo\TaskBoardBundle\Api;
 use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Exception\ColumnTransitionRefusedException;
 use Nowo\TaskBoardBundle\Transition\HumansOnlyColumnTransitionPolicy;
+use Nowo\TaskBoardBundle\Transition\TransitionField;
 use Nowo\TaskBoardBundle\Tree\TaskTreeRefusedException;
+use Nowo\TaskBoardBundle\ValueObject\ColumnTransitionDecision;
 use Nowo\TransactionDoctrine\Symfony\Conflict\ConflictResponsePolicy;
 use RuntimeException;
+
+use function array_map;
 
 /**
  * Since 2.2.0 (spec 213): a request refused, with what the client sees: `{"err": message, "ECODE": ecode}`. The message
@@ -88,13 +92,27 @@ final class TaskApiRefusal extends RuntimeException
             : new self($policy->status, self::CONFLICT, self::CONFLICT_MESSAGE, [], $policy->headers($retryAfterHint));
     }
 
+    /** Since 3.27.0: the message of a 422 `STATUS_FIELDS_REQUIRED` when the policy gave none. */
+    public const FIELDS_REQUIRED_MESSAGE = 'Fill in the fields this status requires';
+
+    /** Since 3.27.0: the message of a 409 `WIP_LIMIT` when the policy gave none. */
+    public const WIP_LIMIT_MESSAGE = 'This status holds as many tasks as it may';
+
     /**
-     * Since 2.16.0 (spec 234): 403 with the policy's code (`STATUS_HUMANS_ONLY`, `WIP_LIMIT`, …; `STATUS_REFUSED` by
-     * default) and its message (the bundle's own text when it gave none).
+     * Since 2.16.0 (spec 234): 403 with the policy's code (`STATUS_HUMANS_ONLY`, …; `STATUS_REFUSED` by default) and its
+     * message (the bundle's own text when it gave none). Since 3.27.0 (Beacon minor B) `WIP_LIMIT` is 409 (with `limit`
+     * when the policy gave it) and `STATUS_FIELDS_REQUIRED` 422 with `fields` (each `kind`, `id`, `name`, `type`).
      */
     public static function transitionRefused(ColumnTransitionRefusedException $refused): self
     {
         $decision = $refused->decision;
+        // Since 3.27.0 (Beacon minor B): empty required fields are 422 with them, a full status 409 (it was 403).
+        if ($decision->requiresFields()) {
+            return new self(422, ColumnTransitionDecision::CODE_FIELDS_REQUIRED, $decision->message !== '' ? $decision->message : self::FIELDS_REQUIRED_MESSAGE, ['fields' => array_map(static fn (TransitionField $field): array => $field->toArray(), $decision->fields)]);
+        }
+        if ($decision->isWipLimit()) {
+            return new self(409, ColumnTransitionDecision::CODE_WIP_LIMIT, $decision->message !== '' ? $decision->message : self::WIP_LIMIT_MESSAGE, $decision->limit !== null ? ['limit' => $decision->limit] : []);
+        }
 
         return new self(403, $decision->code, $decision->message !== '' ? $decision->message : 'This status may not be set this way');
     }

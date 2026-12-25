@@ -8,6 +8,8 @@ use DateTimeImmutable;
 use DateTimeZone;
 use JsonException;
 use Nowo\TaskBoardBundle\ClientApi\Model\TaskClientSource;
+use Nowo\TaskBoardBundle\Transition\TransitionField;
+use Nowo\TaskBoardBundle\Transition\TransitionInput;
 use Symfony\Component\HttpFoundation\Request;
 
 use function array_diff;
@@ -16,9 +18,11 @@ use function array_keys;
 use function count;
 use function is_array;
 use function is_bool;
+use function is_float;
 use function is_int;
 use function is_string;
 use function json_decode;
+use function mb_strlen;
 use function preg_match;
 use function strlen;
 use function trim;
@@ -97,6 +101,40 @@ final class TaskClientInput
         }
 
         return $value;
+    }
+
+    /**
+     * Since 3.27.0 (Beacon minor B): `transition` of `POST tasks` and `POST tasks/{id}/move`, what the column's transition
+     * requires: `{"reason": "…", "customFields": {"<field id>": value}}` (absent or null: nothing). Any other shape is
+     * `400 invalid_field` (`field: transition`).
+     *
+     * @param array<string, mixed> $body
+     *
+     * @throws TaskClientApiException
+     */
+    public static function transition(array $body): TransitionInput
+    {
+        $value = $body['transition'] ?? null;
+        if ($value === null) {
+            return TransitionInput::none();
+        }
+        $reason = is_array($value) ? ($value['reason'] ?? null) : null;
+        $fields = is_array($value) ? ($value['customFields'] ?? []) : null;
+        if (!is_array($value) || ($value !== [] && array_is_list($value)) || array_diff(array_keys($value), ['reason', 'customFields']) !== []
+            || ($reason !== null && (!is_string($reason) || mb_strlen(trim($reason)) > TransitionField::REASON_MAX))
+            || !is_array($fields) || ($fields !== [] && array_is_list($fields)) || count($fields) > TransitionInput::MAX_FIELDS) {
+            // Since 3.27.0 (audit ZQC): at most TransitionInput::MAX_FIELDS values.
+            throw TaskClientApiException::invalidField('transition');
+        }
+        $values = [];
+        foreach ($fields as $id => $item) {
+            if (preg_match(self::ID, (string) $id) !== 1 || !($item === null || is_string($item) || is_int($item) || is_float($item))) {
+                throw TaskClientApiException::invalidField('transition');
+            }
+            $values[(string) $id] = $item;
+        }
+
+        return new TransitionInput($reason, $values);
     }
 
     /** Whether an id from a path or a query is well formed (else the answer is `404 not_found`). */

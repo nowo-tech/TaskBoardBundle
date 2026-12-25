@@ -1,0 +1,32 @@
+{#
+    Since 3.27.0 (Beacon minor B, Q-B-9): the Repeat form in UiKit's remote dialog (dialog_fragment: body and actions).
+    Variables: task, series (TaskRecurrence or null), recurrenceForm, recurrenceRefusal (a refusal's message, or null).
+    Pause, resume, stop and skipping a date stay on the task_recurrence page (linked here).
+#}
+{% set _formId = 'nowo-task-recurrence-form-' ~ task.id %}
+{{ form_start(recurrenceForm, {method: 'POST', attr: {id: _formId, class: 'nowo-task-dialog__body', 'data-testid': 'nowo-task-recurrence-dialog'}}) }}
+    {% if recurrenceRefusal %}
+        <div class="{{ nowo_ui_class('flash_error', 'NowoTaskBoardBundle') }}" role="alert">{{ recurrenceRefusal }}</div>
+    {% endif %}
+    {% for name in ['mode', 'interval', 'unit', 'weekdays', 'monthDay', 'nextOnCompletion', 'end', 'endDate', 'endCount', 'leadDays'] %}
+        {{ form_row(recurrenceForm[name]) }}
+    {% endfor %}
+    <details class="nowo-task-repeat__copies">
+        <summary>{{ 'task_board.recurrence.form.copies'|trans({}, 'NowoTaskBoardBundle') }}</summary>
+        <p class="{{ nowo_ui_class('muted', 'NowoTaskBoardBundle') }}">{{ 'task_board.recurrence.form.copies_help'|trans({}, 'NowoTaskBoardBundle') }}</p>
+        {{ form_row(recurrenceForm.copySubtasks) }}
+        {{ form_row(recurrenceForm.copyMembers) }}
+    </details>
+    {% for child in recurrenceForm %}
+        {% if not child.rendered %}
+            {{ form_row(child) }}
+        {% endif %}
+    {% endfor %}
+    {% if series %}
+        <p><a href="{{ path(nowo_task_board_route('task_recurrence'), {taskId: task.id}) }}" data-testid="nowo-task-recurrence-page">{{ 'task_board.recurrence.manage'|trans({}, 'NowoTaskBoardBundle') }}</a></p>
+    {% endif %}
+{{ form_end(recurrenceForm) }}
+<div class="nowo-task-dialog__footer nowo-task-dialog__actions" data-nowo-ui-dialog-actions>
+    {{ include('@NowoTaskBoardBundle/manage/dialog/_cancel.html.twig', {label: 'task_board.action.cancel'}) }}
+    <button type="submit" form="{{ _formId }}" class="{{ nowo_ui_class('btn_primary', 'NowoTaskBoardBundle') }}" data-testid="nowo-task-recurrence-submit">{{ 'task_board.action.save'|trans({}, 'NowoTaskBoardBundle') }}</button>
+</div>

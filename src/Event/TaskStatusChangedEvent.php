@@ -18,6 +18,9 @@ use Symfony\Contracts\EventDispatcher\Event;
  * 2.16 and 2.17; since 2.19.0 (Beacon spec 234, FR-033) the bundle fills it. A task in a `done` or `closed` column is
  * done; on a board none of whose columns carries a type the last column is `closed`. A listener built by other code
  * may still see null and must treat it as "unknown".
+ *
+ * Since 3.27.0 (Beacon minor B) `$reason` is the reason the person gave when the transition required one (plain text,
+ * also kept as a comment of the task); null otherwise.
  */
 final class TaskStatusChangedEvent extends Event
 {
@@ -28,6 +31,7 @@ final class TaskStatusChangedEvent extends Event
         public readonly ?string $actorId,
         public readonly ColumnTransitionVia $via,
         public readonly ?string $toType = null,
+        public readonly ?string $reason = null,
     ) {
     }
 }

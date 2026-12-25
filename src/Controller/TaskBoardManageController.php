@@ -39,6 +39,7 @@ use Nowo\TaskBoardBundle\Dto\TaskLinkFormData;
 use Nowo\TaskBoardBundle\Dto\TaskMemberFormData;
 use Nowo\TaskBoardBundle\Dto\TaskTimeEntryFormData;
 use Nowo\TaskBoardBundle\Dto\TaskTimeVoidFormData;
+use Nowo\TaskBoardBundle\Dto\TaskTransitionFormData;
 use Nowo\TaskBoardBundle\Dto\TaskWindow;
 use Nowo\TaskBoardBundle\Entity\BoardColumn;
 use Nowo\TaskBoardBundle\Entity\ColumnSet;
@@ -67,6 +68,7 @@ use Nowo\TaskBoardBundle\Exception\TaskTimeVoidRefusedException;
 use Nowo\TaskBoardBundle\Exception\UnassignableUserException;
 use Nowo\TaskBoardBundle\Field\TaskCustomFieldForm;
 use Nowo\TaskBoardBundle\Field\TaskCustomFieldListView;
+use Nowo\TaskBoardBundle\Field\TaskCustomFieldRefusedException;
 use Nowo\TaskBoardBundle\Folder\TaskBoardRestructurePolicyInterface;
 use Nowo\TaskBoardBundle\Folder\TaskBoardRestructureRefusedException;
 use Nowo\TaskBoardBundle\Form\BoardColumnFormType;
@@ -88,6 +90,7 @@ use Nowo\TaskBoardBundle\Form\TaskScheduleFormType;
 use Nowo\TaskBoardBundle\Form\TaskTemplatePickerType;
 use Nowo\TaskBoardBundle\Form\TaskTimeEntryFormType;
 use Nowo\TaskBoardBundle\Form\TaskTimeVoidFormType;
+use Nowo\TaskBoardBundle\Form\TaskTransitionFormType;
 use Nowo\TaskBoardBundle\Gantt\WeekStartResolverInterface;
 use Nowo\TaskBoardBundle\Import\Dto\TaskImportOptions;
 use Nowo\TaskBoardBundle\Import\Dto\TaskImportResult;
@@ -148,6 +151,9 @@ use Nowo\TaskBoardBundle\Template\Entity\TaskTemplate;
 use Nowo\TaskBoardBundle\Template\TaskTemplateManager;
 use Nowo\TaskBoardBundle\Tenancy\TaskBoardTenant;
 use Nowo\TaskBoardBundle\Tenancy\TaskBoardTenantContext;
+use Nowo\TaskBoardBundle\Transition\TransitionField;
+use Nowo\TaskBoardBundle\Transition\TransitionFieldKind;
+use Nowo\TaskBoardBundle\Transition\TransitionInput;
 use Nowo\TaskBoardBundle\Trash\Entity\TaskBoardTrashEntry;
 use Nowo\TaskBoardBundle\Trash\TaskBoardTrash;
 use Nowo\TaskBoardBundle\Trash\TaskBoardTrashedException;
@@ -155,6 +161,7 @@ use Nowo\TaskBoardBundle\Tree\TaskTreeRefusedException;
 use Nowo\TaskBoardBundle\Twig\TaskBoardTwigExtension;
 use Nowo\TaskBoardBundle\Ui\TaskBoardPages;
 use Nowo\TaskBoardBundle\Validation\TaskConstraints;
+use Nowo\TaskBoardBundle\ValueObject\ColumnTransitionVia;
 use Nowo\TaskBoardBundle\View\BoardIndexSummary;
 use Nowo\TransactionDoctrine\Symfony\Conflict\ConflictResponsePolicy;
 use Nowo\UiKitBundle\Dialog\RemoteDialogContentMap;
@@ -200,9 +207,12 @@ use function array_map;
 use function array_slice;
 use function array_values;
 use function count;
+use function ctype_digit;
 use function http_build_query;
 use function in_array;
 use function is_array;
+use function is_float;
+use function is_int;
 use function is_object;
 use function is_string;
 use function max;
@@ -212,8 +222,10 @@ use function preg_match;
 use function reset;
 use function sprintf;
 use function str_repeat;
+use function str_replace;
 use function str_starts_with;
 use function strcmp;
+use function strval;
 use function trim;
 use function usort;
 
@@ -258,6 +270,9 @@ final class TaskBoardManageController extends AbstractController
     /** Since 3.9.0: the "Restore time entry" dialog (the required reason). */
     public const DIALOG_TIME_UNVOID = 'time_unvoid';
 
+    /** Since 3.27.0 (Beacon minor B): the "Move task" dialog of a column whose transition requires fields. */
+    public const DIALOG_TRANSITION = 'transition';
+
     private const TASK_DIALOGS = [
         self::DIALOG_MEMBERS        => ['@NowoTaskBoardBundle/manage/_task_members_modal.html.twig', 'task_board.task.members_modal_title'],
         self::DIALOG_PRIORITY       => ['@NowoTaskBoardBundle/manage/_task_priority_modal.html.twig', 'task_board.task.priority_modal_title'],
@@ -267,6 +282,7 @@ final class TaskBoardManageController extends AbstractController
         self::DIALOG_DEPENDENCY     => ['@NowoTaskBoardBundle/manage/_task_dependency_dialog.html.twig', 'task_board.dependency.add'],
         self::DIALOG_TIME_VOID      => ['@NowoTaskBoardBundle/manage/_task_time_void_dialog.html.twig', 'task_board.time.void'],
         self::DIALOG_TIME_UNVOID    => ['@NowoTaskBoardBundle/manage/_task_time_void_dialog.html.twig', 'task_board.time.unvoid'],
+        self::DIALOG_TRANSITION     => ['@NowoTaskBoardBundle/manage/_task_transition_dialog.html.twig', 'task_board.transition.title'],
     ];
 
     /** Since 3.20.0: the board index's "Trash (N)" counts at most this many batches (then "N+"). */
@@ -586,16 +602,14 @@ final class TaskBoardManageController extends AbstractController
      * Since 3.6.0 (owner rule 2026-11-23, every dialog loads its content on demand): the add task dialog, the GET of a
      * route of its own with the access of the write (the board must be editable). `?column=<id>` (a column of this board)
      * and `?due=<Y-m-d>` pre-fill it, `?calendar=1&_target_path=` bring it back to the calendar, `?taskTemplate=` /
-     * `?taskTitle=` apply a template. Answers the fragment for `X-Nowo-Dialog: 1`, else sends the browser to the board.
+     * `?taskTitle=` apply a template. Answers the fragment for `X-Nowo-Dialog: 1`; since 3.27.0 (Beacon minor B) any other
+     * request a page with the same form (no JavaScript), and the form has the fields the start column requires.
      */
     #[Route('/tools/task-board/board/{boardId}/task/new', name: 'nowo_task_board_task_new', methods: ['GET'])]
     public function newTaskDialog(string $boardId, Request $request): Response
     {
         $user  = $this->requireUser();
         $board = $this->findBoard($boardId, $user, true);
-        if (!$this->isRemoteDialogRequest($request)) {
-            return $this->redirectToRoute($this->routes['board']['name'], ['boardId' => $boardId]);
-        }
 
         $choices = $this->buildColumnChoices($board);
         $data    = new TaskFormData(columnId: $choices === [] ? null : reset($choices));
@@ -613,17 +627,92 @@ final class TaskBoardManageController extends AbstractController
         $calendar = $request->query->getBoolean('calendar');
         $picker   = $calendar ? [] : $this->templatePicker($user, $board, $data);
         // Since 3.11.0 (Beacon 2026-12-01): the parent among the board's tasks.
-        $form   = $this->createForm(TaskFormType::class, $data, ['column_choices' => $choices, 'parent_choices' => $this->parentChoices($this->parentTasks($board, $user))]);
-        $query  = $calendar ? ['calendar' => 1] : [];
-        $target = $this->safeTargetPath($request);
+        // Since 3.27.0 (Beacon minor B): the fields the start column requires.
+        $required = $this->createRequirements($board, $data, $user);
+        $form     = $this->createAddTaskForm($board, $data, false, $this->parentTasks($board, $user), $required);
+
+        return $this->renderAddTask($request, $board, $form, $required, $picker);
+    }
+
+    /**
+     * Since 3.27.0 (Beacon minor B): the add task form (`$inline`: the quick add of a column), with the rows of the fields
+     * `$required` (the start column's transition).
+     *
+     * @param array<string, array{0: Task, 1: string}> $parents
+     * @param list<TransitionField> $required
+     *
+     * @return FormInterface<TaskFormData>
+     */
+    private function createAddTaskForm(TaskBoard $board, TaskFormData $data, bool $inline, array $parents, array $required): FormInterface
+    {
+        $ids    = [];
+        $reason = false;
+        foreach ($required as $field) {
+            if ($field->kind === TransitionFieldKind::Reason) {
+                $reason = true;
+            } else {
+                $ids[$field->id] = true;
+            }
+        }
+        $rows = $ids === [] ? [] : array_values(array_filter($this->customFieldForm?->options($board) ?? [], static fn (array $row): bool => isset($ids[$row['id']])));
+
+        return $this->createForm(TaskFormType::class, $data, [
+            'column_choices'         => $this->buildColumnChoices($board),
+            'compact'                => $inline,
+            'multi_line'             => $inline,
+            'parent_choices'         => $this->parentChoices($parents),
+            'custom_fields'          => $rows,
+            'required_custom_fields' => $rows !== [],
+            'transition_reason'      => $reason,
+        ]);
+    }
+
+    /**
+     * Since 3.27.0: the fields a new task in `$data`'s column requires (none without a column of the board).
+     *
+     * @return list<TransitionField>
+     */
+    private function createRequirements(TaskBoard $board, TaskFormData $data, UserInterface $user): array
+    {
+        foreach ($board->getColumns() as $column) {
+            if ($column->getId() === $data->columnId) {
+                return $this->taskManager->checkTransition($board, null, $column, $user, new ColumnTransitionVia(ColumnTransitionVia::WEB, ColumnTransitionVia::OP_CREATE), $data->tags)->required;
+            }
+        }
+
+        return [];
+    }
+
+    /**
+     * Since 3.27.0: the add task dialog — the remote dialog's fragment, else a page with the same form (no JavaScript);
+     * `$status` 422 shows a refused post again, with what was entered.
+     *
+     * @param FormInterface<TaskFormData> $form
+     * @param list<TransitionField> $required
+     * @param array<string, mixed> $picker
+     */
+    private function renderAddTask(Request $request, TaskBoard $board, FormInterface $form, array $required, array $picker = [], int $status = Response::HTTP_OK): Response
+    {
+        $calendar = $request->query->getBoolean('calendar');
+        $query    = $calendar ? ['calendar' => 1] : [];
+        $target   = $this->safeTargetPath($request);
         if ($calendar && $target !== null) {
             $query['_target_path'] = $target;
         }
+        $vars = ['board' => $board, 'taskForm' => $form->createView(), 'addTaskQuery' => $query, 'transitionFields' => $required] + $picker;
+        if ($this->isRemoteDialogRequest($request)) {
+            return $this->remoteDialog()->fragment($this->render('@NowoTaskBoardBundle/manage/dialog/fragment.html.twig', [
+                'dialog_template' => '@NowoTaskBoardBundle/manage/_add_task_modal.html.twig',
+                'dialog_vars'     => $vars,
+            ], new Response(status: $status)));
+        }
 
-        return $this->remoteDialog()->fragment($this->render('@NowoTaskBoardBundle/manage/dialog/fragment.html.twig', [
+        return $this->remoteDialog()->fragment($this->render('@NowoTaskBoardBundle/manage/dialog/page.html.twig', [
+            'page'            => new ShowPage(new PageHeader($this->translator->trans('task_board.board.add_task', [], TaskBoardPages::DOMAIN)), bundle: TaskBoardPages::BUNDLE, layout: $this->pageLayout()),
             'dialog_template' => '@NowoTaskBoardBundle/manage/_add_task_modal.html.twig',
-            'dialog_vars'     => ['board' => $board, 'taskForm' => $form->createView(), 'addTaskQuery' => $query] + $picker,
-        ]));
+            'dialog_vars'     => $vars,
+            'dialog_back_url' => ($calendar ? $target : null) ?? $this->generateUrl($this->routes['board']['name'], ['boardId' => $board->getId()]),
+        ], new Response(status: $status)));
     }
 
     /**
@@ -1026,11 +1115,6 @@ final class TaskBoardManageController extends AbstractController
     #[Route('/tools/task-board/board/{boardId}/create', name: 'nowo_task_board_task_create', methods: ['POST'])]
     public function createTask(string $boardId, Request $request): Response
     {
-        return $this->answerDialogWrite($request, $this->createTaskRedirect($boardId, $request));
-    }
-
-    private function createTaskRedirect(string $boardId, Request $request): RedirectResponse
-    {
         $user  = $this->requireUser();
         $board = $this->findBoard($boardId, $user, true);
 
@@ -1039,19 +1123,41 @@ final class TaskBoardManageController extends AbstractController
         // Since 3.11.0 (Beacon 2026-12-01): the quick add takes one task per line; the dialog chooses a parent.
         $inline  = $request->query->getBoolean('inline');
         $parents = $inline ? [] : $this->parentTasks($board, $user);
-        $form    = $this->createForm(TaskFormType::class, new TaskFormData(), [
-            'column_choices' => $this->buildColumnChoices($board),
-            'compact'        => $inline,
-            'multi_line'     => $inline,
-            'parent_choices' => $this->parentChoices($parents),
-        ]);
+        $form    = $this->createAddTaskForm($board, new TaskFormData(), $inline, $parents, []);
         $form->handleRequest($request);
+        // Since 3.27.0 (Beacon minor B): the add task dialog takes the fields the chosen column requires (the form again
+        // with their rows, on the same post).
+        $required = [];
+        if (!$inline && $form->isSubmitted()) {
+            /** @var TaskFormData $posted */
+            $posted   = $form->getData();
+            $required = $this->createRequirements($board, $posted, $user);
+            if ($required !== []) {
+                $form = $this->createAddTaskForm($board, new TaskFormData(), false, $parents, $required);
+                $form->handleRequest($request);
+            }
+        }
 
         if ($form->isSubmitted() && $form->isValid()) {
             /** @var TaskFormData $data */
             $data = $form->getData();
-            // The form accepts only the offered parents (an active task of this board the user may edit).
-            $this->createTasks($board, $data, $inline ? TaskConstraints::quickAddLines($data->title) : [$data->title], $user, $parents[(string) $data->parentId][0] ?? null);
+
+            try {
+                // The form accepts only the offered parents (an active task of this board the user may edit).
+                $this->createTasks($board, $data, $inline ? TaskConstraints::quickAddLines($data->title) : [$data->title], $user, $parents[(string) $data->parentId][0] ?? null, $inline ? TransitionInput::none() : $this->addTaskInput($form, $required), !$inline);
+            } catch (ColumnTransitionRefusedException $refused) {
+                // Only the dialog's own refusal comes here: a field became required (or the column changed) between the
+                // checks and the locks. The dialog again, 422, with what was entered; nothing was written.
+                $required = $this->mergeFields($required, $refused->missingFields());
+                $again    = $this->createAddTaskForm($board, new TaskFormData(), false, $parents, $required);
+                $again->handleRequest($request);
+                $this->markMissing($again, $refused->missingFields());
+
+                return $this->renderAddTask($request, $board, $again, $required, [], Response::HTTP_UNPROCESSABLE_ENTITY);
+            }
+        } elseif ($form->isSubmitted() && !$inline) {
+            // Since 3.27.0 (Beacon minor B): the dialog (and its page) shows a refused post again with its errors, 422.
+            return $this->renderAddTask($request, $board, $form, $required, [], Response::HTTP_UNPROCESSABLE_ENTITY);
         } elseif ($form->isSubmitted()) {
             // Since 1.15: a refused task (e.g. a title over 255 characters) says why instead of vanishing.
             $this->flashFormErrors($form);
@@ -1060,7 +1166,38 @@ final class TaskBoardManageController extends AbstractController
         // Since 2.1.0 (spec 214, FR-030): the calendar's add dialog comes back to the calendar.
         $target = $inline || $request->query->getBoolean('calendar') ? $this->safeTargetPath($request) : null;
 
-        return $target !== null ? $this->redirect($target) : $this->redirectToRoute($this->routes['board']['name'], ['boardId' => $boardId]);
+        return $this->answerDialogWrite($request, $target !== null ? $this->redirect($target) : $this->redirectToRoute($this->routes['board']['name'], ['boardId' => $boardId]));
+    }
+
+    /**
+     * Since 3.27.0: the reason and the custom field values of the add task form (the fields `$required` only).
+     *
+     * @param FormInterface<TaskFormData> $form
+     * @param list<TransitionField> $required
+     */
+    private function addTaskInput(FormInterface $form, array $required): TransitionInput
+    {
+        $reason = $form->has(TaskFormType::TRANSITION_REASON) ? $form->get(TaskFormType::TRANSITION_REASON)->getData() : null;
+
+        return new TransitionInput(is_string($reason) ? $reason : null, $this->transitionValues($form, $required));
+    }
+
+    /**
+     * Since 3.27.0: the error "This column requires this field." on each of `$missing` the form has.
+     *
+     * @param FormInterface<mixed> $form
+     * @param list<TransitionField> $missing
+     */
+    private function markMissing(FormInterface $form, array $missing): void
+    {
+        foreach ($missing as $field) {
+            $name = $field->kind === TransitionFieldKind::Reason
+                ? ($form->has('reason') ? 'reason' : TaskFormType::TRANSITION_REASON)
+                : TaskCustomFieldForm::PREFIX . str_replace('-', '_', $field->id);
+            if ($form->has($name)) {
+                $form->get($name)->addError(new FormError($this->translator->trans('task_board.transition.field_required', [], 'NowoTaskBoardBundle')));
+            }
+        }
     }
 
     /**
@@ -1070,7 +1207,7 @@ final class TaskBoardManageController extends AbstractController
      *
      * @param list<string> $titles
      */
-    private function createTasks(TaskBoard $board, TaskFormData $data, array $titles, UserInterface $user, ?Task $parent): void
+    private function createTasks(TaskBoard $board, TaskFormData $data, array $titles, UserInterface $user, ?Task $parent, TransitionInput $input, bool $fieldsToCaller = false): void
     {
         // Since 3.11.1 (audit ZGN-L1): the subtask route's rule — the parent needs the per-task edit right, checked again
         // at the write (a host's TASK_ACCESS_CHECK may have changed its answer since the dialog was shown).
@@ -1091,14 +1228,24 @@ final class TaskBoardManageController extends AbstractController
             foreach ($titles as $title) {
                 $one        = clone $data;
                 $one->title = $title;
-                $task       = $this->taskManager->create($board, $one, $user, $parent);
+                $task       = $this->taskManager->create($board, $one, $user, $parent, null, null, $input);
                 $this->logWrite('task_create', ['board_id' => $board->getId(), 'task_id' => $task->getId(), 'parent_id' => $parent?->getId()]);
                 ++$created;
             }
         } catch (ColumnTransitionRefusedException $refused) {
+            // Since 3.27.0 (Beacon minor B): empty required fields go back to the dialog (`$fieldsToCaller`).
+            if ($fieldsToCaller && $created === 0 && $refused->decision->requiresFields()) {
+                $this->logRefused('task_transition_fields');
+
+                throw $refused;
+            }
             // Since 2.16.0 (spec 234): the host's column transition policy refused the column.
             $this->logRefused('task_transition_policy');
-            $this->addFlash('error', $this->transitionMessage($refused));
+            $this->addFlash('error', $refused->decision->requiresFields() ? 'task_board.transition.fields_required' : $this->transitionMessage($refused));
+        } catch (TaskCustomFieldRefusedException) {
+            // Since 3.27.0 (audit ZQC L1): a value the required field does not take (an option removed meanwhile).
+            $this->logRefused('task_transition_value');
+            $this->addFlash('error', 'task_board.transition.value_refused');
         } catch (TaskTreeRefusedException $refused) {
             // Since 3.11.0: the chosen parent is at `max_subtask_depth`, or its tree changed meanwhile.
             $this->logRefused('task_subtask_' . $refused->reason);
@@ -1828,10 +1975,14 @@ final class TaskBoardManageController extends AbstractController
             try {
                 // Since 2.31.0 (REQ-RUNTIME-003 rule 4): a custom field changed meanwhile refuses the save before anything is written.
                 $this->customFieldForm?->assertUnchanged($taskForm, $task);
-                $this->taskManager->update($task, $data, $user);
-                // Since 2.19.0 (FR-028): the custom field rows, each through TaskCustomFieldManager::setField().
+                // Since 3.27.0 (audit ZQC L3): a column change takes the values of the fields its transition requires from
+                // the form's own custom field rows, so the save is not refused for fields filled in the same form.
+                $transition = $this->editTransitionInput($taskForm, $task, $data, $user);
+                $this->taskManager->update($task, $data, $user, null, $transition);
+                // Since 2.19.0 (FR-028): the custom field rows, each through TaskCustomFieldManager::setField() (since
+                // 3.27.0 not those the column change wrote).
                 $changedFields = [];
-                foreach ($this->customFieldForm?->save($taskForm, $task, $user, $changedFields) ?? [] as $refusedField) {
+                foreach ($this->customFieldForm?->save($taskForm, $task, $user, $changedFields, array_map(strval(...), array_keys($transition->customFields))) ?? [] as $refusedField) {
                     $this->addFlash('warning', $this->translator->trans('task_board.custom_field.refused', ['%field%' => $refusedField], 'NowoTaskBoardBundle'));
                 }
                 // Since 2.31.0 (REQ-RUNTIME-003 rule 4): a custom field someone else changed between the checks and its write.
@@ -1844,6 +1995,10 @@ final class TaskBoardManageController extends AbstractController
                 // Since 2.16.0 (spec 234): the host's column transition policy refused the column; nothing is saved.
                 $this->logRefused('task_transition_policy');
                 $this->addFlash('error', $this->transitionMessage($refused));
+            } catch (TaskCustomFieldRefusedException) {
+                // Since 3.27.0 (audit ZQC L3): a required field's value the field does not take; nothing is saved.
+                $this->logRefused('task_transition_value');
+                $this->addFlash('error', 'task_board.transition.value_refused');
             } catch (TaskReopenRefusedException) {
                 // Since 2.2.1: a column change in the form is a move, so the host's limit refuses it as on the board; nothing is saved.
                 $this->logRefused('task_reopen_limit');
@@ -1903,6 +2058,13 @@ final class TaskBoardManageController extends AbstractController
             $this->addFlash('error', 'task_board.flash.task_reopen_refused');
             $success = false;
         } catch (ColumnTransitionRefusedException $refused) {
+            // Since 3.27.0 (Beacon minor B): empty required fields go to the "Move task" dialog's page.
+            if ($refused->decision->requiresFields() && isset($this->routes['task_transition']) && !$this->isPanelRequest($request)) {
+                $this->logRefused('task_transition_fields');
+                $url = $this->transitionUrl($task, $refused->transition->to->id, null);
+
+                return $this->isRemoteDialogRequest($request) ? $this->remoteDialog()->redirect($url, request: $request) : $this->redirect($url, Response::HTTP_SEE_OTHER);
+            }
             // Since 2.16.0 (spec 234).
             $this->logRefused('task_transition_policy');
             $this->addFlash('error', $this->transitionMessage($refused));
@@ -1950,6 +2112,17 @@ final class TaskBoardManageController extends AbstractController
                 return new JsonResponse(['refused' => $exception->refusal->code, 'message' => $this->translator->trans('task_board.flash.task_reopen_refused', [], 'NowoTaskBoardBundle')], Response::HTTP_CONFLICT);
             }
         } catch (ColumnTransitionRefusedException $refused) {
+            // Since 3.27.0 (Beacon minor B): empty required fields open the "Move task" dialog (422 with its URL), a page
+            // post goes to that dialog's page; nothing was written.
+            if ($refused->decision->requiresFields() && isset($this->routes['task_transition'])) {
+                $this->logRefused('task_transition_fields');
+                $dialogUrl = $this->transitionUrl($task, $refused->transition->to->id, $position);
+                if ($this->isPanelRequest($request)) {
+                    return new JsonResponse(['refused' => $refused->decision->code, 'message' => $this->translator->trans('task_board.transition.fields_required', [], 'NowoTaskBoardBundle'), 'fields' => array_map(static fn (TransitionField $field): array => $field->toArray(), $refused->missingFields()), 'dialogUrl' => $dialogUrl], Response::HTTP_UNPROCESSABLE_ENTITY);
+                }
+
+                return $this->redirect($dialogUrl, Response::HTTP_SEE_OTHER);
+            }
             // Since 2.16.0 (spec 234): the task stays; the board's drag reloads on 409, so the flash shows on that page.
             $this->logRefused('task_transition_policy');
             $this->addFlash('error', $this->transitionMessage($refused));
@@ -1967,6 +2140,76 @@ final class TaskBoardManageController extends AbstractController
         }
 
         return $this->redirectToRoute($this->routes['board']['name'], ['boardId' => $task->getBoard()->getId()]);
+    }
+
+    /**
+     * Since 3.27.0 (Beacon minor B): moves the task to a column whose transition requires fields (a reason, custom
+     * fields) — GET answers the "Move task" dialog (the remote dialog's fragment, else a page with the same form), POST +
+     * CSRF writes the move with what was entered, in one transaction (the re-check under the locks refuses a field that
+     * became required meanwhile: the dialog again, 422, nothing written). The access of the move (the edit right on the
+     * task); a column of another board is not found. The column and the position are the query's (`columnId`,
+     * `position`), checked here; after the move the page goes to the task's board, a URL built from the route.
+     */
+    #[Route('/tools/task-board/task/{taskId}/transition', name: 'nowo_task_board_task_transition', methods: ['GET', 'POST'])]
+    public function transitionTask(string $taskId, Request $request): Response
+    {
+        $user = $this->requireUser();
+        // Beacon S-1: a task the user may not see is not found (another tenant's, another board's reach), as a column of
+        // another board; one they may only read is refused, as the move is.
+        $task = $this->taskRepository->findById($taskId);
+        if (!$task instanceof Task || $this->tenantContext?->owns($task->getBoard(), $user) === false || !$this->resourceAccessChecker->canViewTask($user, $task)) {
+            throw new NotFoundHttpException('Task not found.');
+        }
+        if (!$this->resourceAccessChecker->canEditTask($user, $task)) {
+            throw $this->createAccessDeniedException('Task access denied.');
+        }
+        $column = $this->boardColumn($task, $request->query->getString('columnId'));
+        $raw    = $request->query->get('position');
+        $at     = is_string($raw) && ctype_digit($raw) ? (int) $raw : null;
+        $check  = $this->taskManager->checkTransition($task->getBoard(), $task, $column, $user, ColumnTransitionVia::web());
+        $form   = $this->createTransitionForm($task, $column, $at, $check->required);
+        if ($this->isReadRequest($request)) {
+            return $this->renderTaskDialog($request, $task, self::DIALOG_TRANSITION, $this->transitionDialogData($form, $column, $check->required));
+        }
+        $form->handleRequest($request);
+        if (!$form->isSubmitted()) {
+            throw new BadRequestHttpException('The move is missing.');
+        }
+        $this->denyOnRootErrors($form);
+        if (!$form->isValid()) {
+            return $this->renderTaskDialog($request, $task, self::DIALOG_TRANSITION, $this->transitionDialogData($form, $column, $check->required), Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+        /** @var TaskTransitionFormData $data */
+        $data  = $form->getData();
+        $input = new TransitionInput($data->reason, $this->transitionValues($form, $check->required));
+
+        try {
+            $this->taskManager->move($task, $column->getId(), $at ?? $this->columnEnd($column), $user, ColumnTransitionVia::web(), $input);
+            $this->logWrite('task_transition', ['task_id' => $taskId, 'column_id' => $column->getId()]);
+            $this->addFlash('success', 'task_board.flash.task_updated');
+        } catch (ColumnTransitionRefusedException|TaskReopenRefusedException|TaskTreeRefusedException $refused) {
+            if ($refused instanceof ColumnTransitionRefusedException && $refused->decision->requiresFields()) {
+                // A field became required (or was emptied) between the dialog and the locks: the dialog again, with what
+                // was entered and the fields asked now.
+                $this->logRefused('task_transition_fields');
+                $required = $this->mergeFields($check->required, $refused->missingFields());
+                $again    = $this->createTransitionForm($task, $column, $at, $required);
+                $again->handleRequest($request);
+                $this->markMissing($again, $refused->missingFields());
+
+                return $this->renderTaskDialog($request, $task, self::DIALOG_TRANSITION, $this->transitionDialogData($again, $column, $required), Response::HTTP_UNPROCESSABLE_ENTITY);
+            }
+            // The policy, the reopen limit or a task changed meanwhile: nothing was written; the board says why.
+            $this->logRefused('task_transition_refused');
+            $this->addFlash('error', TaskMenuController::moveRefusal($refused));
+        } catch (TaskCustomFieldRefusedException) {
+            $this->addFlash('error', 'task_board.transition.value_refused');
+        }
+
+        // Beacon S-4: same origin, built from the route, never from the request.
+        $board = $this->generateUrl($this->routes['board']['name'], ['boardId' => $task->getBoard()->getId()]);
+
+        return $this->isRemoteDialogRequest($request) ? $this->remoteDialog()->redirect($board, request: $request) : $this->redirect($board, Response::HTTP_SEE_OTHER);
     }
 
     #[Route('/tools/task-board/task/{taskId}/link', name: 'nowo_task_board_task_link', methods: ['GET', 'POST'])]
@@ -3212,6 +3455,147 @@ final class TaskBoardManageController extends AbstractController
     /**
      * Since 2.16.0 (spec 234): the message of a refused move: the host policy's own, else the bundle's.
      */
+    /** Since 3.27.0: the "Move task" dialog's URL for the task into `$columnId` (at `$position`, else the column's end). */
+    private function transitionUrl(Task $task, string $columnId, ?int $position): string
+    {
+        return $this->generateUrl($this->routes['task_transition']['name'], ['taskId' => $task->getId(), 'columnId' => $columnId] + ($position === null ? [] : ['position' => $position]));
+    }
+
+    /** Since 3.27.0: the column of the task's board with exactly this id, else not found. */
+    private function boardColumn(Task $task, string $columnId): BoardColumn
+    {
+        foreach ($task->getBoard()->getColumns() as $column) {
+            if ($column->getId() === $columnId) {
+                return $column;
+            }
+        }
+
+        throw new NotFoundHttpException('Column not found.');
+    }
+
+    /** Since 3.27.0: the position after the column's last task. */
+    private function columnEnd(BoardColumn $column): int
+    {
+        return $column->getTasks()->count();
+    }
+
+    /**
+     * Since 3.27.0: the "Move task" form for the fields `$required`; its action is the route with the column and the
+     * position, never the request's URL.
+     *
+     * @param list<TransitionField> $required
+     *
+     * @return FormInterface<TaskTransitionFormData>
+     */
+    private function createTransitionForm(Task $task, BoardColumn $column, ?int $position, array $required): FormInterface
+    {
+        $ids    = [];
+        $reason = false;
+        foreach ($required as $field) {
+            if ($field->kind === TransitionFieldKind::Reason) {
+                $reason = true;
+            } else {
+                $ids[$field->id] = true;
+            }
+        }
+        $rows = $ids === [] ? [] : array_values(array_filter($this->customFieldForm?->options($task->getBoard(), $task) ?? [], static fn (array $row): bool => isset($ids[$row['id']])));
+
+        return $this->createForm(TaskTransitionFormType::class, new TaskTransitionFormData(), [
+            'action'        => $this->transitionUrl($task, $column->getId(), $position),
+            'reason'        => $reason,
+            'custom_fields' => $rows,
+        ]);
+    }
+
+    /**
+     * @param FormInterface<TaskTransitionFormData> $form
+     * @param list<TransitionField> $required
+     *
+     * @return array<string, mixed>
+     */
+    private function transitionDialogData(FormInterface $form, BoardColumn $column, array $required): array
+    {
+        return ['transitionForm' => $form->createView(), 'transitionColumn' => $column, 'transitionFields' => $required];
+    }
+
+    /**
+     * Since 3.27.0: the custom field values the form posted, by field id (the required ones only).
+     *
+     * @param FormInterface<mixed> $form
+     * @param list<TransitionField> $required
+     *
+     * @return array<string, float|int|string|null>
+     */
+    private function transitionValues(FormInterface $form, array $required): array
+    {
+        $values = [];
+        foreach ($required as $field) {
+            $name = TaskCustomFieldForm::PREFIX . str_replace('-', '_', $field->id);
+            if ($field->kind === TransitionFieldKind::CustomField && $form->has($name)) {
+                $value = $form->get($name)->getData();
+                // Since 3.27.0 (audit ZQC M1): an empty row is not sent (the field stays missing: the form again, 422).
+                if (is_int($value) || is_float($value) || (is_string($value) && !TransitionInput::isBlank($value))) {
+                    $values[$field->id] = $value;
+                }
+            }
+        }
+
+        return $values;
+    }
+
+    /**
+     * Since 3.27.0 (audit ZQC L3): what the edit form sends for the transition of a column change: the values of its
+     * custom field rows for the fields that transition requires (none without a column change or a required field).
+     *
+     * @param FormInterface<TaskFormData> $form
+     */
+    private function editTransitionInput(FormInterface $form, Task $task, TaskFormData $data, UserInterface $user): TransitionInput
+    {
+        $column = null;
+        foreach ($task->getBoard()->getColumns() as $candidate) {
+            if ($candidate->getId() === $data->columnId && $candidate->getId() !== $task->getColumn()?->getId()) {
+                $column = $candidate;
+            }
+        }
+        if (!$column instanceof BoardColumn) {
+            return TransitionInput::none();
+        }
+        $required = $this->taskManager->checkTransition($task->getBoard(), $task, $column, $user, ColumnTransitionVia::web(), $data->tags)->required;
+        $values   = $this->transitionValues($form, $required);
+        // Audit ZQC L3-b: with the values the form showed, only what the person changed (or a field still empty) is sent,
+        // and each is written only while the stored value is still the shown one (a change made meanwhile: nothing saved).
+        // A form without them (a host's) sends every value, written as before.
+        $shown    = $this->customFieldForm?->shownValues($form);
+        $expected = [];
+        foreach ($shown === null ? [] : $values as $fieldId => $value) {
+            $base = $shown[$fieldId] ?? '';
+            if ($base !== '' && TaskCustomFieldForm::spelled($value) === $base) {
+                unset($values[$fieldId]);
+
+                continue;
+            }
+            $expected[$fieldId] = $base;
+        }
+
+        return new TransitionInput(null, $values, $expected);
+    }
+
+    /**
+     * @param list<TransitionField> $first
+     * @param list<TransitionField> $more
+     *
+     * @return list<TransitionField>
+     */
+    private function mergeFields(array $first, array $more): array
+    {
+        $merged = [];
+        foreach ([...$first, ...$more] as $field) {
+            $merged[$field->kind->value . ':' . $field->id] ??= $field;
+        }
+
+        return array_values($merged);
+    }
+
     private function transitionMessage(ColumnTransitionRefusedException $refused): string
     {
         return $refused->decision->message !== '' ? $refused->decision->message : 'task_board.flash.task_move_refused';

@@ -18,6 +18,7 @@ use Nowo\TaskBoardBundle\Dto\BoardColumnFormData;
 use Nowo\TaskBoardBundle\Dto\TaskFormData;
 use Nowo\TaskBoardBundle\Dto\TaskLinkFormData;
 use Nowo\TaskBoardBundle\Dto\TaskMemberFormData;
+use Nowo\TaskBoardBundle\Entity\BoardColumn;
 use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
 use Nowo\TaskBoardBundle\Entity\TaskDocument;
@@ -31,10 +32,13 @@ use Nowo\TaskBoardBundle\Exception\TaskChangedException;
 use Nowo\TaskBoardBundle\Exception\TaskReopenRefusedException;
 use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
 use Nowo\TaskBoardBundle\Sync\Hook\LimitRefusal;
+use Nowo\TaskBoardBundle\Transition\TransitionCheck;
+use Nowo\TaskBoardBundle\Transition\TransitionInput;
 use Nowo\TaskBoardBundle\Trash\TaskBoardTrashInterface;
 use Nowo\TaskBoardBundle\User\TaskBoardUserLocator;
 use Nowo\TaskBoardBundle\User\TaskBoardUsers;
 use Nowo\TaskBoardBundle\Validation\TaskConstraints;
+use Nowo\TaskBoardBundle\ValueObject\ColumnTransitionVia;
 use Nowo\TaskBoardBundle\ValueObject\TaskBoardUserRef;
 use Nowo\TaskBoardBundle\ValueObject\UserRef;
 use Nowo\TaskBoardBundle\View\TaskView;
@@ -68,6 +72,9 @@ use function trim;
  * Since 2.30.2 (audit ZD-L1): the input goes through the same {@see TaskConstraints} as the page forms (http(s) link
  * URLs, hex task and column colours, at most {@see TaskConstraints::TAGS_MAX} tags, comment / note / label / external id
  * lengths) before anything is written; a value the forms refuse is an {@see InvalidArgumentException}.
+ *
+ * Since 3.27.0 (Beacon minor B) also the work of {@see TaskTransitionRequirements} (the fields a column transition
+ * requires, with the move's access, and the move that supplies them), on `@internal` methods.
  */
 final readonly class TaskCommands implements TaskCommandsInterface
 {
@@ -131,7 +138,17 @@ final readonly class TaskCommands implements TaskCommandsInterface
             throw new TaskReopenRefusedException($refusal);
         }
 
-        return $this->unit(function () use ($board, $data, $actor, $parent, $completed): TaskView {
+        // Since 3.27.0 (audit ZQC M2): the column the task enters (its first when none is named), locked as the unit's
+        // first statement, so the create counts and positions it as committed.
+        $entered = null;
+        foreach ($board->getColumns() as $column) {
+            if ($data->columnId === null || $data->columnId === '' ? $entered === null : $column->getId() === $data->columnId) {
+                $entered = $column->getId();
+            }
+        }
+
+        return $this->unit(function () use ($board, $data, $actor, $parent, $completed, $entered): TaskView {
+            $this->lockColumn($entered);
             $task = $this->tasks->create($board, $data, $actor, $parent);
             if ($completed) {
                 $this->tasks->complete($task, $actor);
@@ -165,6 +182,52 @@ final readonly class TaskCommands implements TaskCommandsInterface
             $this->lockColumn($columnId);
             $this->lock($task, $expectedRevision);
             $this->tasks->move($task, $columnId, max(0, $position), $user);
+
+            return Views::task($task);
+        }, $task);
+    }
+
+    /**
+     * @internal since 3.27.0, {@see TaskTransitionRequirements::requiredFieldsFor()}
+     */
+    public function transitionCheck(UserRef $actor, string $taskId, string $columnId, string $channel): TransitionCheck
+    {
+        $user = $this->actor($actor);
+        $task = $this->editableTask($user, $taskId);
+
+        return $this->tasks->checkTransition($task->getBoard(), $task, $this->columnOf($task->getBoard(), $columnId), $user, new ColumnTransitionVia($channel, ColumnTransitionVia::OP_MOVE));
+    }
+
+    /**
+     * @internal since 3.27.0, {@see TaskTransitionRequirements::requiredFieldsForCreate()}
+     *
+     * @param list<string> $tags
+     */
+    public function createTransitionCheck(UserRef $actor, string $boardId, string $columnId, array $tags, string $channel): TransitionCheck
+    {
+        $user  = $this->actor($actor);
+        $board = $this->reachableBoard($user, $boardId);
+        if (!$this->resources->canEditBoard($user, $board)) {
+            throw new TaskBoardAccessDeniedException();
+        }
+
+        return $this->tasks->checkTransition($board, null, $this->columnOf($board, $columnId), $user, new ColumnTransitionVia($channel, ColumnTransitionVia::OP_CREATE), array_values($tags));
+    }
+
+    /**
+     * @internal since 3.27.0, {@see TaskTransitionRequirements::moveTask()}: {@see self::moveTask()} with `$input`, into a
+     *           column of the task's board
+     */
+    public function moveTaskWith(UserRef $actor, string $taskId, string $columnId, int $position, TransitionInput $input, ?int $expectedRevision): TaskView
+    {
+        $user = $this->actor($actor);
+        $task = $this->editableTask($user, $taskId);
+        $this->columnOf($task->getBoard(), $columnId);
+
+        return $this->unit(function () use ($task, $columnId, $position, $user, $expectedRevision, $input): TaskView {
+            $this->lockColumn($columnId);
+            $this->lock($task, $expectedRevision);
+            $this->tasks->move($task, $columnId, max(0, $position), $user, null, $input);
 
             return Views::task($task);
         }, $task);
@@ -503,6 +566,18 @@ final readonly class TaskCommands implements TaskCommandsInterface
         }
 
         return $board;
+    }
+
+    /** Since 3.27.0: the column of `$board` with exactly this id, else the one refusal. */
+    private function columnOf(TaskBoard $board, string $columnId): BoardColumn
+    {
+        foreach ($board->getColumns() as $column) {
+            if ($column->getId() === $columnId) {
+                return $column;
+            }
+        }
+
+        throw new TaskBoardAccessDeniedException();
     }
 
     private function lockColumn(?string $columnId): void

@@ -24,6 +24,7 @@
 - [Task API (2.2)](#task-api-22)
 - [Shared write rules (2.2)](#shared-write-rules-22)
 - [Concurrency: fixed lock order (2.21)](#concurrency-fixed-lock-order-221)
+- [Column transition requirements (3.27.0)](#column-transition-requirements-3270)
 - [Task menus, context menus and focus mode (2.22)](#task-menus-context-menus-and-focus-mode-222)
 - [Lock conflicts: 409 + Retry-After (2.22)](#lock-conflicts-409--retry-after-222)
 - [Member badges and write provenance (since 2.18)](#member-badges-and-write-provenance-since-218)
@@ -314,6 +315,39 @@ Beacon spec 239, block B, FR-013 (audit SF). The multi-row writes of tasks and c
 - **Gap locks (MySQL, InnoDB).** The locking read of a column's tasks walks the `column_id` index (checked with `EXPLAIN`: `ref` on the foreign-key index, ordered by the primary key it carries, no filesort). Under REPEATABLE READ it also takes next-key locks on that index range. A new task created in the same column waits for the write's commit; other columns and boards are not touched. No extra index is needed.
 - **Known limit: a caller's own transaction.** The fixed order holds inside the bundle's writes and the Task API, which locks the columns its `status` fields enter before its tasks. A host that locks task rows in its own transaction and then calls one of these writes takes those rows before the column. Such a host can still cross a concurrent move in that column; the database rolls one of the two back for the caller to retry. Lock the column first (`OrderedRowLockInterface` is internal; take the column's row with `SELECT … FOR UPDATE`), or retry.
 - **Known limit: import and provider sync.** The import batches (`TaskImportOrchestrator` / `ImportedTaskUpdater`) and the provider sync writers (`SyncTaskWriter`, `SyncChecklistWriter`) write in file or remote order, inside their own long transaction, without the fixed order or the read after the lock. Only one run per board goes at a time. A board move or a column change during a run can still deadlock against it, and one of the two is rolled back (the run reports it; nothing is half-written). New tasks, imported rows and synced rows take the column's next position without the column lock.
+
+## Column transition requirements (3.27.0)
+
+- **Reads with the write's access.** `GET /v2/task/{id}/status/{statusId}/requirements` (a status change's capability),
+  the client API's `GET tasks/{id}/move-requirements` (scope `task-board:write`, the edit right) and the board's
+  "Move task" form (`task_transition`) check what the move checks. A task or column the actor cannot reach (another
+  board's, another tenant's, unknown) is 404 alike; a read-only task is 403 on the form. A required field the board
+  does not show (another board's or tenant's id from a host SPI or policy) is dropped before any answer, so `fields`
+  never names a custom field the actor cannot see.
+- **The reason is a comment.** It is stored through `TaskCommentManager` (trimmed, plain text, escaped on output,
+  mentions resolved among the board's people) with a comment's visibility; never raw HTML. At most 1000 characters.
+- **Decided under the lock.** The board's column row is locked first (fixed order: columns, then tasks by id); the
+  policy is asked again with the committed task count (`toTaskCount`) and the stored field values are read again under
+  row locks by primary key. A create locks the column's row before any read of the transaction and then counts and
+  positions with plain reads, so on InnoDB (REPEATABLE READ) its snapshot starts after the lock and no locking read
+  covers the range its INSERT writes into (the MySQL / MariaDB gap-lock rule). The bundle's own callers that open a
+  unit around the create lock the columns their tasks enter as the unit's first statement (audit ZQC M2):
+  `TaskCommandsInterface::createTask()`, Duplicate (`TaskCopier::copyChecked()`, every column of the copied tree, by
+  id) and a recurring task's occurrence; `TaskManager::create()` called inside an open transaction locks its column
+  before it reads anything else. Known limit: when the host opens the transaction itself and reads before calling the
+  bundle, that snapshot is older than the lock; such a host should lock the column first (`OrderedRowLockInterface::lockColumns()`)
+  or call outside its own transaction.
+- **The input writes only what the transition requires (audit ZQC M1).** A transition's values are taken only for the
+  fields the requirements name, or the host's policy names (asked without the input, outside the locks), each with a
+  non-blank value (Unicode white space is blank, as in the locked check), at most 100: another field id, a null or blank
+  value (a clear) and values sent without a status change are refused (400 `INPUT_002` / `invalid_field`) and nothing is
+  written. So a token or person that may change a status but not edit fields (a *My tasks* token: a direct field write
+  is 403 `TOKEN_001`) can fill the fields the transition asks for and nothing else. A reason is a comment, as the actor
+  could write anyway. A policy's `fieldsRequired()` naming nothing the board shows is a plain refusal (403
+  `STATUS_REFUSED`), never a 422 that names nothing.
+- **Forms.** The "Move task" form and the add task dialog keep their CSRF tokens (`task_board_task_transition`,
+  `task_form`); a refused post answers 422 with every value entered and a new token field. After a move the dialog's
+  `X-Nowo-Redirect` (or the page's 303) goes to the board's URL built from the route, never from request input.
 
 ## Task menus, context menus and focus mode (2.22)
 

@@ -14,6 +14,7 @@ use Nowo\TaskBoardBundle\Field\TaskCustomFieldForm;
 use Nowo\TaskBoardBundle\Form\DataTransformer\MinutesToDurationTransformer;
 use Nowo\TaskBoardBundle\Form\DataTransformer\TagsToStringTransformer;
 use Nowo\TaskBoardBundle\TaskBoardBundle;
+use Nowo\TaskBoardBundle\Transition\TransitionField;
 use Nowo\TaskBoardBundle\Validation\TaskConstraints;
 use Nowo\TiptapEditorBundle\Form\TiptapEditorType;
 use Symfony\Component\Form\AbstractType;
@@ -31,6 +32,8 @@ use Symfony\Component\Form\FormEvents;
 use Symfony\Component\Form\FormInterface;
 use Symfony\Component\OptionsResolver\OptionsResolver;
 use Symfony\Component\Validator\Constraints\Callback;
+use Symfony\Component\Validator\Constraints\Length;
+use Symfony\Component\Validator\Constraints\NotBlank;
 use Symfony\Component\Validator\Context\ExecutionContextInterface;
 
 use function array_keys;
@@ -45,6 +48,8 @@ use function is_string;
 final class TaskFormType extends AbstractType
 {
     use FormOptionsTrait;
+    /** Since 3.27.0: the unmapped reason field of the add task dialog when the start column requires one. */
+    public const TRANSITION_REASON = 'transitionReason';
     /** Since 1.15: the longest title (task_board_tasks.title is VARCHAR(255)). */
     public const TITLE_MAX = TaskConstraints::TITLE_MAX;
 
@@ -229,8 +234,20 @@ final class TaskFormType extends AbstractType
         if ((bool) $options['base_digest'] && $options['custom_fields'] !== []) {
             $builder->add(TaskCustomFieldForm::BASE_FIELD, HiddenType::class, ['mapped' => false, 'required' => false, 'label' => false, 'data' => TaskCustomFieldForm::encodeBase($options['custom_fields'])]);
         }
+        // Since 3.27.0 (Beacon minor B): the add task dialog's rows are the fields the start column requires (each required),
+        // and the reason when it requires one (unmapped `transitionReason`).
+        $required = (bool) $options['required_custom_fields'];
+        if ((bool) $options['transition_reason']) {
+            $builder->add(self::TRANSITION_REASON, TextareaType::class, [
+                'label'       => 'task_board.transition.reason',
+                'help'        => 'task_board.transition.reason_help',
+                'mapped'      => false,
+                'constraints' => [new NotBlank(normalizer: 'trim'), new Length(max: TransitionField::REASON_MAX)],
+                'attr'        => ['class' => 'form-control', 'rows' => 3, 'maxlength' => TransitionField::REASON_MAX, 'required' => 'required'],
+            ]);
+        }
         foreach ($options['custom_fields'] as $definition) {
-            $common = ['label' => $definition['name'], 'translation_domain' => false, 'mapped' => false, 'required' => false, 'data' => $definition['value']];
+            $common = ['label' => $definition['name'], 'translation_domain' => false, 'mapped' => false, 'required' => $required, 'data' => $definition['value']] + ($required ? ['constraints' => [new NotBlank()]] : []);
             match ($definition['type']) {
                 'number'   => $this->addWithDefaults($builder, $definition['name_attr'], NumberType::class, $common + ['scale' => 10, 'html5' => true, 'attr' => ['step' => 'any']]),
                 'dropdown' => $this->addWithDefaults($builder, $definition['name_attr'], ChoiceType::class, $common + ['choices' => $definition['choices'], 'placeholder' => '—', 'choice_translation_domain' => false]),
@@ -261,7 +278,12 @@ final class TaskFormType extends AbstractType
             'wrap_title' => false,
             // Since 3.11.0: the parents the add task dialog offers, task id => label ([] = no parent field).
             'parent_choices' => [],
+            // Since 3.27.0 (Beacon minor B): the start column's transition requires a reason / the `custom_fields` rows.
+            'transition_reason'      => false,
+            'required_custom_fields' => false,
         ]);
+        $resolver->setAllowedTypes('transition_reason', 'bool');
+        $resolver->setAllowedTypes('required_custom_fields', 'bool');
         $resolver->setAllowedTypes('multi_line', 'bool');
         $resolver->setAllowedTypes('wrap_title', 'bool');
         $resolver->setAllowedTypes('parent_choices', 'array');

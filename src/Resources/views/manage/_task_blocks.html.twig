@@ -72,7 +72,9 @@
                 <a href="{{ path(nowo_task_board_route('task_move_board'), {taskId: task.id}) }}" class="{{ nowo_ui_class('btn_secondary', 'NowoTaskBoardBundle') }} {{ nowo_ui_class('btn_sm', 'NowoTaskBoardBundle') }}" data-testid="nowo-task-move-board">
                     {{ include('@NowoTaskBoardBundle/manage/_icon.html.twig', {name: 'arrows-move'}) }}{{ 'task_board.copy.move'|trans({}, 'NowoTaskBoardBundle') }}
                 </a>
-                <a href="{{ path(nowo_task_board_route('task_duplicate'), {taskId: task.id}) }}" class="{{ nowo_ui_class('btn_secondary', 'NowoTaskBoardBundle') }} {{ nowo_ui_class('btn_sm', 'NowoTaskBoardBundle') }}" data-testid="nowo-task-duplicate">
+                {#- Since 3.27.0 (Q-B-9): opens in the task's remote dialog; the link is the page without JavaScript. -#}
+                {%- set _duplicateSrc = path(nowo_task_board_route('task_duplicate'), {taskId: task.id}) %}
+                <a href="{{ _duplicateSrc }}" class="{{ nowo_ui_class('btn_secondary', 'NowoTaskBoardBundle') }} {{ nowo_ui_class('btn_sm', 'NowoTaskBoardBundle') }}" data-testid="nowo-task-duplicate" {{ nowo_ui_html_attrs(nowo_ui_remote_form_opener(taskDialogId|default('nowo-task-board-task-dialog-' ~ task.id), 'task_board.copy.duplicate_title'|trans({}, 'NowoTaskBoardBundle'), false, _duplicateSrc)|merge({'aria-haspopup': 'dialog'})) }}>
                     {{ include('@NowoTaskBoardBundle/manage/_icon.html.twig', {name: 'copy'}) }}{{ 'task_board.copy.duplicate'|trans({}, 'NowoTaskBoardBundle') }}
                 </a>
                 {% endif %}

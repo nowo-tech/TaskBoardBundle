@@ -12,6 +12,7 @@ use Nowo\TaskBoardBundle\Entity\TaskBoard;
 use Nowo\TaskBoardBundle\Repository\BoardColumnRepositoryInterface;
 use Nowo\TaskBoardBundle\Repository\TaskRepositoryInterface;
 use Nowo\TaskBoardBundle\Service\BoardColumnManager;
+use Nowo\TaskBoardBundle\Service\ColumnTaskCountInterface;
 use Nowo\TaskBoardBundle\Service\OrderedRowLockInterface;
 use Nowo\TaskBoardBundle\Service\TaskChangeRecorder;
 use Nowo\TaskBoardBundle\Service\TaskManager;
@@ -21,6 +22,7 @@ use Nowo\TaskBoardBundle\Tree\TaskTreeLimits;
 use PHPUnit\Framework\TestCase;
 
 use function array_map;
+use function count;
 use function implode;
 use function in_array;
 
@@ -84,7 +86,8 @@ final class FixedLockOrderTest extends TestCase
     public function testASubtaskWithADepthLimitLocksItsColumnBeforeTheParentAndTakesTheCommittedPosition(): void
     {
         // Audit SF-D1: the column first (as a move takes it), then the parent's rows; the position from the column as
-        // committed. Without a lock service the position is read as before.
+        // committed. Without a lock service the position is read as before. Since 3.27.0 (Q-B-8) the column's row only,
+        // then its next position (and count) read without a lock: no locking read of the range the insert goes into.
         foreach ([true, false] as $locked) {
             $this->log                 = [];
             [, $doing, $a, $b, $moved] = $this->scene();
@@ -101,9 +104,26 @@ final class FixedLockOrderTest extends TestCase
             $subtask = $manager->create($doing->getBoard(), new TaskFormData(title: 'Sub', columnId: $doing->getId()), $this->user, $a);
 
             self::assertSame(2, $subtask->getPosition());
-            self::assertSame($locked ? ['columns ' . $doing->getId(), 'fresh ' . $doing->getId() . ' +', 'save Sub'] : ['save Sub'], $this->log);
+            self::assertSame($locked ? ['columns ' . $doing->getId(), 'next ' . $doing->getId(), 'count ' . $doing->getId(), 'save Sub'] : ['save Sub'], $this->log);
             self::assertSame([$a->getId()], $store->locked, 'then the parent\'s rows');
         }
+    }
+
+    public function testACreateInsideACallersUnitLocksItsColumnBeforeAnythingElse(): void
+    {
+        // Audit ZQC M2: inside a caller's transaction the column's row is the create's first statement, before the policy
+        // and the required fields are asked; then locked again with the count and position, as outside one.
+        [, $doing, $a, $b] = $this->scene();
+        $repository        = $this->createMock(TaskRepositoryInterface::class);
+        $repository->method('save')->willReturnCallback(function (Task $task): void {
+            $this->log[] = 'save ' . $task->getTitle();
+        });
+        $lock = $this->lock(static fn (?string $columnId): array => $columnId === $doing->getId() ? [$a, $b] : [], true);
+
+        $task = (new TaskManager($repository, new TaskChangeRecorder(), rowLock: $lock))->create($doing->getBoard(), new TaskFormData(title: 'New', columnId: $doing->getId()), $this->user);
+
+        self::assertSame(2, $task->getPosition());
+        self::assertSame(['columns ' . $doing->getId(), 'begin', 'columns ' . $doing->getId(), 'next ' . $doing->getId(), 'count ' . $doing->getId(), 'save New', 'end'], $this->log);
     }
 
     public function testAColumnReorderLocksEveryColumnBeforeItSavesThem(): void
@@ -179,18 +199,18 @@ final class FixedLockOrderTest extends TestCase
     /**
      * @param (Closure(?string, list<string>): list<Task>)|null $fresh the column as committed
      */
-    private function lock(?Closure $fresh = null): OrderedRowLockInterface
+    private function lock(?Closure $fresh = null, bool $open = false): OrderedRowLockInterface&ColumnTaskCountInterface
     {
         $record = function (string $entry): void {
             $this->log[] = $entry;
         };
 
-        return new class($record, $fresh ?? static fn (): array => []) implements OrderedRowLockInterface {
+        return new class($record, $fresh ?? static fn (): array => [], $open) implements OrderedRowLockInterface, ColumnTaskCountInterface {
             /**
              * @param Closure(string): void $record
              * @param Closure(?string, list<string>): list<Task> $fresh
              */
-            public function __construct(private readonly Closure $record, private readonly Closure $fresh)
+            public function __construct(private readonly Closure $record, private readonly Closure $fresh, private readonly bool $open = false)
             {
             }
 
@@ -218,6 +238,26 @@ final class FixedLockOrderTest extends TestCase
             public function lockTasks(array $taskIds): void
             {
                 ($this->record)('tasks ' . implode(',', $taskIds));
+            }
+
+            /** Audit ZQC M2: whether a caller's unit is open (the create then locks its column before anything else). */
+            public function inTransaction(): bool
+            {
+                return $this->open;
+            }
+
+            public function columnTaskCount(string $columnId): int
+            {
+                ($this->record)('count ' . $columnId);
+
+                return count(($this->fresh)($columnId, []));
+            }
+
+            public function columnNextPosition(string $columnId): int
+            {
+                ($this->record)('next ' . $columnId);
+
+                return count(($this->fresh)($columnId, []));
             }
         };
     }

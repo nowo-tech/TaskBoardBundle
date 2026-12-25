@@ -75,6 +75,17 @@ final class ColumnTransitionPolicyTest extends TestCase
         new ColumnTransitionVia('api', 'drop table');
     }
 
+    public function testAnOriginTellsACopyOrARecurrenceFromAPersonsCreate(): void
+    {
+        // Audit ZQC L2: the operation stays `create`; the origin is additive (null: a person's or a client's own write).
+        self::assertNull(ColumnTransitionVia::web(ColumnTransitionVia::OP_CREATE)->origin);
+        $copy = new ColumnTransitionVia(ColumnTransitionVia::WEB, ColumnTransitionVia::OP_CREATE, ColumnTransitionVia::ORIGIN_COPY);
+        self::assertSame(['web', 'create', 'copy'], [$copy->channel, $copy->operation, $copy->origin]);
+        self::assertSame('recurrence', (new ColumnTransitionVia('web', 'create', ColumnTransitionVia::ORIGIN_RECURRENCE))->origin);
+        $this->expectException(InvalidArgumentException::class);
+        new ColumnTransitionVia('web', 'create', 'Copy!');
+    }
+
     public function testATransitionWithoutATaskIsACreation(): void
     {
         $transition = $this->transition(false, ColumnTransitionVia::web());

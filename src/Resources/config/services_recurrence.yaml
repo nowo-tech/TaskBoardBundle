@@ -28,3 +28,4 @@ services:
         arguments:
             $routes: '%nowo_task_board.routes%'
             $templates: '%nowo_task_board.templates%'
+            $remoteDialog: '@?Nowo\UiKitBundle\Dialog\RemoteDialogResponder'

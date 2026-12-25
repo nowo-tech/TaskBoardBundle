@@ -155,7 +155,7 @@
 
         {% if (canEditBoard ?? true) %}
             {#- Since 3.6.0: empty remote dialogs; each loads its content when it opens. The hidden opener re-opens the add task dialog after a template was picked. -#}
-            {{ include('@NowoTaskBoardBundle/manage/_dialog_shells.html.twig', {add_task: true, columns: _manageColumns, import: true}) }}
+            {{ include('@NowoTaskBoardBundle/manage/_dialog_shells.html.twig', {add_task: true, columns: _manageColumns, import: true, transition: true}) }}
             {% if openAddTask|default(false) %}<button type="button" hidden data-nowo-task-board-add-task-modal-target="opener" {{ dialogOpeners.add_task(board.id, null, null, addTaskOpenQuery|default({})) }}></button>{% endif %}
         {% endif %}
     </div>

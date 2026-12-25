@@ -35,6 +35,8 @@ final readonly class TaskCopyOptions
         public ?string $historyContext = null,
         // Since 2.3.0 (spec 215): `recurrence.max_subtasks`; null: the copier's own (`move.max_subtasks`).
         public ?int $maxSubtasks = null,
+        // Since 3.27.0 (audit ZQC L2): `ColumnTransitionVia::$origin` of the copies' creates (null: `copy`).
+        public ?string $transitionOrigin = null,
     ) {
     }
 }

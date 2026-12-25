@@ -23,6 +23,7 @@ use Nowo\TaskBoardBundle\Event\TaskClientApiDeniedEvent;
 use Nowo\TaskBoardBundle\Exception\TaskNumberScopeConflictException;
 use Nowo\TaskBoardBundle\Security\TaskBoardAccessCheckerInterface;
 use Nowo\TaskBoardBundle\Sync\People\SyncUser;
+use Nowo\TaskBoardBundle\ValueObject\ColumnTransitionDecision;
 use Nowo\TaskBoardBundle\ValueObject\ColumnTransitionVia;
 use Nowo\TransactionDoctrine\Symfony\Conflict\ConflictResponsePolicy;
 use Psr\Clock\ClockInterface;
@@ -432,19 +433,22 @@ final readonly class TaskClientApiListener implements EventSubscriberInterface
             $refusal->ecode === 'ACCESS_001', $refusal->ecode === 'API_001'   => $this->notFoundEvent($request),
             $refusal->ecode === 'ACCESS_002', $refusal->ecode === 'TOKEN_001' => new TaskClientApiException('forbidden', Response::HTTP_FORBIDDEN),
             // Since 3.22.0: the vote operation's state refusals (`TaskApiTaskOperations::vote()`).
-            $refusal->ecode === 'VOTE_001'                                                                          => new TaskClientApiException('votes_disabled', Response::HTTP_CONFLICT),
-            $refusal->ecode === 'VOTE_002'                                                                          => new TaskClientApiException('task_archived', Response::HTTP_CONFLICT),
-            $refusal->ecode === 'PLAN_001'                                                                          => new TaskClientApiException('plan_limit', Response::HTTP_FORBIDDEN, ['reason' => 'tasks_module']),
-            $refusal->ecode === 'PLAN_002'                                                                          => new TaskClientApiException('plan_limit', Response::HTTP_FORBIDDEN, ['reason' => 'limit']),
-            $refusal->ecode === TaskApiRefusal::TASK_STALE                                                          => new TaskClientApiException('conflict', Response::HTTP_CONFLICT, ['currentRevision' => $refusal->extra['current_revision'] ?? null]),
-            $refusal->ecode === TaskApiRefusal::CONFLICT, $refusal->ecode === TaskApiRefusal::CONFLICT_PARTIAL      => $this->lockConflict($refusal),
-            str_starts_with($refusal->ecode, 'PARENT_')                                                             => new TaskClientApiException('parent_refused', $refusal->status === 400 ? Response::HTTP_BAD_REQUEST : Response::HTTP_CONFLICT, ['reason' => $this->parentReason($refusal->ecode)]),
-            $refusal->ecode === 'IDEMP_001'                                                                         => new TaskClientApiException('idempotency_in_flight', Response::HTTP_CONFLICT),
-            $refusal->ecode === 'IDEMP_002'                                                                         => new TaskClientApiException('idempotency_mismatch', Response::HTTP_CONFLICT),
-            $refusal->ecode === 'IDEMP_003'                                                                         => TaskClientApiException::invalidField('Idempotency-Key'),
-            $refusal->ecode === 'IDEMP_004'                                                                         => new TaskClientApiException('idempotency_unavailable', Response::HTTP_SERVICE_UNAVAILABLE),
-            $refusal->ecode === 'AUDIT_001'                                                                         => new TaskClientApiException('audit_unavailable', Response::HTTP_SERVICE_UNAVAILABLE),
-            $refusal->ecode === 'SEARCH_001'                                                                        => new TaskClientApiException('search_too_broad', Response::HTTP_BAD_REQUEST),
+            $refusal->ecode === 'VOTE_001'                                                                     => new TaskClientApiException('votes_disabled', Response::HTTP_CONFLICT),
+            $refusal->ecode === 'VOTE_002'                                                                     => new TaskClientApiException('task_archived', Response::HTTP_CONFLICT),
+            $refusal->ecode === 'PLAN_001'                                                                     => new TaskClientApiException('plan_limit', Response::HTTP_FORBIDDEN, ['reason' => 'tasks_module']),
+            $refusal->ecode === 'PLAN_002'                                                                     => new TaskClientApiException('plan_limit', Response::HTTP_FORBIDDEN, ['reason' => 'limit']),
+            $refusal->ecode === TaskApiRefusal::TASK_STALE                                                     => new TaskClientApiException('conflict', Response::HTTP_CONFLICT, ['currentRevision' => $refusal->extra['current_revision'] ?? null]),
+            $refusal->ecode === TaskApiRefusal::CONFLICT, $refusal->ecode === TaskApiRefusal::CONFLICT_PARTIAL => $this->lockConflict($refusal),
+            str_starts_with($refusal->ecode, 'PARENT_')                                                        => new TaskClientApiException('parent_refused', $refusal->status === 400 ? Response::HTTP_BAD_REQUEST : Response::HTTP_CONFLICT, ['reason' => $this->parentReason($refusal->ecode)]),
+            $refusal->ecode === 'IDEMP_001'                                                                    => new TaskClientApiException('idempotency_in_flight', Response::HTTP_CONFLICT),
+            $refusal->ecode === 'IDEMP_002'                                                                    => new TaskClientApiException('idempotency_mismatch', Response::HTTP_CONFLICT),
+            $refusal->ecode === 'IDEMP_003'                                                                    => TaskClientApiException::invalidField('Idempotency-Key'),
+            $refusal->ecode === 'IDEMP_004'                                                                    => new TaskClientApiException('idempotency_unavailable', Response::HTTP_SERVICE_UNAVAILABLE),
+            $refusal->ecode === 'AUDIT_001'                                                                    => new TaskClientApiException('audit_unavailable', Response::HTTP_SERVICE_UNAVAILABLE),
+            $refusal->ecode === 'SEARCH_001'                                                                   => new TaskClientApiException('search_too_broad', Response::HTTP_BAD_REQUEST),
+            // Since 3.27.0 (Beacon minor B): empty required fields (422) and a full column (409), before the 403 and 409 below.
+            $refusal->ecode === ColumnTransitionDecision::CODE_FIELDS_REQUIRED                                      => new TaskClientApiException('fields_required', Response::HTTP_UNPROCESSABLE_ENTITY, ['code' => $refusal->ecode, 'message' => $refusal->getMessage(), 'fields' => $refusal->extra['fields'] ?? []]),
+            $refusal->ecode === ColumnTransitionDecision::CODE_WIP_LIMIT                                            => new TaskClientApiException('wip_limit', Response::HTTP_CONFLICT, ['code' => $refusal->ecode, 'message' => $refusal->getMessage()] + (isset($refusal->extra['limit']) ? ['limit' => $refusal->extra['limit']] : [])),
             $refusal->status === Response::HTTP_FORBIDDEN && !in_array($refusal->ecode, self::NOT_TRANSITION, true) => new TaskClientApiException('transition_refused', Response::HTTP_FORBIDDEN, ['policyCode' => $refusal->ecode, 'message' => $refusal->getMessage()]),
             $refusal->status === Response::HTTP_BAD_REQUEST                                                         => new TaskClientApiException('invalid_field', Response::HTTP_BAD_REQUEST, ['field' => null]),
             $refusal->status === Response::HTTP_CONFLICT                                                            => new TaskClientApiException('conflict', Response::HTTP_CONFLICT),

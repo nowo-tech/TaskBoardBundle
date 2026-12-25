@@ -18,6 +18,7 @@ use Nowo\TaskBoardBundle\ValueObject\ColumnTransition;
 use Nowo\TaskBoardBundle\ValueObject\ColumnTransitionDecision;
 use Nowo\TaskBoardBundle\ValueObject\ColumnTransitionVia;
 
+use function array_key_last;
 use function array_map;
 use function array_reverse;
 use function array_values;
@@ -124,7 +125,7 @@ final class ApiHumansOnlyGateTest extends ApiTestCase
             : null;
 
         $this->send('DELETE', $this->statusPath('Doing'));
-        self::assertResponseStatusCodeSame(403);
+        self::assertResponseStatusCodeSame(409);
         self::assertSame(['err' => 'To do is full', 'ECODE' => 'WIP_LIMIT'], $this->json());
         self::assertSame(['api'], array_values(array_unique(array_map(static fn (ColumnTransition $transition): string => $transition->via->channel, RecordingTransitionPolicy::$asked))));
         $this->em->clear();
@@ -160,7 +161,7 @@ final class ApiHumansOnlyGateTest extends ApiTestCase
             : null;
 
         $this->send('DELETE', $this->statusPath('Doing'));
-        self::assertResponseStatusCodeSame(403);
+        self::assertResponseStatusCodeSame(409);
         self::assertSame(['err' => 'Second refused', 'ECODE' => 'WIP_LIMIT'], $this->json());
         self::assertSame(['First', 'Second'], array_map(static fn (ColumnTransition $transition): ?string => $transition->task?->title, RecordingTransitionPolicy::$asked));
 
@@ -280,7 +281,7 @@ final class ApiHumansOnlyGateTest extends ApiTestCase
         self::assertSame([
             'err'      => 'Bulk update refused: nothing was changed',
             'ECODE'    => 'BULK_001',
-            'failures' => [['index' => 1, 'id' => $b->getId(), 'status' => 403, 'ECODE' => 'WIP_LIMIT', 'err' => 'WIP 1']],
+            'failures' => [['index' => 1, 'id' => $b->getId(), 'status' => 409, 'ECODE' => 'WIP_LIMIT', 'err' => 'WIP 1']],
         ], $this->json());
         $this->em->clear();
         foreach ([$a, $b] as $task) {
@@ -301,9 +302,10 @@ final class ApiHumansOnlyGateTest extends ApiTestCase
         self::assertResponseIsSuccessful();
 
         $this->send('POST', '/api/tasks/v2/task/' . $task->getId() . '/tag/repo:core', null, [], 'bt_mcp');
-        self::assertResponseStatusCodeSame(403);
+        self::assertResponseStatusCodeSame(409);
         self::assertSame(['err' => 'One task per repository in Doing', 'ECODE' => 'WIP_LIMIT'], $this->json());
-        $asked = RecordingTransitionPolicy::$asked[1];
+        // Since 3.27.0 a move is asked twice (before the locks and under them): the retag is the last question.
+        $asked = RecordingTransitionPolicy::$asked[array_key_last(RecordingTransitionPolicy::$asked)];
         self::assertSame(['mcp', 'retag', 'Doing', 'Doing', ['repo:core']], [$asked->via->channel, $asked->via->operation, $asked->from?->name, $asked->to->name, $asked->tags]);
 
         // The same through a bulk item that only sets tags: BULK_001, nothing written.
@@ -365,7 +367,7 @@ final class ApiHumansOnlyGateTest extends ApiTestCase
             return ColumnTransitionDecision::refuse('WIP_LIMIT', 'No');
         };
         $this->send('PUT', '/api/tasks/v2/checklist/' . $checklist, ['name' => 'Renamed'], [], 'bt_mcp');
-        $this->assertRefused(403, 'WIP_LIMIT');
+        $this->assertRefused(409, 'WIP_LIMIT');
         $this->em->clear();
         $items = $this->em->getRepository(Task::class)->findBy(['parent' => $task->getId()]);
         self::assertCount(2, $items);

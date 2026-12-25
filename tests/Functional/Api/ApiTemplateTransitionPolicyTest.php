@@ -73,7 +73,7 @@ final class ApiTemplateTransitionPolicyTest extends ApiTestCase
         $doing                              = $this->templates()->createForBoard($this->owner, $this->roadmap, new TaskTemplateData('En curso', null, [], $this->column('Doing')->getId()));
 
         $this->send('POST', '/api/tasks/v2/list/' . $this->roadmap->getId() . '/task', ['name' => 'By template', 'template_id' => $doing->getId()]);
-        self::assertResponseStatusCodeSame(403);
+        self::assertResponseStatusCodeSame(409);
         self::assertSame(['err' => 'Only one task per repository in Doing', 'ECODE' => 'WIP_LIMIT'], $this->json());
     }
 
@@ -87,7 +87,9 @@ final class ApiTemplateTransitionPolicyTest extends ApiTestCase
         self::assertResponseIsSuccessful();
         self::assertSame('Doing', $this->json()['status']['status']);
         self::assertSame('Listo', $this->json()['description'], 'the template still filled the description');
-        self::assertSame(['Doing'], array_map(static fn (ColumnTransition $transition): string => $transition->to->name, RecordingTransitionPolicy::$asked));
+        // Since 3.27.0 asked twice: before the locks and under them.
+        self::assertSame(['Doing', 'Doing'], array_map(static fn (ColumnTransition $transition): string => $transition->to->name, RecordingTransitionPolicy::$asked));
+        self::assertSame([false, true], array_map(static fn (ColumnTransition $transition): bool => $transition->locked, RecordingTransitionPolicy::$asked));
     }
 
     private function templates(): TaskTemplateManager

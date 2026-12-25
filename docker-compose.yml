@@ -36,6 +36,19 @@ services:
       timeout: 5s
       retries: 30
 
+  # Since 3.27.0: MariaDB 11.4, as the CI's mariadb job (the MySQL/MariaDB locking rule is tested on both).
+  mariadb:
+    profiles: ["db"]
+    image: mariadb:11.4
+    environment:
+      MARIADB_ROOT_PASSWORD: root
+      MARIADB_DATABASE: task_board_test
+    healthcheck:
+      test: ["CMD-SHELL", "healthcheck.sh --connect --innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
   postgres:
     profiles: ["db"]
     image: postgres:16-alpine
