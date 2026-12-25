@@ -1428,10 +1428,10 @@ components:
       required: [kind, id, name, type]
       properties: {kind: {type: string, enum: [reason, custom_field]}, id: {type: string}, name: {type: string}, type: {type: [string, 'null'], enum: [text, number, dropdown, null]}}
     Transition:
-      description: 'Since 3.27.0: what a status''s transition requires, sent with the write that sets the status (create, update, bulk item). The reason is stored as a comment by the caller (plain text, mentions as in a comment) and given on TASK_STATUS_CHANGED; each custom field value is written as POST /v2/task/{task_id}/field/{field_id} would (a dropdown takes an option id or its exact name). Any other shape, or a value the field does not take: 400 INPUT_002 "Invalid transition".'
+      description: 'Since 3.27.0: what a status''s transition requires, sent with the write that sets the status (create, update, bulk item). The reason is stored as a comment by the caller (plain text, mentions as in a comment) and given on TASK_STATUS_CHANGED; each custom field value is written as POST /v2/task/{task_id}/field/{field_id} would (a dropdown takes an option id or its exact name). Only the fields the status''s transition requires (or the host''s policy names), each with a value, at most 100; another field id, a null or blank value, values without a status change, any other shape, or a value the field does not take: 400 INPUT_002, nothing written.'
       type: object
       additionalProperties: false
-      properties: {reason: {type: [string, 'null'], maxLength: 1000}, custom_fields: {type: array, items: {type: object, additionalProperties: false, required: [id], properties: {id: {type: string}, value: {type: [string, number, 'null']}}}}}
+      properties: {reason: {type: [string, 'null'], maxLength: 1000}, custom_fields: {type: array, maxItems: 100, items: {type: object, additionalProperties: false, required: [id], properties: {id: {type: string}, value: {type: [string, number, 'null']}}}}}
     TransitionCheck:
       description: 'Since 3.27.0: what a task needs to enter a status: the fields required, the empty ones, and whether the host''s policy lets it in now (ECODE its refusal, else null). A hint: the write checks again under its locks.'
       type: object

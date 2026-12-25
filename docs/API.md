@@ -200,7 +200,10 @@ deletion moves (operation `column_delete`, all or none). A refusal decided while
 
 The reason becomes a comment by the caller (plain text through the comment pipeline: mentions as in a comment, never
 HTML) and the values are written as `POST /v2/task/{id}/field/{field_id}` would, in the same transaction; another shape
-is 400 `INPUT_002` "Invalid transition". The policy and the requirements are decided again under the write's locks: a
+is 400 `INPUT_002` "Invalid transition". Only the fields the status's transition requires (or the host's policy names)
+are taken, each with a value, at most 100: another field id, a `null` or blank value, or `transition` values without a
+status change (no `status`, or the task's own) are 400 `INPUT_002` and nothing is written, so a *My tasks* token fills
+the fields a status asks for and no other. The policy and the requirements are decided again under the write's locks: a
 field required meanwhile is still 422 and nothing is written. In a bulk update a 422 item is 409 `BULK_001` with that
 item (`status: 422`, `fields`) in `failures`. `GET /v2/task/{task_id}/status/{status_id}/requirements` answers
 `{required, missing, allowed, ECODE}` before the write (the access of a status change; a task or status out of reach is

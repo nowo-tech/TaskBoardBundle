@@ -315,7 +315,15 @@ No schema change. `composer update nowo-tech/task-board-bundle`.
    work-in-progress limit should decide on `toTaskCount` when it is not null.
 3. **Required fields (opt-in).** Set `column_transition_requirements: <service id>` to a service implementing
    `Transition\ColumnTransitionRequirementsInterface` (see [CONFIGURATION](CONFIGURATION.md)). Without it nothing
-   changes. Stateless: it is asked twice too.
+   changes. Stateless: it is asked twice too. A transition's input writes only the fields the requirements (or the
+   policy's `fieldsRequired()`) name, each with a value: any other field id, an empty value (a clear) or values sent
+   without a status change are refused (Task API 400 `INPUT_002`, client API 400 `invalid_field`,
+   `TaskCustomFieldRefusedException` `not_allowed` for PHP callers), and at most 100 values are taken.
+   **Writes nobody fills in are refused when a field is required:** checklist items (`$transition->via->operation`
+   `checklist`), a column delete (`column_delete`), a board move (`board_move`), and Duplicate and a recurring task's
+   next occurrence (both a `create` on the `web` channel, as a person's add task). Return `[]` from the requirements
+   for the operations you want to exempt (for example when `$transition->via->operation` is `checklist`,
+   `column_delete` or `board_move`); Duplicate then shows why the copy was refused instead of copying.
 4. **Template overrides.** If you override `@NowoTaskBoardBundle/manage/_add_task_modal.html.twig`
    (`web_ui.templates` or a bundle override), render the new rows: the template now gets `transitionFields`, and the
    form may hold `transitionReason` and `cf_<id>` rows (the generic `{% for child in taskForm %}` loop renders them).

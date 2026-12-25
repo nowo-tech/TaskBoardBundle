@@ -330,9 +330,21 @@ Beacon spec 239, block B, FR-013 (audit SF). The multi-row writes of tasks and c
   policy is asked again with the committed task count (`toTaskCount`) and the stored field values are read again under
   row locks by primary key. A create locks the column's row before any read of the transaction and then counts and
   positions with plain reads, so on InnoDB (REPEATABLE READ) its snapshot starts after the lock and no locking read
-  covers the range its INSERT writes into (the MySQL / MariaDB gap-lock rule). Known limit: when the host opens the
-  transaction itself and reads before calling the bundle, that snapshot is older than the lock; such a host should lock
-  the column first or call outside its own transaction.
+  covers the range its INSERT writes into (the MySQL / MariaDB gap-lock rule). The bundle's own callers that open a
+  unit around the create lock the columns their tasks enter as the unit's first statement (audit ZQC M2):
+  `TaskCommandsInterface::createTask()`, Duplicate (`TaskCopier::copyChecked()`, every column of the copied tree, by
+  id) and a recurring task's occurrence; `TaskManager::create()` called inside an open transaction locks its column
+  before it reads anything else. Known limit: when the host opens the transaction itself and reads before calling the
+  bundle, that snapshot is older than the lock; such a host should lock the column first (`OrderedRowLockInterface::lockColumns()`)
+  or call outside its own transaction.
+- **The input writes only what the transition requires (audit ZQC M1).** A transition's values are taken only for the
+  fields the requirements name, or the host's policy names (asked without the input, outside the locks), each with a
+  non-blank value (Unicode white space is blank, as in the locked check), at most 100: another field id, a null or blank
+  value (a clear) and values sent without a status change are refused (400 `INPUT_002` / `invalid_field`) and nothing is
+  written. So a token or person that may change a status but not edit fields (a *My tasks* token: a direct field write
+  is 403 `TOKEN_001`) can fill the fields the transition asks for and nothing else. A reason is a comment, as the actor
+  could write anyway. A policy's `fieldsRequired()` naming nothing the board shows is a plain refusal (403
+  `STATUS_REFUSED`), never a 422 that names nothing.
 - **Forms.** The "Move task" form and the add task dialog keep their CSRF tokens (`task_board_task_transition`,
   `task_form`); a refused post answers 422 with every value entered and a new token field. After a move the dialog's
   `X-Nowo-Redirect` (or the page's 303) goes to the board's URL built from the route, never from request input.

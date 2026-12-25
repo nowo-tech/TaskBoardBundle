@@ -223,6 +223,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `task_new` answers a request that is not a remote dialog with its page (it redirected to the board); `task_create`
   answers a refused dialog post with 422 and the form (it flashed and redirected; the quick add still does).
 
+### Security
+
+- **A transition writes only what it requires (audit ZQC M1).** `transition.custom_fields` (Task API),
+  `transition.customFields` (client API) and `TransitionInput` take only the fields the column's transition requires
+  (the requirements, or the fields the host's policy names), each with a value, at most 100: another field id, an
+  empty value (a clear) or values sent without a status change are 400 `INPUT_002` / `invalid_field` and nothing is
+  written. Before, a *My tasks* token (which may not edit fields) could set or clear any field of the board through it.
+- **The column's committed count inside a caller's unit (audit ZQC M2).** `TaskCommandsInterface::createTask()`, Duplicate
+  and a recurring task's occurrence lock the columns their tasks enter as their transaction's first statement, and
+  `TaskManager::create()` inside an open transaction locks its column before it reads anything: the work-in-progress
+  count and the position are read as committed on MySQL / MariaDB (REPEATABLE READ) too.
+
+### Fixed
+
+- The add task dialog, Duplicate and the edit form say why a column refused them (a value the field does not take, a
+  field a copy cannot fill, the host's policy), and the edit form's column change takes the required values of its own
+  custom field rows, so the person's other edits are not lost (audit ZQC L1, L3). A policy's `fieldsRequired()` that
+  names nothing the board shows is a plain refusal (`STATUS_REFUSED`), never a 422 with nothing to fill; the fields
+  only the policy names are asked for by the "Move task" form and the requirement reads; a blank value is blank with
+  Unicode white space alike before and under the locks.
+
 ## [3.26.0] - 2026-12-25
 
 ### Added

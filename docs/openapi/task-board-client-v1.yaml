@@ -603,12 +603,12 @@ components:
         allowed: {type: boolean}
         code: {type: [string, 'null'], description: 'The policy''s refusal (WIP_LIMIT, …), else null'}
     Transition:
-      description: '3.27.0: what the column''s transition requires: the reason (stored as a comment by the caller, plain text, at most 1000 characters) and custom field values by field id (a dropdown takes an option id or its exact name). Another shape, or a value the field does not take: 400 invalid_field (field transition).'
+      description: '3.27.0: what the column''s transition requires: the reason (stored as a comment by the caller, plain text, at most 1000 characters) and custom field values by field id (a dropdown takes an option id or its exact name). Only the fields the column requires (or the host''s policy names), each with a value, at most 100; another field id, a null or blank value, another shape, or a value the field does not take: 400 invalid_field (field transition), nothing written.'
       type: [object, 'null']
       additionalProperties: false
       properties:
         reason: {type: [string, 'null'], maxLength: 1000}
-        customFields: {type: object, additionalProperties: {type: [string, number, 'null']}}
+        customFields: {type: object, maxProperties: 100, additionalProperties: {type: [string, number, 'null']}}
     Person:
       type: object
       required: [id, name, initials, avatarUrl]
