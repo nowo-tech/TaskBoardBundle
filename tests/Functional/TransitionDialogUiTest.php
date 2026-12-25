@@ -238,7 +238,8 @@ final class TransitionDialogUiTest extends FunctionalTestCase
         $this->login($this->user('stranger@example.com'));
         $this->client->request('GET', self::BASE . '/task/' . $task->getId() . '/transition?columnId=' . $this->column('Review')->getId(), server: self::DIALOG);
         self::assertResponseStatusCodeSame(404);
-        self::assertStringNotContainsString('Root cause', (string) $this->client->getResponse()->getContent());
+        // The name read from the field, not spelled here: on PHP 8.3+ the debug 404 page quotes this file's lines.
+        self::assertStringNotContainsString($this->cause->getName(), (string) $this->client->getResponse()->getContent());
 
         // A read-only task: refused.
         $this->login($this->owner);
