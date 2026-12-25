@@ -6,6 +6,7 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 
 - [Unreleased](#unreleased)
   - [From 3.26](#from-326)
+- [To 3.26.1](#to-3261)
 - [To 3.26.0](#to-3260)
 - [To 3.25.1](#to-3251)
 - [To 3.25.0](#to-3250)
@@ -338,6 +339,28 @@ No schema change. `composer update nowo-tech/task-board-bundle`.
    New templates: `_task_transition_dialog.html.twig`, `_task_duplicate_dialog.html.twig`, `_task_recurrence_dialog.html.twig`.
 5. **Routes.** New `routes.task_transition` (default `/tools/task-board/task/{taskId}/transition`); a host that lists
    its routes by hand adds it (its tenant copy is made as for the others).
+
+## To 3.26.1
+
+From **3.26.0**:
+
+```bash
+composer update nowo-tech/task-board-bundle
+```
+
+From **3.26.0** (next patch):
+
+```bash
+composer update nowo-tech/task-board-bundle
+```
+
+No BC break; no schema change; no configuration change. The compiled script in `src/Resources/public` ships updated.
+
+- The Lists step's tree script now posts a `path` field (the level's ancestors) with a fragment request. A host that
+  overrides `plan-tree.ts` or posts its own fragment requests may send it too; without it the server behaves as before.
+- Opening a level past 20 open levels, when every level that could close holds a ticked box, now answers the page with
+  422 and a message next to the tree instead of closing one of them. A host translation may override
+  `task_board.import_plan.tree.too_many_open` (`%max%`).
 
 ## To 3.26.0
 

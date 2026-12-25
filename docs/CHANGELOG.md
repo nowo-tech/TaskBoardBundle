@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+- [[3.26.1] - 2026-12-25](#3261---2026-12-25)
 - [[3.26.0] - 2026-12-25](#3260---2026-12-25)
 - [[3.25.1] - 2026-12-25](#3251---2026-12-25)
 - [[3.25.0] - 2026-12-25](#3250---2026-12-25)
@@ -245,6 +246,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   names nothing the board shows is a plain refusal (`STATUS_REFUSED`), never a 422 with nothing to fill; the fields
   only the policy names are asked for by the "Move task" form and the requirement reads; a blank value is blank with
   Unicode white space alike before and under the locks.
+
+## [3.26.1] - 2026-12-25
+
+### Fixed
+
+- **A tree level opened in place no longer comes back as "not found" when many levels are open (audit ZPY-v2 L1).**
+  The fragment request now sends the level's ancestors (`path`, top first); those among the opened levels are read
+  first, so the read budget is never spent on other opened levels before the level asked for is known. Ids outside
+  `opened` are ignored. Before, the plain page fallback opened the level, so nothing was lost.
+- **Past 20 open levels a ticked box is no longer dropped without notice (audit ZPY-v2 L2).** A level with a ticked box
+  is never closed to make room. When every level that could go holds a tick, the level asked for is not opened and the
+  Lists step answers 422 with "Up to 20 levels can be open at once…" next to the tree, every tick kept
+  (`task_board.import_plan.tree.too_many_open`, 7 locales). The script does the same check and lets the page say it.
+- **The list-tag upgrade rule compares the list tag by value (audit ZPY-v2 N1).** Whether a tags baseline predates the
+  list tag no longer depends on the list tag being the last of the task's tags.
 
 ## [3.26.0] - 2026-12-25
 
@@ -5265,7 +5281,7 @@ First stable release of **TaskBoard Bundle**.
 - Doctrine ORM ^2.15 || ^3.0
 - `nowo-tech/time-track-bundle` ^1.0 (required in 1.0.x; optional from 1.1.0)
 
-[Unreleased]: https://github.com/nowo-tech/TaskBoardBundle/compare/v3.26.0...HEAD
+[Unreleased]: https://github.com/nowo-tech/TaskBoardBundle/compare/v3.26.1...HEAD
 [1.9.0]: https://github.com/nowo-tech/TaskBoardBundle/compare/v1.8.4...v1.9.0
 [1.8.4]: https://github.com/nowo-tech/TaskBoardBundle/compare/v1.8.3...v1.8.4
 [1.8.3]: https://github.com/nowo-tech/TaskBoardBundle/compare/v1.8.2...v1.8.3

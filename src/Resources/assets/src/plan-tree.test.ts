@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { FRAGMENT_HEADER, MAX_OPEN, countTicked, fetchLevel, groupOf, setAll, summaryText, toggleLevel, trimOpened, withOpened, type Fetcher } from './plan-tree';
+import { FRAGMENT_HEADER, MAX_OPEN, ancestorsOf, countTicked, fetchLevel, groupOf, hasRoom, setAll, summaryText, toggleLevel, trimOpened, withOpened, type Fetcher } from './plan-tree';
 
 function level(body: string, status = 200, marked = true): Response {
     return new Response(body, { status, headers: marked ? { [FRAGMENT_HEADER]: 'level' } : {} });
@@ -96,16 +96,59 @@ describe('plan tree: the bound on read levels (audit ZPY-v L1)', () => {
         expect(trimOpened(form, opened, chevron('f:3'))).toEqual([]);
     });
 
-    it('then the oldest unticked folder, then the oldest, never an ancestor; an id without chevron goes first', () => {
+    it('then the oldest unticked folder, never a ticked one nor an ancestor; an id without chevron goes first', () => {
         const { form, opened, chevron, group } = deep(3);
         (group('f:1').querySelector('input') as HTMLInputElement).checked = true;
         expect(trimOpened(form, opened, chevron('f:3'), 3)).toEqual(['f:2']);
         expect(opened.value).toBe('s:1,f:1,f:3');
         (group('f:3').querySelector('input') as HTMLInputElement).checked = true;
-        expect(trimOpened(form, opened, chevron('f:3'), 2)).toEqual(['f:1']);
+        expect(trimOpened(form, opened, chevron('f:3'), 2), 'audit ZPY-v2 L2: f:1 holds a tick').toEqual([]);
+        expect(opened.value).toBe('s:1,f:1,f:3');
         expect(trimOpened(form, opened, chevron('f:3'), 1), 'the space holds the kept folder').toEqual([]);
         opened.value = 'gone,s:1,f:3';
         expect(trimOpened(form, opened, chevron('f:3'), 2)).toEqual(['gone']);
+    });
+});
+
+describe('plan tree: no room without dropping a tick (audit ZPY-v2 L2)', () => {
+    it('has room below the bound, or when an unticked level may go', () => {
+        const { form, opened, chevron, group } = deep(3);
+        opened.value = 's:1,f:1,f:2';
+        expect(hasRoom(form, opened, chevron('f:3'), 4)).toBe(true);
+        expect(hasRoom(form, opened, chevron('f:3'), 3), 'f:1 or f:2 may go').toBe(true);
+        (group('f:1').querySelector('input') as HTMLInputElement).checked = true;
+        (group('f:2').querySelector('input') as HTMLInputElement).checked = true;
+        expect(hasRoom(form, opened, chevron('f:3'), 3)).toBe(false);
+        expect(hasRoom(form, opened, chevron('f:2'), 3), 'a level read already takes no room').toBe(true);
+    });
+
+    it('asks the server (the plain submit) instead of fetching when there is no room', async () => {
+        const { form, opened, chevron, group } = deep(MAX_OPEN);
+        opened.value = ['s:1', ...Array.from({ length: MAX_OPEN - 1 }, (_, i) => `f:${i + 1}`)].join(',');
+        for (let i = 1; i < MAX_OPEN; ++i) {
+            (group(`f:${i}`).querySelector('input') as HTMLInputElement).checked = true;
+        }
+        const last = chevron(`f:${MAX_OPEN}`);
+        last.setAttribute('aria-expanded', 'false');
+        group(`f:${MAX_OPEN}`).dataset.loaded = '0';
+        const submit = vi.spyOn(form, 'requestSubmit').mockImplementation(() => undefined);
+        const fetcher = vi.fn<Fetcher>(async () => level('<p>x</p>'));
+        await toggleLevel(form, last, opened, null, texts, fetcher);
+        expect(fetcher).not.toHaveBeenCalled();
+        expect(submit).toHaveBeenCalledWith(last);
+        expect(opened.value.split(',')).toHaveLength(MAX_OPEN);
+        expect(group('f:1').querySelector('input:checked')).not.toBeNull();
+    });
+});
+
+describe('plan tree: the ancestors of a level (audit ZPY-v2 L1)', () => {
+    it('lists the chevrons whose groups hold the level, top first', async () => {
+        const { form, chevron } = deep(3);
+        expect(ancestorsOf(form, chevron('s:1'))).toEqual([]);
+        expect(ancestorsOf(form, chevron('f:2'))).toEqual(['s:1']);
+        const fetcher = vi.fn<Fetcher>(async () => level('<p>x</p>'));
+        await fetchLevel(form, chevron('f:2'), fetcher);
+        expect((fetcher.mock.calls[0][1].body as FormData).get('path')).toBe('s:1');
     });
 });
 
@@ -136,6 +179,7 @@ describe('plan tree: a level', () => {
         expect(body.get('open')).toBe('f:7');
         expect(body.get('fragment')).toBe('level');
         expect(body.get('task_board_import_plan[opened]')).toBe('s:1');
+        expect(body.get('path'), 'a top-level chevron has no ancestors').toBe('');
         await expect(fetchLevel(form, button, async () => level('', 422))).rejects.toThrow('level 422');
     });
 

@@ -118,6 +118,12 @@ final class TaskSyncImportPlanController extends AbstractController
 
     public const FRAGMENT_LEVEL = 'level';
 
+    /**
+     * Unreleased (audit ZPY-v2 L1): the body field of a fragment request with the level's ancestors, top first (comma
+     * list). Those of them in `opened` are read first, so the read budget is never spent on other opened levels.
+     */
+    public const FRAGMENT_PATH_FIELD = 'path';
+
     /** Unreleased: the response header that marks a tree level fragment (value {@see self::FRAGMENT_LEVEL}). */
     public const FRAGMENT_HEADER = 'X-Nowo-Task-Plan-Fragment';
 
@@ -204,10 +210,18 @@ final class TaskSyncImportPlanController extends AbstractController
             if ($fragment) {
                 // Unreleased: the same request with the marker answers only that level (the script swaps it in and
                 // keeps its own list of opened levels within MAX_OPEN).
-                return $this->treeLevel($plan, $user, $open, in_array($open, $opened, true) ? $opened : [...$opened, $open], $ticked);
+                return $this->treeLevel($plan, $user, $open, in_array($open, $opened, true) ? $opened : [...$opened, $open], $ticked, $this->path($request, $opened));
             }
             // Audit ZPY N1 / ZPY-v L1: the level asked for is kept; past MAX_OPEN a level no other one needs goes.
-            [$opened, $tree] = $this->openLevel($plan, $opened, $open, $ticked);
+            [$opened, $tree, $refused] = $this->openLevel($plan, $opened, $open, $ticked);
+            if ($refused) {
+                // Audit ZPY-v2 L2: no level can go without losing a tick: the level is not opened and the page says so.
+                $this->logRefused('import_plan_too_many_open');
+                $form = $this->stepForm($plan, $current, $user, $opened, $ticked, $tree);
+                $form->get('containers')->addError(new FormError($this->translator->trans('task_board.import_plan.tree.too_many_open', ['%max%' => self::MAX_OPEN], 'NowoTaskBoardBundle')));
+
+                return $this->renderStep($plan, $current, $user, $form, $opened, Response::HTTP_UNPROCESSABLE_ENTITY, $ticked, $tree);
+            }
 
             return $this->renderStep($plan, $current, $user, null, $opened, Response::HTTP_OK, $ticked, $tree);
         }
@@ -720,12 +734,14 @@ final class TaskSyncImportPlanController extends AbstractController
      * level read here, else 404.
      *
      * @param list<string> $opened
+     * @param list<string> $path the posted ancestors of `$open` that are among `$opened`, top first
      *
      * @return array<string, list<RemoteContainer>>
      */
-    private function treeTo(TaskSyncImportPlan $plan, array $opened, string $open): array
+    private function treeTo(TaskSyncImportPlan $plan, array $opened, string $open, array $path = []): array
     {
-        [$tree, , $known] = $this->readLevels($plan, $opened, $open);
+        // Audit ZPY-v2 L1: the level's ancestors first (the read budget is not spent on other opened levels).
+        [$tree, , $known] = $this->readLevels($plan, array_values(array_unique([...$path, ...$opened])), $open);
         if (!($known[$open] ?? false)) {
             throw new NotFoundHttpException('Level not found.');
         }
@@ -780,19 +796,21 @@ final class TaskSyncImportPlanController extends AbstractController
 
     /**
      * The page path (no script) of a chevron: `$open` joins the opened levels. Audit ZPY-v L1: past MAX_OPEN a level
-     * goes that is no ancestor of a kept level or of `$open` — first one none of whose boxes is ticked, then the oldest.
+     * goes that is no ancestor of a kept level or of `$open`, the oldest with no ticked box. Audit ZPY-v2 L2: a level
+     * with a ticked box never goes; when no level can go, `$open` is not opened and the third value is true (the page
+     * says why).
      *
      * @param list<string> $opened
      * @param list<string> $ticked
      *
-     * @return array{0: list<string>, 1: array<string, list<RemoteContainer>>} the opened levels and their tree
+     * @return array{0: list<string>, 1: array<string, list<RemoteContainer>>, 2: bool} the opened levels, their tree and whether `$open` was refused
      */
     private function openLevel(TaskSyncImportPlan $plan, array $opened, string $open, array $ticked): array
     {
         if (in_array($open, $opened, true)) {
             $tree = $this->tree($plan, $opened);
 
-            return [array_values(array_filter($opened, static fn (string $id): bool => isset($tree[$id]))), $tree];
+            return [array_values(array_filter($opened, static fn (string $id): bool => isset($tree[$id]))), $tree, false];
         }
         [$tree, $parents, $known] = $this->readLevels($plan, $opened);
         $kept                     = array_values(array_filter($opened, static fn (string $id): bool => isset($tree[$id])));
@@ -804,12 +822,16 @@ final class TaskSyncImportPlanController extends AbstractController
             $kept = array_values(array_diff($kept, [$evict]));
             unset($tree[$evict]);
         }
-        if (($known[$open] ?? false) && count($kept) < self::MAX_OPEN) {
-            $tree[$open] = $this->plans->level($plan, $open);
-            $kept[]      = $open;
+        if (!($known[$open] ?? false)) {
+            return [$kept, $tree, false];
         }
+        if (count($kept) >= self::MAX_OPEN) {
+            return [$kept, $tree, true];
+        }
+        $tree[$open] = $this->plans->level($plan, $open);
+        $kept[]      = $open;
 
-        return [$kept, $tree];
+        return [$kept, $tree, false];
     }
 
     /**
@@ -837,7 +859,8 @@ final class TaskSyncImportPlanController extends AbstractController
             }
         }
 
-        return $leaves[0] ?? null;
+        // Audit ZPY-v2 L2: a level whose boxes hold ticks never goes (its ticks would be dropped unseen).
+        return null;
     }
 
     /**
@@ -874,6 +897,24 @@ final class TaskSyncImportPlanController extends AbstractController
         // Audit ZPY-v L1: the script keeps the list within MAX_OPEN (ancestors kept). A longer posted list is only cut
         // at MAX_POSTED_OPEN ids: ids no read level lists cost no provider call, and at most MAX_OPEN levels are read.
         return array_slice(array_values(array_unique($opened)), 0, self::MAX_POSTED_OPEN);
+    }
+
+    /**
+     * Unreleased (audit ZPY-v2 L1): the posted ancestors of a fragment's level, top first — only ids of `$opened` (the
+     * levels the page says were read), so the fragment never reads a level the page did not open.
+     *
+     * @param list<string> $opened
+     *
+     * @return list<string>
+     */
+    private function path(Request $request, array $opened): array
+    {
+        $raw = $request->request->get(self::FRAGMENT_PATH_FIELD);
+        if (!is_string($raw) || $raw === '') {
+            return [];
+        }
+
+        return array_slice(array_values(array_unique(array_filter(explode(',', $raw), static fn (string $id): bool => in_array($id, $opened, true)))), 0, self::MAX_OPEN - 1);
     }
 
     /**
@@ -1077,11 +1118,12 @@ final class TaskSyncImportPlanController extends AbstractController
      *
      * @param list<string> $opened
      * @param list<string> $ticked
+     * @param list<string> $path
      */
-    private function treeLevel(TaskSyncImportPlan $plan, UserInterface $user, string $open, array $opened, array $ticked): Response
+    private function treeLevel(TaskSyncImportPlan $plan, UserInterface $user, string $open, array $opened, array $ticked, array $path = []): Response
     {
         try {
-            $tree     = $this->treeTo($plan, $opened, $open);
+            $tree     = $this->treeTo($plan, $opened, $open, $path);
             $form     = $this->stepForm($plan, ImportPlanStep::Tree, $user, $opened, $ticked, $tree);
             $response = new Response($this->renderView('@NowoTaskBoardBundle/manage/_import_plan_tree.html.twig', ['tree' => $tree, 'parent' => $open, 'depth' => $this->depthOf($tree, $open) + 1, 'form' => $form->createView()]));
         } catch (ImportPlanException $exception) {
