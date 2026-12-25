@@ -55,7 +55,7 @@ The bundle stores no tokens. `api.hooks.authenticator` is required with `enabled
 | `attachments` | `TaskApiAttachmentStoreInterface` | 403 `FILE_001` |
 | `idempotency_store` | `TaskApiIdempotencyStoreInterface` | The bundle's store, when writes arrive |
 
-A listener on `TaskBoardEvents::API_WRITE` (`TaskApiWriteEvent`) audits each write. Since 2.4.0 the event's `channel` (from `TaskApiPrincipal::$channel`) says where the call came from: `api` (default) or `mcp`, when the host's authenticator builds the principal for its MCP server with `channel: TaskApiPrincipal::CHANNEL_MCP`, derived from the call path and never from anything the client sends. The channel is a lowercase label (`[a-z][a-z0-9_]{0,31}`, else `InvalidArgumentException`) and changes no access decision.
+A listener on `TaskBoardEvents::API_WRITE` (`TaskApiWriteEvent`) audits each write. Since 3.25.0 (Beacon spec 235) a `task.update` or `task.bulk_update` also carries `changes`: `{field: {from, to}}` of the task fields that changed (a description only as `{changed: true, from_len, to_len}`, never its text; see USAGE "Events after writes"). Since 2.4.0 the event's `channel` (from `TaskApiPrincipal::$channel`) says where the call came from: `api` (default) or `mcp`, when the host's authenticator builds the principal for its MCP server with `channel: TaskApiPrincipal::CHANNEL_MCP`, derived from the call path and never from anything the client sends. The channel is a lowercase label (`[a-z][a-z0-9_]{0,31}`, else `InvalidArgumentException`) and changes no access decision.
 
 ## Firewall
 

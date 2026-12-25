@@ -46,6 +46,7 @@ use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
 use Nowo\TaskBoardBundle\Entity\TaskComment;
 use Nowo\TaskBoardBundle\Entity\TaskLink;
+use Nowo\TaskBoardBundle\Entity\TaskMember;
 use Nowo\TaskBoardBundle\Entity\TaskTimeEntry;
 use Nowo\TaskBoardBundle\Enum\CalendarMode;
 use Nowo\TaskBoardBundle\Enum\GanttScale;
@@ -2605,9 +2606,11 @@ final class TaskBoardManageController extends AbstractController
             }
         }
 
-        $candidates = $canComment && $this->mentionCandidates instanceof TaskMentionCandidatesResolverInterface
-            ? array_map(static fn (MentionCandidate $candidate): array => ['id' => $candidate->id, 'label' => $candidate->label], $this->mentionCandidates->candidates($task))
-            : [];
+        $found = $canComment && $this->mentionCandidates instanceof TaskMentionCandidatesResolverInterface ? $this->mentionCandidates->candidates($task) : [];
+        // Since 3.25.0 (Beacon spec 234): each candidate's member badges, in the same badge call as the page's people
+        // (withAvatars() primes them first); `badges` is a list of MemberBadge, printed by the comment box.
+        $this->memberBadges?->prime([...$this->pageUsers($task, $comments), ...array_map(static fn (MentionCandidate $candidate): object => $candidate->user, $found)]);
+        $candidates = array_map(fn (MentionCandidate $candidate): array => ['id' => $candidate->id, 'label' => $candidate->label, 'badges' => $this->memberBadges?->of($candidate->user) ?? []], $found);
 
         return [
             'comments'          => $comments,
@@ -2722,13 +2725,13 @@ final class TaskBoardManageController extends AbstractController
 
     /**
      * Since 1.23: one avatar call for the board or list — the first 3 members of each shown card / row (the chips
-     * shown; the rest is "+N").
+     * shown; the rest is "+N"). Since 3.25.0 (Beacon spec 234) one member badge call for the same chips.
      *
      * @param iterable<Task> $tasks
      */
     private function primeAvatars(iterable $tasks): void
     {
-        if (!$this->avatars instanceof TaskMemberAvatars) {
+        if (!$this->avatars instanceof TaskMemberAvatars && !$this->memberBadges instanceof MemberBadges) {
             return;
         }
         $users = [];
@@ -2737,7 +2740,8 @@ final class TaskBoardManageController extends AbstractController
                 $users[] = $member->getUser();
             }
         }
-        $this->avatars->prime($users);
+        $this->avatars?->prime($users);
+        $this->memberBadges?->prime($users);
     }
 
     /**
@@ -2751,26 +2755,41 @@ final class TaskBoardManageController extends AbstractController
     private function withAvatars(Task $task, array $commentData): array
     {
         if ($this->avatars instanceof TaskMemberAvatars || $this->memberBadges instanceof MemberBadges) {
-            $users = [];
-            foreach ($task->getMembers() as $member) {
-                $users[] = $member->getUser();
-            }
-            foreach (is_iterable($commentData['comments'] ?? null) ? $commentData['comments'] : [] as $comment) {
-                if ($comment instanceof TaskComment && $comment->getAuthor() !== null) {
-                    $users[] = $comment->getAuthor();
-                }
-            }
-            foreach ($task->getChangeHistory() as $entry) {
-                // Since 1.28.0: a row whose author's account is gone keeps only the name.
-                if ($entry->getUser() !== null) {
-                    $users[] = $entry->getUser();
-                }
-            }
+            $users = $this->pageUsers($task, is_iterable($commentData['comments'] ?? null) ? $commentData['comments'] : []);
             $this->avatars?->prime($users);
+            // Already asked by commentViewData() with the mention candidates: no second call.
             $this->memberBadges?->prime($users);
         }
 
         return $commentData;
+    }
+
+    /**
+     * The people a task page shows: its members, the comment authors and the history users.
+     *
+     * @param iterable<mixed> $comments
+     *
+     * @return list<object>
+     */
+    private function pageUsers(Task $task, iterable $comments): array
+    {
+        $users = [];
+        foreach ($task->getMembers() as $member) {
+            $users[] = $member->getUser();
+        }
+        foreach ($comments as $comment) {
+            if ($comment instanceof TaskComment && $comment->getAuthor() !== null) {
+                $users[] = $comment->getAuthor();
+            }
+        }
+        foreach ($task->getChangeHistory() as $entry) {
+            // Since 1.28.0: a row whose author's account is gone keeps only the name.
+            if ($entry->getUser() !== null) {
+                $users[] = $entry->getUser();
+            }
+        }
+
+        return $users;
     }
 
     /**
@@ -3066,6 +3085,8 @@ final class TaskBoardManageController extends AbstractController
     {
         $routeExtra = $this->dialogRouteExtra($request);
         $remove     = [];
+        // Since 3.25.0 (Beacon spec 234): one member badge call for the list of people.
+        $this->memberBadges?->prime(array_map(static fn (TaskMember $member): object => $member->getUser(), $task->getMembers()->toArray()));
         foreach ($task->getMembers() as $member) {
             $memberId          = (string) $member->getId();
             $remove[$memberId] = $this->csrfActionForm(

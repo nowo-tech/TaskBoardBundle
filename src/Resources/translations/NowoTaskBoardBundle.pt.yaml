@@ -1107,6 +1107,7 @@ task_board.question.mine.see_all: "Ver todas"
 task_board.search.group.tasks: Tarefas
 task_board.search.group.boards: Quadros
 task_board.search.done: Concluída
+task_board.search.comment_excerpt: 'Comentário: %excerpt%'
 # Since 3.2.0 (CU-2): the guided import from ClickUp.
 task_board.import_plan.index_action: "Importar do ClickUp"
 task_board.import_plan.title: "Importar do ClickUp"

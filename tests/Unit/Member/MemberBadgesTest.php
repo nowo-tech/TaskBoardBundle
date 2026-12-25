@@ -66,6 +66,36 @@ final class MemberBadgesTest extends TestCase
         new MemberBadge($label, $variant, $title);
     }
 
+    public function testSince3250ABadgeMayCarryATablerIconAndHasAJsonShape(): void
+    {
+        $badge = new MemberBadge('Agent', 'agent', 'Service account', 'shield-check');
+        self::assertSame('shield-check', $badge->icon);
+        self::assertSame(['label' => 'Agent', 'variant' => 'agent', 'title' => 'Service account', 'icon' => 'shield-check'], $badge->toArray());
+        self::assertSame(['label' => 'Guest', 'variant' => 'neutral', 'title' => null, 'icon' => null], (new MemberBadge('Guest'))->toArray());
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function refusedIcons(): iterable
+    {
+        yield 'upper case' => ['Robot'];
+        yield 'a set prefix' => ['tabler:robot'];
+        yield 'markup' => ['<svg>'];
+        yield 'a space' => ['shield check'];
+        yield 'a double hyphen' => ['shield--check'];
+        yield 'empty' => [''];
+        yield 'too long' => [str_repeat('a', 65)];
+        yield 'a trailing line break' => ["robot\n"];
+    }
+
+    #[DataProvider('refusedIcons')]
+    public function testAnIconIsATablerNameOnly(string $icon): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        new MemberBadge('Agent', 'agent', null, $icon);
+    }
+
     public function testTheDefaultProviderHasNoBadge(): void
     {
         $none = new NoMemberBadges();

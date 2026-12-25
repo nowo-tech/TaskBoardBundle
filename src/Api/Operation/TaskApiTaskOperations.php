@@ -26,6 +26,7 @@ use Nowo\TaskBoardBundle\Entity\TaskCustomField;
 use Nowo\TaskBoardBundle\Enum\TaskDependencyType;
 use Nowo\TaskBoardBundle\Enum\TaskMemberRole;
 use Nowo\TaskBoardBundle\Enum\TaskPriority;
+use Nowo\TaskBoardBundle\Event\TaskChangeMap;
 use Nowo\TaskBoardBundle\Exception\ColumnTransitionRefusedException;
 use Nowo\TaskBoardBundle\Exception\InvalidTaskDependencyException;
 use Nowo\TaskBoardBundle\Exception\TaskBoardTrashException;
@@ -330,6 +331,8 @@ final readonly class TaskApiTaskOperations
     private function applyUpdate(TaskApiPrincipal $principal, Task $task, TaskApiInput $input, ?Closure $reparent = null): Task
     {
         $board = $task->getBoard();
+        // Since 3.25.0 (Beacon spec 235): the fields before the write, for the audit event's `changes`.
+        $before = TaskChangeMap::snapshot($task);
 
         // Everything that can be refused, before the first save.
         $data = TaskFormData::fromTask($task);
@@ -399,7 +402,7 @@ final readonly class TaskApiTaskOperations
         if ($reparented?->changed === true) {
             $changed[] = 'parent';
         }
-        $this->audit->written($principal, 'task.update', $board, $task->getId(), $reparented?->parentId !== null ? ['parent' => $reparented->parentId] : [], array_values(array_unique($changed)));
+        $this->audit->written($principal, 'task.update', $board, $task->getId(), $reparented?->parentId !== null ? ['parent' => $reparented->parentId] : [], array_values(array_unique($changed)), changes: TaskChangeMap::between($before, TaskChangeMap::snapshot($task)));
 
         return $task;
     }
@@ -473,7 +476,9 @@ final readonly class TaskApiTaskOperations
         // 2. One transaction: lock, compare, check everything, then write.
         $entered = $this->statusColumnIds($tasks, $inputs);
         // @igor-ignore - The closure runs once, now, inside run(); the stateless transaction keeps no reference to it.
-        $changed = $this->transaction->run(function () use ($principal, $tasks, $inputs, $bases, $entered): array {
+        // Since 3.25.0 (Beacon spec 235): each task's fields under its lock, before its write (the event's `changes`).
+        $befores = [];
+        $changed = $this->transaction->run(function () use ($principal, $tasks, $inputs, $bases, $entered, &$befores): array {
             // Since 2.21.0 (audit SF-M1): the columns the items enter before their rows (columns before tasks).
             $this->lockColumns($entered);
             $ordered = $tasks;
@@ -503,6 +508,8 @@ final readonly class TaskApiTaskOperations
             $changed = [];
             foreach ($plans as $index => $plan) {
                 try {
+                    // @igor-ignore - A local of this call, filled inside the transaction it runs now.
+                    $befores[$index] = TaskChangeMap::snapshot($tasks[$index]);
                     $changed[$index] = $this->bulkWrite($principal, $tasks[$index], $plan);
                 } catch (TaskApiRefusal $refusal) {
                     // Audit PC-L1: a refusal decided while writing (a host rule that counts the items written before
@@ -515,7 +522,7 @@ final readonly class TaskApiTaskOperations
         }, array_values($tasks));
 
         foreach ($tasks as $index => $task) {
-            $this->audit->written($principal, 'task.bulk_update', $task->getBoard(), $task->getId(), [], $changed[$index] ?? []);
+            $this->audit->written($principal, 'task.bulk_update', $task->getBoard(), $task->getId(), [], $changed[$index] ?? [], changes: isset($befores[$index]) ? TaskChangeMap::between($befores[$index], TaskChangeMap::snapshot($task)) : []);
         }
         $this->audit->bulkWritten($principal, $tenant, array_values(array_map(static fn (Task $task): string => $task->getId(), $tasks)));
 

@@ -295,6 +295,42 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 
 ## Unreleased
 
+No BC break; no schema change is required. `composer update nowo-tech/task-board-bundle`.
+
+1. **Comment search (opt-in).** Set `nowo_task_board.search_kit.comments: true` to let the header search and the
+   SearchKit `tasks` group find a task through its comments (see [CONFIGURATION](CONFIGURATION.md)). Without it nothing
+   changes. Indexes, by platform (all optional; the search works without them, as an escaped `LIKE` bounded to the
+   boards the viewer may open):
+
+   ```sql
+   -- MySQL 8.4 / 9.x and MariaDB 11.x: the comments' FULLTEXT index (also used by the Task API search with
+   -- search.comments). The header search uses it only with search.fulltext: true and search.comments: true.
+   CREATE FULLTEXT INDEX task_board_comments_text_idx ON task_board_task_comments (body);
+
+   -- PostgreSQL 16: optional trigram index for the LIKE on comment bodies (needs the pg_trgm extension).
+   CREATE EXTENSION IF NOT EXISTS pg_trgm;
+   CREATE INDEX task_board_comments_body_trgm_idx ON task_board_task_comments USING gin (LOWER(body) gin_trgm_ops);
+
+   -- SQLite: none (LIKE only).
+   ```
+
+   A SearchKit row found through a comment shows "Comment: <excerpt>" and links to `#nowo-task-comment-<id>`. A host
+   that renders `SearchHit` itself can tell those rows by `commentId !== null`.
+2. **Member badges.** Nothing to do: with a `member_badge_provider`, badges now also appear on the board cards'
+   assignee chips, in the "Manage people" list, in the @mention list and in the client API's people. A template that
+   overrides `_task_card.html.twig`, `_task_members_modal.html.twig` or `_task_comment_box.html.twig` keeps its output;
+   add `memberUi.member_badges(user)` (from `_task_member_label.html.twig`) where you want them. `MemberBadge` gains an
+   optional fourth argument, `icon` (a Tabler icon name). An override of `_member_label_suffix.html.twig` that does not
+   print `badge.icon` simply shows no icon.
+3. **Audit events carry before → after (`changes`).** The **promise of `TaskApiWriteEvent` changes**: it used to hold
+   "ids and field names, never values"; since this version its new `changes` property holds, for `task.update` and
+   `task.bulk_update`, the old and new **values** of the changed task fields (title, priority, column id, dates, tags,
+   colour, archived, parent id, estimate). A description is still never there: only `{changed: true, from_len,
+   to_len}`. `TaskUpdatedEvent`, `TaskMovedEvent` and `TaskCommentEvent` have `getChanges()` with the same shape. If
+   your `API_WRITE` listener stores the whole event (or `get_object_vars()` of it), the stored rows now include titles
+   and tag names: treat them as personal data like the rest of your audit log, or drop `changes`. A listener that reads
+   only the old properties is unaffected.
+
 ## To 3.24.1
 
 From **3.24.0**:

@@ -106,6 +106,9 @@ device label. The person's budgets come from `api.hooks.rate_limiter` (`consume(
   refusal is bounded per token. Unknown tokens are not counted by the bundle: the host throttles them per IP (the denied
   event carries the `/24` or `/64`) or at its firewall, as Beacon's family authenticator does.
 - **Ids** are the bundle's UUIDs; people are the host's public ids (`TaskApiUsersInterface::apiId()`); never an e-mail.
+  Since 3.25.0 (Beacon spec 234) a card's assignees, a detail's members (`members[].user`) and a comment's author carry
+  `badges: [{label, variant, title, icon}]` from the host's `member_badge_provider` (`[]` without one), asked once per
+  answer; plain text, print it escaped.
 - **Dates** are RFC 3339; answers in UTC (`Z`). `allDay: true` when the task's dates are midnight UTC (the bundle's
   date-only dates); a write with `allDay: true` keeps the date part only.
 - **Cursors** are opaque and **sealed** (audit ZCS-L2): the sort values of the last scanned row are encrypted and

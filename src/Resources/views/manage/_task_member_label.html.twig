@@ -18,3 +18,10 @@
         through the member_label_suffix block of _member_label_suffix.html.twig. Without badges the output is unchanged. -#}
     {%- if badges -%}{%- set _badges = nowo_task_board_member_badges(user) -%}{%- if _badges is not empty -%}{{ include('@NowoTaskBoardBundle/manage/_member_label_suffix.html.twig', {badges: _badges}, with_context: false) }}{%- endif -%}{%- endif %}
 {% endmacro %}
+
+{#- Since 3.25.0 (Beacon spec 234): only the host's member badges of `user` (member_badge_provider), for places that print
+    the name elsewhere (the "Manage people" list, the board cards' assignee chips). Nothing without a badge. -#}
+{% macro member_badges(user) %}
+    {%- set _badges = nowo_task_board_member_badges(nowo_task_board_user(user)) -%}
+    {%- if _badges is not empty -%}{{ include('@NowoTaskBoardBundle/manage/_member_label_suffix.html.twig', {badges: _badges}, with_context: false) }}{%- endif -%}
+{% endmacro %}

@@ -166,6 +166,49 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Comment search in the header search and the SearchKit `tasks` group (Beacon spec 240, T019).** With the new option
+  `search_kit.comments: true` (off by default: comments may hold personal data), a query word of
+  `search_kit.description_min_length` characters or more also matches the body of a task's comment that is not
+  deleted: an escaped `LIKE`, or on MySQL / MariaDB with `search.fulltext` and `search.comments` the comments' FULLTEXT
+  index (`task_board_comments_text_idx`, the one the Task API search already uses; new DQL function
+  `NOWO_TB_COMMENT_FULLTEXT`). A comment is only found through its task, so a hit follows exactly the task's
+  visibility: tenants, the boards the viewer may open (board membership, private boards), `TASK_ACCESS_CHECK`; never a
+  deleted comment, never an archived or trashed task. A row found that way shows a plain-text excerpt of the newest
+  comment holding a word its title and description miss (tags, scripts, entities and Markdown marks removed; never HTML) — in SearchKit as
+  "Comment: …" (`task_board.search.comment_excerpt`, 7 locales) — and links to the comment
+  (`#nowo-task-comment-<id>`). One more query per results page reads those excerpts (at most
+  `TaskSearchExtras::MAX_COMMENT_ROWS` rows; when one busy task fills them, one more bounded query reads the tasks
+  still without one). New: `SearchHit::$commentId`, `Search\Header\TaskCommentMatch`,
+  `TaskSearchExtras::commentMatches()`.
+- **Member badges in more places (Beacon spec 234).** The host's `member_badge_provider` badges now also show on the
+  board cards' assignee chips, in the "Manage people" list, in the comment box's @mention list (the
+  `data-nowo-task-board-mention-candidates-value` payload: each candidate gains `badges: [{label, variant, title, icon,
+  class}]`) and in the client API's people (`badges` on the cards' assignees, the detail's members and the comments'
+  authors). Still one `badgesForMany()` call per page or answer, never one per member (the task page asks the mention
+  candidates in the same call). `MemberBadge` gains an optional `icon` (a Tabler icon name, drawn through the UiKit icon
+  set; an icon the set cannot draw is left out, never a failed page) and `toArray()`. New Twig macro
+  `member_badges(user)` in `manage/_task_member_label.html.twig` and function `nowo_task_board_badge_icon()`.
+- **Before → after in task audit events (Beacon spec 235).** `AbstractTaskEvent::getChanges()` (empty by default);
+  `TaskUpdatedEvent` gives `{field: {from, to}}` for every changed field, `TaskMovedEvent` `{column: {from, to}}`,
+  an edited `TaskCommentEvent` `{body: {changed: true, from_len, to_len}}`; `TaskApiWriteEvent` gains `changes` for
+  `task.update` and `task.bulk_update`. The shape is AuditKit's `ChangeSet` and the bundle's timeline source: scalars as
+  they are, enums as their value, dates in RFC 3339 UTC, a column or parent as its id, tags as the list, and a
+  description, a comment body or any string over 500 characters only as `{changed: true, from_len, to_len}` — never
+  the text (`Event\TaskChangeMap`; a list item over 500 characters makes the entry `{changed: true}`).
+
+### Changed
+
+- **`TaskApiWriteEvent` now carries values (Beacon spec 235).** Until 3.24.x it was documented to hold "ids and field
+  names, never values"; its new `changes` holds bounded before → after values of `task.update` and
+  `task.bulk_update` (titles, tags, dates, ids — descriptions only as lengths, any string over 500 characters only as
+  lengths), the same data `TaskUpdatedEvent::getPreviousValue()` has given since 2.3.0. A listener that stores the whole
+  event (`get_object_vars()`, a serializer) now stores those values: apply your audit log's retention and erasure rules,
+  or drop `changes`. See UPGRADING.
+- `TaskBoardSearchDefinition` (the SearchKit bridge's base class) is marked `@internal`: its protected `translated()`
+  gained an optional `$parameters` argument.
+
 ## [3.24.1] - 2026-12-21
 
 ### Fixed

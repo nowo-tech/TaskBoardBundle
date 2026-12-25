@@ -15,7 +15,7 @@
                     {% set _name = memberUi.member_label(member.user)|trim %}
                     <li class="nowo-task-members__item">
                         {{ include('@NowoTaskBoardBundle/manage/_task_member_avatar.html.twig', {user: member.user, class: 'nowo-task-members__avatar', size: 32, labelled: false}, with_context: false) }}
-                        <span class="nowo-task-members__name">{{ _name }}</span>
+                        <span class="nowo-task-members__name">{{ _name }}{{ memberUi.member_badges(member.user) }}</span>
                         <span class="nowo-task-members__role nowo-task-members__role--{{ member.memberRole.value }}">{{ ('task_board.member.' ~ member.memberRole.value)|trans({}, 'NowoTaskBoardBundle') }}</span>
                         {% set member_remove_form = memberRemoveForms[member.id] %}
                         {{ form_start(member_remove_form, {attr: {class: 'nowo-task-members__remove'}}) }}

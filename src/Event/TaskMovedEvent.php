@@ -25,6 +25,14 @@ final class TaskMovedEvent extends AbstractTaskEvent
         parent::__construct($task, $actor);
     }
 
+    /**
+     * Since 3.25.0 (Beacon spec 235): `{column: {from, to}}` with the column ids (null: none).
+     */
+    public function getChanges(): array
+    {
+        return ['column' => TaskChangeMap::entry('column', $this->fromColumn, $this->toColumn)];
+    }
+
     /** Since 2.10.0 (DDD audit G2). */
     public function getFromColumnId(): ?string
     {

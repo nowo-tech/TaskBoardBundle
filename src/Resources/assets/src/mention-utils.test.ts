@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { filterCandidates, findMentionQuery, insertMention, keptMentions, moveActive, parsePicked } from './mention-utils';
+import { badgeElements, filterCandidates, findMentionQuery, insertMention, keptMentions, moveActive, parsePicked } from './mention-utils';
 
 const ana = { id: '1', label: 'Ana Ruiz' };
 const bob = { id: '2', label: 'Bob' };
@@ -56,5 +56,32 @@ describe('parsePicked', () => {
         expect(parsePicked('{"id":"1"}')).toEqual([]);
         expect(parsePicked('not json')).toEqual([]);
         expect(parsePicked('')).toEqual([]);
+    });
+});
+
+describe('badgeElements (since 3.25.0)', () => {
+    it('builds plain-text pills with the server class and title, skipping empty labels', () => {
+        const pills = badgeElements(document, {
+            id: '1',
+            label: 'Ana',
+            badges: [
+                { label: '<b>Agent</b>', variant: 'agent', title: 'Service account', icon: 'robot', class: 'badge nowo-task-member-badge--agent' },
+                { label: 'Owner', variant: 'info', title: null, icon: null, class: 'badge' },
+                { label: '', variant: 'info', title: null, icon: null, class: 'badge' },
+            ],
+        });
+        expect(pills).toHaveLength(2);
+        expect(pills[0]?.textContent).toBe('<b>Agent</b>');
+        expect(pills[0]?.innerHTML).toBe('&lt;b&gt;Agent&lt;/b&gt;');
+        expect(pills[0]?.className).toBe('badge nowo-task-member-badge--agent');
+        expect(pills[0]?.title).toBe('Service account');
+        expect(pills[0]?.dataset.testid).toBe('nowo-task-member-badge');
+        expect(pills[1]?.title).toBe('');
+        expect(badgeElements(document, ana)).toEqual([]);
+        expect(badgeElements(document, { id: '1', label: 'A', badges: [{ label: 'X', variant: 'info', title: null, icon: null, class: 7 as unknown as string }] })[0]?.className).toBe('nowo-task-badge nowo-task-member-badge');
+    });
+
+    it('keeps only id and label of the picked people', () => {
+        expect(keptMentions('@Ana Ruiz', [{ ...ana, badges: [{ label: 'Agent', variant: 'agent', title: null, icon: null, class: 'badge' }] }])).toEqual([ana]);
     });
 });

@@ -572,6 +572,18 @@ components:
         name: {type: string}
         initials: {type: string}
         avatarUrl: {type: [string, 'null']}
+        badges:
+          type: array
+          description: '3.25.0 (Beacon spec 234): the host''s member badges (member_badge_provider) of a card''s assignee, a detail''s member or a comment''s author; absent on the caller''s own profile and the people list. Plain text: print it escaped.'
+          items: {$ref: '#/components/schemas/MemberBadge'}
+    MemberBadge:
+      type: object
+      required: [label, variant, title, icon]
+      properties:
+        label: {type: string, maxLength: 40}
+        variant: {type: string, enum: [neutral, info, success, warning, agent]}
+        title: {type: [string, 'null'], maxLength: 120}
+        icon: {type: [string, 'null'], description: 'A Tabler icon name (lower-case letters, digits, hyphens).'}
     Context:
       type: object
       properties: {key: {type: string}, label: {type: string}}

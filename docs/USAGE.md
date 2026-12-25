@@ -993,11 +993,23 @@ Dispatched after the change is flushed (listen with `#[AsEventListener(event: Ta
 | Constant | Event | Payload (besides `getTask()`, `getActor()`) |
 |---|---|---|
 | `TASK_CREATED` | `TaskCreatedEvent` | — (also for subtasks: `getTask()->getParent()`) |
-| `TASK_UPDATED` | `TaskUpdatedEvent` | `getChangedFields()` (title, description, priority, column, estimatedMinutes, dueAt, tags), `hasChanged()` |
-| `TASK_MOVED` | `TaskMovedEvent` | `getFromColumn()`, `getToColumn()` (a reorder in the same column is not a move) |
+| `TASK_UPDATED` | `TaskUpdatedEvent` | `getChangedFields()` (title, description, priority, column, estimatedMinutes, dueAt, tags), `hasChanged()`; since 3.25.0 `getChanges()` |
+| `TASK_MOVED` | `TaskMovedEvent` | `getFromColumn()`, `getToColumn()` (a reorder in the same column is not a move); since 3.25.0 `getChanges()` |
 | `TASK_COMPLETED` | `TaskCompletedEvent` | — (moved to the last column) |
 | `TASK_REOPENED` | `TaskReopenedEvent` | — (left the last column) |
 | `TASK_MEMBER_ADDED` | `TaskMemberAddedEvent` | `getMember()`, `getUser()` |
+
+**Before → after (since 3.25.0, Beacon spec 235).** Every task event has `getChanges()`: `{field: {from, to}}` for the
+fields the write changed (empty for an event that changes none, e.g. `TaskCreatedEvent`). `TaskUpdatedEvent` covers its
+changed fields, `TaskMovedEvent` gives `column`, an edited `TaskCommentEvent` gives `body`; `TaskApiWriteEvent::$changes`
+does the same for `task.update` and `task.bulk_update`. The shape is AuditKit's `ChangeSet` (a host stores it as is):
+scalars as they are, enums as their value (`priority: {from: low, to: high}`), dates in RFC 3339 UTC, a column or a parent
+as its id, tags as the list; a description, a comment body or any string over 500 characters is only
+`{changed: true, from_len, to_len}` — never the text (`from_len` is left out when an edited `TaskCommentEvent` was built
+without the previous length); a list holding a string over 500 characters is only `{changed: true}`. Values are taken
+when the event is made. `from` is the value the writer saw: an API update with a base revision (or a new parent) reads
+it under the row lock, so it is exact; one without (last write wins) reads it from the copy that request loaded, so under
+a concurrent write `from` can be that copy's value, as `TaskUpdatedEvent::getPreviousValue()` always was.
 
 Since 2.10 (spec 216, DDD audit G2/G3), id-only events: public readonly scalars, no entity and no user object, so a host translates them into its own messages without touching the bundle's entities. `actorId` is the acting user's `getId()` as a string (null without one, e.g. a sync worker or a caller that passes none); `cause` is `TaskChangeContext::current()` at the write. They are dispatched after the write is saved, through `TaskEventDeferral`: inside `defer()`, a sync page or an import, after the commit, and not at all on a rollback or a dry run. Every held event is dispatched even if a listener throws; after a sync page or an import, whose rows are already committed, the failure is logged (`error`) and the write still succeeds, while `defer()` rethrows the first failure once all are sent.
 
@@ -2534,7 +2546,20 @@ for that request only (`Member\MemberBadges`, reset at every request, message an
 - No HTML from the host: the templates print `label` and `title` escaped. Anything that is not a `MemberBadge` in an
   answer is dropped; a provider that throws gives no badge and a warning in the log.
 - Where: the history, the comments and the task's assignee / watcher chips (`member_label(user, true)` in
-  `manage/_task_member_label.html.twig`). Other places (avatar titles, sort keys) keep the plain name.
+  `manage/_task_member_label.html.twig`). Since 3.25.0 (Beacon spec 234) also the board cards' assignee chips (one call
+  for every card of the board), the "Manage people" list, the comment box's @mention list and the client API's people
+  (`member_badges(user)` prints only the badges). Other places (avatar titles, sort keys) keep the plain name.
+- Since 3.25.0 `MemberBadge(label, variant, title, icon)`: `icon` is an optional Tabler icon name (`robot`,
+  `shield-check`), drawn before the label through the UiKit icon set (hosts on `ux_icon` import it like the bundle's
+  icons); anything else is refused. `toArray()` gives `{label, variant, title, icon}`. The names come from your provider,
+  so import every one you return (`bin/console ux:icons:import tabler:robot`): an icon the set cannot draw (with
+  `ux_icon`, one never imported that on-demand Iconify cannot fetch) is left out and the badge shows its label only —
+  never a failed page (`nowo_task_board_badge_icon()`, audit ZPS-L1). With on-demand Iconify on, the first page that
+  draws a name not yet imported fetches it from Iconify while it renders. The @mention list shows text-only badges.
+- JSON payloads (since 3.25.0): the @mention candidates (`data-nowo-task-board-mention-candidates-value`) are
+  `[{id, label, badges: [{label, variant, title, icon, class}]}]` — `class` is the UiKit badge class of the variant,
+  the script prints the label with `textContent`; the client API's cards' `assignees[]`, detail `members[].user` and
+  comment `author` carry `badges: [{label, variant, title, icon}]`.
 - Presentation: override `manage/_member_label_suffix.html.twig` and its `member_label_suffix` block
   (`{% extends '@!NowoTaskBoardBundle/manage/_member_label_suffix.html.twig' %}`); it receives `badges`.
 
@@ -3032,6 +3057,16 @@ Since 2.26 the text condition of a task search (`Search\Header\TaskTextMatch`) i
   matches exactly on PostgreSQL and SQLite; on MySQL / MariaDB the column's collation decides: a `_ci` collation also
   matches another letter case, an `_ai_ci` one also ignores accents, and a PAD SPACE collation ignores trailing spaces.
   Either way only tasks of boards the viewer may open, that pass `TASK_ACCESS_CHECK`, are found.
+- **Comment words** (since 3.25.0, Beacon spec 240, opt-in `search_kit.comments: true`): a word long enough for
+  descriptions also matches the body of one of the task's comments that is not deleted — an escaped `LIKE`, or with
+  `search.fulltext` and `search.comments` on MySQL / MariaDB the comments' FULLTEXT index. The comment is only a way to
+  the task: the same tenants, boards, archive and trash filters and `TASK_ACCESS_CHECK` apply, so a comment never shows
+  a task the viewer could not find by its title. A row whose title and description miss a query word gets
+  `SearchHit::$commentId` and, as `$excerpt`, a plain-text cut of the newest comment that holds one of those missing
+  words (one query for the shown rows, `TaskSearchExtras::commentMatches()`, and one more, bounded, for the rows still
+  without one when a busy task fills the first read's `MAX_COMMENT_ROWS`; with `search.fulltext` on MySQL / MariaDB a
+  description holds a word only at a word start, as the FULLTEXT match does); its URL ends with `#nowo-task-comment-<id>`. SearchKit shows it as
+  "Comment: …".
 
 Each task row also carries its column name (`SearchHit::$status`), whether it is done (`$done`) and the initials of its
 assignees (`$assignees`, at most three, then `+n`). The task page shows a task's assignees to every viewer of the task,

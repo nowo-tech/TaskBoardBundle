@@ -1107,6 +1107,7 @@ task_board.question.mine.see_all: "Tout voir"
 task_board.search.group.tasks: Tâches
 task_board.search.group.boards: Tableaux
 task_board.search.done: Terminée
+task_board.search.comment_excerpt: 'Commentaire : %excerpt%'
 # Since 3.2.0 (CU-2): the guided import from ClickUp.
 task_board.import_plan.index_action: "Importer depuis ClickUp"
 task_board.import_plan.title: "Importer depuis ClickUp"

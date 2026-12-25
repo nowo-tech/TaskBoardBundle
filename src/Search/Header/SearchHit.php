@@ -31,6 +31,9 @@ final readonly class SearchHit
      * @param bool $done Since 2.26.0: the task is completed
      * @param list<string> $assignees Since 2.26.0: the initials of the task's assignees (at most three, then "+n")
      * @param bool $byNumber Since 2.26.0: the query named the task by its number or key (`#123`, `DEV-123`): ranked first
+     * @param string|null $commentId Since 3.25.0 (Beacon spec 240, `search_kit.comments`): a query word the task's title
+     *                               and description miss matched this comment: `excerpt` is a plain-text cut
+     *                               of that comment and `url` points at it (`#nowo-task-comment-<id>`); null otherwise
      */
     public function __construct(
         public string $kind,
@@ -45,6 +48,7 @@ final readonly class SearchHit
         public bool $done = false,
         public array $assignees = [],
         public bool $byNumber = false,
+        public ?string $commentId = null,
     ) {
     }
 }
