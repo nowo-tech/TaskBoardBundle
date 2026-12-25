@@ -96,6 +96,7 @@ use function end;
 use function explode;
 use function hash;
 use function implode;
+use function in_array;
 use function is_array;
 use function is_scalar;
 use function json_encode;
@@ -673,6 +674,10 @@ final readonly class SyncTaskWriter
             return false;
         }
         $own = $this->normalizedTags($remote->task->tags);
+        // Audit ZPY-v N1: a provider tag equal to the list tag makes the baseline look old on every run; never legacy.
+        if (in_array($row->tags[array_key_last($row->tags)] ?? '', $own, true)) {
+            return false;
+        }
 
         return $baseline === null || ($own !== [] && $baseline[0] === $this->hash($own));
     }

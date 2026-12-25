@@ -273,6 +273,29 @@ final class SyncStatusTest extends SyncPeopleFunctionalTestCase
     }
 
     /**
+     * Audit ZPY-v N1: a provider tag equal to the list tag is no old baseline — a tag deleted here stays deleted.
+     */
+    public function testAProviderTagEqualToTheListTagIsNoOldBaseline(): void
+    {
+        $board = $this->boardWithColumns('To do');
+        $this->provider->addSource(new RemoteSource(new RemoteLocation(RemoteLocationKind::Folder, '81'), 'Folder', null, ['Space 1']), ['L6']);
+        $this->provider->putTask('L6', $this->withTags($this->row('t7', 'Same tag', 1, listName: 'Ideas'), ['list:Ideas']));
+        $this->runOn($board, 'f:81');
+        $this->em->clear();
+        self::assertSame(['list:Ideas'], $this->taskTitled('Same tag')->getTags());
+        $this->taskTitled('Same tag')->setTags([]);
+        $this->em->flush();
+
+        for ($run = 2; $run <= 3; ++$run) {
+            $this->provider->putTask('L6', $this->withTags($this->row('t7', 'Same tag', $run, listName: 'Ideas'), ['list:Ideas']));
+            $report = $this->runOn($board, 'f:81');
+            self::assertSame([], $report->conflicts);
+            $this->em->clear();
+            self::assertSame([], $this->taskTitled('Same tag')->getTags(), 'run ' . $run);
+        }
+    }
+
+    /**
      * @param array{0: string, 1: string}|null $pair
      */
     private function legacyBaseline(string $externalId, ?array $pair): void
