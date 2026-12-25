@@ -215,8 +215,9 @@ final class ImportPlanWizardTest extends ImportPlanTestCase
 
     public function testPastTheBoundEveryChoiceKeepsTheAncestors(): void
     {
-        // Audit ZPY-v L1: with a box ticked in every folder the oldest folder goes; a chain of MAX_OPEN levels above
-        // the one asked for keeps them all and does not open it; a level opened again keeps the list as it is.
+        // Audit ZPY-v2 L2: with a box ticked in every folder none goes and the page says why (422, ticks kept); a
+        // chain of MAX_OPEN levels above the one asked for keeps them all and says the same; one unticked folder goes;
+        // a level opened again keeps the list as it is.
         for ($i = 1; $i <= 21; ++$i) {
             $this->provider->addContainer(new RemoteContainer('f:x' . $i, 'Folder ' . $i, ContainerType::Folder, 's:1', false, true, null, ['Space 1']));
             $this->provider->addContainer(new RemoteContainer('Lx' . $i, 'List ' . $i, ContainerType::List, 'f:x' . $i, true, false, 0, ['Space 1', 'Folder ' . $i]));
@@ -228,7 +229,7 @@ final class ImportPlanWizardTest extends ImportPlanTestCase
         $plan = $this->treePlan();
         $this->login($this->admin);
         $url  = self::BASE . $plan->getId() . '/step/tree';
-        $page = function (string $open, array $opened, array $ticked = []) use ($plan, $url): array {
+        $page = function (string $open, array $opened, array $ticked = [], int $status = 200) use ($plan, $url): array {
             $crawler = $this->client->request('POST', $url, [
                 'open'                   => $open,
                 'task_board_import_plan' => [
@@ -238,17 +239,28 @@ final class ImportPlanWizardTest extends ImportPlanTestCase
                     '_token'     => PredictableCsrfTokenManager::value('task_board_import_plan_tree'),
                 ],
             ]);
-            self::assertResponseIsSuccessful();
+            self::assertResponseStatusCodeSame($status);
+            if ($status === 422) {
+                self::assertStringContainsString('Up to 20 levels can be open at once', $crawler->filter('[data-testid="nowo-task-plan-tree-errors"]')->text());
+                self::assertNotNull($crawler->filter('[data-testid="nowo-task-plan-tree"]')->attr('aria-describedby'));
+            }
 
             return explode(',', (string) $crawler->filter('input[name="task_board_import_plan[opened]"]')->attr('value'));
         };
 
         $folders = array_map(static fn (int $i): string => 'f:x' . $i, range(1, 19));
-        $opened  = $page('f:x21', ['s:1', ...$folders], array_map(static fn (int $i): string => 'Lx' . $i, range(1, 19)));
-        self::assertSame(['s:1', ...array_slice($folders, 1), 'f:x21'], $opened, 'every folder had a tick: the oldest went');
+        $ticks   = array_map(static fn (int $i): string => 'Lx' . $i, range(1, 19));
+        self::assertSame(['s:1', ...$folders], $page('f:x21', ['s:1', ...$folders], $ticks, 422), 'every folder has a tick: none goes');
+        foreach ($ticks as $tick) {
+            self::assertSame('checked', $this->client->getCrawler()->filter('[data-testid="nowo-task-plan-node-check"][value="' . $tick . '"]')->attr('checked'), $tick . ' stays ticked');
+        }
+        self::assertSame('false', $this->client->getCrawler()->filter('[data-testid="nowo-task-plan-node-open"][value="f:x21"]')->attr('aria-expanded'));
+
+        $opened = $page('f:x21', ['s:1', ...$folders], array_slice($ticks, 1));
+        self::assertSame(['s:1', ...array_slice($folders, 1), 'f:x21'], $opened, 'the unticked folder went');
 
         $chain = ['s:1', ...array_map(static fn (int $i): string => 'f:c' . $i, range(1, 19))];
-        self::assertSame($chain, $page('f:c20', $chain), 'all ancestors of the level asked for: it is not opened');
+        self::assertSame($chain, $page('f:c20', $chain, [], 422), 'all ancestors of the level asked for: it is not opened');
 
         self::assertSame(['s:1', 'f:1'], $page('f:1', ['s:1', 'f:1', 'f:gone']), 'opened again: the list stays, unknown ids go');
     }
@@ -276,6 +288,35 @@ final class ImportPlanWizardTest extends ImportPlanTestCase
         $crawler = $this->client->request('POST', self::BASE . $plan->getId() . '/step/tree', $posted);
         self::assertResponseIsSuccessful();
         self::assertSame('true', $crawler->filter('[data-testid="nowo-task-plan-node-open"][value="f:1"]')->attr('aria-expanded'));
+    }
+
+    public function testTheFragmentReadsTheAncestorsFirst(): void
+    {
+        // Audit ZPY-v2 L1: 19 other opened spaces come first in `opened`; the posted path reads "Space 1" first, so the
+        // budget is not spent before "Folder 1" is known.
+        for ($i = 2; $i <= 21; ++$i) {
+            $this->provider->addContainer(new RemoteContainer('s:' . $i, 'Space ' . $i, ContainerType::Space, 'w:1', false, true));
+        }
+        $plan   = $this->treePlan();
+        $url    = self::BASE . $plan->getId() . '/step/tree';
+        $opened = implode(',', [...array_map(static fn (int $i): string => 's:' . $i, range(2, 21)), 's:1']);
+        $this->login($this->admin);
+
+        $this->client->request('POST', $url, $this->level($plan, 'f:1', $opened));
+        self::assertResponseStatusCodeSame(404, 'without the path the budget goes to the other spaces');
+
+        $this->provider->calls = [];
+        $this->client->request('POST', $url, ['path' => 's:1'] + $this->level($plan, 'f:1', $opened));
+        self::assertResponseIsSuccessful();
+        self::assertStringContainsString('Bugs', (string) $this->client->getResponse()->getContent());
+        self::assertSame(['listContainers:w:1', 'listContainers:s:1', 'listContainers:f:1'], array_values(array_filter(
+            $this->provider->calls,
+            static fn (string $call): bool => str_starts_with($call, 'listContainers:'),
+        )));
+
+        // A path id the page did not open is ignored (the fragment reads only opened levels).
+        $this->client->request('POST', $url, ['path' => 's:1'] + $this->level($plan, 'f:1', implode(',', array_map(static fn (int $i): string => 's:' . $i, range(2, 21)))));
+        self::assertResponseStatusCodeSame(404);
     }
 
     public function testTheFragmentRefusesOtherTenantsListsAndLevelsNotOpened(): void

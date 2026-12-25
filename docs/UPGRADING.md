@@ -298,6 +298,20 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 
 ## Unreleased
 
+From **3.26.0** (next patch):
+
+```bash
+composer update nowo-tech/task-board-bundle
+```
+
+No BC break; no schema change; no configuration change. The compiled script in `src/Resources/public` ships updated.
+
+- The Lists step's tree script now posts a `path` field (the level's ancestors) with a fragment request. A host that
+  overrides `plan-tree.ts` or posts its own fragment requests may send it too; without it the server behaves as before.
+- Opening a level past 20 open levels, when every level that could close holds a ticked box, now answers the page with
+  422 and a message next to the tree instead of closing one of them. A host translation may override
+  `task_board.import_plan.tree.too_many_open` (`%max%`).
+
 ## To 3.26.0
 
 From **3.25.1**:

@@ -589,7 +589,7 @@ final readonly class SyncTaskWriter
             $remoteHash = $this->hash($value);
             $localHash  = $this->hash($this->localValue($task, $field));
             $baseline   = $item->baseline($field);
-            if ($field === 'tags' && $this->legacyTagsBaseline($baseline, $row, $remote)) {
+            if ($field === 'tags' && $this->legacyTagsBaseline($baseline, $row, $remote, $this->listTag($ctx, $remote))) {
                 // Unreleased (F4 upgrade): the stored baseline predates the list tag on update (null, or the provider's
                 // own tags without it). Nothing is dropped: the task keeps its tags plus the provider's, no conflict
                 // note, and the new remote value becomes the baseline.
@@ -667,15 +667,17 @@ final readonly class SyncTaskWriter
      * that carries the list tag, and a baseline that is missing or equals the provider's own tags (without it).
      *
      * @param array{0: string, 1: string}|null $baseline
+     * @param string|null $listTag the run's list tag for this task ({@see self::listTag()}), null when none
      */
-    private function legacyTagsBaseline(?array $baseline, ImportedTaskDto $row, RemoteTask $remote): bool
+    private function legacyTagsBaseline(?array $baseline, ImportedTaskDto $row, RemoteTask $remote, ?string $listTag): bool
     {
-        if (count($row->tags) === count($remote->task->tags)) {
+        if ($listTag === null || !in_array($listTag, $row->tags, true)) {
             return false;
         }
         $own = $this->normalizedTags($remote->task->tags);
-        // Audit ZPY-v N1: a provider tag equal to the list tag makes the baseline look old on every run; never legacy.
-        if (in_array($row->tags[array_key_last($row->tags)] ?? '', $own, true)) {
+        // Audit ZPY-v N1 / ZPY-v2 N1: a provider tag equal to the list tag makes the baseline look old on every run;
+        // never legacy. The list tag is compared by value, wherever it sits among the row's tags.
+        if (in_array(trim($listTag), $own, true)) {
             return false;
         }
 
@@ -1519,12 +1521,23 @@ final readonly class SyncTaskWriter
      */
     private function rowOf(SyncRunContext $ctx, RemoteTask $remote): ImportedTaskDto
     {
-        $row = $remote->task;
+        $row     = $remote->task;
+        $listTag = $this->listTag($ctx, $remote);
+
+        return $listTag === null ? $row : $row->withTags([...$row->tags, $listTag]);
+    }
+
+    /**
+     * Since 1.25: the "list:<name>" tag of a task when the run tags lists, else null. Unreleased (audit ZPY-v2 N1): one
+     * place for the tag, so the update path compares it by value.
+     */
+    private function listTag(SyncRunContext $ctx, RemoteTask $remote): ?string
+    {
         if (($ctx->options->listAsTag ?? $this->listAsTag) && $remote->listName !== null && $remote->listName !== '') {
-            return $row->withTags([...$row->tags, Text::cut('list:' . $this->sanitizer->line($remote->listName, 120), 64)]);
+            return Text::cut('list:' . $this->sanitizer->line($remote->listName, 120), 64);
         }
 
-        return $row;
+        return null;
     }
 
     /**
