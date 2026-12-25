@@ -149,11 +149,17 @@ abstract class SyncFunctionalTestCase extends FunctionalTestCase
         return $report;
     }
 
-    /** A sync detaches the TaskBoard rows (the private manager is cleared): the test's users are loaded again. */
+    /**
+     * A sync detaches the TaskBoard rows (the private manager is cleared): the test's users are loaded again. After a
+     * run the identity map may already hold the owner as an uninitialised proxy (hydrated through a relation); it is
+     * initialised here, so a later `clear()` cannot leave the test a detached proxy whose first read loads a second
+     * copy of the user (an identity collision under PHP 8.4 native lazy objects).
+     */
     protected function refreshOwner(): void
     {
         $owner = $this->em->find(AppUser::class, $this->owner->getId());
         self::assertInstanceOf(AppUser::class, $owner);
+        $this->em->initializeObject($owner);
         $this->owner = $owner;
     }
 

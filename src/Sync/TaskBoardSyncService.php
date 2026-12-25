@@ -312,8 +312,11 @@ final readonly class TaskBoardSyncService
             timeFrom: $options->timeFrom,
             timeFallbackPerTask: $options->timeFallbackPerTask,
             watchers: $options->watchers,
-            checklists: $options->checklists,
+            // Unreleased (Q-C-2): an import plan's "no checklists" holds for the board's later runs too.
+            checklists: $options->checklists && $connection->option(TaskBoardConnection::OPTION_CHECKLISTS, true),
             createOnly: $options->createOnly,
+            // Unreleased (Q-IU-6): an import plan's per-sync choice wins over the global `sync.list_as_tag`.
+            listAsTag: $connection->listAsTag() ?? $options->listAsTag,
         ));
     }
 

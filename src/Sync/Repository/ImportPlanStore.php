@@ -84,6 +84,22 @@ final readonly class ImportPlanStore
         return $this->entityManager->getRepository(TaskSyncImportPlan::class)->findOneBy(['lockKey' => self::lockKey($tenantKey, $provider, $workspaceId)]);
     }
 
+    /**
+     * Unreleased (Q-C-5): whether the board is a target of a plan that is still running (queued, running, paused or
+     * rate limited). Its People page then leaves the import to the plan.
+     */
+    public function boardInActivePlan(string $boardId): bool
+    {
+        $count = $this->entityManager->createQuery(
+            'SELECT COUNT(i.id) FROM ' . TaskSyncImportPlanItem::class . ' i JOIN i.plan p WHERE i.boardId = :board AND p.status IN (:active)',
+        )
+            ->setParameter('board', $boardId)
+            ->setParameter('active', array_map(static fn (ImportPlanStatus $status): string => $status->value, array_values(array_filter(ImportPlanStatus::cases(), static fn (ImportPlanStatus $status): bool => $status->isActive()))))
+            ->getSingleScalarResult();
+
+        return (int) $count > 0;
+    }
+
     /** Whether another plan of the tenant (started at least once) imported the same workspace (Q-CU-12 warning). */
     public function workspaceImportedBefore(TaskSyncImportPlan $plan): bool
     {

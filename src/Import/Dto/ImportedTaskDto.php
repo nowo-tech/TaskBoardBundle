@@ -9,6 +9,8 @@ use Nowo\TaskBoardBundle\Enum\TaskDependencyType;
 use Nowo\TaskBoardBundle\Enum\TaskPriority;
 use Nowo\TaskBoardBundle\Sync\Provider\RemotePersonRef;
 
+use function get_object_vars;
+
 /**
  * Normalized task row produced by any importer.
  */
@@ -70,5 +72,15 @@ final readonly class ImportedTaskDto
          */
         public array $assigneeRefs = [],
     ) {
+    }
+
+    /**
+     * Unreleased: the same row with other tags (the sync adds its "list:<name>" tag before comparing and writing).
+     *
+     * @param list<string> $tags
+     */
+    public function withTags(array $tags): self
+    {
+        return new self(...['tags' => $tags] + get_object_vars($this));
     }
 }

@@ -831,7 +831,7 @@ nowo_task_board:
         status_history:
             max_calls_per_run: 200    # since 1.27.0: "time in status" requests per run for the tasks it writes (0 = never)
         # Since 1.25 (ClickUp full import; see sync.md):
-        list_as_tag: false            # tag "list:<name>" on tasks of a folder / space source
+        list_as_tag: false            # tag "list:<name>" on tasks of a folder / space source (an import plan's own "Lists become tags" choice wins, unreleased Q-IU-6)
         lookup:
             cache_pool: ~             # PSR-6 pool for the list search (300 s, keyed by a hash of the connection ref); null = no cache
         people:

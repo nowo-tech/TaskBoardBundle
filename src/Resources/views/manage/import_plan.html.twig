@@ -6,6 +6,12 @@
     step, steps, items, form, error and each step's own (connectUrl, credentialFormUrl, tree, opened, tables, fields,
     people, preview, progress, …). Each step is a block (nowo_task_board_import_plan_<step>). Override with
     templates.import_plan.
+
+    Unreleased: the wizard shell — a readable width (tables may go wider, paragraphs at most 70ch), the stepper of the
+    page shown (stepItems, stepCompact: _import_plan_steps.html.twig; Boards is its own step), real legends and the
+    sticky step footer (_import_plan_actions.html.twig: Back left, the primary right). The page passes
+    `nowo_ui_chrome: 'compact'` so a host layout may fold its own header on these pages. Every option says what it
+    does under its label (the option's `_help` key, aria-describedby; a risky one in the warning style).
 #}
 
 {% block nowo_ui_styles %}
@@ -22,26 +28,13 @@
     {% set _b = 'NowoTaskBoardBundle' %}
     {% set _draft = plan.status.value == 'draft' %}
     <div class="nowo-task-plan" data-testid="nowo-task-plan" data-step="{{ step.value }}">
-        {# Seven markers (UiKit steps stay readable): Boards is part of Lists, and Run is the page itself. #}
-        {% set _shown = step.value == 'boards' ? 'tree' : step.value %}
-        {% set _stepItems = [] %}
-        {% for _s in steps|filter(_s => _s.value not in ['boards', 'run']) %}
-            {% set _status = _s.value == _shown ? 'current' : (_s.position < plan.step.position or not _draft ? 'done' : 'upcoming') %}
-            {% set _stepItems = _stepItems|merge([{
-                label: ('task_board.import_plan.step.' ~ _s.value)|trans({}, _b),
-                status: _status,
-                href: _draft and _status == 'done' ? path(nowo_task_board_route('import_plan'), {planId: plan.id, step: _s.value}) : null,
-            }]) %}
-        {% endfor %}
-        <nav class="nowo-task-mb-3" aria-label="{{ 'task_board.import_plan.steps'|trans({}, _b) }}">
-            {{ include(nowo_ui_partial('steps', _b), {items: _stepItems, label: 'task_board.import_plan.steps'|trans({}, _b)}, false) }}
-        </nav>
+        {{ include('@NowoTaskBoardBundle/manage/_import_plan_steps.html.twig') }}
 
-        <section class="{{ nowo_ui_class('card', _b) }}" aria-labelledby="nowo-task-plan-step-title">
+        <section class="{{ nowo_ui_class('card', _b) }} nowo-task-plan__card" aria-labelledby="nowo-task-plan-step-title">
             <div class="{{ nowo_ui_class('card_header', _b) }}">
                 <h2 class="{{ nowo_ui_class('card_title', _b) }}" id="nowo-task-plan-step-title">{{ ('task_board.import_plan.' ~ step.value ~ '.title')|trans({}, _b) }}</h2>
             </div>
-            <div class="{{ nowo_ui_class('card_body', _b) }}">
+            <div class="{{ nowo_ui_class('card_body', _b) }} nowo-task-plan__body">
                 {% if error %}
                     <p class="{{ nowo_ui_class('flash_error', _b) }}" role="alert" data-testid="nowo-task-plan-error">{{ ('task_board.import_plan.error.' ~ error)|trans({'%detail%': ''}, _b) }}</p>
                 {% endif %}
@@ -49,51 +42,123 @@
                 {% if step.value == 'connect' %}
                     {% block nowo_task_board_import_plan_connect %}
                         <p>{{ 'task_board.import_plan.connect.intro'|trans({}, _b) }}</p>
-                        <p class="{{ nowo_ui_class('muted', _b) }} nowo-task-small" data-testid="nowo-task-plan-privacy">{{ 'task_board.import_plan.connect.privacy'|trans({}, _b) }}</p>
-                        <div class="nowo-task-flex nowo-task-wrap nowo-task-gap nowo-task-mb-3">
-                            {% if connectUrl %}
-                                <a class="{{ nowo_ui_class('btn_secondary', _b) }}" href="{{ connectUrl }}" data-testid="nowo-task-plan-oauth">{{ 'task_board.import_plan.connect.oauth'|trans({}, _b) }}</a>
-                            {% endif %}
-                            {% if credentialFormUrl %}
-                                <a class="{{ nowo_ui_class('btn_secondary', _b) }}" href="{{ credentialFormUrl }}" data-testid="nowo-task-plan-token">{{ 'task_board.import_plan.connect.token'|trans({}, _b) }}</a>
-                            {% endif %}
-                        </div>
+                        <p class="{{ nowo_ui_class('muted', _b) }} nowo-task-plan__help" data-testid="nowo-task-plan-privacy">{{ 'task_board.import_plan.connect.privacy'|trans({}, _b) }}</p>
+                        {% set _hasConnections = form and form.connection.vars.choices is not empty %}
                         {% if form %}
-                            {% if form.connection.vars.choices is empty %}
+                            {% if not _hasConnections %}
                                 <p class="{{ nowo_ui_class('flash_info', _b) }}" role="status" data-testid="nowo-task-plan-no-connection">{{ 'task_board.import_plan.connect.none'|trans({}, _b) }}</p>
                                 {% do form.connection.setRendered() %}
                                 {{ form_start(form) }}{{ form_end(form) }}
                             {% else %}
-                                {{ include('@NowoTaskBoardBundle/manage/_import_plan_form.html.twig', {form: form}) }}
+                                {#- Unreleased (C6): the connections first, as cards (account, provider, date). -#}
+                                {{ form_start(form, {attr: {class: 'nowo-task-plan__form'}}) }}
+                                    {{ form_widget(form.version) }}
+                                    {{ include(nowo_ui_partial('option_cards', _b), {field: form.connection, columns: 2, bundle: _b, options_meta: connectionMeta|default({}), attr: {class: 'nowo-task-plan__section', 'data-testid': 'nowo-task-plan-connections'}}, false) }}
+                                    {{ include('@NowoTaskBoardBundle/manage/_import_plan_actions.html.twig') }}
+                                {{ form_end(form) }}
                             {% endif %}
+                        {% endif %}
+                        {% if connectUrl or credentialFormUrl %}
+                            <section class="nowo-task-plan__section" aria-labelledby="nowo-task-plan-add-title" data-testid="nowo-task-plan-add">
+                                {% if _hasConnections %}<h3 class="nowo-task-plan__legend" id="nowo-task-plan-add-title">{{ 'task_board.import_plan.connect.add'|trans({}, _b) }}</h3>{% else %}<h3 class="visually-hidden" id="nowo-task-plan-add-title">{{ 'task_board.import_plan.connect.add'|trans({}, _b) }}</h3>{% endif %}
+                                <div class="nowo-task-plan__add">
+                                    {% if connectUrl %}
+                                        <a class="{{ nowo_ui_class('btn_primary', _b) }}" href="{{ connectUrl }}" aria-describedby="nowo-task-plan-oauth-help" data-testid="nowo-task-plan-oauth">{{ 'task_board.import_plan.connect.oauth'|trans({}, _b) }}</a>
+                                    {% endif %}
+                                    {% if credentialFormUrl %}
+                                        <a class="{{ nowo_ui_class(_hasConnections or not connectUrl ? 'btn_secondary' : 'btn_link', _b) }}" href="{{ credentialFormUrl }}" aria-describedby="nowo-task-plan-token-help" data-testid="nowo-task-plan-token">{{ 'task_board.import_plan.connect.token'|trans({}, _b) }}</a>
+                                    {% endif %}
+                                </div>
+                                {% if connectUrl %}<p class="nowo-task-plan__help" id="nowo-task-plan-oauth-help">{{ 'task_board.import_plan.connect.oauth_help'|trans({}, _b) }}</p>{% endif %}
+                                {% if credentialFormUrl %}<p class="nowo-task-plan__help" id="nowo-task-plan-token-help">{{ 'task_board.import_plan.connect.token_help'|trans({}, _b) }}</p>{% endif %}
+                                {#- A host slot (empty by default): how the host keeps the credentials. -#}
+                                {% set _storage = 'task_board.import_plan.connect.storage_help'|trans({}, _b) %}
+                                {% if _storage is not empty and _storage != 'task_board.import_plan.connect.storage_help' %}<p class="nowo-task-plan__help" data-testid="nowo-task-plan-storage-help">{{ _storage }}</p>{% endif %}
+                            </section>
                         {% endif %}
                     {% endblock %}
                 {% elseif step.value == 'workspace' %}
                     {% block nowo_task_board_import_plan_workspace %}
                         <p>{{ 'task_board.import_plan.workspace.intro'|trans({'%connection%': plan.connectionLabel}, _b) }}</p>
                         {% if form %}
-                            {{ include('@NowoTaskBoardBundle/manage/_import_plan_form.html.twig', {form: form}) }}
+                            {{ form_start(form, {attr: {class: 'nowo-task-plan__form'}}) }}
+                                {{ form_widget(form.version) }}
+                                {% if form.workspace.vars.choices|length == 1 %}
+                                    {#- Unreleased (C7): the only workspace, chosen already; Change goes back to the connection. -#}
+                                    <fieldset class="nowo-task-plan__section">
+                                        <legend class="nowo-task-plan__legend">{{ 'task_board.import_plan.workspace.legend'|trans({}, _b) }}</legend>
+                                        <p class="nowo-task-plan__readonly" data-testid="nowo-task-plan-workspace-only">
+                                            <span>{{ (form.workspace.vars.choices|first).label }}</span>
+                                            <a href="{{ path(nowo_task_board_route('import_plan'), {planId: plan.id, step: 'connect'}) }}" data-testid="nowo-task-plan-workspace-change">{{ 'task_board.import_plan.workspace.change'|trans({}, _b) }}<span class="visually-hidden"> {{ 'task_board.import_plan.workspace.change_context'|trans({}, _b) }}</span></a>
+                                        </p>
+                                        <div hidden>{{ form_widget(form.workspace) }}</div>
+                                    </fieldset>
+                                {% else %}
+                                    {{ include(nowo_ui_partial('option_cards', _b), {field: form.workspace, columns: 2, bundle: _b, attr: {class: 'nowo-task-plan__section'}}, false) }}
+                                {% endif %}
+                                {{ include('@NowoTaskBoardBundle/manage/_import_plan_actions.html.twig') }}
+                            {{ form_end(form) }}
                         {% endif %}
                     {% endblock %}
                 {% elseif step.value == 'tree' %}
                     {% block nowo_task_board_import_plan_tree %}
                         <p>{{ 'task_board.import_plan.tree.intro'|trans({}, _b) }}</p>
                         {% if form %}
-                            {{ form_start(form, {attr: {class: 'nowo-task-plan__form', novalidate: 'novalidate'}}) }}
+                            {#- Unreleased (A): the server's count of the ticked nodes; the script keeps it current. -#}
+                            {% set _counts = {space: 0, folder: 0, list: 0} %}
+                            {% for _level in tree %}{% for _node in _level %}{% set _n = 'c_' ~ _node.id|replace({':': '_'}) %}{% if _node.type.value in ['space', 'folder', 'list'] and form.containers[_n] is defined and form.containers[_n].vars.checked %}{% set _counts = _counts|merge({(_node.type.value): _counts[_node.type.value] + 1}) %}{% endif %}{% endfor %}{% endfor %}
+                            {% set _parts = [] %}
+                            {% for _type, _count in _counts %}{% if _count > 0 %}{% set _parts = _parts|merge([('task_board.import_plan.tree.summary.' ~ _type ~ '.' ~ (_count == 1 ? 'one' : 'other'))|trans({'%count%': _count}, _b)]) %}{% endif %}{% endfor %}
+                            {% set _invalid = form.containers.vars.errors|length > 0 %}
+                            {{ form_start(form, {attr: {
+                                class: 'nowo-task-plan__form',
+                                novalidate: 'novalidate',
+                                'data-controller': 'nowo-task-board-plan-tree',
+                                'data-nowo-task-board-plan-tree-none-value': 'task_board.import_plan.tree.summary.none'|trans({}, _b),
+                                'data-nowo-task-board-plan-tree-selected-value': 'task_board.import_plan.tree.summary.selected'|trans({}, _b),
+                                'data-nowo-task-board-plan-tree-forms-value': {
+                                    space: {one: 'task_board.import_plan.tree.summary.space.one'|trans({}, _b), other: 'task_board.import_plan.tree.summary.space.other'|trans({}, _b)},
+                                    folder: {one: 'task_board.import_plan.tree.summary.folder.one'|trans({}, _b), other: 'task_board.import_plan.tree.summary.folder.other'|trans({}, _b)},
+                                    list: {one: 'task_board.import_plan.tree.summary.list.one'|trans({}, _b), other: 'task_board.import_plan.tree.summary.list.other'|trans({}, _b)},
+                                }|json_encode,
+                                'data-nowo-task-board-plan-tree-loaded-value': 'task_board.import_plan.tree.loaded'|trans({}, _b),
+                                'data-nowo-task-board-plan-tree-loading-value': 'task_board.import_plan.tree.loading'|trans({}, _b),
+                            }}) }}
                                 {{ form_widget(form.version) }}
-                                {{ form_widget(form.opened) }}
-                                <fieldset class="nowo-task-tree nowo-task-mb-3">
-                                    <legend class="{{ nowo_ui_class('form_label', _b) }}">{{ 'task_board.import_plan.tree.legend'|trans({}, _b) }}</legend>
+                                {{ form_widget(form.opened, {attr: {'data-nowo-task-board-plan-tree-target': 'opened'}}) }}
+                                <fieldset class="nowo-task-plan-tree nowo-task-plan__section"{% if _invalid %} aria-describedby="{{ form.containers.vars.id }}_error1" data-nowo-ui-invalid{% endif %} data-testid="nowo-task-plan-tree">
+                                    <legend class="nowo-task-plan__legend">{{ 'task_board.import_plan.tree.legend'|trans({}, _b) }}</legend>
+                                    <div class="nowo-task-plan-tree__toolbar">
+                                        <button type="button" class="{{ nowo_ui_class('btn_secondary', _b) }} {{ nowo_ui_class('btn_sm', _b) }}" data-nowo-task-board-plan-tree-target="bulk" data-action="nowo-task-board-plan-tree#selectAll" data-testid="nowo-task-plan-tree-all" hidden>{{ 'task_board.import_plan.tree.select_all'|trans({}, _b) }}</button>
+                                        <button type="button" class="{{ nowo_ui_class('btn_secondary', _b) }} {{ nowo_ui_class('btn_sm', _b) }}" data-nowo-task-board-plan-tree-target="bulk" data-action="nowo-task-board-plan-tree#selectNone" data-testid="nowo-task-plan-tree-none" hidden>{{ 'task_board.import_plan.tree.select_none'|trans({}, _b) }}</button>
+                                        <p class="nowo-task-plan-tree__summary" role="status" data-nowo-task-board-plan-tree-target="summary" data-testid="nowo-task-plan-tree-summary">{{ _parts is empty ? 'task_board.import_plan.tree.summary.none'|trans({}, _b) : 'task_board.import_plan.tree.summary.selected'|trans({'%items%': _parts|join(', ')}, _b) }}</p>
+                                    </div>
                                     {{ include('@NowoTaskBoardBundle/manage/_import_plan_tree.html.twig', {tree: tree, parent: '', depth: 1, form: form}) }}
-                                    {{ form_errors(form.containers) }}
+                                    <div class="nowo-task-plan-tree__errors" data-testid="nowo-task-plan-tree-errors">{{ form_errors(form.containers) }}</div>
+                                    <p class="visually-hidden" role="status" data-nowo-task-board-plan-tree-target="status"></p>
                                     {% do form.containers.setRendered() %}
                                 </fieldset>
-                                {{ form_row(form.layout) }}
-                                <fieldset class="nowo-task-mb-3">
-                                    <legend class="{{ nowo_ui_class('form_label', _b) }}">{{ 'task_board.import_plan.option.legend'|trans({}, _b) }}</legend>
-                                    {% for child in form %}{% if not child.rendered and child.vars.name != '_token' %}{{ form_row(child) }}{% endif %}{% endfor %}
+                                {#- Unreleased (A): the layouts as cards, each saying what results. -#}
+                                {% set _layoutMeta = {} %}
+                                {% for _value, _stem in constant('Nowo\\TaskBoardBundle\\Form\\ImportPlanStepFormType::LAYOUTS') %}
+                                    {% set _layoutMeta = _layoutMeta|merge({(_value): {description: ('task_board.import_plan.layout.' ~ _stem ~ '_help')|trans({}, _b)}}) %}
+                                {% endfor %}
+                                {{ include(nowo_ui_partial('option_cards', _b), {field: form.layout, columns: 3, bundle: _b, options_meta: _layoutMeta, attr: {class: 'nowo-task-plan__section', 'aria-describedby': form.layout.vars.id ~ '_help', 'data-testid': 'nowo-task-plan-layouts'}}, false) }}
+                                <fieldset class="nowo-task-plan__section" aria-describedby="nowo-task-plan-options-help">
+                                    <legend class="nowo-task-plan__legend">{{ 'task_board.import_plan.option.legend'|trans({}, _b) }}</legend>
+                                    <p class="nowo-task-plan__help" id="nowo-task-plan-options-help">{{ 'task_board.import_plan.option.legend_help'|trans({}, _b) }}</p>
+                                    <div class="nowo-task-plan__options" data-testid="nowo-task-plan-options">
+                                        {% for child in form %}{% if not child.rendered and child.vars.name not in ['_token', 'deleteUnusedColumns'] %}{{ form_row(child) }}{% endif %}{% endfor %}
+                                    </div>
                                 </fieldset>
-                                {{ include('@NowoTaskBoardBundle/manage/_import_plan_next.html.twig') }}
+                                {% if form.deleteUnusedColumns is defined %}
+                                    {#- Unreleased (A): deletes columns — apart, in the warning style. -#}
+                                    <fieldset class="nowo-task-plan__section nowo-task-plan__danger" data-testid="nowo-task-plan-danger">
+                                        <legend class="nowo-task-plan__legend">{{ 'task_board.import_plan.option.danger_legend'|trans({}, _b) }}</legend>
+                                        {{ form_row(form.deleteUnusedColumns) }}
+                                    </fieldset>
+                                {% endif %}
+                                {{ include('@NowoTaskBoardBundle/manage/_import_plan_actions.html.twig') }}
                             {{ form_end(form) }}
                         {% endif %}
                     {% endblock %}
@@ -104,9 +169,26 @@
                         {% if form %}
                             {{ form_start(form, {attr: {class: 'nowo-task-plan__form'}}) }}
                                 {{ form_widget(form.version) }}
-                                <div class="{{ nowo_ui_class('table_wrap', _b) }}">
+                                {% if form.listsAsTags is defined %}
+                                    {#- Unreleased (Q-IU-6): the lists of a folder or space become tags on its board. -#}
+                                    <fieldset class="nowo-task-plan__section" data-testid="nowo-task-plan-lists-as-tags">
+                                        <legend class="nowo-task-plan__legend">{{ 'task_board.import_plan.boards.lists_legend'|trans({}, _b) }}</legend>
+                                        {{ form_row(form.listsAsTags) }}
+                                    </fieldset>
+                                {% endif %}
+                                {% if plan.layout.value == 'single' and items|length == 1 %}
+                                    {#- Unreleased (11, C9): one board — a plain form (fill a new board or an existing one), not a table. -#}
+                                    {% set item = items|first %}
+                                    <fieldset class="nowo-task-plan__section nowo-task-plan__single" data-testid="nowo-task-plan-board-single">
+                                        <legend class="nowo-task-plan__legend">{{ 'task_board.import_plan.boards.single_legend'|trans({}, _b) }}</legend>
+                                        <p data-testid="nowo-task-plan-board-contains">{{ ((form.listsAsTags is defined and form.listsAsTags.vars.data) ? 'task_board.import_plan.boards.single_contains_tags' : 'task_board.import_plan.boards.single_contains')|trans({'%source%': item.sourceLabel}, _b) }}</p>
+                                        {{ form_row(form['t_' ~ item.id], {attr: {class: 'nowo-task-plan__target'}}) }}
+                                        <div class="nowo-task-plan__new-name">{{ form_row(form['n_' ~ item.id]) }}</div>
+                                    </fieldset>
+                                {% else %}
+                                <div class="{{ nowo_ui_class('table_wrap', _b) }} nowo-task-plan__wide" tabindex="0" role="region" aria-labelledby="nowo-task-plan-boards-caption">
                                     <table class="{{ nowo_ui_class('table', _b) }}" data-testid="nowo-task-plan-boards">
-                                        <caption class="visually-hidden">{{ 'task_board.import_plan.boards.title'|trans({}, _b) }}</caption>
+                                        <caption id="nowo-task-plan-boards-caption" class="visually-hidden">{{ 'task_board.import_plan.boards.title'|trans({}, _b) }}</caption>
                                         <thead>
                                             <tr>
                                                 <th scope="col">{{ 'task_board.import_plan.boards.source'|trans({}, _b) }}</th>
@@ -128,20 +210,28 @@
                                         </tbody>
                                     </table>
                                 </div>
-                                {{ include('@NowoTaskBoardBundle/manage/_import_plan_next.html.twig') }}
+                                {% endif %}
+                                {{ include('@NowoTaskBoardBundle/manage/_import_plan_actions.html.twig') }}
                             {{ form_end(form) }}
                         {% endif %}
                     {% endblock %}
                 {% elseif step.value == 'statuses' %}
                     {% block nowo_task_board_import_plan_statuses %}
                         <p>{{ 'task_board.import_plan.statuses.intro'|trans({}, _b) }}</p>
+                        {#- Unreleased (owner FR): what each column choice does. -#}
+                        <dl class="nowo-task-plan__legend-list" data-testid="nowo-task-plan-status-legend">
+                            <dt>{{ 'task_board.import_plan.statuses.create'|trans({}, _b) }}</dt><dd>{{ 'task_board.import_plan.statuses.create_help'|trans({}, _b) }}</dd>
+                            <dt>{{ 'task_board.import_plan.statuses.column'|trans({}, _b) }}</dt><dd>{{ 'task_board.import_plan.statuses.existing_help'|trans({}, _b) }}</dd>
+                            <dt>{{ 'task_board.import_plan.statuses.skip'|trans({}, _b) }}</dt><dd>{{ 'task_board.import_plan.statuses.skip_help'|trans({}, _b) }}</dd>
+                        </dl>
+                        <p class="nowo-task-plan__help">{{ 'task_board.import_plan.statuses.done_help'|trans({}, _b) }}</p>
                         {% if form %}
                             {{ form_start(form, {attr: {class: 'nowo-task-plan__form'}}) }}
                                 {{ form_widget(form.version) }}
                                 {% for table in tables %}
-                                    <div class="{{ nowo_ui_class('table_wrap', _b) }} nowo-task-mb-3">
+                                    <div class="{{ nowo_ui_class('table_wrap', _b) }} nowo-task-plan__wide nowo-task-mb-3" tabindex="0" role="region" aria-labelledby="nowo-task-plan-status-caption-{{ table.key }}">
                                         <table class="{{ nowo_ui_class('table', _b) }}" data-testid="nowo-task-plan-status-table">
-                                            <caption>{{ 'task_board.import_plan.statuses.boards'|trans({'%boards%': table.items|join(', ')}, _b) }}</caption>
+                                            <caption id="nowo-task-plan-status-caption-{{ table.key }}">{{ 'task_board.import_plan.statuses.boards'|trans({'%boards%': table.items|join(', ')}, _b) }}</caption>
                                             <thead>
                                                 <tr>
                                                     <th scope="col">{{ 'task_board.import_plan.statuses.status'|trans({}, _b) }}</th>
@@ -164,7 +254,7 @@
                                         </table>
                                     </div>
                                 {% endfor %}
-                                {{ include('@NowoTaskBoardBundle/manage/_import_plan_next.html.twig') }}
+                                {{ include('@NowoTaskBoardBundle/manage/_import_plan_actions.html.twig') }}
                             {{ form_end(form) }}
                         {% endif %}
                     {% endblock %}
@@ -177,11 +267,18 @@
                                 {{ include('@NowoTaskBoardBundle/manage/_import_plan_form.html.twig', {form: form}) }}
                             {% else %}
                                 {#- Since 3.3.0 (CU-3): one row per ClickUp field — synced, not imported, or a native (editable) field. -#}
+                                {#- Unreleased (owner FR): what each choice does. -#}
+                                <dl class="nowo-task-plan__legend-list" data-testid="nowo-task-plan-field-legend">
+                                    <dt>{{ 'task_board.import_plan.fields.synced'|trans({}, _b) }}</dt><dd>{{ 'task_board.import_plan.fields.synced_help'|trans({}, _b) }}</dd>
+                                    <dt>{{ 'task_board.import_plan.fields.native_create'|trans({'%name%': '…'}, _b) }}</dt><dd>{{ 'task_board.import_plan.fields.native_create_help'|trans({}, _b) }}</dd>
+                                    <dt>{{ 'task_board.import_plan.fields.excluded'|trans({}, _b) }}</dt><dd>{{ 'task_board.import_plan.fields.excluded_help'|trans({}, _b) }}</dd>
+                                    <dt>{{ 'task_board.import_plan.fields.synced_only'|trans({}, _b) }}</dt><dd>{{ 'task_board.import_plan.fields.synced_only_help'|trans({}, _b) }}</dd>
+                                </dl>
                                 {{ form_start(form, {attr: {class: 'nowo-task-plan__form'}}) }}
                                     {{ form_widget(form.version) }}
-                                    <div class="{{ nowo_ui_class('table_wrap', _b) }} nowo-task-mb-3">
+                                    <div class="{{ nowo_ui_class('table_wrap', _b) }} nowo-task-plan__wide nowo-task-mb-3" tabindex="0" role="region" aria-labelledby="nowo-task-plan-fields-caption">
                                         <table class="{{ nowo_ui_class('table', _b) }}" data-testid="nowo-task-plan-field-table">
-                                            <caption class="visually-hidden">{{ 'task_board.import_plan.fields.title'|trans({}, _b) }}</caption>
+                                            <caption id="nowo-task-plan-fields-caption" class="visually-hidden">{{ 'task_board.import_plan.fields.title'|trans({}, _b) }}</caption>
                                             <thead>
                                                 <tr>
                                                     <th scope="col">{{ 'task_board.import_plan.fields.field'|trans({}, _b) }}</th>
@@ -195,7 +292,7 @@
                                                     {% set _name = 'f_' ~ field.id %}
                                                     <tr data-testid="nowo-task-plan-field-row">
                                                         <th scope="row" id="nowo-task-plan-field-{{ field.id }}">{{ field.name }}</th>
-                                                        <td><code>{{ field.remoteType }}</code>{% if field.nativeType is null %} <span class="{{ nowo_ui_class('badge_neutral', _b) }} nowo-task-badge">{{ 'task_board.import_plan.fields.synced_only'|trans({}, _b) }}</span>{% endif %}</td>
+                                                        <td>{#- Unreleased (Q-C-8): the type's name, else the provider's own. -#}{% set _typeKey = 'task_board.import_plan.fields.type.' ~ field.type %}{% set _typeLabel = _typeKey|trans({}, _b) %}<span data-testid="nowo-task-plan-field-type">{{ _typeLabel != _typeKey ? _typeLabel : field.remoteType }}</span>{% if field.nativeType is null %} <span class="{{ nowo_ui_class('badge_neutral', _b) }} nowo-task-badge">{{ 'task_board.import_plan.fields.synced_only'|trans({}, _b) }}</span>{% endif %}</td>
                                                         <td>{{ field.sources }}</td>
                                                         <td>{% if form[_name] is defined %}{{ form_widget(form[_name], {attr: {'aria-labelledby': 'nowo-task-plan-field-' ~ field.id, 'data-testid': 'nowo-task-plan-field-choice'}}) }}{{ form_errors(form[_name]) }}{% endif %}</td>
                                                     </tr>
@@ -204,7 +301,7 @@
                                         </table>
                                     </div>
                                     {% for child in form %}{% if not child.rendered and child.vars.name != '_token' %}{{ form_row(child) }}{% endif %}{% endfor %}
-                                    {{ include('@NowoTaskBoardBundle/manage/_import_plan_next.html.twig') }}
+                                    {{ include('@NowoTaskBoardBundle/manage/_import_plan_actions.html.twig') }}
                                 {{ form_end(form) }}
                             {% endif %}
                         {% endif %}
@@ -213,7 +310,10 @@
                     {% block nowo_task_board_import_plan_people %}
                         <p>{{ 'task_board.import_plan.people.intro'|trans({}, _b) }}</p>
                         <p data-testid="nowo-task-plan-people-counts">{{ 'task_board.import_plan.people.counts'|trans({'%total%': people.total, '%mapped%': people.mapped, '%unreviewed%': people.unreviewed}, _b) }}</p>
-                        <p class="{{ nowo_ui_class('muted', _b) }} nowo-task-small">{{ 'task_board.import_plan.people.access'|trans({}, _b) }}</p>
+                        <p class="{{ nowo_ui_class('muted', _b) }} nowo-task-plan__help">{{ 'task_board.import_plan.people.access'|trans({}, _b) }}</p>
+                        {#- A host slot (empty by default): the host's own matching rule. -#}
+                        {% set _rule = 'task_board.import_plan.people.match_rule_help'|trans({}, _b) %}
+                        {% if _rule is not empty and _rule != 'task_board.import_plan.people.match_rule_help' %}<p class="nowo-task-plan__help" data-testid="nowo-task-plan-match-rule">{{ _rule }}</p>{% endif %}
                         {% if form %}
                             {{ include('@NowoTaskBoardBundle/manage/_import_plan_form.html.twig', {form: form}) }}
                         {% endif %}

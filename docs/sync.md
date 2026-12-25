@@ -642,11 +642,18 @@ nowo_task_board:
 | Run / summary | Progress (polled every 5 s), Cancel, Resume; then counts, failed lists, *Re-import now*, *Retry the failed lists*, *Download report (JSON)*, Delete | The page can be left: the plan goes on |
 
 Layouts (Q-CU-5): **one board per list** (default; a ticked folder or space brings its lists), **one board per
-folder** (each folder one board, its lists as `list:<name>` tags with `sync.list_as_tag`; a list outside a ticked
-folder stays a board), **one board for everything** (exactly one ticked space, folder or list: a board follows one
+folder** (each folder one board; a list outside a ticked folder stays a board), **one board for everything** (exactly one ticked space, folder or list: a board follows one
 source). Options: comments, attachments, checklists, tracked time (only when `sync.time_entries.sink` is set; a member
 token imports only its own time and the preview says so, Q-CU-15), and deleting the empty unused columns after the
 first import. Recurrence stays read-only text (Q-CU-11).
+
+**Lists become tags (unreleased, Q-IU-6).** A per-folder or single-board plan with a folder or space source asks on
+the Boards step whether each task gets the tag `list:<list name>` (64 characters at most; default on). The answer is
+stored on the board's connection (`options.listAsTag`) and wins over `sync.list_as_tag` for that sync, on every later
+run too; the tag is kept on updates. Per-list plans and list sources keep `sync.list_as_tag`. The plan's *Checklists*
+and *Tracked time* choices are stored on the connection as well: a later Refresh honours *no checklists*; tracked time
+still comes in plan runs only. With *Attachments* off no new inline picture is copied either: one copied before is reused, any other shows as
+"[image not copied]" (the provider's link is never kept).
 
 Re-import modes (Q-CU-8): **Update changed tasks** (the field-hash rule: a local edit wins) and **Only add new
 tasks** (`SyncOptions::$createOnly`: imported tasks untouched, deletions not archived). There is no overwrite mode.

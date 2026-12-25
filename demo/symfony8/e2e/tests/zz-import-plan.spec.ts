@@ -50,12 +50,13 @@ test('import two lists from ClickUp with the guided import', async ({ page }) =>
   await page.getByLabel(/Demo workspace/).first().check();
   await page.getByTestId('nowo-task-plan-next').click();
 
-  // Workspace.
-  await page.getByLabel('Acme workspace').check();
+  // Workspace: the only one is shown chosen (unreleased, C7), with a way back to Connect.
+  await expect(page.getByTestId('nowo-task-plan-workspace-only')).toContainText('Acme workspace');
+  await expect(page.getByTestId('nowo-task-plan-steps')).toBeVisible();
   await check(page, '2-workspace');
   await page.getByTestId('nowo-task-plan-next').click();
 
-  // Tree: open the space with the keyboard (a POST answered with the page), tick two lists.
+  // Tree: open the space with the keyboard (unreleased: the level comes back in place), tick two lists; the summary follows.
   const open = page.getByRole('button', { name: /Show the contents of Product/ });
   await open.focus();
   await page.keyboard.press('Enter');
@@ -63,6 +64,7 @@ test('import two lists from ClickUp with the guided import', async ({ page }) =>
   await page.getByLabel(/Bugs/).check();
   await page.getByRole('button', { name: /Show the contents of Roadmap/ }).click();
   await page.getByLabel(/Product backlog/).check();
+  await expect(page.getByTestId('nowo-task-plan-tree-summary')).toContainText('2 lists');
   await check(page, '3-tree');
   await page.getByTestId('nowo-task-plan-next').click();
 

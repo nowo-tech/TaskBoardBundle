@@ -96,6 +96,7 @@ use function end;
 use function explode;
 use function hash;
 use function implode;
+use function in_array;
 use function is_array;
 use function is_scalar;
 use function json_encode;
@@ -479,7 +480,7 @@ final readonly class SyncTaskWriter
      */
     private function create(SyncRunContext $ctx, string $id, RemoteTask $remote, array $columns, ImportAssigneeResolver $assignees, array &$related, ?PeopleSession $session = null): array
     {
-        $row     = $remote->task;
+        $row     = $this->rowOf($ctx, $remote);
         $column  = $this->columnFor($ctx, $remote, $columns) ?? $columns['fallback'] ?? ($columns['list'][0] ?? null);
         $parent  = $this->withinDepth($ctx, $this->parentOf($ctx, $row, $related));
         $creator = $session instanceof PeopleSession && $row->creator instanceof RemotePersonRef ? $session->person($row->creator, TaskSyncPerson::KIND_CREATOR) : null;
@@ -493,7 +494,7 @@ final readonly class SyncTaskWriter
             position: $this->nextPosition($ctx, $column),
             estimatedMinutes: $row->estimatedMinutes,
             dueAt: $row->dueAt,
-            tags: $this->tagsOf($remote),
+            tags: $row->tags,
             createdAt: $this->createdAt($row->createdAt),
         );
         if ($this->description($row) !== null) {
@@ -570,7 +571,7 @@ final readonly class SyncTaskWriter
             return null;
         }
         $item ??= $this->adopt($ctx, $id, $task);
-        $row          = $remote->task;
+        $row          = $this->rowOf($ctx, $remote);
         $column       = $this->columnFor($ctx, $remote, $columns);
         $parent       = $this->parentOf($ctx, $row, $related);
         $peopleMode   = $this->peopleMode($session, $row);
@@ -580,6 +581,7 @@ final readonly class SyncTaskWriter
         /** @var array<string, true> $allowed */
         $allowed   = [];
         $conflicts = [];
+        $applyRow  = $row;
         foreach ($remoteValues as $field => $value) {
             if ($value === null) {
                 continue;
@@ -587,6 +589,14 @@ final readonly class SyncTaskWriter
             $remoteHash = $this->hash($value);
             $localHash  = $this->hash($this->localValue($task, $field));
             $baseline   = $item->baseline($field);
+            if ($field === 'tags' && $this->legacyTagsBaseline($baseline, $row, $remote)) {
+                // Unreleased (F4 upgrade): the stored baseline predates the list tag on update (null, or the provider's
+                // own tags without it). Nothing is dropped: the task keeps its tags plus the provider's, no conflict
+                // note, and the new remote value becomes the baseline.
+                $applyRow        = $row->withTags($this->normalizedTags([...$task->getTags(), ...$row->tags]));
+                $allowed[$field] = true;
+                continue;
+            }
             if ($baseline === null || ($remoteHash !== $baseline[0] && $localHash === $baseline[1])) {
                 $allowed[$field] = true;
             } elseif ($remoteHash === $baseline[0]) {
@@ -603,7 +613,7 @@ final readonly class SyncTaskWriter
 
         $changed = $this->updater->apply(
             $task,
-            $row,
+            $applyRow,
             $column,
             fn (BoardColumn $target): int => $this->nextPosition($ctx, $target),
             $columns['list'],
@@ -650,6 +660,26 @@ final readonly class SyncTaskWriter
         }
 
         return [$item, $task, $remote, isset($allowed['description'])];
+    }
+
+    /**
+     * Unreleased (F4 upgrade): whether the tags baseline was stored before the list tag took part in updates — a row
+     * that carries the list tag, and a baseline that is missing or equals the provider's own tags (without it).
+     *
+     * @param array{0: string, 1: string}|null $baseline
+     */
+    private function legacyTagsBaseline(?array $baseline, ImportedTaskDto $row, RemoteTask $remote): bool
+    {
+        if (count($row->tags) === count($remote->task->tags)) {
+            return false;
+        }
+        $own = $this->normalizedTags($remote->task->tags);
+        // Audit ZPY-v N1: a provider tag equal to the list tag makes the baseline look old on every run; never legacy.
+        if (in_array($row->tags[array_key_last($row->tags)] ?? '', $own, true)) {
+            return false;
+        }
+
+        return $baseline === null || ($own !== [] && $baseline[0] === $this->hash($own));
     }
 
     /** A sync item for a task an earlier file import (or an item-less link) put on the board. */
@@ -965,7 +995,8 @@ final readonly class SyncTaskWriter
     }
 
     /**
-     * Inline images: each allowed URL copied once per task (key "img:<sha1 of the URL>").
+     * Inline images: each allowed URL copied once per task (key "img:<sha1 of the URL>"). Unreleased (Q-C-3): only
+     * with `importAttachments`; a picture copied earlier is still reused.
      *
      * @param list<string> $urls
      *
@@ -982,6 +1013,11 @@ final readonly class SyncTaskWriter
                 // The same image in the description and a comment (or twice) is stored once per task.
                 ++$ctx->filesReused;
                 $stored[$url] = $known;
+                continue;
+            }
+            if (!$ctx->options->importAttachments) {
+                // Unreleased (Q-C-3): "Attachments" off copies no new picture either; the rewriter shows it as
+                // MapInlineImageRewriter::PLACEHOLDER ("[image not copied]"), never the provider URL.
                 continue;
             }
             $file = $this->download($ctx, $task, new RemoteAttachment($key, 'image', null, null, $url), true);
@@ -1476,18 +1512,19 @@ final readonly class SyncTaskWriter
     }
 
     /**
-     * Since 1.25: the row's tags, plus "list:<name>" for a multi-list source when `sync.list_as_tag` is on.
-     *
-     * @return list<string>
+     * Since 1.25: the row, its tags plus "list:<name>" for a multi-list source when the run tags lists — since Unreleased
+     * (Q-IU-6) the sync's own choice ({@see SyncOptions::$listAsTag}, set by an import plan), else `sync.list_as_tag`.
+     * Unreleased (F4): the tag is part of the row compared and written on update too, so a later tag change in the
+     * provider no longer drops it.
      */
-    private function tagsOf(RemoteTask $remote): array
+    private function rowOf(SyncRunContext $ctx, RemoteTask $remote): ImportedTaskDto
     {
-        $tags = $remote->task->tags;
-        if ($this->listAsTag && $remote->listName !== null && $remote->listName !== '') {
-            $tags[] = Text::cut('list:' . $this->sanitizer->line($remote->listName, 120), 64);
+        $row = $remote->task;
+        if (($ctx->options->listAsTag ?? $this->listAsTag) && $remote->listName !== null && $remote->listName !== '') {
+            return $row->withTags([...$row->tags, Text::cut('list:' . $this->sanitizer->line($remote->listName, 120), 64)]);
         }
 
-        return $tags;
+        return $row;
     }
 
     /**
