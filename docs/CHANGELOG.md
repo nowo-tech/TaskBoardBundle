@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+- [[3.25.1] - 2026-12-25](#3251---2026-12-25)
 - [[3.25.0] - 2026-12-25](#3250---2026-12-25)
 - [[3.24.1] - 2026-12-21](#3241---2026-12-21)
 - [[3.24.0] - 2026-12-19](#3240---2026-12-19)
@@ -211,6 +212,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   copied when the plan (or the connection) imports no attachments; a picture copied before is still reused.
 - **The People save of a plan's board no longer starts an import (Q-C-5).** While the board belongs to an active import
   plan, saving its People page only saves the mapping; the plan imports the board (Resume on the plan's page).
+
+## [3.25.1] - 2026-12-25
+
+### Fixed
+
+- **The import plan and connection container trees no longer inherit the tree-fold toggle size.** Both provider browsers
+  shared the `nowo-task-tree__*` classes with the tree-fold of the list and gantt views, whose `.nowo-task-tree__toggle`
+  (a fixed 1.5rem square, no padding) collapsed their text buttons into a column and spilled the text over the next rows.
+  Their classes are now `nowo-task-browse-tree__group`, `__node`, `__node--list`, `__toggle` and `__children`, so hosts
+  that styled the old classes inside those two trees should rename them. The tree-fold keeps `nowo-task-tree__*`.
 
 ## [3.25.0] - 2026-12-25
 
@@ -5165,7 +5176,7 @@ First stable release of **TaskBoard Bundle**.
 - Doctrine ORM ^2.15 || ^3.0
 - `nowo-tech/time-track-bundle` ^1.0 (required in 1.0.x; optional from 1.1.0)
 
-[Unreleased]: https://github.com/nowo-tech/TaskBoardBundle/compare/v3.25.0...HEAD
+[Unreleased]: https://github.com/nowo-tech/TaskBoardBundle/compare/v3.25.1...HEAD
 [1.9.0]: https://github.com/nowo-tech/TaskBoardBundle/compare/v1.8.4...v1.9.0
 [1.8.4]: https://github.com/nowo-tech/TaskBoardBundle/compare/v1.8.3...v1.8.4
 [1.8.3]: https://github.com/nowo-tech/TaskBoardBundle/compare/v1.8.2...v1.8.3

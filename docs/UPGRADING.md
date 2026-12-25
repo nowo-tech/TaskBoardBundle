@@ -5,6 +5,7 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 ## Table of contents
 
 - [Unreleased](#unreleased)
+- [To 3.25.1](#to-3251)
 - [To 3.25.0](#to-3250)
 - [To 3.24.1](#to-3241)
 - [To 3.24.0](#to-3240)
@@ -302,7 +303,7 @@ No schema change. `composer update nowo-tech/task-board-bundle`.
    has a stepper (`_import_plan_steps.html.twig`, vars `stepItems` and `stepCompact`), a sticky footer
    (`_import_plan_actions.html.twig`; `_import_plan_next.html.twig` now forwards to it — Back first, the primary last),
    cards for the connections, the layouts and the re-import mode (UiKit `option_cards`), and the tree has its own block
-   `nowo-task-plan-tree__*` (it no longer uses `nowo-task-tree__toggle`). The node label no longer contains "(type)":
+   `nowo-task-plan-tree__*` (3.25.1's `nowo-task-browse-tree__*` stays the connection browser's only). The node label no longer contains "(type)":
    the type is a badge. An override of these templates keeps working but shows the old layout; compare it with the
    bundle's copy (see [TEMPLATES](TEMPLATES.md)).
 2. **The stepper has eight markers** (Connect … Preview); Run is not a marker. A started plan shows every marker done
@@ -326,6 +327,22 @@ No schema change. `composer update nowo-tech/task-board-bundle`.
    `$importPlans`; a host that defines the controller itself may pass `ImportPlanStore`).
 8. **Run page hint.** With the inline plan runner the run page says "Keep this page open"; a template override of
    `_import_plan_run.html.twig` may read the new `advancesOnPoll` variable.
+
+## To 3.25.1
+
+From **3.25.0**:
+
+```bash
+composer update nowo-tech/task-board-bundle
+```
+
+From **3.25.0** (next patch, 3.25.1):
+
+No BC break; no schema change. The import plan tree (`manage/_import_plan_tree.html.twig`) and the connection container
+browser (`manage/_connection_containers.html.twig`) now use the BEM block `nowo-task-browse-tree` (`__group`, `__node`,
+`__node--list`, `__toggle`, `__children`) instead of `nowo-task-tree__*`, which the tree-fold of the list and gantt views
+owns. If your CSS or JS targeted `.nowo-task-tree__*` inside those two trees, rename the selectors; the tree-fold's
+classes are unchanged. Hosts that override those two templates should take the new class names too.
 
 ## To 3.25.0
 

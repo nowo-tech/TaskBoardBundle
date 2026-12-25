@@ -46,6 +46,29 @@ final class ConnectionControllerTest extends SyncFunctionalTestCase
         self::assertSelectorExists('[data-testid="nowo-task-sync-connect-link"]');
     }
 
+    /**
+     * Since 3.25.1: the container browser has its own `nowo-task-browse-tree__*` classes, apart from the tree-fold's.
+     */
+    public function testTheContainerBrowserUsesTheBrowseTreeClasses(): void
+    {
+        $board = $this->board();
+        $this->provider->addContainer(new RemoteContainer('s:2', 'Space 2', ContainerType::Space, 'w:1', false, true));
+        $this->login($this->owner);
+
+        $crawler = $this->client->request('POST', self::BASE . $board->getId() . '/connection/containers?open[]=w:1', [
+            '_token' => PredictableCsrfTokenManager::value('task_board_connection_containers'), 'task_board_sync_link' => ['provider' => 'clickup', 'connection' => 'conn-1'], 'parent' => 's:1',
+        ]);
+        self::assertResponseIsSuccessful();
+        $toggles = $crawler->filter('button[aria-controls][data-action="nowo-task-board-container-browser#toggle"]');
+        self::assertGreaterThanOrEqual(2, $toggles->count());
+        foreach ($toggles as $toggle) {
+            self::assertStringContainsString('nowo-task-browse-tree__toggle', (string) $toggle->getAttribute('class'));
+        }
+        self::assertCount(0, $crawler->filter('.nowo-task-browse-tree__group [class*="nowo-task-tree__"]'));
+        self::assertGreaterThan(0, $crawler->filter('.nowo-task-browse-tree__children[aria-busy]')->count());
+        self::assertGreaterThan(0, $crawler->filter('.nowo-task-browse-tree__node--list')->count());
+    }
+
     public function testConnectBrowseLinkRefreshAndUnlink(): void
     {
         $board = $this->board();
