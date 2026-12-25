@@ -5,6 +5,7 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 ## Table of contents
 
 - [Unreleased](#unreleased)
+- [To 3.25.0](#to-3250)
 - [To 3.24.1](#to-3241)
 - [To 3.24.0](#to-3240)
 - [To 3.23.0](#to-3230)
@@ -294,6 +295,14 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
   - [FormKitBundle (admin forms)](#formkitbundle-admin-forms)
 
 ## Unreleased
+
+## To 3.25.0
+
+From **3.24.1**:
+
+```bash
+composer update nowo-tech/task-board-bundle
+```
 
 No BC break; no schema change is required. `composer update nowo-tech/task-board-bundle`.
 

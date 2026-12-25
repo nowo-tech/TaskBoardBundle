@@ -2,7 +2,7 @@
 openapi: 3.1.0
 info:
   title: TaskBoardBundle client API
-  version: 3.22.0
+  version: 3.25.0
   description: 'A stateless client API for a first-party app (Beacon Desktop), off unless client_api.principal_resolver is set. Paths are relative to <client_api.prefix>/v1 (default /api/task-board/v1). Every request names its context (X-Beacon-Context, client_api.context_header). Errors are {ok: false, error, request_id, ...} (3.10.0: request_id). Budgets per kind (3.10.0): see docs/CLIENT-API.md#budgets. See docs/CLIENT-API.md.'
 servers:
   - url: /api/task-board/v1

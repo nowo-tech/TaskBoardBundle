@@ -1141,4 +1141,4 @@ MariaDB the task search matches description words through the FULLTEXT index (`s
 other platforms keep an escaped `LIKE`. Since 3.25.0, with `search_kit.comments`, the same words also match the body of
 the tasks' comments that are not deleted (through the comments' FULLTEXT index when `search.fulltext` and
 `search.comments` are both on, else an escaped `LIKE`); a comment adds no access rule of its own, it is found only
-through a task the viewer may see. Index DDL per platform: [UPGRADING](UPGRADING.md#unreleased).
+through a task the viewer may see. Index DDL per platform: [UPGRADING](UPGRADING.md#to-3250).
