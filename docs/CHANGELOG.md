@@ -239,7 +239,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The add task dialog, Duplicate and the edit form say why a column refused them (a value the field does not take, a
   field a copy cannot fill, the host's policy), and the edit form's column change takes the required values of its own
-  custom field rows, so the person's other edits are not lost (audit ZQC L1, L3). A policy's `fieldsRequired()` that
+  custom field rows (only those the person changed or that are still empty, each written only while the stored value
+  is still the one the form showed), so the person's other edits are not lost (audit ZQC L1, L3). A client API move
+  within the task's own column that carries `transition` is `400 invalid_field`, as on the Task API. A policy's `fieldsRequired()` that
   names nothing the board shows is a plain refusal (`STATUS_REFUSED`), never a 422 with nothing to fill; the fields
   only the policy names are asked for by the "Move task" form and the requirement reads; a blank value is blank with
   Unicode white space alike before and under the locks.

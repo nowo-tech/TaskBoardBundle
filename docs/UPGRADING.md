@@ -312,7 +312,9 @@ No schema change. `composer update nowo-tech/task-board-bundle`.
    before anything changes (`$transition->locked` false, `toTaskCount` null) and again inside the write's transaction,
    once the column's row is locked (`locked` true, `toTaskCount` the column's tasks as committed). A pure policy needs
    nothing; one with side effects (a log, a counter) should act only when `$transition->locked` is true. A
-   work-in-progress limit should decide on `toTaskCount` when it is not null.
+   work-in-progress limit should decide on `toTaskCount` when it is not null. When the input names fields outside the
+   requirements, the policy may be asked once more, always with `locked` false (`toTaskCount` null) and without the
+   input, to learn which fields it names (only those are then written).
 3. **Required fields (opt-in).** Set `column_transition_requirements: <service id>` to a service implementing
    `Transition\ColumnTransitionRequirementsInterface` (see [CONFIGURATION](CONFIGURATION.md)). Without it nothing
    changes. Stateless: it is asked twice too. A transition's input writes only the fields the requirements (or the

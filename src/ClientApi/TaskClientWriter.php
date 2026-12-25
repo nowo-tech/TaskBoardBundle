@@ -209,6 +209,10 @@ final readonly class TaskClientWriter
         $task   = $this->task($principal, $taskId, TaskApiCapability::EditTasks);
         $column = $this->column($task->getBoard(), TaskClientInput::id($body, 'columnId', true));
         $moves  = $task->getColumn()?->getId() !== $column->getId();
+        // Since 3.27.0 (audit ZQC): `transition` only with a column change, as the Task API (never silently ignored).
+        if (!$moves && !$transition->isEmpty()) {
+            throw TaskClientApiException::invalidField('transition');
+        }
         if ($moves && $ifMatch === null) {
             throw new TaskClientApiException('precondition_required', 428);
         }

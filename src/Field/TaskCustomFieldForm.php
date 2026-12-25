@@ -200,6 +200,31 @@ final readonly class TaskCustomFieldForm
         return $base;
     }
 
+    /**
+     * Since 3.27.0 (audit ZQC L3-b): the values the edit form showed (field id => {@see self::spelled()}), null for a form
+     * without them (a host's).
+     *
+     * @param FormInterface<mixed> $form
+     *
+     * @return array<string, string>|null
+     */
+    public function shownValues(FormInterface $form): ?array
+    {
+        return $this->postedBase($form);
+    }
+
+    /** Since 3.27.0 (audit ZQC L3-b): a value as the form's comparisons spell it ({@see self::norm()}). */
+    public static function spelled(float|int|string|null $value): string
+    {
+        return self::norm($value);
+    }
+
+    /** Since 3.27.0 (audit ZQC L3-b): a stored value (none: null) as the form showed it, spelled for comparisons. */
+    public static function spelledStored(?TaskCustomFieldValue $value): string
+    {
+        return self::norm($value instanceof TaskCustomFieldValue ? self::storedValue($value) : null);
+    }
+
     /** One spelling of a value for comparisons: empty for none, the number as PHP writes it. */
     private static function norm(float|int|string|null $value): string
     {
@@ -212,6 +237,11 @@ final readonly class TaskCustomFieldForm
     }
 
     private function formValue(TaskCustomFieldValue $value): string|float|null
+    {
+        return self::storedValue($value);
+    }
+
+    private static function storedValue(TaskCustomFieldValue $value): string|float|null
     {
         return match ($value->getField()->getType()) {
             CustomFieldType::Number => (float) $value->getNumberValue(),

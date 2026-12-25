@@ -3561,8 +3561,23 @@ final class TaskBoardManageController extends AbstractController
             return TransitionInput::none();
         }
         $required = $this->taskManager->checkTransition($task->getBoard(), $task, $column, $user, ColumnTransitionVia::web(), $data->tags)->required;
+        $values   = $this->transitionValues($form, $required);
+        // Audit ZQC L3-b: with the values the form showed, only what the person changed (or a field still empty) is sent,
+        // and each is written only while the stored value is still the shown one (a change made meanwhile: nothing saved).
+        // A form without them (a host's) sends every value, written as before.
+        $shown    = $this->customFieldForm?->shownValues($form);
+        $expected = [];
+        foreach ($shown === null ? [] : $values as $fieldId => $value) {
+            $base = $shown[$fieldId] ?? '';
+            if ($base !== '' && TaskCustomFieldForm::spelled($value) === $base) {
+                unset($values[$fieldId]);
 
-        return new TransitionInput(null, $this->transitionValues($form, $required));
+                continue;
+            }
+            $expected[$fieldId] = $base;
+        }
+
+        return new TransitionInput(null, $values, $expected);
     }
 
     /**

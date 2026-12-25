@@ -79,6 +79,25 @@ final class ClientApiTransitionTest extends ClientApiTestCase
         }
     }
 
+    public function testAMoveWithinItsColumnRefusesATransitionInsteadOfIgnoringIt(): void
+    {
+        // Audit ZQC: as the Task API, `transition` only with a column change.
+        $task  = $this->task($this->roadmap, 'Fix', 1);
+        $other = $this->task($this->roadmap, 'Other', 1);
+        $high  = $this->severity->getOptions()[1]['id'];
+
+        foreach ([['reason' => 'Why'], ['customFields' => [$this->severity->getId() => $high]]] as $transition) {
+            $this->call('POST', '/tasks/' . $task->getId() . '/move', ['columnId' => $this->column('Doing')->getId(), 'afterTaskId' => $other->getId(), 'transition' => $transition], ['HTTP_IF_MATCH' => '*']);
+            $this->assertError(400, 'invalid_field');
+            self::assertSame('transition', $this->json()['field']);
+        }
+        self::assertSame(0, $this->em->getRepository(TaskComment::class)->count([]));
+
+        // An empty one is no transition: the reorder goes through.
+        $this->call('POST', '/tasks/' . $task->getId() . '/move', ['columnId' => $this->column('Doing')->getId(), 'afterTaskId' => $other->getId(), 'transition' => []], ['HTTP_IF_MATCH' => '*']);
+        self::assertResponseIsSuccessful((string) $this->client->getResponse()->getContent());
+    }
+
     public function testACreateIntoTheColumnTakesTheTransition(): void
     {
         $body = ['boardId' => $this->roadmap->getId(), 'columnId' => $this->column('Review')->getId(), 'title' => 'From the desk'];

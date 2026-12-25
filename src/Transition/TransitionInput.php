@@ -20,10 +20,15 @@ final readonly class TransitionInput
 
     /**
      * @param array<string, float|int|string|null> $customFields field id => value
+     * @param array<string, string> $expected since 3.27.0 (audit ZQC L3-b): field id => the value the caller's form showed
+     *                                        (as `TaskCustomFieldForm` spells it; '' for none). A value sent for such a
+     *                                        field is written only while the stored one is still that one; otherwise
+     *                                        `TaskChangedException` and nothing is written
      */
     public function __construct(
         public ?string $reason = null,
         public array $customFields = [],
+        public array $expected = [],
     ) {
     }
 

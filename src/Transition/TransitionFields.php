@@ -6,6 +6,9 @@ namespace Nowo\TaskBoardBundle\Transition;
 
 use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
+use Nowo\TaskBoardBundle\Entity\TaskCustomFieldValue;
+use Nowo\TaskBoardBundle\Exception\TaskChangedException;
+use Nowo\TaskBoardBundle\Field\TaskCustomFieldForm;
 use Nowo\TaskBoardBundle\Field\TaskCustomFieldManager;
 use Nowo\TaskBoardBundle\Field\TaskCustomFieldRefusedException;
 use Nowo\TaskBoardBundle\Port\Internal\TaskMentionCandidatesResolverInterface;
@@ -161,6 +164,7 @@ final readonly class TransitionFields
      * @param list<TransitionField> $required
      *
      * @throws TaskCustomFieldRefusedException `not_allowed` (see assertWritable()), or a value the field does not take
+     * @throws TaskChangedException since 3.27.0 (audit ZQC L3-b), a value of `$input->expected` someone changed meanwhile
      *
      * @return string|null the reason written, trimmed
      */
@@ -168,8 +172,16 @@ final readonly class TransitionFields
     {
         $this->assertWritable($required, $input);
         foreach ($input->customFields as $fieldId => $value) {
+            $expected = $input->expected[(string) $fieldId] ?? null;
+            if ($expected === null) {
+                // @igor-ignore - A write of the task's value through the stateless field service, not a change of its state.
+                $this->fields->setField($task, (string) $fieldId, $value, $actor);
+
+                continue;
+            }
+            // Since 3.27.0 (audit ZQC L3-b): only while the stored value is still the one the caller's form showed.
             // @igor-ignore - A write of the task's value through the stateless field service, not a change of its state.
-            $this->fields->setField($task, (string) $fieldId, $value, $actor);
+            $this->fields->setFieldUnlessChanged($task, (string) $fieldId, $value, $actor, static fn (?TaskCustomFieldValue $current): bool => TaskCustomFieldForm::spelledStored($current) === $expected);
         }
         $reason = $input->reasonText();
         if ($reason !== null) {

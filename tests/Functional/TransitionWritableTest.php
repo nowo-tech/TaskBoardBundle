@@ -189,6 +189,41 @@ final class TransitionWritableTest extends FunctionalTestCase
         self::assertSame(['To do', null, null], $this->state($other));
     }
 
+    public function testTheEditFormsRequiredValuesAreWrittenOnlyIfUnchangedSinceTheFormWasShown(): void
+    {
+        // Audit ZQC L3-b: an unchanged value is not sent (the stored one counts); a changed one is written only while the
+        // stored value is still the one the form showed — someone's change between the checks and the lock wins and
+        // nothing of the save is kept.
+        $task = $this->task($this->board, 'Fix');
+        $this->fields()->setField($task, $this->cause->getId(), 'A', $this->owner);
+        $this->login($this->owner);
+
+        $form                                      = $this->client->request('GET', self::BASE . '/task/' . $task->getId())->filter('form[name="task_form"]')->form();
+        $form['task_form[title]']                  = 'Renamed';
+        $form['task_form[columnId]']               = $this->column('Review')->getId();
+        $field                                     = 'task_form[' . $this->nameOf($this->cause->getId()) . ']';
+        $form[$field]                              = 'B';
+        $fields                                    = $this->fields();
+        $owner                                     = $this->owner;
+        $causeId                                   = $this->cause->getId();
+        ScriptedTransitionRequirements::$meanwhile = static function (ColumnTransition $transition) use ($fields, $owner, $causeId, $task): void {
+            ScriptedTransitionRequirements::$meanwhile = null;
+            $fields->setField($task, $causeId, 'C', $owner);
+        };
+        $this->client->submit($form);
+        self::assertResponseRedirects();
+        self::assertSame(['To do', 'A', null], $this->state($task));
+        self::assertSame('Fix', $this->reload($task)->getTitle());
+        $this->client->followRedirect();
+        self::assertStringContainsString('The task changed meanwhile', (string) $this->client->getResponse()->getContent());
+
+        // The value as shown: not sent again, the stored one counts.
+        $form                        = $this->client->request('GET', self::BASE . '/task/' . $task->getId())->filter('form[name="task_form"]')->form();
+        $form['task_form[columnId]'] = $this->column('Review')->getId();
+        $this->client->submit($form);
+        self::assertSame(['Review', 'A', null], $this->state($task));
+    }
+
     public function testTheAddTaskDialogSaysWhenARequiredValueIsRefused(): void
     {
         $this->login($this->owner);
