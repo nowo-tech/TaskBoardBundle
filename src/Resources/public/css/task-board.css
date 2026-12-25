@@ -5421,3 +5421,9 @@ textarea.nowo-task-inline-add__input {
 .nowo-task-plan__option--warning .nowo-ui-option-card__description {
     color: var(--nowo-ui-warning-text);
 }
+
+/* A table that scrolls sideways on a narrow screen is a focusable region (WCAG 2.1.1): its focus ring shows. */
+.nowo-task-plan [role='region'][tabindex='0']:focus-visible {
+    outline: 2px solid var(--nowo-ui-focus-ring-color, currentColor);
+    outline-offset: 2px;
+}

@@ -43,9 +43,9 @@
     {{ form_end(resumeForm) }}
 {% endif %}
 
-<div class="{{ nowo_ui_class('table_wrap', _b) }} nowo-task-mb-3">
+<div class="{{ nowo_ui_class('table_wrap', _b) }} nowo-task-mb-3" tabindex="0" role="region" aria-labelledby="nowo-task-plan-items-caption">
     <table class="{{ nowo_ui_class('table', _b) }}" data-testid="nowo-task-plan-items">
-        <caption class="visually-hidden">{{ 'task_board.import_plan.run.boards'|trans({}, _b) }}</caption>
+        <caption id="nowo-task-plan-items-caption" class="visually-hidden">{{ 'task_board.import_plan.run.boards'|trans({}, _b) }}</caption>
         <thead>
             <tr>
                 <th scope="col">{{ 'task_board.import_plan.preview.board'|trans({}, _b) }}</th>

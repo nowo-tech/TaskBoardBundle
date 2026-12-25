@@ -186,9 +186,9 @@
                                         <div class="nowo-task-plan__new-name">{{ form_row(form['n_' ~ item.id]) }}</div>
                                     </fieldset>
                                 {% else %}
-                                <div class="{{ nowo_ui_class('table_wrap', _b) }} nowo-task-plan__wide">
+                                <div class="{{ nowo_ui_class('table_wrap', _b) }} nowo-task-plan__wide" tabindex="0" role="region" aria-labelledby="nowo-task-plan-boards-caption">
                                     <table class="{{ nowo_ui_class('table', _b) }}" data-testid="nowo-task-plan-boards">
-                                        <caption class="visually-hidden">{{ 'task_board.import_plan.boards.title'|trans({}, _b) }}</caption>
+                                        <caption id="nowo-task-plan-boards-caption" class="visually-hidden">{{ 'task_board.import_plan.boards.title'|trans({}, _b) }}</caption>
                                         <thead>
                                             <tr>
                                                 <th scope="col">{{ 'task_board.import_plan.boards.source'|trans({}, _b) }}</th>
@@ -229,9 +229,9 @@
                             {{ form_start(form, {attr: {class: 'nowo-task-plan__form'}}) }}
                                 {{ form_widget(form.version) }}
                                 {% for table in tables %}
-                                    <div class="{{ nowo_ui_class('table_wrap', _b) }} nowo-task-plan__wide nowo-task-mb-3">
+                                    <div class="{{ nowo_ui_class('table_wrap', _b) }} nowo-task-plan__wide nowo-task-mb-3" tabindex="0" role="region" aria-labelledby="nowo-task-plan-status-caption-{{ table.key }}">
                                         <table class="{{ nowo_ui_class('table', _b) }}" data-testid="nowo-task-plan-status-table">
-                                            <caption>{{ 'task_board.import_plan.statuses.boards'|trans({'%boards%': table.items|join(', ')}, _b) }}</caption>
+                                            <caption id="nowo-task-plan-status-caption-{{ table.key }}">{{ 'task_board.import_plan.statuses.boards'|trans({'%boards%': table.items|join(', ')}, _b) }}</caption>
                                             <thead>
                                                 <tr>
                                                     <th scope="col">{{ 'task_board.import_plan.statuses.status'|trans({}, _b) }}</th>
@@ -276,9 +276,9 @@
                                 </dl>
                                 {{ form_start(form, {attr: {class: 'nowo-task-plan__form'}}) }}
                                     {{ form_widget(form.version) }}
-                                    <div class="{{ nowo_ui_class('table_wrap', _b) }} nowo-task-plan__wide nowo-task-mb-3">
+                                    <div class="{{ nowo_ui_class('table_wrap', _b) }} nowo-task-plan__wide nowo-task-mb-3" tabindex="0" role="region" aria-labelledby="nowo-task-plan-fields-caption">
                                         <table class="{{ nowo_ui_class('table', _b) }}" data-testid="nowo-task-plan-field-table">
-                                            <caption class="visually-hidden">{{ 'task_board.import_plan.fields.title'|trans({}, _b) }}</caption>
+                                            <caption id="nowo-task-plan-fields-caption" class="visually-hidden">{{ 'task_board.import_plan.fields.title'|trans({}, _b) }}</caption>
                                             <thead>
                                                 <tr>
                                                     <th scope="col">{{ 'task_board.import_plan.fields.field'|trans({}, _b) }}</th>

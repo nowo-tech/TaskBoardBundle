@@ -11,9 +11,9 @@
 {% for warning in preview.warnings %}
     <p class="{{ nowo_ui_class('flash_warning', _b) }}" role="status" data-testid="nowo-task-plan-warning-{{ warning }}">{{ ('task_board.import_plan.preview.warning.' ~ warning)|trans({'%count%': preview.people.unreviewed}, _b) }}</p>
 {% endfor %}
-<div class="{{ nowo_ui_class('table_wrap', _b) }} nowo-task-mb-3">
+<div class="{{ nowo_ui_class('table_wrap', _b) }} nowo-task-mb-3" tabindex="0" role="region" aria-labelledby="nowo-task-plan-preview-caption">
     <table class="{{ nowo_ui_class('table', _b) }}" data-testid="nowo-task-plan-preview">
-        <caption class="visually-hidden">{{ 'task_board.import_plan.preview.title'|trans({}, _b) }}</caption>
+        <caption id="nowo-task-plan-preview-caption" class="visually-hidden">{{ 'task_board.import_plan.preview.title'|trans({}, _b) }}</caption>
         <thead>
             <tr>
                 <th scope="col">{{ 'task_board.import_plan.preview.board'|trans({}, _b) }}</th>
