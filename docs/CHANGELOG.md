@@ -202,14 +202,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **The list tag was dropped on update (F4).** A task's `list:<name>` tag is now part of every update, so a provider tag
-  change no longer removes it.
+  change no longer removes it. A task written before (its tags baseline has no list tag) keeps its own tags on the
+  first such update: the result is its tags plus the provider's, with no conflict note.
+- **Closing a tree level no longer breaks the save (audit ZPY M2).** A level opened in place and closed again stays
+  among the read levels, so its ticks are saved. A tree fragment is swapped in only when it carries
+  `X-Nowo-Task-Plan-Fragment: level` (an expired session's login page falls back to the plain submit), reads only the
+  levels above the one opened, and the newest opened level is kept past 20.
 - **Errors of the Lists step are shown in place (F5).** "Tick exactly one…", "Tick at least one…" and "Too many…" are
   shown in the tree (422, the ticks kept) instead of a flash message after a redirect.
 - **A plan's choices hold for the board's later runs (Q-C-2).** The plan's *Checklists* and *Tracked time* choices are
   stored on the connection; a later board Refresh or People save honours *no checklists* (tracked time still comes in
   plan runs only).
 - **"Attachments" off also skips inline pictures (Q-C-3).** Pictures inside descriptions and comments are no longer
-  copied when the plan (or the connection) imports no attachments; a picture copied before is still reused.
+  copied when the plan (or the connection) imports no attachments; a picture copied before is still reused, any other
+  shows as "[image not copied]" (never the provider's link).
 - **The People save of a plan's board no longer starts an import (Q-C-5).** While the board belongs to an active import
   plan, saving its People page only saves the mapping; the plan imports the board (Resume on the plan's page).
 

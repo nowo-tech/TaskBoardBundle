@@ -57,6 +57,7 @@ use Symfony\Component\Security\Core\User\UserInterface;
 use Symfony\Contracts\Translation\TranslatorInterface;
 use Twig\Environment;
 
+use function array_diff;
 use function array_filter;
 use function array_key_exists;
 use function array_key_first;
@@ -112,6 +113,9 @@ final class TaskSyncImportPlanController extends AbstractController
     public const FRAGMENT_FIELD = 'fragment';
 
     public const FRAGMENT_LEVEL = 'level';
+
+    /** Unreleased: the response header that marks a tree level fragment (value {@see self::FRAGMENT_LEVEL}). */
+    public const FRAGMENT_HEADER = 'X-Nowo-Task-Plan-Fragment';
 
     /** Unreleased: the Tree step's refusals shown next to the tree (a form error), not as a flash. */
     private const TREE_FORM_ERRORS = [ImportPlanException::NO_SOURCES, ImportPlanException::SINGLE_NEEDS_ONE, ImportPlanException::TOO_MANY_ITEMS];
@@ -191,7 +195,8 @@ final class TaskSyncImportPlanController extends AbstractController
         if ($current === ImportPlanStep::Tree && is_string($open) && preg_match(ImportPlanService::CONTAINER_ID, $open) === 1) {
             // Without script, a folder or space opens by a POST answered with the page (no provider call on a GET).
             $this->denyUnlessValidCsrf($request, 'task_board_import_plan_tree', $posted);
-            $opened = array_slice(array_values(array_unique([...$opened, $open])), 0, self::MAX_OPEN);
+            // Audit ZPY N1: the level asked for is always kept; past MAX_OPEN the oldest opened level is dropped.
+            $opened = [...array_slice(array_values(array_diff($opened, [$open])), -(self::MAX_OPEN - 1)), $open];
             // The boxes ticked so far stay ticked on the page with the new level.
             $ticked = array_values(array_filter((array) ($posted['containers'] ?? []), static fn (mixed $id): bool => is_string($id) && preg_match(ImportPlanService::CONTAINER_ID, $id) === 1));
             if ($fragment) {
@@ -720,6 +725,39 @@ final class TaskSyncImportPlanController extends AbstractController
     }
 
     /**
+     * Audit ZPY L2: the levels a fragment needs — the workspace's, then only the opened levels read until `$open` is
+     * known (its ancestors; they were opened before it), then `$open`'s own. The ZBY-L1 rule holds: `$open` must be a
+     * space or folder listed by a level read here, else 404.
+     *
+     * @param list<string> $opened
+     *
+     * @return array<string, list<RemoteContainer>>
+     */
+    private function treeTo(TaskSyncImportPlan $plan, array $opened, string $open): array
+    {
+        $tree  = ['' => $this->plans->level($plan, null)];
+        $known = [];
+        foreach ($tree[''] as $node) {
+            $known[$node->id] = $node->type !== ContainerType::List;
+        }
+        foreach ($opened as $parent) {
+            if (isset($known[$open]) || $parent === $open || !($known[$parent] ?? false)) {
+                continue;
+            }
+            $tree[$parent] = $this->plans->level($plan, $parent);
+            foreach ($tree[$parent] as $node) {
+                $known[$node->id] = $node->type !== ContainerType::List;
+            }
+        }
+        if (!($known[$open] ?? false)) {
+            throw new NotFoundHttpException('Level not found.');
+        }
+        $tree[$open] = $this->plans->level($plan, $open);
+
+        return $tree;
+    }
+
+    /**
      * Every node of the opened levels a user may tick: lists, folders and spaces.
      *
      * @param array<string, list<RemoteContainer>> $tree
@@ -750,7 +788,8 @@ final class TaskSyncImportPlanController extends AbstractController
         $raw    = is_string($posted['opened'] ?? null) ? $posted['opened'] : '';
         $opened = array_values(array_filter(explode(',', $raw), static fn (string $id): bool => preg_match(ImportPlanService::CONTAINER_ID, $id) === 1));
 
-        return array_slice(array_values(array_unique($opened)), 0, self::MAX_OPEN);
+        // Audit ZPY N1: past MAX_OPEN the oldest opened levels go (the newest were opened last, under their parents).
+        return array_slice(array_values(array_unique($opened)), -self::MAX_OPEN);
     }
 
     /**
@@ -958,10 +997,7 @@ final class TaskSyncImportPlanController extends AbstractController
     private function treeLevel(TaskSyncImportPlan $plan, UserInterface $user, string $open, array $opened, array $ticked): Response
     {
         try {
-            $tree = $this->tree($plan, $opened);
-            if (!array_key_exists($open, $tree)) {
-                throw new NotFoundHttpException('Level not found.');
-            }
+            $tree     = $this->treeTo($plan, $opened, $open);
             $form     = $this->stepForm($plan, ImportPlanStep::Tree, $user, $opened, $ticked, $tree);
             $response = new Response($this->renderView('@NowoTaskBoardBundle/manage/_import_plan_tree.html.twig', ['tree' => $tree, 'parent' => $open, 'depth' => $this->depthOf($tree, $open) + 1, 'form' => $form->createView()]));
         } catch (ImportPlanException $exception) {
@@ -969,6 +1005,9 @@ final class TaskSyncImportPlanController extends AbstractController
             $response = new Response($this->renderView('@NowoTaskBoardBundle/manage/_import_plan_tree_error.html.twig', ['error' => $exception->reason]), Response::HTTP_UNPROCESSABLE_ENTITY);
         }
         $response->headers->set('Content-Type', 'text/html; charset=UTF-8');
+        // Audit ZPY L1: the script swaps in only an answer with this marker (a login page after an expired session is
+        // not a level).
+        $response->headers->set(self::FRAGMENT_HEADER, self::FRAGMENT_LEVEL);
         $response->headers->set('Cache-Control', 'no-store');
         $response->headers->set('X-Content-Type-Options', 'nosniff');
 

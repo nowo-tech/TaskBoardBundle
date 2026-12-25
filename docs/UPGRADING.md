@@ -322,10 +322,17 @@ No schema change. `composer update nowo-tech/task-board-bundle`.
    `listAsTag` (null = the global flag) and `ConnectionChoice` a last optional `connectedAt`; named arguments are
    unaffected.
 7. **Plan choices on the connection (Q-C-2, Q-C-3, Q-C-5).** New plan connections carry `checklists` and `timeEntries`;
-   a later Refresh of such a board honours *no checklists*. Inline pictures follow `importAttachments`. A People save of
+   a later Refresh of such a board honours *no checklists*. Inline pictures follow `importAttachments` (off: a picture
+   not copied before shows as "[image not copied]"). A People save of
    a board an active plan fills no longer starts an import (`TaskBoardConnectionController` gets an optional
    `$importPlans`; a host that defines the controller itself may pass `ImportPlanStore`).
-8. **Run page hint.** With the inline plan runner the run page says "Keep this page open"; a template override of
+8. **Tags of tasks synced before (F4).** The `list:<name>` tag now takes part in updates. A task whose tags baseline was
+   stored before (no tags baseline, or the provider's tags without the list tag) keeps every local tag on its next
+   update: its tags become local plus remote, no conflict note is written, and the new remote value is the baseline.
+   Nothing to run.
+9. **Tree fragment marker.** The fragment answer carries `X-Nowo-Task-Plan-Fragment: level`; a proxy must pass it
+   through (without it the script falls back to the plain submit). A level closed again stays in `opened`.
+10. **Run page hint.** With the inline plan runner the run page says "Keep this page open"; a template override of
    `_import_plan_run.html.twig` may read the new `advancesOnPoll` variable.
 
 ## To 3.25.1

@@ -652,7 +652,8 @@ the Boards step whether each task gets the tag `list:<list name>` (64 characters
 stored on the board's connection (`options.listAsTag`) and wins over `sync.list_as_tag` for that sync, on every later
 run too; the tag is kept on updates. Per-list plans and list sources keep `sync.list_as_tag`. The plan's *Checklists*
 and *Tracked time* choices are stored on the connection as well: a later Refresh honours *no checklists*; tracked time
-still comes in plan runs only. With *Attachments* off no inline picture is copied either.
+still comes in plan runs only. With *Attachments* off no new inline picture is copied either: one copied before is reused, any other shows as
+"[image not copied]" (the provider's link is never kept).
 
 Re-import modes (Q-CU-8): **Update changed tasks** (the field-hash rule: a local edit wins) and **Only add new
 tasks** (`SyncOptions::$createOnly`: imported tasks untouched, deletions not archived). There is no overwrite mode.

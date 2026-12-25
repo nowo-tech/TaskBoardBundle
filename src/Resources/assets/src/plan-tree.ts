@@ -1,8 +1,9 @@
 /**
  * Unreleased (import-plan wizard §3/§4): the Lists step's tree. Without script every chevron is a submit button (the
  * page comes back with that level open). With script the same POST carries `fragment=level` and only the level comes
- * back; it is swapped into its group, the hidden `opened` list follows, and a polite status says what was loaded. A
- * failed fetch falls back to the plain submit. The summary ("Selected: 2 folders, 1 list") follows every tick.
+ * back; it is swapped into its group, the hidden `opened` list follows (a level read once stays in it), and a polite
+ * status says what was loaded. A failed fetch, a redirect or an answer without the fragment header falls back to the
+ * plain submit. The summary ("Selected: 2 folders, 1 list") follows every tick.
  */
 
 export type NodeType = 'space' | 'folder' | 'list';
@@ -68,13 +69,20 @@ export function groupOf(button: HTMLElement): HTMLElement | null {
     return id === null ? null : button.ownerDocument.getElementById(id);
 }
 
+/**
+ * Shows or hides a level. A level read once stays in `opened` when it is closed: its boxes are still in the form, and
+ * the server only accepts ticks of the levels it is told were read (audit ZPY M2).
+ */
 function setOpen(button: HTMLElement, group: HTMLElement, open: boolean, opened: HTMLInputElement | null): void {
     group.hidden = !open;
     button.setAttribute('aria-expanded', open ? 'true' : 'false');
-    if (opened !== null) {
-        opened.value = withOpened(opened.value, (button as HTMLButtonElement).value, open);
+    if (open && opened !== null) {
+        opened.value = withOpened(opened.value, (button as HTMLButtonElement).value, true);
     }
 }
+
+/** The response header that marks the answer as a tree level (a login page or any other page is not one). */
+export const FRAGMENT_HEADER = 'X-Nowo-Task-Plan-Fragment';
 
 /** The level as HTML: the step's own POST with the chevron's value and the fragment marker. Throws when refused. */
 export async function fetchLevel(form: HTMLFormElement, button: HTMLButtonElement, fetcher: Fetcher): Promise<string> {
@@ -87,7 +95,8 @@ export async function fetchLevel(form: HTMLFormElement, button: HTMLButtonElemen
         credentials: 'same-origin',
         headers: { Accept: 'text/html' },
     });
-    if (!response.ok) {
+    // A redirect (an expired session sends the login page) or an answer without the marker is not a level.
+    if (!response.ok || response.redirected || response.headers.get(FRAGMENT_HEADER) !== 'level') {
         throw new Error(`level ${response.status}`);
     }
 
@@ -133,7 +142,8 @@ export async function toggleLevel(
         group.dataset.loaded = '1';
         setOpen(button, group, true, opened);
         if (status !== null) {
-            status.textContent = texts.loaded.replace('%name%', button.dataset.label ?? '');
+            const label = button.dataset.label ?? '';
+            status.textContent = texts.loaded.replace('%name%', () => label);
         }
     } catch {
         if (status !== null) {

@@ -8,18 +8,27 @@ use DateTimeImmutable;
 use Nowo\TaskBoardBundle\Controller\TaskSyncImportPlanController;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskBoardConnection;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncImportPlan;
+use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncImportPlanItem;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncRun;
 use Nowo\TaskBoardBundle\Sync\Hook\ConnectionChoice;
 use Nowo\TaskBoardBundle\Sync\Plan\ImportPlanLayout;
 use Nowo\TaskBoardBundle\Sync\Plan\ImportPlanStatus;
 use Nowo\TaskBoardBundle\Sync\Plan\ReimportMode;
+use Nowo\TaskBoardBundle\Sync\Provider\ContainerType;
+use Nowo\TaskBoardBundle\Sync\Provider\RemoteContainer;
 use Nowo\TaskBoardBundle\Tests\Functional\App\PredictableCsrfTokenManager;
 use Nowo\TaskBoardBundle\Tests\Functional\App\RecordingPlanRunner;
 use Nowo\TaskBoardBundle\Tests\Functional\App\TestCredentialResolver;
 use Symfony\Component\DomCrawler\Crawler;
 
+use function array_filter;
+use function array_map;
 use function array_replace_recursive;
+use function array_values;
+use function implode;
 use function is_string;
+use function range;
+use function str_starts_with;
 
 /**
  * Unreleased (import-plan wizard 3.27): the shell and the stepper, the Lists tree's fragment protocol (§4), the inline
@@ -125,6 +134,72 @@ final class ImportPlanWizardTest extends ImportPlanTestCase
         // Another user: 404, the plan is not theirs.
         $this->login($this->user('bob@example.com', ['ROLE_USER']));
         $this->client->request('POST', $url, $this->level($plan, 's:1'));
+        self::assertResponseStatusCodeSame(404);
+    }
+
+    public function testAClosedLevelKeepsItsTicksOnSave(): void
+    {
+        // Audit ZPY M2: the script opens "Space 1" in place, a list in it is ticked, the level is closed again — the
+        // level stays in `opened`, so the save accepts the tick.
+        $plan = $this->treePlan();
+        $url  = self::BASE . $plan->getId() . '/step/tree';
+        $this->login($this->admin);
+        $this->client->request('POST', $url, $this->level($plan, 's:1'));
+        self::assertResponseIsSuccessful();
+        self::assertSame(TaskSyncImportPlanController::FRAGMENT_LEVEL, $this->client->getResponse()->headers->get(TaskSyncImportPlanController::FRAGMENT_HEADER));
+
+        $this->client->request('POST', $url, ['task_board_import_plan' => [
+            'version'    => (string) $this->fresh($plan)->getVersion(),
+            'opened'     => 's:1',
+            'layout'     => 'per_list',
+            'containers' => [self::LIST],
+            '_token'     => PredictableCsrfTokenManager::value('task_board_import_plan_tree'),
+        ]]);
+        self::assertResponseRedirects();
+        self::assertSame([self::LIST], array_map(static fn (TaskSyncImportPlanItem $item): string => $item->getSourceId(), $this->itemsOf($plan)));
+    }
+
+    public function testTheFragmentReadsOnlyTheLevelsItNeeds(): void
+    {
+        // Audit ZPY L2 / N1: opening the folder reads the workspace, its space and the folder — not every opened level;
+        // a long opened list keeps the level asked for.
+        $this->provider->addContainer(new RemoteContainer('s:2', 'Space 2', ContainerType::Space, 'w:1', false, true));
+        $plan = $this->treePlan();
+        $this->login($this->admin);
+        $opened                = implode(',', [...array_map(static fn (int $i): string => 'f:9' . $i, range(1, 25)), 's:1', 's:2']);
+        $this->provider->calls = [];
+        $this->client->request('POST', self::BASE . $plan->getId() . '/step/tree', $this->level($plan, 'f:1', $opened));
+        self::assertResponseIsSuccessful();
+        self::assertStringContainsString('Bugs', (string) $this->client->getResponse()->getContent());
+        self::assertSame(['listContainers:w:1', 'listContainers:s:1', 'listContainers:f:1'], array_values(array_filter(
+            $this->provider->calls,
+            static fn (string $call): bool => str_starts_with($call, 'listContainers:'),
+        )), 'Space 2, opened too, is not read for this fragment');
+
+        // Without the fragment the page keeps the newly opened level although the list is past its bound.
+        $posted = $this->level($plan, 'f:1', $opened);
+        unset($posted[TaskSyncImportPlanController::FRAGMENT_FIELD]);
+        $crawler = $this->client->request('POST', self::BASE . $plan->getId() . '/step/tree', $posted);
+        self::assertResponseIsSuccessful();
+        self::assertSame('true', $crawler->filter('[data-testid="nowo-task-plan-node-open"][value="f:1"]')->attr('aria-expanded'));
+    }
+
+    public function testTheFragmentRefusesOtherTenantsListsAndLevelsNotOpened(): void
+    {
+        $this->login($this->admin);
+        $plan = $this->treePlan();
+        $url  = self::BASE . $plan->getId() . '/step/tree';
+        // A list is not a level; a folder whose space was not opened is not one either.
+        $this->client->request('POST', $url, $this->level($plan, self::LIST));
+        self::assertResponseStatusCodeSame(404);
+        $this->client->request('POST', $url, $this->level($plan, 'f:1'));
+        self::assertResponseStatusCodeSame(404);
+
+        // A plan of another tenant: 404 for this importer.
+        $other = $this->plans()->draft('other', $this->admin, 'clickup');
+        $this->plans()->chooseConnection($other, $other->getVersion(), $this->plans()->connections($other, $this->admin)[0]);
+        $this->plans()->chooseWorkspace($other = $this->fresh($other), $other->getVersion(), 'w:1', $this->admin);
+        $this->client->request('POST', self::BASE . $other->getId() . '/step/tree', $this->level($other, 's:1'));
         self::assertResponseStatusCodeSame(404);
     }
 

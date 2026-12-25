@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { countTicked, fetchLevel, groupOf, setAll, summaryText, toggleLevel, withOpened, type Fetcher } from './plan-tree';
+import { FRAGMENT_HEADER, countTicked, fetchLevel, groupOf, setAll, summaryText, toggleLevel, withOpened, type Fetcher } from './plan-tree';
+
+function level(body: string, status = 200, marked = true): Response {
+    return new Response(body, { status, headers: marked ? { [FRAGMENT_HEADER]: 'level' } : {} });
+}
 
 const forms = {
     space: { one: '%count% space', other: '%count% spaces' },
@@ -76,7 +80,7 @@ describe('plan tree: a level', () => {
 
     it('posts the step with the chevron and the marker', async () => {
         const { form, button } = page();
-        const fetcher = vi.fn<Fetcher>(async () => new Response('<ul></ul>', { status: 200 }));
+        const fetcher = vi.fn<Fetcher>(async () => level('<ul></ul>'));
         await expect(fetchLevel(form, button, fetcher)).resolves.toBe('<ul></ul>');
         const [url, init] = fetcher.mock.calls[0];
         expect(url).toContain('/plan/step/tree');
@@ -84,12 +88,12 @@ describe('plan tree: a level', () => {
         expect(body.get('open')).toBe('f:7');
         expect(body.get('fragment')).toBe('level');
         expect(body.get('task_board_import_plan[opened]')).toBe('s:1');
-        await expect(fetchLevel(form, button, async () => new Response('', { status: 422 }))).rejects.toThrow('level 422');
+        await expect(fetchLevel(form, button, async () => level('', 422))).rejects.toThrow('level 422');
     });
 
     it('loads a new level into its group, then only shows and hides it', async () => {
         const { form, button, group, opened, status } = page();
-        const fetcher = vi.fn<Fetcher>(async () => new Response('<ul class="child"><li>L9</li></ul><script>window.bad = 1</script>', { status: 200 }));
+        const fetcher = vi.fn<Fetcher>(async () => level('<ul class="child"><li>L9</li></ul><script>window.bad = 1</script>'));
         await toggleLevel(form, button, opened, status, texts, fetcher);
         expect(group.hidden).toBe(false);
         expect(group.querySelector('.child')?.textContent).toBe('L9');
@@ -103,7 +107,7 @@ describe('plan tree: a level', () => {
         await toggleLevel(form, button, opened, status, texts, fetcher);
         expect(group.hidden).toBe(true);
         expect(button.getAttribute('aria-expanded')).toBe('false');
-        expect(opened.value).toBe('s:1');
+        expect(opened.value, 'a level read once stays in opened when closed (its ticks are kept)').toBe('s:1,f:7');
 
         await toggleLevel(form, button, opened, null, texts, fetcher);
         expect(group.hidden).toBe(false);
@@ -114,19 +118,38 @@ describe('plan tree: a level', () => {
     it('works without the opened field, the status or a label', async () => {
         const { form, button, group } = page();
         delete button.dataset.label;
-        await toggleLevel(form, button, null, null, texts, async () => new Response('<p>x</p>', { status: 200 }));
+        await toggleLevel(form, button, null, null, texts, async () => level('<p>x</p>'));
         expect(group.hidden).toBe(false);
         const status = document.createElement('p');
         const again = page();
         delete again.button.dataset.label;
-        await toggleLevel(again.form, again.button, null, status, texts, async () => new Response('<p>x</p>', { status: 200 }));
+        await toggleLevel(again.form, again.button, null, status, texts, async () => level('<p>x</p>'));
         expect(status.textContent).toBe('Loaded: .');
+    });
+
+    it('says the name as it is, even with replacement patterns', async () => {
+        const { form, button, status } = page();
+        button.dataset.label = 'A $& B $1';
+        await toggleLevel(form, button, null, status, texts, async () => level('<p>x</p>'));
+        expect(status.textContent).toBe('Loaded: A $& B $1.');
+    });
+
+    it('takes a redirect or an unmarked answer for a failure (an expired session sends the login page)', async () => {
+        const { form, button, group } = page();
+        const submit = vi.spyOn(form, 'requestSubmit').mockImplementation(() => undefined);
+        await toggleLevel(form, button, null, null, texts, async () => level('<form>login</form>', 200, false));
+        expect(submit).toHaveBeenCalledTimes(1);
+        const redirected = level('<form>login</form>');
+        Object.defineProperty(redirected, 'redirected', { value: true });
+        await toggleLevel(form, button, null, null, texts, async () => redirected);
+        expect(submit).toHaveBeenCalledTimes(2);
+        expect(group.querySelector('form')).toBeNull();
     });
 
     it('falls back to the plain submit when the level cannot be read or has no group', async () => {
         const { form, button, group, status } = page();
         const submit = vi.spyOn(form, 'requestSubmit').mockImplementation(() => undefined);
-        await toggleLevel(form, button, null, status, texts, async () => new Response('', { status: 500 }));
+        await toggleLevel(form, button, null, status, texts, async () => level('', 500));
         expect(submit).toHaveBeenCalledWith(button);
         expect(group.hidden).toBe(true);
         expect(status.textContent).toBe('');
@@ -138,7 +161,7 @@ describe('plan tree: a level', () => {
         expect(submit).toHaveBeenCalledTimes(2);
 
         button.removeAttribute('aria-controls');
-        await toggleLevel(form, button, null, null, texts, async () => new Response('', { status: 200 }));
+        await toggleLevel(form, button, null, null, texts, async () => level(''));
         expect(submit).toHaveBeenCalledTimes(3);
     });
 });
