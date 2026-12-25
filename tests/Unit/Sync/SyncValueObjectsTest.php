@@ -104,7 +104,7 @@ final class SyncValueObjectsTest extends TestCase
         self::assertStringContainsString('[redacted]', $dump);
         // Since 3.12.0: the account e-mail of a Basic (Jira) credential is redacted too; other options stay.
         $basic = new ProviderCredential('jira_secret', 'conn-2', ['scheme' => 'basic', 'site' => 'https://example.atlassian.net', 'email' => 'user1@example.test']);
-        self::assertSame(['connectionRef' => 'conn-2', 'secret' => '[redacted]', 'options' => ['scheme' => 'basic', 'site' => 'https://example.atlassian.net', 'email' => '[redacted]']], $basic->__debugInfo());
+        self::assertSame(['connectionRef' => 'conn-2', 'secret' => '[redacted]', 'options' => ['scheme' => 'basic', 'site' => 'https://example.atlassian.net', 'email' => '[redacted]'], 'capture' => false], $basic->__debugInfo());
         ob_start();
         var_dump($basic);
         $dump = ob_get_clean() . print_r($basic, true);
@@ -113,7 +113,7 @@ final class SyncValueObjectsTest extends TestCase
         self::assertSame('user1@example.test', $basic->options['email'], 'the adapter still reads it');
         // Since 3.19.0: so is the API key of a Key / token (Trello) credential.
         $keyToken = new ProviderCredential('placeholder-secret-0004', 'conn-3', ['scheme' => 'key_token', 'api_key' => 'placeholderkey0001']);
-        self::assertSame(['connectionRef' => 'conn-3', 'secret' => '[redacted]', 'options' => ['scheme' => 'key_token', 'api_key' => '[redacted]']], $keyToken->__debugInfo());
+        self::assertSame(['connectionRef' => 'conn-3', 'secret' => '[redacted]', 'options' => ['scheme' => 'key_token', 'api_key' => '[redacted]'], 'capture' => false], $keyToken->__debugInfo());
         ob_start();
         var_dump($keyToken);
         $dump = ob_get_clean() . print_r($keyToken, true);

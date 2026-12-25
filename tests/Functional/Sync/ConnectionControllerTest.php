@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\TaskBoardBundle\Tests\Functional\Sync;
 
 use Nowo\TaskBoardBundle\Entity\Task;
+use Nowo\TaskBoardBundle\Sync\Diagnostics\SyncDiagnostics;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskBoardConnection;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncRun;
 use Nowo\TaskBoardBundle\Sync\Exception\ProviderErrorCode;
@@ -44,6 +45,13 @@ final class ConnectionControllerTest extends SyncFunctionalTestCase
         $this->login($this->owner);
         $this->client->request('GET', self::BASE . $board->getId());
         self::assertSelectorExists('[data-testid="nowo-task-sync-connect-link"]');
+
+        // Unreleased (ClickUp P0): without sync.diagnostics.enabled there is no diagnostic route and no panel.
+        $this->client->request('POST', self::BASE . $board->getId() . '/connection/diagnose', ['_token' => PredictableCsrfTokenManager::value('task_board_connection_diagnose')]);
+        self::assertResponseStatusCodeSame(404);
+        $this->client->request('GET', self::BASE . $board->getId() . '/connection/diagnostics.json');
+        self::assertResponseStatusCodeSame(404);
+        self::assertFalse(static::getContainer()->has(SyncDiagnostics::class));
     }
 
     /**

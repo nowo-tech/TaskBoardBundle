@@ -169,7 +169,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Sync diagnostics (ClickUp P0, opt-in `sync.diagnostics`).** A manager may start a diagnostic run of a linked board
+  from the connection page or with `nowo:task-board:sync --diagnose`: a few read-only provider calls under the board's
+  sync lock (containers, the first page of tasks, details, comments and replies, status history, people, the last 7
+  days of tracked time, custom fields), nothing imported. Each answer is kept as a shape (key paths and types; mode
+  `redacted` also keeps cut values, never ids, tokens or secrets), at most `samples_per_kind` per kind and 64 KiB each,
+  for `ttl_days`. The new "Verification" panel shows the checks V1–V13 (seen, absent, not sampled) and a JSON download.
+  New table `task_board_sync_captures` (only when enabled), routes `board_connection_diagnose` and
+  `board_connection_diagnostics`, `ResponseCaptureInterface` and an optional `capture` on `ProviderCredential`. The
+  samples go with the connection, with a person forgotten from its directory and after `ttl_days`.
+
 ### Fixed
+
+- **ClickUp's completeness report no longer lists `time_spent` as imported.** No value of it was stored; it now reads
+  "not supported".
 
 - **A tree level opened in place no longer comes back as "not found" when many levels are open (audit ZPY-v2 L1).**
   The fragment request now sends the level's ancestors (`path`, top first); those among the opened levels are read

@@ -121,6 +121,9 @@ class InMemoryTaskProvider implements TaskProviderInterface, PeopleProviderInter
     /** @var array<string, string> since 1.28.0 */
     private array $taskTypes = [];
 
+    /** @var array<string, list<array{0: string, 1: array<mixed>}>> unreleased: call => raw answers a capture gets */
+    private array $rawAnswers = [];
+
     /**
      * @param list<string> $attachmentHosts
      */
@@ -155,6 +158,20 @@ class InMemoryTaskProvider implements TaskProviderInterface, PeopleProviderInter
     public static function trello(string $acceptedSecret = 'placeholder-token-0001', int $pageSize = 100): self
     {
         return new self(TrelloTaskProvider::ID, $acceptedSecret, $pageSize, TrelloTaskProvider::DEFAULT_ATTACHMENT_HOSTS, false, true);
+    }
+
+    /**
+     * Unreleased (ClickUp P0): what a provider's raw answer to `$call` ("method:argument", as in {@see self::$calls})
+     * looks like, handed to a diagnostic run's capture as the answer of `$path`.
+     *
+     * @param array<mixed> $data
+     */
+    public function withRawAnswer(string $call, string $path, array $data): self
+    {
+        // @igor-ignore - Test double: it records calls on purpose. No bundle code uses it; only tests and the demo do.
+        $this->rawAnswers[$call][] = [$path, $data];
+
+        return $this;
     }
 
     /**
@@ -592,6 +609,10 @@ class InMemoryTaskProvider implements TaskProviderInterface, PeopleProviderInter
         }
         if ($credential->reveal() !== $this->acceptedSecret) {
             throw new ProviderException(ProviderErrorCode::AuthFailed);
+        }
+        // Unreleased (ClickUp P0): a diagnostic run gets the raw answers set for this call.
+        foreach ($this->rawAnswers[$call] ?? [] as [$path, $data]) {
+            $credential->capture?->observe($path, [], $data);
         }
     }
 }

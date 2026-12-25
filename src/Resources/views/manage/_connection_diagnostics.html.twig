@@ -1,0 +1,56 @@
+{#
+    Unreleased (ClickUp P0, sync.diagnostics): the Verification panel of a linked board — the "Diagnostic run" button (a
+    POST: a few read-only provider calls, nothing imported), then for the latest run within ttl_days the checks V1–V13
+    (seen / absent / not sampled, with the key paths and types seen), how each step ended and the JSON download.
+    diagnostics = {latest: null|{runId, capturedAt, mode, steps, checks, samples}, form}, board.
+#}
+{% set _b = 'NowoTaskBoardBundle' %}
+{% set _latest = diagnostics.latest %}
+<details class="nowo-task-sync__diagnostics nowo-task-mb-3" id="nowo-task-sync-diagnostics" data-testid="nowo-task-sync-diagnostics"{% if _latest %} open{% endif %}>
+    <summary>{{ 'task_board.sync.diagnostics.title'|trans({}, _b) }}</summary>
+    <p class="{{ nowo_ui_class('muted', _b) }} nowo-task-small" id="nowo-task-sync-diagnostics-help">{{ 'task_board.sync.diagnostics.help'|trans({}, _b) }}</p>
+    <div class="nowo-task-flex nowo-task-wrap nowo-task-gap nowo-task-center nowo-task-mb-2">
+        {{ form_start(diagnostics.form, {action: path(nowo_task_board_route('board_connection_diagnose'), {boardId: board.id}), method: 'POST', attr: {class: 'd-inline'}}) }}
+            <button type="submit" class="{{ nowo_ui_class('btn_secondary', _b) }}" aria-describedby="nowo-task-sync-diagnostics-help" data-testid="nowo-task-sync-diagnose">{{ 'task_board.sync.diagnostics.run'|trans({}, _b) }}</button>
+        {{ form_end(diagnostics.form) }}
+        {% if _latest %}
+            <a class="{{ nowo_ui_class('btn_secondary', _b) }}" href="{{ path(nowo_task_board_route('board_connection_diagnostics'), {boardId: board.id}) }}" download data-testid="nowo-task-sync-diagnostics-download">{{ 'task_board.sync.diagnostics.download'|trans({}, _b) }}</a>
+        {% endif %}
+    </div>
+    {% if _latest %}
+        <p class="nowo-task-small" data-testid="nowo-task-sync-diagnostics-when">{{ 'task_board.sync.diagnostics.latest'|trans({'%date%': _latest.capturedAt|date('Y-m-d H:i'), '%mode%': ('task_board.sync.diagnostics.mode.' ~ _latest.mode)|trans({}, _b)}, _b) }}</p>
+        <table class="{{ nowo_ui_class('table', _b) }}" data-testid="nowo-task-sync-diagnostics-checks">
+            <caption class="visually-hidden">{{ 'task_board.sync.diagnostics.caption'|trans({}, _b) }}</caption>
+            <thead>
+                <tr>
+                    <th scope="col">{{ 'task_board.sync.diagnostics.check'|trans({}, _b) }}</th>
+                    <th scope="col">{{ 'task_board.sync.completeness.result'|trans({}, _b) }}</th>
+                    <th scope="col">{{ 'task_board.sync.diagnostics.seen_paths'|trans({}, _b) }}</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for check in _latest.checks %}
+                    <tr data-diagnostic-check="{{ check.id }}" data-diagnostic-status="{{ check.status }}">
+                        <th scope="row">{{ check.id }} · {{ ('task_board.sync.diagnostics.v.' ~ check.id)|trans({}, _b) }}</th>
+                        <td>{{ ('task_board.sync.diagnostics.status.' ~ check.status)|trans({}, _b) }}</td>
+                        <td>
+                            {% for path, types in check.paths %}
+                                <code>{{ path }}</code>: {{ types|join(', ') }}{% if not loop.last %}<br>{% endif %}
+                            {% endfor %}
+                            {% if check.endpoints is not empty %}
+                                <span class="{{ nowo_ui_class('muted', _b) }} nowo-task-small">({{ check.endpoints|join(', ') }})</span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        <ul class="nowo-task-small" data-testid="nowo-task-sync-diagnostics-steps" aria-label="{{ 'task_board.sync.diagnostics.steps'|trans({}, _b) }}">
+            {% for step, outcome in _latest.steps %}
+                <li data-diagnostic-step="{{ step }}">{{ ('task_board.sync.diagnostics.step.' ~ step)|trans({}, _b) }}: {{ (outcome in ['ok', 'none', 'rate_limited']) ? ('task_board.sync.diagnostics.outcome.' ~ outcome)|trans({}, _b) : outcome }}</li>
+            {% endfor %}
+        </ul>
+    {% else %}
+        <p class="nowo-task-small" data-testid="nowo-task-sync-diagnostics-none">{{ 'task_board.sync.diagnostics.none'|trans({}, _b) }}</p>
+    {% endif %}
+</details>

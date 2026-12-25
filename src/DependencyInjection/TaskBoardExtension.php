@@ -78,7 +78,9 @@ use Nowo\TaskBoardBundle\ClientApi\TaskClientWriter;
 use Nowo\TaskBoardBundle\ClientApi\Text\TaskTextTokens;
 use Nowo\TaskBoardBundle\ClientApi\WebUrl\NullTaskBoardWebUrlResolver;
 use Nowo\TaskBoardBundle\ClientApi\WebUrl\TaskBoardWebUrls;
+use Nowo\TaskBoardBundle\Command\TaskBoardSyncCommand;
 use Nowo\TaskBoardBundle\Comment\DefaultTaskMentionCandidatesResolver;
+use Nowo\TaskBoardBundle\Controller\TaskBoardConnectionController;
 use Nowo\TaskBoardBundle\Controller\TaskBoardManageController;
 use Nowo\TaskBoardBundle\Controller\TaskBoardSettingsController;
 use Nowo\TaskBoardBundle\Controller\TaskCopyController;
@@ -96,6 +98,7 @@ use Nowo\TaskBoardBundle\Doctrine\TaskBoardManagerRegistry;
 use Nowo\TaskBoardBundle\Doctrine\TaskBoardMetadataListener;
 use Nowo\TaskBoardBundle\Doctrine\TaskRevisionListener;
 use Nowo\TaskBoardBundle\Doctrine\Type\TaskBoardUserRefType;
+use Nowo\TaskBoardBundle\Event\TaskBoardEvents;
 use Nowo\TaskBoardBundle\EventListener\TaskBoardRequestBoundarySubscriber;
 use Nowo\TaskBoardBundle\EventListener\TimeSpentAggregatorListener;
 use Nowo\TaskBoardBundle\Folder\ManageRightRestructurePolicy;
@@ -217,6 +220,8 @@ use Nowo\TaskBoardBundle\Service\TaskTimeTrackTotals;
 use Nowo\TaskBoardBundle\Service\TaskTimeVoidService;
 use Nowo\TaskBoardBundle\Support\ChannelIcons;
 use Nowo\TaskBoardBundle\Support\ColumnIcon;
+use Nowo\TaskBoardBundle\Sync\Diagnostics\SyncCaptureEraser;
+use Nowo\TaskBoardBundle\Sync\Diagnostics\SyncDiagnostics;
 use Nowo\TaskBoardBundle\Sync\Field\SyncCustomFieldWriter;
 use Nowo\TaskBoardBundle\Sync\File\OutboundUrlGuardAdapter;
 use Nowo\TaskBoardBundle\Sync\File\UrlGuardInterface;
@@ -1387,9 +1392,42 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
         }
         $this->registerSyncPeople($container, $sync);
         $this->registerSyncPlans($container, $sync);
+        $this->registerSyncDiagnostics($container, $sync);
         $container->getDefinition(TaskBoardTwigExtension::class)
             ->setArgument('$connectionBadges', new Reference(ConnectionBadgeProvider::class));
         $container->getDefinition(TaskBoardRouteLoader::class)->setArgument('$syncEnabled', true);
+    }
+
+    /**
+     * Unreleased (ClickUp P0): `sync.diagnostics` — with `enabled` the diagnostic run service, its eraser listener,
+     * the two routes, the panel on the connection page and `nowo:task-board:sync --diagnose` (the table is mapped in
+     * {@see self::prepend()}). Nothing otherwise.
+     *
+     * @param array<string, mixed> $sync
+     */
+    private function registerSyncDiagnostics(ContainerBuilder $container, array $sync): void
+    {
+        /** @var array{enabled: bool, mode: string, samples_per_kind: int, ttl_days: int} $diagnostics */
+        $diagnostics = $sync['diagnostics'];
+        $container->setParameter('nowo_task_board.sync.diagnostics.enabled', $diagnostics['enabled']);
+        if (!$diagnostics['enabled']) {
+            return;
+        }
+        $container->setDefinition(SyncDiagnostics::class, (new Definition(SyncDiagnostics::class))
+            ->setAutowired(true)
+            ->setArgument('$mode', $diagnostics['mode'])
+            ->setArgument('$samplesPerKind', $diagnostics['samples_per_kind'])
+            ->setArgument('$ttlDays', $diagnostics['ttl_days'])
+            ->setArgument('$logger', new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE))
+            ->setPublic(true));
+        $container->setDefinition(SyncCaptureEraser::class, (new Definition(SyncCaptureEraser::class))
+            ->setAutowired(true)
+            ->addTag('kernel.event_listener', ['event' => TaskBoardEvents::SYNC_PERSON_ANONYMISED, 'method' => '__invoke']));
+        $diagnose = new Reference(SyncDiagnostics::class);
+        $container->getDefinition(TaskBoardSyncService::class)->setArgument('$diagnostics', $diagnose);
+        $container->getDefinition(TaskBoardConnectionController::class)->setArgument('$diagnostics', $diagnose);
+        $container->getDefinition(TaskBoardSyncCommand::class)->setArgument('$diagnostics', $diagnose);
+        $container->getDefinition(TaskBoardRouteLoader::class)->setArgument('$diagnosticsEnabled', true);
     }
 
     /**
@@ -1831,6 +1869,20 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
         return false;
     }
 
+    /** Unreleased (ClickUp P0): whether `sync.diagnostics.enabled` ends up true (the last config that sets it wins). */
+    private function syncDiagnosticsEnabled(ContainerBuilder $container): bool
+    {
+        $enabled = false;
+        foreach ($container->getExtensionConfig(Configuration::ALIAS) as $config) {
+            $diagnostics = is_array($config['sync'] ?? null) ? ($config['sync']['diagnostics'] ?? null) : null;
+            if (is_array($diagnostics) && array_key_exists('enabled', $diagnostics)) {
+                $enabled = $diagnostics['enabled'] === true;
+            }
+        }
+
+        return $enabled;
+    }
+
     /**
      * Since 3.17.0: whether `task_questions.reminders.enabled` ends up true (the last config that sets it wins).
      */
@@ -1948,6 +2000,22 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
                             'is_bundle' => false,
                             'dir'       => __DIR__ . '/../Sync/Entity',
                             'prefix'    => 'Nowo\\TaskBoardBundle\\Sync\\Entity',
+                        ],
+                    ],
+                ],
+            ]);
+        }
+
+        // Unreleased (ClickUp P0): the diagnostic samples, only with sync.enabled and sync.diagnostics.enabled.
+        if ($container->hasExtension('doctrine') && $this->syncEnabled($container) && $this->syncDiagnosticsEnabled($container)) {
+            $container->prependExtensionConfig('doctrine', [
+                'orm' => [
+                    'mappings' => [
+                        'TaskBoardSyncDiagnostics' => $this->xmlMapping($container) ? $this->xmlMappingOf('sync-diagnostics', 'Nowo\\TaskBoardBundle\\Sync\\Diagnostics\\Entity') : [
+                            'type'      => 'attribute',
+                            'is_bundle' => false,
+                            'dir'       => __DIR__ . '/../Sync/Diagnostics/Entity',
+                            'prefix'    => 'Nowo\\TaskBoardBundle\\Sync\\Diagnostics\\Entity',
                         ],
                     ],
                 ],
