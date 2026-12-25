@@ -7,6 +7,7 @@ namespace Nowo\TaskBoardBundle\Tests\Functional\Sync;
 use Nowo\TaskBoardBundle\Entity\BoardColumn;
 use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
+use Nowo\TaskBoardBundle\Entity\TaskComment;
 use Nowo\TaskBoardBundle\Event\BoardAccessCheckEvent;
 use Nowo\TaskBoardBundle\Event\TaskBoardEvents;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncError;
@@ -14,6 +15,7 @@ use Nowo\TaskBoardBundle\Sync\Dto\SyncOptions;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncReport;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncStatus;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskBoardConnection;
+use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncItem;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncRun;
 use Nowo\TaskBoardBundle\Sync\Provider\ContainerType;
 use Nowo\TaskBoardBundle\Sync\Provider\ProviderCredential;
@@ -26,12 +28,18 @@ use Nowo\TaskBoardBundle\Sync\Provider\RemoteStatusType;
 use Nowo\TaskBoardBundle\Sync\Provider\RemoteTask;
 use Nowo\TaskBoardBundle\Sync\Status\StatusColumns;
 use Nowo\TaskBoardBundle\Tests\Functional\App\TestCredentialResolver;
+use ReflectionProperty;
 
 use function array_column;
 use function array_map;
 use function array_sum;
 use function array_values;
+use function hash;
 use function json_encode;
+
+use const JSON_PRESERVE_ZERO_FRACTION;
+use const JSON_UNESCAPED_SLASHES;
+use const JSON_UNESCAPED_UNICODE;
 
 /**
  * Since 1.25 (§5.8, §15.2, §15.3, §15.5): status types decide "done", the dialog's status → column map (column,
@@ -218,6 +226,78 @@ final class SyncStatusTest extends SyncPeopleFunctionalTestCase
         $connection = $this->connectionOf($on);
         self::assertInstanceOf(TaskBoardConnection::class, $connection);
         self::assertNull($connection->listAsTag(), 'without a plan the sync keeps the global flag');
+    }
+
+    /**
+     * Unreleased (F4 upgrade, audit ZPY M1): a task written before the list tag took part in updates has a tags baseline
+     * without it — none at all when the provider had no tags, the provider's own tags otherwise. The next update keeps
+     * every local tag (local ∪ remote, the list tag included), writes no conflict note and stores the new baseline.
+     */
+    public function testATaskTaggedBeforeTheListTagWasUpdatedKeepsItsOwnTags(): void
+    {
+        $board = $this->boardWithColumns('To do');
+        $this->provider->addSource(new RemoteSource(new RemoteLocation(RemoteLocationKind::Folder, '80'), 'Folder', null, ['Space 1']), ['L5']);
+        $this->provider->putTask('L5', $this->row('t5', 'No tags', 1, listName: 'Ideas'));
+        $this->provider->putTask('L5', $this->withTags($this->row('t6', 'Own tags', 1, listName: 'Ideas'), ['ux']));
+        $this->runOn($board, 'f:80');
+
+        // What a pre-F4 run left behind, plus a tag added here on each task.
+        $this->em->clear();
+        $this->taskTitled('No tags')->setTags(['list:Ideas', 'mine']);
+        $this->taskTitled('Own tags')->setTags(['list:Ideas', 'ux', 'mine']);
+        $this->legacyBaseline('t5', null);
+        $this->legacyBaseline('t6', [self::tagsHash(['ux']), self::tagsHash(['list:Ideas', 'ux'])]);
+        $this->em->flush();
+
+        $this->provider->putTask('L5', $this->row('t5', 'No tags', 2, listName: 'Ideas'));
+        $this->provider->putTask('L5', $this->withTags($this->row('t6', 'Own tags', 2, listName: 'Ideas'), ['ux']));
+        $report = $this->runOn($board, 'f:80');
+        self::assertSame(SyncStatus::Succeeded, $report->status, (string) json_encode($report->toArray()));
+        self::assertSame([], $report->conflicts, 'no conflict note for an old baseline');
+        $this->em->clear();
+        self::assertSame(['list:Ideas', 'mine'], $this->taskTitled('No tags')->getTags());
+        self::assertSame(['list:Ideas', 'mine', 'ux'], $this->taskTitled('Own tags')->getTags());
+        self::assertSame(0, $this->em->getRepository(TaskComment::class)->count([]));
+        $item = $this->em->getRepository(TaskSyncItem::class)->findOneBy(['externalId' => 't6']);
+        self::assertInstanceOf(TaskSyncItem::class, $item);
+        self::assertSame(self::tagsHash(['list:Ideas', 'ux']), $item->baseline('tags')[0] ?? null, 'the new remote value is the baseline');
+
+        // From now on the per-field rule applies again: a local edit and an unchanged provider keep the local tags.
+        $this->taskTitled('Own tags')->setTags(['list:Ideas', 'ux']);
+        $this->em->flush();
+        $this->provider->putTask('L5', $this->withTags($this->row('t6', 'Own tags', 3, listName: 'Ideas'), ['ux']));
+        $report = $this->runOn($board, 'f:80');
+        self::assertSame([], $report->conflicts);
+        $this->em->clear();
+        self::assertSame(['list:Ideas', 'ux'], $this->taskTitled('Own tags')->getTags());
+    }
+
+    /**
+     * @param array{0: string, 1: string}|null $pair
+     */
+    private function legacyBaseline(string $externalId, ?array $pair): void
+    {
+        $item = $this->em->getRepository(TaskSyncItem::class)->findOneBy(['externalId' => $externalId]);
+        self::assertInstanceOf(TaskSyncItem::class, $item);
+        $property = new ReflectionProperty(TaskSyncItem::class, 'fieldHashes');
+        $hashes   = $property->getValue($item);
+        self::assertIsArray($hashes);
+        if ($pair === null) {
+            unset($hashes['tags']);
+        } else {
+            $hashes['tags'] = $pair;
+        }
+        $property->setValue($item, $hashes);
+    }
+
+    /**
+     * The writer's hash of a (sorted) tag list.
+     *
+     * @param list<string> $tags
+     */
+    private static function tagsHash(array $tags): string
+    {
+        return hash('sha256', (string) json_encode($tags, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION));
     }
 
     /**

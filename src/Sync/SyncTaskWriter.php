@@ -580,6 +580,7 @@ final readonly class SyncTaskWriter
         /** @var array<string, true> $allowed */
         $allowed   = [];
         $conflicts = [];
+        $applyRow  = $row;
         foreach ($remoteValues as $field => $value) {
             if ($value === null) {
                 continue;
@@ -587,6 +588,14 @@ final readonly class SyncTaskWriter
             $remoteHash = $this->hash($value);
             $localHash  = $this->hash($this->localValue($task, $field));
             $baseline   = $item->baseline($field);
+            if ($field === 'tags' && $this->legacyTagsBaseline($baseline, $row, $remote)) {
+                // Unreleased (F4 upgrade): the stored baseline predates the list tag on update (null, or the provider's
+                // own tags without it). Nothing is dropped: the task keeps its tags plus the provider's, no conflict
+                // note, and the new remote value becomes the baseline.
+                $applyRow        = $row->withTags($this->normalizedTags([...$task->getTags(), ...$row->tags]));
+                $allowed[$field] = true;
+                continue;
+            }
             if ($baseline === null || ($remoteHash !== $baseline[0] && $localHash === $baseline[1])) {
                 $allowed[$field] = true;
             } elseif ($remoteHash === $baseline[0]) {
@@ -603,7 +612,7 @@ final readonly class SyncTaskWriter
 
         $changed = $this->updater->apply(
             $task,
-            $row,
+            $applyRow,
             $column,
             fn (BoardColumn $target): int => $this->nextPosition($ctx, $target),
             $columns['list'],
@@ -650,6 +659,22 @@ final readonly class SyncTaskWriter
         }
 
         return [$item, $task, $remote, isset($allowed['description'])];
+    }
+
+    /**
+     * Unreleased (F4 upgrade): whether the tags baseline was stored before the list tag took part in updates — a row
+     * that carries the list tag, and a baseline that is missing or equals the provider's own tags (without it).
+     *
+     * @param array{0: string, 1: string}|null $baseline
+     */
+    private function legacyTagsBaseline(?array $baseline, ImportedTaskDto $row, RemoteTask $remote): bool
+    {
+        if (count($row->tags) === count($remote->task->tags)) {
+            return false;
+        }
+        $own = $this->normalizedTags($remote->task->tags);
+
+        return $baseline === null || ($own !== [] && $baseline[0] === $this->hash($own));
     }
 
     /** A sync item for a task an earlier file import (or an item-less link) put on the board. */
@@ -986,7 +1011,8 @@ final readonly class SyncTaskWriter
                 continue;
             }
             if (!$ctx->options->importAttachments) {
-                // Unreleased (Q-C-3): "Attachments" off copies no new picture either (the remote link stays as it is).
+                // Unreleased (Q-C-3): "Attachments" off copies no new picture either; the rewriter shows it as
+                // MapInlineImageRewriter::PLACEHOLDER ("[image not copied]"), never the provider URL.
                 continue;
             }
             $file = $this->download($ctx, $task, new RemoteAttachment($key, 'image', null, null, $url), true);
