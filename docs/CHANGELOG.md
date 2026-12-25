@@ -203,11 +203,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **The list tag was dropped on update (F4).** A task's `list:<name>` tag is now part of every update, so a provider tag
   change no longer removes it. A task written before (its tags baseline has no list tag) keeps its own tags on the
-  first such update: the result is its tags plus the provider's, with no conflict note.
+  first such update: the result is its tags plus the provider's, with no conflict note (a provider tag equal to the
+  list tag is not taken for an old baseline).
 - **Closing a tree level no longer breaks the save (audit ZPY M2).** A level opened in place and closed again stays
   among the read levels, so its ticks are saved. A tree fragment is swapped in only when it carries
   `X-Nowo-Task-Plan-Fragment: level` (an expired session's login page falls back to the plain submit), reads only the
-  levels above the one opened, and the newest opened level is kept past 20.
+  levels above the one opened, and the newest opened level is kept past 20. The order of the opened levels no longer
+  matters (a space closed and opened again stays before its folders), and past 20 the level that goes is never the
+  space or folder above a kept one: first a closed one with nothing ticked, then the oldest (audit ZPY-v).
 - **Errors of the Lists step are shown in place (F5).** "Tick exactly one…", "Tick at least one…" and "Too many…" are
   shown in the tree (422, the ticks kept) instead of a flash message after a redirect.
 - **A plan's choices hold for the board's later runs (Q-C-2).** The plan's *Checklists* and *Tracked time* choices are

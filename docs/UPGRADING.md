@@ -329,9 +329,11 @@ No schema change. `composer update nowo-tech/task-board-bundle`.
 8. **Tags of tasks synced before (F4).** The `list:<name>` tag now takes part in updates. A task whose tags baseline was
    stored before (no tags baseline, or the provider's tags without the list tag) keeps every local tag on its next
    update: its tags become local plus remote, no conflict note is written, and the new remote value is the baseline.
-   Nothing to run.
+   So on that first update after upgrading, a provider tag deleted here before the upgrade is added back once. A
+   provider tag equal to the list tag is never taken for an old baseline. Nothing to run.
 9. **Tree fragment marker.** The fragment answer carries `X-Nowo-Task-Plan-Fragment: level`; a proxy must pass it
-   through (without it the script falls back to the plain submit). A level closed again stays in `opened`.
+   through (without it the script falls back to the plain submit). A level closed again stays in `opened`, in its
+   place; the order of `opened` no longer matters, and past 20 levels the one that goes is never above a kept one.
 10. **Run page hint.** With the inline plan runner the run page says "Keep this page open"; a template override of
    `_import_plan_run.html.twig` may read the new `advancesOnPoll` variable.
 

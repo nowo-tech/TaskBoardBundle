@@ -24,7 +24,9 @@ use Symfony\Component\DomCrawler\Crawler;
 use function array_filter;
 use function array_map;
 use function array_replace_recursive;
+use function array_slice;
 use function array_values;
+use function explode;
 use function implode;
 use function is_string;
 use function range;
@@ -157,6 +159,98 @@ final class ImportPlanWizardTest extends ImportPlanTestCase
         ]]);
         self::assertResponseRedirects();
         self::assertSame([self::LIST], array_map(static fn (TaskSyncImportPlanItem $item): string => $item->getSourceId(), $this->itemsOf($plan)));
+    }
+
+    public function testTheOrderOfOpenedLevelsDoesNotMatter(): void
+    {
+        // Audit ZPY-v M1: a parent closed and opened again used to move behind its folder ("f:1,s:1").
+        $plan = $this->treePlan();
+        $this->login($this->admin);
+        $this->client->request('POST', self::BASE . $plan->getId() . '/step/tree', ['task_board_import_plan' => [
+            'version'    => (string) $this->fresh($plan)->getVersion(),
+            'opened'     => 'f:1,s:1',
+            'layout'     => 'per_list',
+            'containers' => ['L2'],
+            '_token'     => PredictableCsrfTokenManager::value('task_board_import_plan_tree'),
+        ]]);
+        self::assertResponseRedirects();
+        self::assertSame(['L2'], array_map(static fn (TaskSyncImportPlanItem $item): string => $item->getSourceId(), $this->itemsOf($plan)));
+    }
+
+    public function testPastTheBoundTheSpaceAboveTheFoldersStays(): void
+    {
+        // Audit ZPY-v L1: 22 folders under one space, all opened: the space is never the level that goes.
+        for ($i = 1; $i <= 22; ++$i) {
+            $this->provider->addContainer(new RemoteContainer('f:x' . $i, 'Folder ' . $i, ContainerType::Folder, 's:1', false, true, null, ['Space 1']));
+        }
+        $plan = $this->treePlan();
+        $this->login($this->admin);
+        $folders = array_map(static fn (int $i): string => 'f:x' . $i, range(1, 21));
+        $crawler = $this->client->request('POST', self::BASE . $plan->getId() . '/step/tree', [
+            'open'                   => 'f:x22',
+            'task_board_import_plan' => [
+                'version'    => (string) $this->fresh($plan)->getVersion(),
+                'opened'     => implode(',', ['s:1', ...$folders]),
+                'containers' => [self::LIST],
+                '_token'     => PredictableCsrfTokenManager::value('task_board_import_plan_tree'),
+            ],
+        ]);
+        self::assertResponseIsSuccessful();
+        $opened = explode(',', (string) $crawler->filter('input[name="task_board_import_plan[opened]"]')->attr('value'));
+        self::assertCount(20, $opened);
+        self::assertSame('s:1', $opened[0]);
+        self::assertContains('f:x22', $opened);
+        self::assertSame('true', $crawler->filter('[data-testid="nowo-task-plan-node-open"][value="f:x22"]')->attr('aria-expanded'));
+
+        $this->client->request('POST', self::BASE . $plan->getId() . '/step/tree', ['task_board_import_plan' => [
+            'version'    => (string) $this->fresh($plan)->getVersion(),
+            'opened'     => implode(',', $opened),
+            'layout'     => 'per_list',
+            'containers' => [self::LIST],
+            '_token'     => PredictableCsrfTokenManager::value('task_board_import_plan_tree'),
+        ]]);
+        self::assertResponseRedirects();
+        self::assertSame([self::LIST], array_map(static fn (TaskSyncImportPlanItem $item): string => $item->getSourceId(), $this->itemsOf($plan)));
+    }
+
+    public function testPastTheBoundEveryChoiceKeepsTheAncestors(): void
+    {
+        // Audit ZPY-v L1: with a box ticked in every folder the oldest folder goes; a chain of MAX_OPEN levels above
+        // the one asked for keeps them all and does not open it; a level opened again keeps the list as it is.
+        for ($i = 1; $i <= 21; ++$i) {
+            $this->provider->addContainer(new RemoteContainer('f:x' . $i, 'Folder ' . $i, ContainerType::Folder, 's:1', false, true, null, ['Space 1']));
+            $this->provider->addContainer(new RemoteContainer('Lx' . $i, 'List ' . $i, ContainerType::List, 'f:x' . $i, true, false, 0, ['Space 1', 'Folder ' . $i]));
+        }
+        $this->provider->addContainer(new RemoteContainer('f:c1', 'Chain 1', ContainerType::Folder, 's:1', false, true, null, ['Space 1']));
+        for ($i = 2; $i <= 20; ++$i) {
+            $this->provider->addContainer(new RemoteContainer('f:c' . $i, 'Chain ' . $i, ContainerType::Folder, 'f:c' . ($i - 1), false, true, null, ['Space 1']));
+        }
+        $plan = $this->treePlan();
+        $this->login($this->admin);
+        $url  = self::BASE . $plan->getId() . '/step/tree';
+        $page = function (string $open, array $opened, array $ticked = []) use ($plan, $url): array {
+            $crawler = $this->client->request('POST', $url, [
+                'open'                   => $open,
+                'task_board_import_plan' => [
+                    'version'    => (string) $this->fresh($plan)->getVersion(),
+                    'opened'     => implode(',', $opened),
+                    'containers' => $ticked,
+                    '_token'     => PredictableCsrfTokenManager::value('task_board_import_plan_tree'),
+                ],
+            ]);
+            self::assertResponseIsSuccessful();
+
+            return explode(',', (string) $crawler->filter('input[name="task_board_import_plan[opened]"]')->attr('value'));
+        };
+
+        $folders = array_map(static fn (int $i): string => 'f:x' . $i, range(1, 19));
+        $opened  = $page('f:x21', ['s:1', ...$folders], array_map(static fn (int $i): string => 'Lx' . $i, range(1, 19)));
+        self::assertSame(['s:1', ...array_slice($folders, 1), 'f:x21'], $opened, 'every folder had a tick: the oldest went');
+
+        $chain = ['s:1', ...array_map(static fn (int $i): string => 'f:c' . $i, range(1, 19))];
+        self::assertSame($chain, $page('f:c20', $chain), 'all ancestors of the level asked for: it is not opened');
+
+        self::assertSame(['s:1', 'f:1'], $page('f:1', ['s:1', 'f:1', 'f:gone']), 'opened again: the list stays, unknown ids go');
     }
 
     public function testTheFragmentReadsOnlyTheLevelsItNeeds(): void

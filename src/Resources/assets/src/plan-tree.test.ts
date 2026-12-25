@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { FRAGMENT_HEADER, countTicked, fetchLevel, groupOf, setAll, summaryText, toggleLevel, withOpened, type Fetcher } from './plan-tree';
+import { FRAGMENT_HEADER, MAX_OPEN, countTicked, fetchLevel, groupOf, setAll, summaryText, toggleLevel, trimOpened, withOpened, type Fetcher } from './plan-tree';
 
 function level(body: string, status = 200, marked = true): Response {
     return new Response(body, { status, headers: marked ? { [FRAGMENT_HEADER]: 'level' } : {} });
@@ -56,8 +56,56 @@ describe('plan tree: the summary', () => {
 describe('plan tree: the opened list', () => {
     it('adds once and removes, keeping the order', () => {
         expect(withOpened('', 'a', true)).toBe('a');
-        expect(withOpened('a,b', 'a', true)).toBe('b,a');
+        expect(withOpened('a,b', 'a', true), 'an id already there keeps its place').toBe('a,b');
+        expect(withOpened('a,b', 'c', true)).toBe('a,b,c');
         expect(withOpened('a,b', 'a', false)).toBe('b');
+    });
+});
+
+/** A space s:1 holding folders f:1..f:n (each a chevron and a group), and a second space s:2 closed. */
+function deep(count: number): { form: HTMLFormElement; opened: HTMLInputElement; chevron: (id: string) => HTMLButtonElement; group: (id: string) => HTMLElement } {
+    const folders = Array.from({ length: count }, (_, i) => {
+        const id = `f:${i + 1}`;
+
+        return `<li><button type="submit" name="open" value="${id}" aria-controls="g-${i + 1}" aria-expanded="true">›</button>
+            <ul id="g-${i + 1}" data-loaded="1"><li><input type="checkbox" class="nowo-task-plan-tree__check" value="L${i + 1}"></li></ul></li>`;
+    }).join('');
+    document.body.innerHTML = `
+        <form action="/plan/step/tree" method="post">
+            <input type="hidden" value="s:1,${Array.from({ length: count }, (_, i) => `f:${i + 1}`).join(',')}">
+            <button type="submit" name="open" value="s:1" aria-controls="g-s1" aria-expanded="true">›</button>
+            <ul id="g-s1" data-loaded="1">${folders}</ul>
+        </form>`;
+    const form = document.querySelector('form') as HTMLFormElement;
+    const chevron = (id: string): HTMLButtonElement => Array.from(form.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.value === id) as HTMLButtonElement;
+
+    return { form, opened: form.querySelector('input[type="hidden"]') as HTMLInputElement, chevron, group: (id: string) => groupOf(chevron(id)) as HTMLElement };
+}
+
+describe('plan tree: the bound on read levels (audit ZPY-v L1)', () => {
+    it('keeps the space above every kept folder and drops a closed, unticked folder first', () => {
+        const { form, opened, chevron, group } = deep(MAX_OPEN);
+        expect(opened.value.split(',')).toHaveLength(MAX_OPEN + 1);
+        group('f:2').hidden = true;
+        (group('f:1').querySelector('input') as HTMLInputElement).checked = true;
+        expect(trimOpened(form, opened, chevron(`f:${MAX_OPEN}`))).toEqual(['f:2']);
+        expect(opened.value.startsWith('s:1,f:1,f:3')).toBe(true);
+        expect(group('f:2').dataset.loaded).toBeUndefined();
+        expect(group('f:2').children).toHaveLength(0);
+        expect(chevron('f:2').getAttribute('aria-expanded')).toBe('false');
+        expect(trimOpened(form, opened, chevron('f:3'))).toEqual([]);
+    });
+
+    it('then the oldest unticked folder, then the oldest, never an ancestor; an id without chevron goes first', () => {
+        const { form, opened, chevron, group } = deep(3);
+        (group('f:1').querySelector('input') as HTMLInputElement).checked = true;
+        expect(trimOpened(form, opened, chevron('f:3'), 3)).toEqual(['f:2']);
+        expect(opened.value).toBe('s:1,f:1,f:3');
+        (group('f:3').querySelector('input') as HTMLInputElement).checked = true;
+        expect(trimOpened(form, opened, chevron('f:3'), 2)).toEqual(['f:1']);
+        expect(trimOpened(form, opened, chevron('f:3'), 1), 'the space holds the kept folder').toEqual([]);
+        opened.value = 'gone,s:1,f:3';
+        expect(trimOpened(form, opened, chevron('f:3'), 2)).toEqual(['gone']);
     });
 });
 
@@ -125,6 +173,14 @@ describe('plan tree: a level', () => {
         delete again.button.dataset.label;
         await toggleLevel(again.form, again.button, null, status, texts, async () => level('<p>x</p>'));
         expect(status.textContent).toBe('Loaded: .');
+    });
+
+    it('keeps the order of opened when a parent is closed and opened again (audit ZPY-v M1)', async () => {
+        const { form, button, opened } = page('1', 'true');
+        opened.value = 'f:7,f:9';
+        await toggleLevel(form, button, opened, null, texts, async () => level(''));
+        await toggleLevel(form, button, opened, null, texts, async () => level(''));
+        expect(opened.value).toBe('f:7,f:9');
     });
 
     it('says the name as it is, even with replacement patterns', async () => {

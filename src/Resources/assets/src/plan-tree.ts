@@ -54,12 +54,63 @@ export function summaryText(counts: Record<NodeType, number>, texts: SummaryText
 
 /** The hidden comma list of opened levels, with `id` added or removed (order kept, no duplicates). */
 export function withOpened(list: string, id: string, open: boolean): string {
-    const ids = list.split(',').filter((value) => value !== '' && value !== id);
+    const ids = list.split(',').filter((value) => value !== '');
     if (open) {
-        ids.push(id);
+        // Audit ZPY-v M1: an id already there keeps its place (a parent stays before the levels opened under it).
+        return (ids.includes(id) ? ids : [...ids, id]).join(',');
     }
 
-    return ids.join(',');
+    return ids.filter((value) => value !== id).join(',');
+}
+
+/** How many levels the tree keeps read (the controller's MAX_OPEN). */
+export const MAX_OPEN = 20;
+
+/** The chevron of a level by its id, or null (compared as text: no selector escaping). */
+function chevronOf(form: HTMLFormElement, id: string): HTMLButtonElement | null {
+    return Array.from(form.querySelectorAll<HTMLButtonElement>('button[name="open"]')).find((button) => button.value === id) ?? null;
+}
+
+/**
+ * Audit ZPY-v L1: past MAX_OPEN read levels one goes that is no ancestor of another read level or of `keep` — first a
+ * closed one with no ticked box, then the oldest with no ticked box, then the oldest. Its boxes leave the form (the
+ * server would not accept them); opened again, it is read again. Returns the ids that went.
+ */
+export function trimOpened(form: HTMLFormElement, opened: HTMLInputElement, keep: HTMLButtonElement, max: number = MAX_OPEN): string[] {
+    const evicted: string[] = [];
+    for (;;) {
+        const ids = opened.value.split(',').filter((value) => value !== '');
+        if (ids.length <= max) {
+            return evicted;
+        }
+        const levels = ids.map((id) => {
+            const button = chevronOf(form, id);
+
+            return { id, button, group: button === null ? null : groupOf(button) };
+        });
+        const leaves = levels.filter(
+            ({ id, group }) =>
+                id !== keep.value &&
+                (group === null ||
+                    (!group.contains(keep) && !levels.some((other) => other.id !== id && other.button !== null && group.contains(other.button)))),
+        );
+        const ticked = (group: HTMLElement | null): boolean => group !== null && group.querySelector(`${CHECK}:checked`) !== null;
+        const leaf =
+            leaves.find(({ group }) => group === null || (group.hidden && !ticked(group))) ??
+            leaves.find(({ group }) => !ticked(group)) ??
+            leaves[0];
+        if (leaf === undefined) {
+            return evicted;
+        }
+        opened.value = withOpened(opened.value, leaf.id, false);
+        evicted.push(leaf.id);
+        if (leaf.group !== null && leaf.button !== null) {
+            leaf.group.replaceChildren();
+            delete leaf.group.dataset.loaded;
+            leaf.group.hidden = true;
+            leaf.button.setAttribute('aria-expanded', 'false');
+        }
+    }
 }
 
 /** The level's group (the element the chevron controls), or null. */
@@ -141,6 +192,9 @@ export async function toggleLevel(
         group.replaceChildren(...Array.from(doc.body.childNodes).map((node) => document.importNode(node, true)));
         group.dataset.loaded = '1';
         setOpen(button, group, true, opened);
+        if (opened !== null) {
+            trimOpened(form, opened, button);
+        }
         if (status !== null) {
             const label = button.dataset.label ?? '';
             status.textContent = texts.loaded.replace('%name%', () => label);

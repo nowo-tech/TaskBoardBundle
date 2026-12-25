@@ -59,6 +59,7 @@ use Twig\Environment;
 
 use function array_diff;
 use function array_filter;
+use function array_flip;
 use function array_key_exists;
 use function array_key_first;
 use function array_map;
@@ -103,8 +104,11 @@ final class TaskSyncImportPlanController extends AbstractController
     /** How many plans the list page shows. */
     private const LISTED = 50;
 
-    /** How many levels a page keeps open in the tree. */
+    /** How many levels a page keeps open in the tree (`MAX_OPEN` in plan-tree.ts is the same). */
     private const MAX_OPEN = 20;
+
+    /** Unreleased (audit ZPY-v L1): the ids of a posted `opened` list looked at (the levels read stay within MAX_OPEN). */
+    private const MAX_POSTED_OPEN = 100;
 
     /**
      * Unreleased: the body field that asks a Tree disclosure POST for that one level (an HTML fragment) instead of the
@@ -195,16 +199,17 @@ final class TaskSyncImportPlanController extends AbstractController
         if ($current === ImportPlanStep::Tree && is_string($open) && preg_match(ImportPlanService::CONTAINER_ID, $open) === 1) {
             // Without script, a folder or space opens by a POST answered with the page (no provider call on a GET).
             $this->denyUnlessValidCsrf($request, 'task_board_import_plan_tree', $posted);
-            // Audit ZPY N1: the level asked for is always kept; past MAX_OPEN the oldest opened level is dropped.
-            $opened = [...array_slice(array_values(array_diff($opened, [$open])), -(self::MAX_OPEN - 1)), $open];
             // The boxes ticked so far stay ticked on the page with the new level.
             $ticked = array_values(array_filter((array) ($posted['containers'] ?? []), static fn (mixed $id): bool => is_string($id) && preg_match(ImportPlanService::CONTAINER_ID, $id) === 1));
             if ($fragment) {
-                // Unreleased: the same request with the marker answers only that level (the script swaps it in).
-                return $this->treeLevel($plan, $user, $open, $opened, $ticked);
+                // Unreleased: the same request with the marker answers only that level (the script swaps it in and
+                // keeps its own list of opened levels within MAX_OPEN).
+                return $this->treeLevel($plan, $user, $open, in_array($open, $opened, true) ? $opened : [...$opened, $open], $ticked);
             }
+            // Audit ZPY N1 / ZPY-v L1: the level asked for is kept; past MAX_OPEN a level no other one needs goes.
+            [$opened, $tree] = $this->openLevel($plan, $opened, $open, $ticked);
 
-            return $this->renderStep($plan, $current, $user, null, $opened, Response::HTTP_OK, $ticked);
+            return $this->renderStep($plan, $current, $user, null, $opened, Response::HTTP_OK, $ticked, $tree);
         }
         if ($fragment) {
             // A fragment asks for a level: never a save.
@@ -505,8 +510,9 @@ final class TaskSyncImportPlanController extends AbstractController
      * @param FormInterface<mixed>|null $form a submitted form with errors, or null (a new one)
      * @param list<string> $opened
      * @param list<string>|null $ticked the tree boxes ticked on the page that opened a level
+     * @param array<string, list<RemoteContainer>>|null $tree the opened levels when already read
      */
-    private function renderStep(TaskSyncImportPlan $plan, ImportPlanStep $step, UserInterface $user, ?FormInterface $form, array $opened, int $status = Response::HTTP_OK, ?array $ticked = null): Response
+    private function renderStep(TaskSyncImportPlan $plan, ImportPlanStep $step, UserInterface $user, ?FormInterface $form, array $opened, int $status = Response::HTTP_OK, ?array $ticked = null, ?array $tree = null): Response
     {
         $vars = [
             'page'      => $this->page('task_board.import_plan.title_provider', $plan),
@@ -522,7 +528,7 @@ final class TaskSyncImportPlanController extends AbstractController
             'nowo_ui_chrome' => 'compact',
         ];
         try {
-            $vars += $this->stepView($plan, $step, $user, $form, $opened, $ticked);
+            $vars += $this->stepView($plan, $step, $user, $form, $opened, $ticked, $tree);
         } catch (ImportPlanException $exception) {
             $vars['error'] = $exception->reason;
             $vars['form']  = null;
@@ -535,15 +541,16 @@ final class TaskSyncImportPlanController extends AbstractController
      * @param FormInterface<mixed>|null $form
      * @param list<string> $opened
      * @param list<string>|null $ticked the tree boxes ticked on the page that opened a level
+     * @param array<string, list<RemoteContainer>>|null $tree the opened levels when already read
      *
      * @return array<string, mixed>
      */
-    private function stepView(TaskSyncImportPlan $plan, ImportPlanStep $step, UserInterface $user, ?FormInterface $form, array $opened, ?array $ticked = null): array
+    private function stepView(TaskSyncImportPlan $plan, ImportPlanStep $step, UserInterface $user, ?FormInterface $form, array $opened, ?array $ticked = null, ?array $tree = null): array
     {
         if ($step === ImportPlanStep::Run) {
             return $this->runView($plan);
         }
-        $vars = ['form' => ($form ?? $this->stepForm($plan, $step, $user, $opened, $ticked))->createView()];
+        $vars = ['form' => ($form ?? $this->stepForm($plan, $step, $user, $opened, $ticked, $tree))->createView()];
         switch ($step) {
             case ImportPlanStep::Connect:
                 $returnTo                  = $this->generateUrl($this->routes['import_plan']['name'], ['planId' => $plan->getId(), 'step' => ImportPlanStep::Connect->value]);
@@ -552,7 +559,7 @@ final class TaskSyncImportPlanController extends AbstractController
                 $vars['connectionMeta']    = $this->connectionMeta($plan, $user);
                 break;
             case ImportPlanStep::Tree:
-                $vars['tree']   = $this->tree($plan, $opened);
+                $vars['tree']   = $tree ?? $this->tree($plan, $opened);
                 $vars['opened'] = $opened;
                 break;
             case ImportPlanStep::Boards:
@@ -704,30 +711,13 @@ final class TaskSyncImportPlanController extends AbstractController
      */
     private function tree(TaskSyncImportPlan $plan, array $opened): array
     {
-        $tree = ['' => $this->plans->level($plan, null)];
-        // Audit ZBY-L1: a level opens only when its space or folder was listed from the plan's workspace already (the
-        // posted list of opened levels is rebuilt in order; anything else is ignored).
-        $known = [];
-        foreach ($tree[''] as $node) {
-            $known[$node->id] = $node->type !== ContainerType::List;
-        }
-        foreach ($opened as $parent) {
-            if (!($known[$parent] ?? false)) {
-                continue;
-            }
-            $tree[$parent] = $this->plans->level($plan, $parent);
-            foreach ($tree[$parent] as $node) {
-                $known[$node->id] = $node->type !== ContainerType::List;
-            }
-        }
-
-        return $tree;
+        return $this->readLevels($plan, $opened)[0];
     }
 
     /**
      * Audit ZPY L2: the levels a fragment needs — the workspace's, then only the opened levels read until `$open` is
-     * known (its ancestors; they were opened before it), then `$open`'s own. The ZBY-L1 rule holds: `$open` must be a
-     * space or folder listed by a level read here, else 404.
+     * known (its ancestors), then `$open`'s own. The ZBY-L1 rule holds: `$open` must be a space or folder listed by a
+     * level read here, else 404.
      *
      * @param list<string> $opened
      *
@@ -735,26 +725,119 @@ final class TaskSyncImportPlanController extends AbstractController
      */
     private function treeTo(TaskSyncImportPlan $plan, array $opened, string $open): array
     {
-        $tree  = ['' => $this->plans->level($plan, null)];
-        $known = [];
-        foreach ($tree[''] as $node) {
-            $known[$node->id] = $node->type !== ContainerType::List;
-        }
-        foreach ($opened as $parent) {
-            if (isset($known[$open]) || $parent === $open || !($known[$parent] ?? false)) {
-                continue;
-            }
-            $tree[$parent] = $this->plans->level($plan, $parent);
-            foreach ($tree[$parent] as $node) {
-                $known[$node->id] = $node->type !== ContainerType::List;
-            }
-        }
+        [$tree, , $known] = $this->readLevels($plan, $opened, $open);
         if (!($known[$open] ?? false)) {
             throw new NotFoundHttpException('Level not found.');
         }
         $tree[$open] = $this->plans->level($plan, $open);
 
         return $tree;
+    }
+
+    /**
+     * The opened levels, whatever their order (audit ZPY-v M1): passes over `$opened` until no new level becomes
+     * known. Audit ZBY-L1: a level is read only once a level read before (the workspace's first) listed it as a space
+     * or folder; anything else is ignored. Each level is read once, at most MAX_OPEN of them (MAX_OPEN - 1 plus
+     * `$until`'s own for a fragment). With `$until`, reading stops as soon as that level is known (its ancestors only).
+     * Returns the levels read, the level that listed each node ('' = top) and whether each listed node may be opened.
+     *
+     * @param list<string> $opened
+     *
+     * @return array{0: array<string, list<RemoteContainer>>, 1: array<string, string>, 2: array<string, bool>}
+     */
+    private function readLevels(TaskSyncImportPlan $plan, array $opened, ?string $until = null): array
+    {
+        $tree    = ['' => $this->plans->level($plan, null)];
+        $parents = [];
+        $known   = [];
+        foreach ($tree[''] as $node) {
+            $known[$node->id]   = $node->type !== ContainerType::List;
+            $parents[$node->id] = '';
+        }
+        $budget = self::MAX_OPEN - ($until === null ? 0 : 1);
+        $reads  = 0;
+        do {
+            $progress = false;
+            foreach ($opened as $id) {
+                if (($until !== null && isset($known[$until])) || $reads >= $budget) {
+                    break 2;
+                }
+                if ($id === $until || isset($tree[$id]) || !($known[$id] ?? false)) {
+                    continue;
+                }
+                $tree[$id] = $this->plans->level($plan, $id);
+                ++$reads;
+                $progress = true;
+                foreach ($tree[$id] as $node) {
+                    $known[$node->id] ??= $node->type !== ContainerType::List;
+                    $parents[$node->id] ??= $id;
+                }
+            }
+        } while ($progress);
+
+        return [$tree, $parents, $known];
+    }
+
+    /**
+     * The page path (no script) of a chevron: `$open` joins the opened levels. Audit ZPY-v L1: past MAX_OPEN a level
+     * goes that is no ancestor of a kept level or of `$open` — first one none of whose boxes is ticked, then the oldest.
+     *
+     * @param list<string> $opened
+     * @param list<string> $ticked
+     *
+     * @return array{0: list<string>, 1: array<string, list<RemoteContainer>>} the opened levels and their tree
+     */
+    private function openLevel(TaskSyncImportPlan $plan, array $opened, string $open, array $ticked): array
+    {
+        if (in_array($open, $opened, true)) {
+            $tree = $this->tree($plan, $opened);
+
+            return [array_values(array_filter($opened, static fn (string $id): bool => isset($tree[$id]))), $tree];
+        }
+        [$tree, $parents, $known] = $this->readLevels($plan, $opened);
+        $kept                     = array_values(array_filter($opened, static fn (string $id): bool => isset($tree[$id])));
+        while (count($kept) >= self::MAX_OPEN) {
+            $evict = $this->evictable($kept, $parents, $tree, $open, $ticked);
+            if ($evict === null) {
+                break;
+            }
+            $kept = array_values(array_diff($kept, [$evict]));
+            unset($tree[$evict]);
+        }
+        if (($known[$open] ?? false) && count($kept) < self::MAX_OPEN) {
+            $tree[$open] = $this->plans->level($plan, $open);
+            $kept[]      = $open;
+        }
+
+        return [$kept, $tree];
+    }
+
+    /**
+     * @param list<string> $kept
+     * @param array<string, string> $parents
+     * @param array<string, list<RemoteContainer>> $tree
+     * @param list<string> $ticked
+     */
+    private function evictable(array $kept, array $parents, array $tree, string $open, array $ticked): ?string
+    {
+        $ancestors = [];
+        foreach ([...$kept, $open] as $id) {
+            $seen = 0;
+            for ($parent = $parents[$id] ?? ''; $parent !== '' && $seen <= count($parents); $parent = $parents[$parent] ?? '') {
+                $ancestors[$parent] = true;
+                ++$seen;
+            }
+        }
+        $ticks  = array_flip($ticked);
+        $leaves = array_values(array_filter($kept, static fn (string $id): bool => !isset($ancestors[$id])));
+        foreach ($leaves as $id) {
+            $ticksHere = array_filter($tree[$id] ?? [], static fn (RemoteContainer $node): bool => isset($ticks[$node->id]));
+            if ($ticksHere === []) {
+                return $id;
+            }
+        }
+
+        return $leaves[0] ?? null;
     }
 
     /**
@@ -788,8 +871,9 @@ final class TaskSyncImportPlanController extends AbstractController
         $raw    = is_string($posted['opened'] ?? null) ? $posted['opened'] : '';
         $opened = array_values(array_filter(explode(',', $raw), static fn (string $id): bool => preg_match(ImportPlanService::CONTAINER_ID, $id) === 1));
 
-        // Audit ZPY N1: past MAX_OPEN the oldest opened levels go (the newest were opened last, under their parents).
-        return array_slice(array_values(array_unique($opened)), -self::MAX_OPEN);
+        // Audit ZPY-v L1: the script keeps the list within MAX_OPEN (ancestors kept). A longer posted list is only cut
+        // at MAX_POSTED_OPEN ids: ids no read level lists cost no provider call, and at most MAX_OPEN levels are read.
+        return array_slice(array_values(array_unique($opened)), 0, self::MAX_POSTED_OPEN);
     }
 
     /**
