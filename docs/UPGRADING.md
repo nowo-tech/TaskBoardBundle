@@ -296,6 +296,14 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 
 ## Unreleased
 
+From **3.25.0** (next patch, 3.25.1):
+
+No BC break; no schema change. The import plan tree (`manage/_import_plan_tree.html.twig`) and the connection container
+browser (`manage/_connection_containers.html.twig`) now use the BEM block `nowo-task-browse-tree` (`__group`, `__node`,
+`__node--list`, `__toggle`, `__children`) instead of `nowo-task-tree__*`, which the tree-fold of the list and gantt views
+owns. If your CSS or JS targeted `.nowo-task-tree__*` inside those two trees, rename the selectors; the tree-fold's
+classes are unchanged. Hosts that override those two templates should take the new class names too.
+
 ## To 3.25.0
 
 From **3.24.1**:
