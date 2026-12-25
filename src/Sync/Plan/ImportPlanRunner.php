@@ -279,6 +279,10 @@ final readonly class ImportPlanRunner
             'importComments'         => $plan->option(TaskSyncImportPlan::OPTION_COMMENTS, true),
             'importAttachments'      => $plan->option(TaskSyncImportPlan::OPTION_ATTACHMENTS, true),
             'archiveRemoteDeletions' => true,
+            // Unreleased (Q-C-2): the plan's checklist and time choices stay on the connection. A later board Refresh
+            // (or People save) honours `checklists`; `timeEntries` is recorded only (time comes in plan runs alone).
+            TaskBoardConnection::OPTION_CHECKLISTS   => $plan->option(TaskSyncImportPlan::OPTION_CHECKLISTS, true),
+            TaskBoardConnection::OPTION_TIME_ENTRIES => $plan->option(TaskSyncImportPlan::OPTION_TIME, false),
         ];
         if ($plan->getExcludedFields() !== []) {
             $options[TaskBoardConnection::OPTION_EXCLUDED_FIELDS] = implode("\n", $plan->getExcludedFields());
@@ -293,6 +297,11 @@ final readonly class ImportPlanRunner
         }
         if ($plan->option(TaskSyncImportPlan::OPTION_UNMATCHED, false)) {
             $options['unmatchedColumns'] = TaskBoardConnection::UNMATCHED_DELETE;
+        }
+        // Unreleased (Q-IU-6): a folder or space source of a per_folder / single plan carries the plan's "lists become
+        // tags" choice (on by default); a list source and a per_list plan keep the global `sync.list_as_tag`.
+        if (ImportPlanService::listsAsTagsApply($plan->getLayout(), $item->getSourceType())) {
+            $options[TaskBoardConnection::OPTION_LIST_AS_TAG] = $plan->option(TaskSyncImportPlan::OPTION_LISTS_AS_TAGS, true);
         }
         $connection = $this->sync->link($board, $provider, $credential, $container, $actor, $options, $item->getStatusMap());
         $directory  = $plan->getDirectory();

@@ -18,7 +18,9 @@
         <p class="nowo-task-mb-2" hidden data-nowo-task-board-sync-progress-target="done">
             <a href="{{ path(nowo_task_board_route('import_plan'), {planId: plan.id}) }}">{{ 'task_board.import_plan.run.show_summary'|trans({}, _b) }}</a>
         </p>
-        <p class="{{ nowo_ui_class('muted', _b) }} nowo-task-small">{{ 'task_board.import_plan.run.leave'|trans({}, _b) }}</p>
+        {#- Unreleased (Q-C-4): the inline runner advances only while this page polls. -#}
+        <p class="{{ nowo_ui_class('muted', _b) }} nowo-task-plan__help" data-testid="nowo-task-plan-run-hint">{{ ((advancesOnPoll ?? false) ? 'task_board.import_plan.run.stay' : 'task_board.import_plan.run.leave')|trans({}, _b) }}</p>
+        <p class="{{ nowo_ui_class('muted', _b) }} nowo-task-plan__help">{{ 'task_board.import_plan.run.failure_help'|trans({}, _b) }}</p>
         {% if cancelForm %}
             {{ form_start(cancelForm, {action: path(nowo_task_board_route('import_plan_cancel'), {planId: plan.id}), method: 'POST', attr: {class: 'd-inline'}}) }}
                 <button type="submit" class="{{ nowo_ui_class('btn_danger', _b) }} {{ nowo_ui_class('btn_sm', _b) }}" data-nowo-task-board-sync-progress-target="cancel" data-testid="nowo-task-plan-cancel">{{ 'task_board.import_plan.run.cancel'|trans({}, _b) }}</button>

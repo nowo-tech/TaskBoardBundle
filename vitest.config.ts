@@ -37,6 +37,8 @@ export default defineConfig({
                 // Since 3.16.0 (Beacon 2026-12-02): Gantt / List fold and the drawer that stays open.
                 'src/Resources/assets/src/tree-fold.ts',
                 'src/Resources/assets/src/drawer-stay.ts',
+                // Unreleased (import-plan wizard): the Lists step's tree.
+                'src/Resources/assets/src/plan-tree.ts',
             ],
             thresholds: { lines: 100, functions: 100, branches: 100, statements: 100 },
             exclude: ['**/*.test.ts', '**/node_modules/**'],

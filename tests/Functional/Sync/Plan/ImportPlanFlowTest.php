@@ -180,9 +180,9 @@ final class ImportPlanFlowTest extends ImportPlanTestCase
         $this->client->request('POST', $url . '/step/tree', ['open' => 's:1', 'task_board_import_plan' => ['version' => '3']]);
         self::assertResponseStatusCodeSame(403);
         $this->client->request('POST', $url . '/step/tree', ['task_board_import_plan' => ['version' => '3', 'opened' => 's:1,bad id', 'layout' => 'single', 'containers' => ['s:1', 'L1'], '_token' => PredictableCsrfTokenManager::value('task_board_import_plan_tree')]]);
-        self::assertResponseRedirects();
-        $this->client->followRedirect();
-        self::assertSelectorTextContains('body', 'exactly one');
+        // Unreleased (F5): the Lists step's refusal is shown inline (422, the ticks kept), not as a flash.
+        self::assertResponseStatusCodeSame(422);
+        self::assertSelectorTextContains('[data-testid="nowo-task-plan-tree-errors"]', 'exactly one');
 
         // Back links of a done step, the connect page without connection.
         TestCredentialResolver::$choices = [];

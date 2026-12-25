@@ -27,6 +27,7 @@ import QuickAddController from './quick-add-controller';
 import TitleFieldController from './title-field-controller';
 import DeleteConfirmController from './delete-confirm-controller';
 import TreeFoldController from './tree-fold-controller';
+import PlanTreeController from './plan-tree-controller';
 import { installDrawerStay } from './drawer-stay';
 import { installFormConfirm } from './ask-confirm';
 import { installBoardOpeners } from './board-openers';
@@ -79,6 +80,8 @@ application.register('nowo-task-board-title-field', TitleFieldController);
 application.register('nowo-task-board-delete-confirm', DeleteConfirmController);
 // Since 3.16.0 (TB-GANTT-FOLD, web_ui.tree_fold): subtasks fold in the Gantt and the List.
 application.register('nowo-task-board-tree-fold', TreeFoldController);
+// Unreleased (import-plan wizard): the Lists step's tree opens levels in place.
+application.register('nowo-task-board-plan-tree', PlanTreeController);
 
 // Since 2.0.0: forms with data-confirm ask through the kit's dialog.
 installFormConfirm(document);

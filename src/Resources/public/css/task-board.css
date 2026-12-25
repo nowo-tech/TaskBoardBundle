@@ -5155,3 +5155,269 @@ textarea.nowo-task-inline-add__input {
     align-items: center;
     gap: 0.5rem;
 }
+
+/*
+ * Unreleased: the import-plan wizard (manage/import_plan.html.twig). UiKit tokens only. A readable form width (tables
+ * may go wider), paragraphs at most 70ch, real legends as small headings, the stepper of the page shown (a disclosure
+ * on a narrow container), the sticky step footer (Back left, the primary right) and the Lists tree
+ * (nowo-task-plan-tree__*, its own block). Modern Web Guidance: forms (fieldset/legend, multi-page forms, tap
+ * targets), responsive design (container queries) and sticky headers (scroll-padding for WCAG 2.4.11).
+ */
+.nowo-task-plan {
+    container: nowo-task-plan / inline-size;
+}
+
+.nowo-task-plan__card {
+    margin-block-start: 1.5rem;
+}
+
+.nowo-task-plan__body {
+    max-inline-size: 60rem;
+}
+
+.nowo-task-plan__body p,
+.nowo-task-plan__help,
+.nowo-task-plan__legend-list {
+    max-inline-size: 70ch;
+}
+
+.nowo-task-plan__section {
+    min-inline-size: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.nowo-task-plan__section + .nowo-task-plan__section {
+    margin-block-start: 1.5rem;
+}
+
+.nowo-task-plan__legend {
+    margin-block-end: 0.5rem;
+    padding: 0;
+    color: var(--nowo-ui-text);
+    font-size: 0.9375rem;
+    font-weight: 600;
+    line-height: 1.4;
+}
+
+.nowo-task-plan__help {
+    color: var(--nowo-ui-muted);
+    font-size: 0.875rem;
+}
+
+.nowo-task-plan__help--warning {
+    color: var(--nowo-ui-warning-text);
+}
+
+.nowo-task-plan__danger {
+    padding: 0.75rem 1rem;
+    border: var(--nowo-ui-border-width, 1px) solid var(--nowo-ui-warning-border);
+    border-radius: var(--nowo-ui-radius);
+    background: var(--nowo-ui-warning-bg);
+}
+
+.nowo-task-plan__danger > .nowo-task-plan__legend {
+    float: inline-start;
+    inline-size: 100%;
+}
+
+.nowo-task-plan__options {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+    gap: 0.75rem 1.5rem;
+}
+
+.nowo-task-plan__legend-list {
+    margin: 0 0 1rem;
+    font-size: 0.875rem;
+}
+
+.nowo-task-plan__legend-list dt {
+    font-weight: 600;
+}
+
+.nowo-task-plan__legend-list dd {
+    margin: 0 0 0.5rem;
+    color: var(--nowo-ui-muted);
+}
+
+.nowo-task-plan__readonly {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.5rem 1rem;
+    font-weight: 600;
+}
+
+.nowo-task-plan__readonly a {
+    font-weight: 400;
+}
+
+.nowo-task-plan__add {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1rem;
+}
+
+/* Fill an existing board: the new board's name is not used (it stays in the form; the server ignores it). */
+.nowo-task-plan__single:has(.nowo-task-plan__target option:checked:not([value='new'])) .nowo-task-plan__new-name {
+    display: none;
+}
+
+/* The stepper: the list from 48rem of the wizard's width, a disclosure "Step 3 of 8 · Lists" below. */
+.nowo-task-plan__steps-compact {
+    display: none;
+}
+
+.nowo-task-plan__steps-compact > summary {
+    min-block-size: 2.75rem;
+    padding-block: 0.625rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+@container nowo-task-plan (width < 48rem) {
+    .nowo-task-plan__steps-wide {
+        display: none;
+    }
+
+    .nowo-task-plan__steps-compact {
+        display: block;
+    }
+}
+
+/* The sticky step footer: inside its own form, at the bottom of the screen while the step scrolls. */
+:root:has(.nowo-task-plan__footer) {
+    scroll-padding-block-end: 5rem;
+}
+
+.nowo-task-plan__footer {
+    position: sticky;
+    z-index: 5;
+    inset-block-end: 0;
+    margin-block-start: 1.5rem;
+    padding-block: 0.75rem;
+    border-block-start: var(--nowo-ui-border-width, 1px) solid var(--nowo-ui-border);
+    background: var(--nowo-ui-surface);
+}
+
+.nowo-task-plan__footer [data-nowo-ui-form-actions] {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0;
+}
+
+.nowo-task-plan__footer [data-nowo-ui-form-actions] > :last-child {
+    margin-inline-start: auto;
+}
+
+/* The Lists tree: one row per node — disclosure, checkbox, name, type badge; children indented with a guide line. */
+.nowo-task-plan-tree__group {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.nowo-task-plan-tree__group .nowo-task-plan-tree__group {
+    margin-inline-start: 0.75rem;
+    padding-inline-start: 1.5rem;
+    border-inline-start: var(--nowo-ui-border-width, 1px) solid color-mix(in srgb, var(--nowo-ui-border) 60%, transparent);
+}
+
+.nowo-task-plan-tree__row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.5rem;
+    min-block-size: 2.75rem;
+}
+
+.nowo-task-plan-tree__toggle {
+    position: relative;
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    inline-size: 1.5rem;
+    block-size: 1.5rem;
+    padding: 0;
+    border: 0;
+    border-radius: var(--nowo-ui-radius);
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+}
+
+/* A 44px hit area around the 24px button, without moving the row. */
+.nowo-task-plan-tree__toggle::after {
+    position: absolute;
+    inset: -0.625rem;
+    content: '';
+}
+
+.nowo-task-plan-tree__toggle:hover {
+    background: var(--nowo-ui-surface-muted);
+}
+
+.nowo-task-plan-tree__toggle:focus-visible {
+    outline: 2px solid var(--nowo-ui-focus-ring-color, currentColor);
+    outline-offset: 1px;
+}
+
+.nowo-task-plan-tree__spacer {
+    flex: none;
+    inline-size: 1.5rem;
+}
+
+.nowo-task-plan-tree__check {
+    flex: none;
+    margin: 0;
+}
+
+.nowo-task-plan-tree__label {
+    min-inline-size: 0;
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.nowo-task-plan-tree__type {
+    flex: none;
+}
+
+.nowo-task-plan-tree__children[aria-busy='true'] {
+    opacity: 0.6;
+}
+
+.nowo-task-plan-tree__toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    margin-block-end: 0.5rem;
+}
+
+.nowo-task-plan-tree__summary {
+    margin: 0;
+    color: var(--nowo-ui-muted);
+    font-size: 0.875rem;
+}
+
+/* On a phone the badge goes under the name; nothing scrolls sideways. */
+@container nowo-task-plan (width < 30rem) {
+    .nowo-task-plan-tree__label {
+        flex: 1 1 calc(100% - 4rem);
+    }
+
+    .nowo-task-plan-tree__type {
+        margin-inline-start: 3.5rem;
+    }
+}
+
+/* A choice with a lasting effect (the preview's Update mode): its description in the warning tone. */
+.nowo-task-plan__option--warning .nowo-ui-option-card__description {
+    color: var(--nowo-ui-warning-text);
+}

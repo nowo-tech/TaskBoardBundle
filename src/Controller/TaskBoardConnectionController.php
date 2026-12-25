@@ -54,6 +54,7 @@ use Nowo\TaskBoardBundle\Sync\Provider\ProviderCredential;
 use Nowo\TaskBoardBundle\Sync\Provider\RemoteContainer;
 use Nowo\TaskBoardBundle\Sync\Provider\TaskProviderInterface;
 use Nowo\TaskBoardBundle\Sync\Provider\TaskProviderRegistry;
+use Nowo\TaskBoardBundle\Sync\Repository\ImportPlanStore;
 use Nowo\TaskBoardBundle\Sync\Repository\SyncStore;
 use Nowo\TaskBoardBundle\Sync\SyncTaskDetailsWriter;
 use Nowo\TaskBoardBundle\Sync\TaskBoardSyncService;
@@ -156,6 +157,8 @@ final class TaskBoardConnectionController extends AbstractController
         // Since 3.4.0 (Beacon spec 208 E): "Forget this person", allowed by a SYNC_PERSON_FORGET_CHECK listener.
         private readonly bool $peopleForget = false,
         private readonly ?EventDispatcherInterface $events = null,
+        // Unreleased (Q-C-5): a board an active import plan fills is left to the plan (its People save starts nothing).
+        private readonly ?ImportPlanStore $importPlans = null,
     ) {
     }
 
@@ -943,10 +946,14 @@ final class TaskBoardConnectionController extends AbstractController
         return $connection;
     }
 
-    /** The first import has not started yet (People step): saving the People page starts it. */
+    /**
+     * The first import has not started yet (People step): saving the People page starts it. Unreleased (Q-C-5): not
+     * for a board of an active import plan — the plan imports it (Resume on the plan's page).
+     */
     private function firstImportPending(TaskBoardConnection $connection): bool
     {
-        return $this->peopleStep && !$connection->getLastRunAt() instanceof DateTimeImmutable && $connection->getRunningRunId() === null;
+        return $this->peopleStep && !$connection->getLastRunAt() instanceof DateTimeImmutable && $connection->getRunningRunId() === null
+            && !$this->importPlans?->boardInActivePlan($connection->getBoard()->getId());
     }
 
     /**

@@ -23,6 +23,7 @@ use Nowo\TaskBoardBundle\Sync\Provider\RemoteLocationKind;
 use Nowo\TaskBoardBundle\Sync\Provider\RemoteSource;
 use Nowo\TaskBoardBundle\Sync\Provider\RemoteStatus;
 use Nowo\TaskBoardBundle\Sync\Provider\RemoteStatusType;
+use Nowo\TaskBoardBundle\Sync\Provider\RemoteTask;
 use Nowo\TaskBoardBundle\Sync\Status\StatusColumns;
 use Nowo\TaskBoardBundle\Tests\Functional\App\TestCredentialResolver;
 
@@ -174,6 +175,57 @@ final class SyncStatusTest extends SyncPeopleFunctionalTestCase
         $report = $this->runOn($other, 's:404');
         self::assertSame(SyncStatus::Failed, $report->status);
         self::assertSame('not_found', $report->errors[0]->code ?? null);
+    }
+
+    /**
+     * Unreleased (F4, Q-IU-6): the list tag survives a later tag change in the provider, and a sync's own choice (set
+     * by an import plan) wins over the global `sync.list_as_tag` in both directions; the service keeps no state.
+     */
+    public function testTheListTagSurvivesTagChangesAndTheSyncsOwnChoiceWins(): void
+    {
+        $board = $this->boardWithColumns('To do', 'Done');
+        $this->provider->addSource(new RemoteSource(new RemoteLocation(RemoteLocationKind::Folder, '77'), 'Folder', null, ['Space 1']), [self::LIST]);
+        $this->provider->putTask(self::LIST, $this->row('t1', 'Tagged', 1, listName: 'Backlog'));
+        $this->runOn($board, 'f:77');
+        $this->em->clear();
+        self::assertSame(['list:Backlog'], $this->taskTitled('Tagged')->getTags());
+
+        $this->provider->putTask(self::LIST, $this->withTags($this->row('t1', 'Tagged', 2, listName: 'Backlog'), ['urgent']));
+        $this->runOn($board, 'f:77');
+        $this->em->clear();
+        self::assertSame(['list:Backlog', 'urgent'], $this->taskTitled('Tagged')->getTags(), 'a provider tag change keeps the list tag');
+
+        // The connection says no: no tag although the global flag is on.
+        $off = $this->boardWithColumns('To do');
+        $this->provider->addSource(new RemoteSource(new RemoteLocation(RemoteLocationKind::Folder, '78'), 'Other', null, ['Space 1']), ['L3']);
+        $this->provider->putTask('L3', $this->row('t3', 'Untagged', 1, listName: 'Ideas'));
+        $this->service()->link($this->freshBoard($off), $this->provider, new ProviderCredential(TestCredentialResolver::$secret, 'conn-1'), new RemoteContainer('f:78', 'Other', ContainerType::Folder, 's:1', true, true), $this->owner, [TaskBoardConnection::OPTION_LIST_AS_TAG => false]);
+        $connection = $this->connectionOf($off);
+        self::assertInstanceOf(TaskBoardConnection::class, $connection);
+        self::assertFalse($connection->listAsTag());
+        self::assertSame(SyncStatus::Succeeded, $this->service()->runLinked($this->freshBoard($off), new SyncOptions(actor: $this->owner))->status);
+        $this->em->clear();
+        self::assertSame([], $this->taskTitled('Untagged')->getTags());
+
+        // A run's own option on (no connection choice) on a board of the same kernel: the writer reads it per run.
+        $on = $this->boardWithColumns('To do');
+        $this->provider->addSource(new RemoteSource(new RemoteLocation(RemoteLocationKind::Folder, '79'), 'Third', null, ['Space 1']), ['L4']);
+        $this->provider->putTask('L4', $this->row('t4', 'Own choice', 1, listName: 'Later'));
+        $this->service()->run($this->freshBoard($on), $this->provider, new ProviderCredential(TestCredentialResolver::$secret, 'conn-1'), 'f:79', new SyncOptions(actor: $this->owner, listAsTag: false));
+        $this->refreshOwner();
+        $this->em->clear();
+        self::assertSame([], $this->taskTitled('Own choice')->getTags());
+        $connection = $this->connectionOf($on);
+        self::assertInstanceOf(TaskBoardConnection::class, $connection);
+        self::assertNull($connection->listAsTag(), 'without a plan the sync keeps the global flag');
+    }
+
+    /**
+     * @param list<string> $tags
+     */
+    private function withTags(RemoteTask $remote, array $tags): RemoteTask
+    {
+        return new RemoteTask(task: $remote->task->withTags($tags), remoteUpdatedAt: $remote->remoteUpdatedAt, listName: $remote->listName);
     }
 
     private function runOn(TaskBoard $board, string $containerId): SyncReport

@@ -47,6 +47,12 @@ final class ImportPlanStepFormType extends AbstractType
 
     public const NAME = 'task_board_import_plan';
 
+    /** Unreleased: the options whose description takes the warning style (they delete data). */
+    public const RISKY = [TaskSyncImportPlan::OPTION_UNMATCHED => true];
+
+    /** Unreleased: the choices of the layout radios, value => key stem (`task_board.import_plan.layout.<stem>`). */
+    public const LAYOUTS = [ImportPlanLayout::PerList->value => 'per_list', ImportPlanLayout::PerFolder->value => 'per_folder', ImportPlanLayout::Single->value => 'single'];
+
     public function buildForm(FormBuilderInterface $builder, array $options): void
     {
         $builder->add('version', HiddenType::class, ['data' => (string) $options['version']]);
@@ -54,11 +60,12 @@ final class ImportPlanStepFormType extends AbstractType
             'connect'   => $this->radios($builder, 'connection', 'task_board.import_plan.connect.legend', $options['choices'], $options['selected']),
             'workspace' => $this->radios($builder, 'workspace', 'task_board.import_plan.workspace.legend', $options['choices'], $options['selected']),
             'tree'      => $this->tree($builder, $options),
-            'boards'    => $this->boards($builder, $options['items']),
+            'boards'    => $this->boards($builder, $options['items'], $options['lists_as_tags']),
             'statuses'  => $this->statuses($builder, $options['groups']),
             'fields'    => $this->fields($builder, $options['fields']),
             'people'    => $this->addCheckbox($builder, 'peopleFirst', [
                 'label'    => 'task_board.import_plan.people.first',
+                'help'     => 'task_board.import_plan.people.first_help',
                 'required' => false,
                 'data'     => $options['people_first'],
             ]),
@@ -90,6 +97,7 @@ final class ImportPlanStepFormType extends AbstractType
             'opened'             => '',
             'people_first'       => false,
             'mode'               => ReimportMode::UpdateChanged->value,
+            'lists_as_tags'      => null,
         ]);
         $resolver->setRequired('step');
         $resolver->setAllowedValues('step', ['connect', 'workspace', 'tree', 'boards', 'statuses', 'fields', 'people', 'preview']);
@@ -102,6 +110,7 @@ final class ImportPlanStepFormType extends AbstractType
         $resolver->setAllowedTypes('plan_options', 'array');
         $resolver->setAllowedTypes('time_option', 'bool');
         $resolver->setAllowedTypes('people_first', 'bool');
+        $resolver->setAllowedTypes('lists_as_tags', ['null', 'bool']);
     }
 
     public function getBlockPrefix(): string
@@ -153,8 +162,10 @@ final class ImportPlanStepFormType extends AbstractType
         ]);
         $builder->add('opened', HiddenType::class, ['data' => $options['opened'], 'constraints' => [new Length(max: 2000)]]);
         $this->addWithDefaults($builder, 'layout', ChoiceType::class, [
-            'label'   => 'task_board.import_plan.layout.legend',
-            'choices' => [
+            'label'     => 'task_board.import_plan.layout.legend',
+            'help'      => 'task_board.import_plan.layout.legend_help',
+            'help_attr' => ['class' => 'nowo-task-plan__help'],
+            'choices'   => [
                 'task_board.import_plan.layout.per_list'   => ImportPlanLayout::PerList->value,
                 'task_board.import_plan.layout.per_folder' => ImportPlanLayout::PerFolder->value,
                 'task_board.import_plan.layout.single'     => ImportPlanLayout::Single->value,
@@ -170,10 +181,14 @@ final class ImportPlanStepFormType extends AbstractType
         }
         $names[TaskSyncImportPlan::OPTION_UNMATCHED] = false;
         foreach ($names as $name => $default) {
+            // Unreleased (owner FR): every option says what it does, under its label (aria-describedby); a risky one
+            // gets the warning style.
             $this->addCheckbox($builder, $name, [
-                'label'    => 'task_board.import_plan.option.' . $name,
-                'required' => false,
-                'data'     => $values[$name] ?? $default,
+                'label'     => 'task_board.import_plan.option.' . $name,
+                'help'      => 'task_board.import_plan.option.' . $name . '_help',
+                'help_attr' => ['class' => (self::RISKY[$name] ?? false) ? 'nowo-task-plan__help nowo-task-plan__help--warning' : 'nowo-task-plan__help'],
+                'required'  => false,
+                'data'      => $values[$name] ?? $default,
             ]);
         }
     }
@@ -181,9 +196,20 @@ final class ImportPlanStepFormType extends AbstractType
     /**
      * @param list<array{id: string, label: string, name: string, target: string, choices: array<string, string>}> $items
      * @param FormBuilderInterface<mixed> $builder
+     * @param bool|null $listsAsTags unreleased (Q-IU-6): the "lists become tags" checkbox and its value; null = not offered
      */
-    private function boards(FormBuilderInterface $builder, array $items): void
+    private function boards(FormBuilderInterface $builder, array $items, ?bool $listsAsTags): void
     {
+        if ($listsAsTags !== null) {
+            // Unreleased (Q-IU-6): per_folder / single with a folder or space source; on by default.
+            $this->addCheckbox($builder, 'listsAsTags', [
+                'label'     => 'task_board.import_plan.option.listsAsTags',
+                'help'      => 'task_board.import_plan.option.listsAsTags_help',
+                'help_attr' => ['class' => 'nowo-task-plan__help'],
+                'required'  => false,
+                'data'      => $listsAsTags,
+            ]);
+        }
         foreach ($items as $item) {
             $choices = $item['choices'];
             $this->addWithDefaults($builder, 't_' . $item['id'], ChoiceType::class, [
