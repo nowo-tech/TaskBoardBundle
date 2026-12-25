@@ -1,0 +1,11 @@
+{#
+    Since 3.26.0 (Beacon minor B, Q-B-9): the Duplicate steps in UiKit's remote dialog (dialog_fragment: body and actions).
+    The same variables as the task_duplicate page. The options form is a GET: changing them shows the page of the same
+    route; the confirmation is a POST in the dialog (204 + X-Nowo-Redirect to the copy, or this fragment again with 422).
+#}
+<div class="nowo-task-dialog__body" data-testid="nowo-task-duplicate-dialog">
+    {{ include('@NowoTaskBoardBundle/manage/_task_duplicate_steps.html.twig') }}
+</div>
+<div class="nowo-task-dialog__footer nowo-task-dialog__actions" data-nowo-ui-dialog-actions>
+    {{ include('@NowoTaskBoardBundle/manage/dialog/_cancel.html.twig', {label: 'task_board.action.cancel'}) }}
+</div>

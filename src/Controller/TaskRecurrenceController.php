@@ -22,6 +22,7 @@ use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
 use Nowo\TaskBoardBundle\Tenancy\TaskBoardTenantContext;
 use Nowo\TaskBoardBundle\Twig\TaskBoardTwigExtension;
 use Nowo\TaskBoardBundle\Ui\TaskBoardPages;
+use Nowo\UiKitBundle\Dialog\RemoteDialogResponder;
 use Nowo\UiKitBundle\View\Action;
 use Nowo\UiKitBundle\View\Crumb;
 use Nowo\UiKitBundle\View\FormPage;
@@ -68,6 +69,8 @@ final class TaskRecurrenceController extends AbstractController
         private readonly ?TaskBoardTenantContext $tenantContext = null,
         private readonly TaskBoardPages $pages = new TaskBoardPages(),
         private readonly LoggerInterface $logger = new NullLogger(),
+        // Since 3.26.0 (Beacon minor B, Q-B-9): Repeat also answers UiKit's remote dialog.
+        private readonly ?RemoteDialogResponder $remoteDialog = null,
     ) {
     }
 
@@ -95,11 +98,24 @@ final class TaskRecurrenceController extends AbstractController
                 }
                 $this->log('task_recurrence_save', $task, $series);
                 $this->addFlash('success', 'task_board.recurrence.flash.saved');
+                // Since 3.26.0: from the dialog, 204 + X-Nowo-Redirect to the task (a URL built from the route).
+                $url = $this->generateUrl($this->routes['task']['name'], ['taskId' => $task->getId()]);
 
-                return $this->redirectToRoute($this->routes['task']['name'], ['taskId' => $task->getId()]);
+                return $this->dialog()->isDialog($request) ? $this->dialog()->redirect($url, request: $request) : $this->redirect($url);
             } catch (TaskCopyRefusedException $exception) {
-                $this->addFlash('error', $this->translator->trans('task_board.copy.refusal.' . $exception->reason, $exception->params, 'NowoTaskBoardBundle'));
+                $refusal = $this->translator->trans('task_board.copy.refusal.' . $exception->reason, $exception->params, 'NowoTaskBoardBundle');
+                if (!$this->dialog()->isDialog($request)) {
+                    $this->addFlash('error', $refusal);
+                }
             }
+        }
+        // Since 3.26.0 (Beacon minor B, Q-B-9): the remote dialog gets the form as a fragment; a refused post answers it
+        // again with 422, with what was entered.
+        if ($this->dialog()->isDialog($request)) {
+            return $this->dialog()->fragment($this->render('@NowoTaskBoardBundle/manage/dialog/fragment.html.twig', [
+                'dialog_template' => '@NowoTaskBoardBundle/manage/_task_recurrence_dialog.html.twig',
+                'dialog_vars'     => ['task' => $task, 'series' => $series, 'recurrenceForm' => $form->createView(), 'recurrenceRefusal' => $refusal ?? null],
+            ], new Response(status: $form->isSubmitted() ? Response::HTTP_UNPROCESSABLE_ENTITY : Response::HTTP_OK)));
         }
 
         $actions = ['skip' => [], 'unskip' => []];
@@ -173,6 +189,12 @@ final class TaskRecurrenceController extends AbstractController
         $this->addFlash($done ? 'success' : 'error', 'task_board.recurrence.flash.' . ($done ? $action : 'not_done'));
 
         return $this->redirectToRoute($this->routes['task_recurrence']['name'], ['taskId' => $task->getId()]);
+    }
+
+    /** Since 3.26.0: UiKit's remote dialog responder (the container's, else the defaults). */
+    private function dialog(): RemoteDialogResponder
+    {
+        return $this->remoteDialog ?? new RemoteDialogResponder();
     }
 
     private function pauseManually(TaskRecurrence $series): bool

@@ -24,6 +24,11 @@ services:
             - '../../Trash/'
             - '../../Exception/'
             - '../../ValueObject/'
+            # Since 3.26.0: the transition requirement values (not services).
+            - '../../Transition/TransitionField.php'
+            - '../../Transition/TransitionFieldKind.php'
+            - '../../Transition/TransitionInput.php'
+            - '../../Transition/TransitionCheck.php'
             # Since 3.13.0 (TB-1): a value, and the host-store logger the extension registers only with time_entries.host_store.
             - '../../Service/TaskTimeHostRow.php'
             - '../../Service/TaskTimeHostLogger.php'
@@ -327,6 +332,10 @@ services:
     Nowo\TaskBoardBundle\Service\TaskCommandsInterface:
         alias: Nowo\TaskBoardBundle\Service\TaskCommands
         public: true
+    # Since 3.26.0 (Beacon minor B): the fields a column transition requires, by id, and the move that supplies them.
+    Nowo\TaskBoardBundle\Transition\TaskTransitionRequirementsInterface:
+        alias: Nowo\TaskBoardBundle\Service\TaskTransitionRequirements
+        public: true
     Nowo\TaskBoardBundle\Service\TaskBoardAccessInterface:
         alias: Nowo\TaskBoardBundle\Service\TaskBoardIdAccessChecker
         public: true
@@ -429,6 +438,7 @@ services:
         tags: ['controller.service_arguments', 'container.service_subscriber']
         arguments:
             $routes: '%nowo_task_board.routes%'
+            $remoteDialog: '@?Nowo\UiKitBundle\Dialog\RemoteDialogResponder'
 
     Nowo\TaskBoardBundle\Import\NullTaskImportUserResolver:
         class: Nowo\TaskBoardBundle\Import\NullTaskImportUserResolver

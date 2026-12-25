@@ -23,6 +23,7 @@ use Nowo\TaskBoardBundle\Tests\Functional\App\ScriptedMemberBadges;
 use Nowo\TaskBoardBundle\Tests\Functional\App\ScriptedQuestionRecipients;
 use Nowo\TaskBoardBundle\Tests\Functional\App\ScriptedTimeBillable;
 use Nowo\TaskBoardBundle\Tests\Functional\App\ScriptedTimeHostStore;
+use Nowo\TaskBoardBundle\Tests\Functional\App\ScriptedTransitionRequirements;
 use Nowo\TaskBoardBundle\Tests\Functional\App\TestCredentialResolver;
 use Nowo\TaskBoardBundle\Tests\Functional\App\TestSyncLimitChecker;
 use Nowo\TaskBoardBundle\Tests\Support\PrivateEntityManagerReplay;
@@ -137,6 +138,8 @@ final class ApiKernel extends Kernel
         $container->services()->set('app.question_recipients', ScriptedQuestionRecipients::class)->autowire()->public();
         // Since 2.16.0 (spec 234): a column transition policy that records what it is asked.
         $services->set('app.transition_policy', RecordingTransitionPolicy::class)->public();
+        // Since 3.26.0 (Beacon minor B): the required fields of a transition (used when a test sets column_transition_requirements).
+        $services->set('app.transition_requirements', ScriptedTransitionRequirements::class)->public();
         $container->extension('doctrine', [
             'dbal' => ['url' => FunctionalKernel::databaseUrl()],
             'orm'  => [

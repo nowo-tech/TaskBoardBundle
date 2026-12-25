@@ -17,6 +17,7 @@ use Nowo\TaskBoardBundle\Doctrine\RecoveringFlusher;
 use Nowo\TaskBoardBundle\Doctrine\TransactionRollback;
 use Nowo\TaskBoardBundle\Entity\BoardColumn;
 use Nowo\TaskBoardBundle\Entity\Task;
+use Nowo\TaskBoardBundle\Service\ColumnTaskCountInterface;
 use Nowo\TaskBoardBundle\Service\OrderedRowLockInterface;
 use Nowo\TaskBoardBundle\Service\TaskRevisionLockInterface;
 use Nowo\TaskBoardBundle\Tree\TaskTreeRefusedException;
@@ -44,7 +45,7 @@ use const SORT_STRING;
  *
  * @internal the bundle's implementation; depend on {@see OrderedRowLockInterface}
  */
-final readonly class DoctrineOrmOrderedRowLock implements OrderedRowLockInterface, TaskRevisionLockInterface
+final readonly class DoctrineOrmOrderedRowLock implements OrderedRowLockInterface, TaskRevisionLockInterface, ColumnTaskCountInterface
 {
     /** Ids per locking statement: far below every platform's parameter limit. */
     private const CHUNK = 500;
@@ -96,6 +97,22 @@ final readonly class DoctrineOrmOrderedRowLock implements OrderedRowLockInterfac
             ->getSingleColumnResult();
 
         return $revisions === [] ? null : (int) $revisions[0];
+    }
+
+    public function columnTaskCount(string $columnId): int
+    {
+        return (int) $this->entityManager->createQuery('SELECT COUNT(t.id) FROM ' . Task::class . ' t WHERE IDENTITY(t.column) = :column AND t.archivedAt IS NULL')
+            ->setParameter('column', $columnId)
+            ->getSingleScalarResult();
+    }
+
+    public function columnNextPosition(string $columnId): int
+    {
+        $max = $this->entityManager->createQuery('SELECT MAX(t.position) FROM ' . Task::class . ' t WHERE IDENTITY(t.column) = :column AND t.archivedAt IS NULL')
+            ->setParameter('column', $columnId)
+            ->getSingleScalarResult();
+
+        return $max === null ? 0 : (int) $max + 1;
     }
 
     public function lockedColumnTasks(string $boardId, ?string $columnId, array $alsoTaskIds = [], bool $withArchived = false): array

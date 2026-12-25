@@ -188,6 +188,24 @@ Since audit PC the policy is also asked when the tags of a task that stays in it
 deletion moves (operation `column_delete`, all or none). A refusal decided while a bulk update writes is still 409
 `BULK_001` with that item in `failures`.
 
+**Since 3.26.0 (Beacon minor B).** A `WIP_LIMIT` refusal is **409** (`{"err", "ECODE": "WIP_LIMIT", "limit"?}`; it was
+403). With `column_transition_requirements`, a status whose transition requires fields answers **422**
+`{"err": "Fill in the fields this status requires", "ECODE": "STATUS_FIELDS_REQUIRED", "fields": [{"kind", "id",
+"name", "type"}]}` (only the empty ones, only fields the board shows); send them in `transition` on the same write
+(`POST /v2/list/{id}/task`, `PUT /v2/task/{id}`, a bulk item):
+
+```json
+{"status": "review", "transition": {"reason": "Ready for review", "custom_fields": [{"id": "<field id>", "value": "Cache"}]}}
+```
+
+The reason becomes a comment by the caller (plain text through the comment pipeline: mentions as in a comment, never
+HTML) and the values are written as `POST /v2/task/{id}/field/{field_id}` would, in the same transaction; another shape
+is 400 `INPUT_002` "Invalid transition". The policy and the requirements are decided again under the write's locks: a
+field required meanwhile is still 422 and nothing is written. In a bulk update a 422 item is 409 `BULK_001` with that
+item (`status: 422`, `fields`) in `failures`. `GET /v2/task/{task_id}/status/{status_id}/requirements` answers
+`{required, missing, allowed, ECODE}` before the write (the access of a status change; a task or status out of reach is
+404 `ACCESS_001`; a hint only).
+
 | Endpoint | Level | Notes |
 |---|---|---|
 | `GET /v2/task/{id}` | My tasks | Since 2.16.0 the task carries `revision` (an integer, +1 on every change but a reorder; since 2.17.0 incremented by the database, so every write, with or without `If-Match`, gets a number no other write has) and the answer `ETag: "<revision>"` |

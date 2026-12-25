@@ -218,4 +218,30 @@ final class TaskCopyPagesTest extends CopyTestCase
     {
         return self::BASE . '/task/' . $task->getId() . '/move-board' . ($choices !== [] ? '?' . http_build_query(['copy' => $choices]) : '');
     }
+
+    /** Since 3.26.0 (Beacon minor B, Q-B-9): Duplicate opens in the task's remote dialog and goes to the copy. */
+    public function testDuplicateInTheRemoteDialog(): void
+    {
+        $task   = $this->task($this->board('Source'), 'Task');
+        $dialog = ['HTTP_X_NOWO_DIALOG' => '1', 'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest', 'HTTP_ACCEPT' => 'text/html'];
+        $this->clear();
+        $this->login($this->owner);
+
+        $crawler = $this->client->request('GET', self::BASE . '/task/' . $task->getId() . '/duplicate', server: $dialog);
+        self::assertResponseIsSuccessful();
+        self::assertCount(1, $crawler->filter('[data-testid="nowo-task-duplicate-dialog"] [data-testid="nowo-task-duplicate-confirm"]'));
+        $fingerprint = (string) $crawler->filter('input[name="fingerprint"]')->attr('value');
+
+        // A stale preview: the dialog again, 422.
+        $this->client->request('POST', self::BASE . '/task/' . $task->getId() . '/duplicate', ['_token' => PredictableCsrfTokenManager::value(TaskCopyController::DUPLICATE_TOKEN), 'fingerprint' => 'old'], server: $dialog);
+        self::assertResponseStatusCodeSame(422);
+        self::assertSelectorExists('[data-testid="nowo-task-duplicate-dialog"] [data-testid="nowo-task-copy-notice"]');
+
+        $this->client->request('POST', self::BASE . '/task/' . $task->getId() . '/duplicate', ['_token' => PredictableCsrfTokenManager::value(TaskCopyController::DUPLICATE_TOKEN), 'fingerprint' => $fingerprint], server: $dialog);
+        self::assertResponseStatusCodeSame(204);
+        $copies = $this->em->getRepository(Task::class)->findBy([], ['createdAt' => 'ASC']);
+        self::assertCount(2, $copies);
+        self::assertStringStartsWith(self::BASE . '/task/', (string) $this->client->getResponse()->headers->get('X-Nowo-Redirect'));
+        self::assertNotSame(self::BASE . '/task/' . $task->getId(), $this->client->getResponse()->headers->get('X-Nowo-Redirect'));
+    }
 }

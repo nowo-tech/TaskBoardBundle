@@ -26,6 +26,7 @@ use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
 use Nowo\TaskBoardBundle\Tenancy\TaskBoardTenantContext;
 use Nowo\TaskBoardBundle\Twig\TaskBoardTwigExtension;
 use Nowo\TaskBoardBundle\Ui\TaskBoardPages;
+use Nowo\UiKitBundle\Dialog\RemoteDialogResponder;
 use Nowo\UiKitBundle\View\Action;
 use Nowo\UiKitBundle\View\Crumb;
 use Nowo\UiKitBundle\View\FormPage;
@@ -81,6 +82,8 @@ final class TaskCopyController extends AbstractController
         private readonly ?TaskBoardTenantContext $tenantContext = null,
         private readonly TaskBoardPages $pages = new TaskBoardPages(),
         private readonly LoggerInterface $logger = new NullLogger(),
+        // Since 3.26.0 (Beacon minor B, Q-B-9): Duplicate also answers UiKit's remote dialog.
+        private readonly ?RemoteDialogResponder $remoteDialog = null,
     ) {
     }
 
@@ -175,8 +178,10 @@ final class TaskCopyController extends AbstractController
                     $copy = $this->copier->copy($task, $options, $user, (string) $confirm->get('fingerprint')->getData());
                     $this->logger->info('TaskBoard write: {action}', ['bundle' => 'nowo_task_board', 'action' => 'task_duplicate', 'task_id' => $task->getId(), 'copy_id' => $copy->task->getId(), 'tasks' => count($copy->tasks)]);
                     $this->addFlash('success', 'task_board.copy.flash.duplicated');
+                    // Since 3.26.0: from the dialog, 204 + X-Nowo-Redirect to the copy (a URL built from the route).
+                    $url = $this->generateUrl($this->routes['task']['name'], ['taskId' => $copy->task->getId()]);
 
-                    return $this->redirectToRoute($this->routes['task']['name'], ['taskId' => $copy->task->getId()]);
+                    return $this->dialog()->isDialog($request) ? $this->dialog()->redirect($url, request: $request) : $this->redirect($url);
                 } catch (TaskCopyRefusedException $exception) {
                     [$refusal, $notice, $confirm] = $this->afterRefusal($exception, self::DUPLICATE_TOKEN, $preview->fingerprint, $confirm);
                 }
@@ -185,14 +190,32 @@ final class TaskCopyController extends AbstractController
             }
         }
 
-        return $this->page('task_duplicate', 'task_board.copy.duplicate_title', $task, [
+        $variables = [
             'selectForm'  => $select->createView(),
             'confirmForm' => $confirm?->createView(),
             'preview'     => $preview,
             'refusal'     => $refusal,
             'notice'      => $notice,
             'target'      => $target,
-        ]);
+        ];
+        // Since 3.26.0 (Beacon minor B, Q-B-9): the remote dialog gets the same steps as a fragment; a refused
+        // confirmation answers it again with 422.
+        if ($this->dialog()->isDialog($request)) {
+            $status = $request->isMethod('POST') ? Response::HTTP_UNPROCESSABLE_ENTITY : Response::HTTP_OK;
+
+            return $this->dialog()->fragment($this->render('@NowoTaskBoardBundle/manage/dialog/fragment.html.twig', [
+                'dialog_template' => '@NowoTaskBoardBundle/manage/_task_duplicate_dialog.html.twig',
+                'dialog_vars'     => ['task' => $task] + $variables,
+            ], new Response(status: $status)));
+        }
+
+        return $this->page('task_duplicate', 'task_board.copy.duplicate_title', $task, $variables);
+    }
+
+    /** Since 3.26.0: UiKit's remote dialog responder (the container's, else the defaults). */
+    private function dialog(): RemoteDialogResponder
+    {
+        return $this->remoteDialog ?? new RemoteDialogResponder();
     }
 
     /**

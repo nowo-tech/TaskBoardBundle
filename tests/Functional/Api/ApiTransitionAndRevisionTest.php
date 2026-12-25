@@ -122,7 +122,7 @@ final class ApiTransitionAndRevisionTest extends ApiTestCase
         RecordingTransitionPolicy::$wipFull = ['Doing'];
         $task                               = $this->task($this->roadmap, 'Queued');
         $this->send('PUT', '/api/tasks/v2/task/' . $task->getId(), ['status' => 'doing']);
-        self::assertResponseStatusCodeSame(403);
+        self::assertResponseStatusCodeSame(409);
         self::assertSame(['err' => 'Only one task per repository in Doing', 'ECODE' => 'WIP_LIMIT'], $this->json());
     }
 
@@ -323,7 +323,7 @@ final class ApiTransitionAndRevisionTest extends ApiTestCase
         self::assertResponseIsSuccessful();
         RecordingTransitionPolicy::$wipFull = ['To do'];
         $this->send('PUT', '/api/tasks/v2/checklist/' . $checklist . '/checklist_item/' . $item, ['resolved' => false], [], 'bt_mcp');
-        $this->assertRefused(403, 'WIP_LIMIT');
+        $this->assertRefused(409, 'WIP_LIMIT');
     }
 
     public function testAStaleCopyInMemoryIsReloadedBeforeTheWrite(): void

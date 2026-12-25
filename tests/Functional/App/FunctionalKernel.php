@@ -293,6 +293,8 @@ final class FunctionalKernel extends Kernel
         $container->services()->alias('app.timeline_source', TaskTimelineSource::class)->public();
         // Since 2.16.0 (spec 234): a column transition policy (used when a test sets column_transition_policy).
         $container->services()->set('app.transition_policy', ScriptedTransitionPolicy::class)->public();
+        // Since 3.26.0 (Beacon minor B): the required fields of a transition (used when a test sets column_transition_requirements).
+        $container->services()->set('app.transition_requirements', ScriptedTransitionRequirements::class)->public();
         // Since 3.3.0 (audits ZCF-L1 / L3): a restructure policy (used when a test sets restructure.policy).
         $container->services()->set('app.restructure_policy', ScriptedRestructurePolicy::class)->public();
         if (($this->taskBoard['sync']['enabled'] ?? false) === true) {

@@ -1,0 +1,36 @@
+{#
+    Since 3.26.0 (Beacon minor B): the "Move task" dialog of a column whose transition requires fields (a reason, custom
+    fields), loaded on demand from the GET of task_transition (dialog_fragment: body and actions only) or shown as a page
+    without JavaScript. Variables: task, transitionColumn, transitionFields (the required fields), transitionForm.
+#}
+{% set _title = 'task_board.transition.title'|trans({}, 'NowoTaskBoardBundle') %}
+{% set _formId = 'nowo-task-transition-form-' ~ task.id %}
+{% set _body %}
+    {{ form_start(transitionForm, {method: 'POST', attr: {id: _formId, class: 'nowo-task-dialog__body', 'data-testid': 'nowo-task-transition-form'}}) }}
+        <p class="nowo-task-transition__help">{{ 'task_board.transition.help'|trans({'%task%': task.title, '%column%': transitionColumn.name}, 'NowoTaskBoardBundle') }}</p>
+        {% for child in transitionForm %}
+            {% if not child.rendered and child.vars.name != '_token' %}
+                <div class="nowo-task-field">{{ form_row(child, loop.first and dialog_fragment|default(false) ? {attr: child.vars.attr|merge({autofocus: 'autofocus'})} : {}) }}</div>
+            {% endif %}
+        {% endfor %}
+    {{ form_end(transitionForm) }}
+{% endset %}
+{% set _footer %}
+    {{ include('@NowoTaskBoardBundle/manage/dialog/_cancel.html.twig', {label: 'task_board.action.cancel'}) }}
+    <button type="submit" form="{{ _formId }}" class="{{ nowo_ui_class('btn_primary', 'NowoTaskBoardBundle') }}" data-testid="nowo-task-transition-submit">{{ 'task_board.transition.submit'|trans({}, 'NowoTaskBoardBundle') }}</button>
+{% endset %}
+{% if dialog_fragment|default(false) %}
+    {{ _body }}
+    <div class="nowo-task-dialog__footer nowo-task-dialog__actions" data-nowo-ui-dialog-actions>{{ _footer }}</div>
+{% else %}
+    {{ include(nowo_ui_partial('dialog', 'NowoTaskBoardBundle'), {
+        id: 'nowo-task-transition-dialog-' ~ task.id,
+        title: _title,
+        bundle: 'NowoTaskBoardBundle',
+        root_class: 'nowo-task-dialog nowo-task-dialog--native',
+        attr: {'data-dialog': 'transition'},
+        body: _body,
+        footer: _footer,
+        footer_attr: {class: 'nowo-task-dialog__footer nowo-task-dialog__actions'},
+    }, false) }}
+{% endif %}

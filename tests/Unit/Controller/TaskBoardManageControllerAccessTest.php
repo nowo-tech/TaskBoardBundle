@@ -1018,9 +1018,16 @@ final class TaskBoardManageControllerAccessTest extends TestCase
 
     public function testARefusedTaskSaysWhyInAFlash(): void
     {
-        $request = Request::create('/', 'POST');
+        // The quick add says why in a flash.
+        $request = Request::create('/?inline=1', 'POST');
         $this->controller($this->owner, formData: new TaskFormData(title: str_repeat('x', 300)), formValid: false, currentRequest: $request, translator: true)->createTask($this->board->getId(), $request);
         self::assertSame(['task_board.flash.task_invalid'], $request->getSession()->getFlashBag()->get('error'));
+
+        // Since 3.26.0 the add task dialog (and its page) shows the refused post again: 422, no flash.
+        $request  = Request::create('/', 'POST');
+        $response = $this->controller($this->owner, formData: new TaskFormData(title: str_repeat('x', 300)), formValid: false, currentRequest: $request, translator: true)->createTask($this->board->getId(), $request);
+        self::assertSame(422, $response->getStatusCode());
+        self::assertSame([], $request->getSession()->getFlashBag()->get('error'));
 
         $request = Request::create('/', 'POST');
         $this->controller($this->owner, formData: new TaskFormData(title: ''), formValid: false, currentRequest: $request, translator: true)->createSubtask($this->task->getId(), $request);

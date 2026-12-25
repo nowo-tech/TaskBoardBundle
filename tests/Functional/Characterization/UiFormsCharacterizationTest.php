@@ -110,11 +110,14 @@ final class UiFormsCharacterizationTest extends FunctionalTestCase
 
         $this->client->request('POST', '/tools/task-board/board/' . $board->getId() . '/create', ['task_form' => ['title' => str_repeat('x', 256), 'columnId' => $column->getId(), '_token' => PredictableCsrfTokenManager::value('task_form')]]);
 
+        // Since 3.26.0 (Beacon minor B) the add task form (dialog or page) answers 422 with its errors, the quick add
+        // (inline) keeps the flash (QuickAddAndParentTest).
         $captured = $this->captured();
-        self::assertSame(302, $captured['status']);
+        self::assertSame(422, $captured['status']);
         self::assertSame([], $captured['writes']);
-        self::assertCount(1, $captured['flashes']['error'] ?? []);
+        self::assertSame([], $captured['flashes']['error'] ?? []);
         self::assertSame([], $this->em->getRepository(Task::class)->findBy(['board' => $board]));
+
     }
 
     public function testAJavascriptLinkIsNotStored(): void

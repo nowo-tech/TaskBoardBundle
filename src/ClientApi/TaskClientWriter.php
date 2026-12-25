@@ -25,6 +25,7 @@ use Nowo\TaskBoardBundle\Enum\TaskMemberRole;
 use Nowo\TaskBoardBundle\Enum\TaskPriority;
 use Nowo\TaskBoardBundle\Exception\ColumnTransitionRefusedException;
 use Nowo\TaskBoardBundle\Exception\TaskReopenRefusedException;
+use Nowo\TaskBoardBundle\Field\TaskCustomFieldRefusedException;
 use Nowo\TaskBoardBundle\Repository\TaskRepositoryInterface;
 use Nowo\TaskBoardBundle\Service\OrderedRowLockInterface;
 use Nowo\TaskBoardBundle\Service\TaskLinkAttacher;
@@ -32,6 +33,8 @@ use Nowo\TaskBoardBundle\Service\TaskManager;
 use Nowo\TaskBoardBundle\Service\TaskMemberAssigner;
 use Nowo\TaskBoardBundle\Support\ColumnTypes;
 use Nowo\TaskBoardBundle\Sync\Hook\LimitRefusal;
+use Nowo\TaskBoardBundle\Transition\TransitionCheck;
+use Nowo\TaskBoardBundle\Transition\TransitionField;
 use Nowo\TaskBoardBundle\Tree\TaskTreeRefusedException;
 use Nowo\TaskBoardBundle\Validation\TaskConstraints;
 use Nowo\TaskBoardBundle\ValueObject\ColumnTransitionVia;
@@ -71,7 +74,7 @@ final readonly class TaskClientWriter
     public const PATCH_FIELDS = ['title', 'description', 'priority', 'color', 'tags', 'dueAt', 'startAt', 'allDay', 'estimateMinutes', 'archived'];
 
     /** The fields `POST tasks` takes. */
-    public const CREATE_FIELDS = ['boardId', 'columnId', 'title', 'description', 'priority', 'dueAt', 'startAt', 'allDay', 'estimateMinutes', 'tags', 'assignees', 'parentId', 'templateId', 'source'];
+    public const CREATE_FIELDS = ['boardId', 'columnId', 'title', 'description', 'priority', 'dueAt', 'startAt', 'allDay', 'estimateMinutes', 'tags', 'assignees', 'parentId', 'templateId', 'source', 'transition'];
 
     public function __construct(
         private TaskApiGuard $guard,
@@ -121,11 +124,16 @@ final readonly class TaskClientWriter
         $data->tags = $this->tags(TaskClientInput::strings($body, 'tags', TaskApiTaskOperations::MAX_TAGS));
         $assignees  = $this->assignable($board, $call, TaskClientInput::strings($body, 'assignees', 50));
         $link       = $this->source($call, $body['source'] ?? null);
+        // Since 3.26.0 (Beacon minor B): what the column's transition requires.
+        $transition = TaskClientInput::transition($body);
         $this->audit->requireTaskQuota($board, 1, $principal->user);
 
         // @igor-ignore - The closure runs once, now, inside run(); the stateless transaction keeps no reference to it.
-        $task = $this->transaction->run(function () use ($board, $data, $principal, $parent, $assignees, $link): Task {
-            $task = $this->withinPlan(fn (): Task => $this->tasks->create($board, $data, $principal->user, $parent, null, new ColumnTransitionVia($principal->channel, ColumnTransitionVia::OP_CREATE)));
+        $task = $this->transaction->run(function () use ($board, $data, $principal, $parent, $assignees, $link, $transition): Task {
+            // Since 3.26.0: the column's row first, before any read of this transaction, so the create's count of the
+            // column's tasks (for a work-in-progress limit) reads the column as committed once the lock is granted.
+            $this->rowLock?->lockColumns([(string) $data->columnId]);
+            $task = $this->withinPlan(fn (): Task => $this->tasks->create($board, $data, $principal->user, $parent, null, new ColumnTransitionVia($principal->channel, ColumnTransitionVia::OP_CREATE), $transition));
             foreach ($assignees as $user) {
                 $this->members->assign($task, new TaskMemberFormData($user, TaskMemberRole::Assignee), $principal->user);
             }
@@ -193,8 +201,10 @@ final readonly class TaskClientWriter
      */
     public function move(TaskClientCall $call, string $taskId, array $body, ?int $ifMatch): Task
     {
-        TaskClientInput::only($body, ['columnId', 'beforeTaskId', 'afterTaskId']);
-        $principal = $call->principal;
+        TaskClientInput::only($body, ['columnId', 'beforeTaskId', 'afterTaskId', 'transition']);
+        // Since 3.26.0 (Beacon minor B): what the column's transition requires.
+        $transition = TaskClientInput::transition($body);
+        $principal  = $call->principal;
         $this->audit->requireListener();
         $task   = $this->task($principal, $taskId, TaskApiCapability::EditTasks);
         $column = $this->column($task->getBoard(), TaskClientInput::id($body, 'columnId', true));
@@ -205,17 +215,38 @@ final readonly class TaskClientWriter
         $position = $this->position($call, $task, $column, TaskClientInput::id($body, 'beforeTaskId'), TaskClientInput::id($body, 'afterTaskId'));
 
         // @igor-ignore - The closure runs once, now, inside run(); the stateless transaction keeps no reference to it.
-        return $this->transaction->run(function () use ($principal, $task, $column, $position, $ifMatch, $moves): Task {
+        return $this->transaction->run(function () use ($principal, $task, $column, $position, $ifMatch, $moves, $transition): Task {
             // Columns before tasks (the Task API's order), then the revision on the locked row.
             $this->rowLock?->lockColumns([$column->getId()]);
             if ($ifMatch !== null) {
                 $this->requireRevision($task, $ifMatch);
             }
-            $this->withinPlan(fn () => $this->tasks->move($task, $column->getId(), $position, $principal->user, new ColumnTransitionVia($principal->channel, ColumnTransitionVia::OP_MOVE)), $task);
+            $this->withinPlan(fn () => $this->tasks->move($task, $column->getId(), $position, $principal->user, new ColumnTransitionVia($principal->channel, ColumnTransitionVia::OP_MOVE), $transition), $task);
             $this->audit->written($principal, 'task.move', $task->getBoard(), $task->getId(), ['column' => $column->getId()], $moves ? ['status'] : ['position']);
 
             return $task;
         }, [$task]);
+    }
+
+    /**
+     * Since 3.26.0 (Beacon minor B): `GET tasks/{id}/move-requirements?columnId=`, what the task needs to enter the column:
+     * the fields its transition requires, the empty ones, and whether the policy lets it in now (channel `app`). The
+     * access of the move (the edit right on the task); a task or a column out of reach (another board's, another
+     * tenant's, unknown) is `404 not_found` alike. Nothing is written or locked.
+     *
+     * @throws TaskClientApiException
+     */
+    public function moveRequirements(TaskClientCall $call, string $taskId, ?string $columnId): TransitionCheck
+    {
+        $principal = $call->principal;
+        $task      = $this->task($principal, $taskId, TaskApiCapability::EditTasks);
+        foreach ($task->getBoard()->getColumns() as $column) {
+            if ($column->getId() === $columnId) {
+                return $this->tasks->checkTransition($task->getBoard(), $task, $column, $principal->user, new ColumnTransitionVia($principal->channel, ColumnTransitionVia::OP_MOVE));
+            }
+        }
+
+        throw TaskClientApiException::notFound();
     }
 
     /**
@@ -575,7 +606,18 @@ final readonly class TaskClientWriter
             // The host's reopen limit, as the Task API.
             throw new TaskApiRefusal(403, 'PLAN_002', 'The limit of active tasks is reached');
         } catch (ColumnTransitionRefusedException $refused) {
+            // Since 3.26.0 (Beacon minor B): empty required fields with their dropdown options (the client API has no field
+            // endpoint); everything else as the Task API answers it, in the client API's words (the listener).
+            if ($refused->decision->requiresFields()) {
+                $api = TaskApiRefusal::transitionRefused($refused);
+
+                throw new TaskClientApiException('fields_required', 422, ['code' => $api->ecode, 'message' => $api->getMessage(), 'fields' => array_map(static fn (TransitionField $field): array => $field->toArray(true), $refused->missingFields())]);
+            }
+
             throw TaskApiRefusal::transitionRefused($refused);
+        } catch (TaskCustomFieldRefusedException) {
+            // Since 3.26.0: a value of `transition.customFields` the field does not take, or a field of another board.
+            throw TaskClientApiException::invalidField('transition');
         } catch (TaskTreeRefusedException $refused) {
             throw $task instanceof Task ? TaskApiRefusal::taskWriteRefused($refused, $task) : TaskApiRefusal::treeRefused($refused);
         }

@@ -14,6 +14,7 @@ use Nowo\TaskBoardBundle\Api\TaskApiCapability;
 use Nowo\TaskBoardBundle\Api\TaskApiInput;
 use Nowo\TaskBoardBundle\Api\TaskApiPrincipal;
 use Nowo\TaskBoardBundle\Api\TaskApiRefusal;
+use Nowo\TaskBoardBundle\Api\TaskApiTransitionInput;
 use Nowo\TaskBoardBundle\Api\Value\TaskApiAttachment;
 use Nowo\TaskBoardBundle\Doctrine\LockConflict;
 use Nowo\TaskBoardBundle\Dto\TaskFormData;
@@ -50,6 +51,8 @@ use Nowo\TaskBoardBundle\Support\ColumnTypes;
 use Nowo\TaskBoardBundle\Sync\Hook\LimitRefusal;
 use Nowo\TaskBoardBundle\Template\Entity\TaskTemplate;
 use Nowo\TaskBoardBundle\Template\TaskTemplateManager;
+use Nowo\TaskBoardBundle\Transition\TransitionCheck;
+use Nowo\TaskBoardBundle\Transition\TransitionInput;
 use Nowo\TaskBoardBundle\Trash\Entity\TaskBoardTrashEntry;
 use Nowo\TaskBoardBundle\Trash\TaskBoardTrash;
 use Nowo\TaskBoardBundle\Tree\TaskReparenterInterface;
@@ -179,11 +182,18 @@ final readonly class TaskApiTaskOperations
         $assignees  = $this->assignable($board, $input->strings('assignees'));
         $this->audit->requireTaskQuota($board, 1, $principal->user);
 
+        // Since 3.26.0 (Beacon minor B): what the status's transition requires, and the column the task enters (its row is
+        // the transaction's first statement, so the create's count of the column's tasks reads it as committed).
+        $transition = TaskApiTransitionInput::read($input);
+        $first      = $board->getColumns()->first();
+        $entered    = $data->columnId ?? ($first instanceof BoardColumn ? $first->getId() : null);
+
         // Since 2.22.0 (audit SU-L1): the task and its assignees are one transaction, with their events held until the commit
         // (a failing listener then never reports the saved task as failed): a conflict in the middle writes nothing.
         // @igor-ignore - The closure runs once, now, inside run(); the stateless transaction keeps no reference to it.
-        $task = $this->transaction->run(function () use ($board, $data, $principal, $parent, $assignees): Task {
-            $task = $this->withinPlan(fn (): Task => $this->tasks->create($board, $data, $principal->user, $parent, null, self::via($principal, ColumnTransitionVia::OP_CREATE)));
+        $task = $this->transaction->run(function () use ($board, $data, $principal, $parent, $assignees, $transition, $entered): Task {
+            $this->lockColumns($entered === null ? [] : [$entered]);
+            $task = $this->withinPlan(fn (): Task => $this->tasks->create($board, $data, $principal->user, $parent, null, self::via($principal, ColumnTransitionVia::OP_CREATE), $transition));
             foreach ($assignees as $user) {
                 $this->members->assign($task, new TaskMemberFormData($user, TaskMemberRole::Assignee), $principal->user);
             }
@@ -269,6 +279,26 @@ final readonly class TaskApiTaskOperations
     }
 
     /**
+     * Since 3.26.0 (Beacon minor B): `GET /v2/task/{id}/status/{status_id}/requirements`, what the task needs to enter the
+     * status (a column id of its board): the fields its transition requires, the empty ones and whether the policy lets
+     * it in now. The reach and level of a status change (`PUT /v2/task/{id}` with only `status`); a task or a status out
+     * of reach (another board's, another tenant's, unknown) is 404 `ACCESS_001` alike. Nothing is written or locked.
+     *
+     * @throws TaskApiRefusal
+     */
+    public function transitionRequirements(TaskApiPrincipal $principal, string $taskId, string $statusId): TransitionCheck
+    {
+        $task = $this->guard->task($principal, $taskId, TaskApiCapability::WorkOnTask);
+        foreach ($task->getBoard()->getColumns() as $column) {
+            if ($column->getId() === $statusId) {
+                return $this->tasks->checkTransition($task->getBoard(), $task, $column, $principal->user, self::via($principal));
+            }
+        }
+
+        throw TaskApiRefusal::notFound();
+    }
+
+    /**
      * Since 2.20.0 (audit PX-L1, OG-1): after a rollback the database holds the old tree, so memory does too: the task is
      * back among its old parent's subtasks and out of the new one's, whatever the rolled-back write changed.
      */
@@ -342,10 +372,12 @@ final readonly class TaskApiTaskOperations
             $data->title = $this->title($input->string('name', true));
         }
         $this->applyFields($data, $input);
-        $status    = $input->has('status') ? $this->columnOf($board, $input->string('status', true)) : null;
-        $assignees = $input->addRemove('assignees');
-        $watchers  = $input->addRemove('watchers');
-        $add       = [
+        $status = $input->has('status') ? $this->columnOf($board, $input->string('status', true)) : null;
+        // Since 3.26.0 (Beacon minor B): what the status's transition requires.
+        $transition = TaskApiTransitionInput::read($input);
+        $assignees  = $input->addRemove('assignees');
+        $watchers   = $input->addRemove('watchers');
+        $add        = [
             TaskMemberRole::Assignee->value => $this->assignable($board, $assignees['add']),
             TaskMemberRole::Watcher->value  => $this->assignable($board, $watchers['add']),
         ];
@@ -363,7 +395,7 @@ final readonly class TaskApiTaskOperations
         $reparented = null;
         if ($reparent instanceof Closure) {
             if ($status instanceof BoardColumn) {
-                $this->withinPlan(fn () => $this->tasks->assertCanEnter($task, $status, $principal->user, self::via($principal), $data->tags));
+                $this->withinPlan(fn () => $this->tasks->assertCanEnter($task, $status, $principal->user, self::via($principal), $data->tags, $transition));
             }
             $reparented = $reparent();
         }
@@ -373,7 +405,7 @@ final readonly class TaskApiTaskOperations
         if ($archived === false && $this->withinPlan(fn (): bool => $this->tasks->restore($task, $principal->user))) {
             $changed[] = 'archived';
         }
-        if ($status instanceof BoardColumn && $this->withinPlan(fn (): bool => $this->tasks->moveToColumn($task, $status->getId(), $principal->user, self::via($principal)), $task)) {
+        if ($status instanceof BoardColumn && $this->withinPlan(fn (): bool => $this->tasks->moveToColumn($task, $status->getId(), $principal->user, self::via($principal), $transition), $task)) {
             $changed[] = 'status';
         }
         // The column is where the move left it: update() must never move the task (it would skip completion and its events).
@@ -534,7 +566,7 @@ final readonly class TaskApiTaskOperations
      *
      * @throws TaskApiRefusal
      *
-     * @return array{data: TaskFormData, status: BoardColumn|null, add: list<object>, rem: list<string>}
+     * @return array{data: TaskFormData, status: BoardColumn|null, add: list<object>, rem: list<string>, transition: TransitionInput}
      */
     private function bulkPlan(TaskApiPrincipal $principal, Task $task, TaskApiInput $item): array
     {
@@ -546,9 +578,11 @@ final readonly class TaskApiTaskOperations
             $data->tags = $this->tags($item->strings('tags'));
         }
         $status = $item->has('status') ? $this->columnOf($board, $item->string('status', true)) : null;
+        // Since 3.26.0 (Beacon minor B): what the status's transition requires.
+        $transition = TaskApiTransitionInput::read($item);
         if ($status instanceof BoardColumn) {
             try {
-                $this->tasks->assertCanEnter($task, $status, $principal->user, self::via($principal, ColumnTransitionVia::OP_BULK), $data->tags);
+                $this->tasks->assertCanEnter($task, $status, $principal->user, self::via($principal, ColumnTransitionVia::OP_BULK), $data->tags, $transition);
             } catch (ColumnTransitionRefusedException $refused) {
                 throw TaskApiRefusal::transitionRefused($refused);
             }
@@ -559,14 +593,14 @@ final readonly class TaskApiTaskOperations
             throw new TaskApiRefusal(400, 'INPUT_002', 'Invalid ' . $warning['field'] . ': not taken by a bulk update');
         }
 
-        return ['data' => $data, 'status' => $status, 'add' => $this->assignable($board, $assignees['add']), 'rem' => $assignees['rem']];
+        return ['data' => $data, 'status' => $status, 'add' => $this->assignable($board, $assignees['add']), 'rem' => $assignees['rem'], 'transition' => $transition];
     }
 
     /**
      * The host's limit of active tasks, per board, on every completed task a bulk update reopens (audit IA-L6).
      *
      * @param array<int, Task> $tasks
-     * @param array<int, array{data: TaskFormData, status: BoardColumn|null, add: list<object>, rem: list<string>}> $plans
+     * @param array<int, array{data: TaskFormData, status: BoardColumn|null, add: list<object>, rem: list<string>, transition: TransitionInput}> $plans
      *
      * @return array<int, array<string, mixed>>
      */
@@ -593,7 +627,7 @@ final readonly class TaskApiTaskOperations
     }
 
     /**
-     * @param array{data: TaskFormData, status: BoardColumn|null, add: list<object>, rem: list<string>} $plan
+     * @param array{data: TaskFormData, status: BoardColumn|null, add: list<object>, rem: list<string>, transition: TransitionInput} $plan
      *
      * @throws TaskApiRefusal
      *
@@ -611,7 +645,7 @@ final readonly class TaskApiTaskOperations
             $changed[] = 'fields';
         }
         $status = $plan['status'];
-        if ($status instanceof BoardColumn && $this->withinPlan(fn (): bool => $this->tasks->moveToColumn($task, $status->getId(), $principal->user, $via), $task)) {
+        if ($status instanceof BoardColumn && $this->withinPlan(fn (): bool => $this->tasks->moveToColumn($task, $status->getId(), $principal->user, $via, $plan['transition']), $task)) {
             $changed[] = 'status';
         }
         foreach ($plan['add'] as $user) {
@@ -1224,6 +1258,9 @@ final readonly class TaskApiTaskOperations
         } catch (ColumnTransitionRefusedException $refused) {
             // Since 2.16.0 (spec 234, FR-015 / FR-017).
             throw TaskApiRefusal::transitionRefused($refused);
+        } catch (TaskCustomFieldRefusedException) {
+            // Since 3.26.0: a value of `transition.custom_fields` the field does not take, or a field of another board.
+            throw new TaskApiRefusal(400, 'INPUT_002', 'Invalid transition');
         } catch (TaskTreeRefusedException $refused) {
             // Since 2.20.0: a subtask past `max_subtask_depth` (PARENT_005). Since 2.21.0 (audit SF-2): a write on an existing
             // task that changed meanwhile is TASK_409 with its current revision.

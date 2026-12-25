@@ -5,6 +5,7 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 ## Table of contents
 
 - [Unreleased](#unreleased)
+  - [From 3.25](#from-325)
 - [To 3.25.0](#to-3250)
 - [To 3.24.1](#to-3241)
 - [To 3.24.0](#to-3240)
@@ -295,6 +296,33 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
   - [FormKitBundle (admin forms)](#formkitbundle-admin-forms)
 
 ## Unreleased
+
+### From 3.25
+
+No schema change. `composer update nowo-tech/task-board-bundle`.
+
+1. **`WIP_LIMIT` answers 409 (was 403).** A host column transition policy that refuses with `WIP_LIMIT` (through
+   `ColumnTransitionDecision::refuse('WIP_LIMIT', …)` or the new `wipLimit($message, $limit)`) now makes the Task API
+   answer **409** `{"err", "ECODE": "WIP_LIMIT"}` (with `limit` when the policy gives it) and the client API
+   **409 `wip_limit`** (`code`, `message`, `limit`) instead of `403 transition_refused`. Clients that switch on the status
+   or on `error` must handle it. Every other policy code stays 403.
+2. **The policy is asked twice.** Every move, status change and create asks `ColumnTransitionPolicyInterface::decide()`
+   before anything changes (`$transition->locked` false, `toTaskCount` null) and again inside the write's transaction,
+   once the column's row is locked (`locked` true, `toTaskCount` the column's tasks as committed). A pure policy needs
+   nothing; one with side effects (a log, a counter) should act only when `$transition->locked` is true. A
+   work-in-progress limit should decide on `toTaskCount` when it is not null.
+3. **Required fields (opt-in).** Set `column_transition_requirements: <service id>` to a service implementing
+   `Transition\ColumnTransitionRequirementsInterface` (see [CONFIGURATION](CONFIGURATION.md)). Without it nothing
+   changes. Stateless: it is asked twice too.
+4. **Template overrides.** If you override `@NowoTaskBoardBundle/manage/_add_task_modal.html.twig`
+   (`web_ui.templates` or a bundle override), render the new rows: the template now gets `transitionFields`, and the
+   form may hold `transitionReason` and `cf_<id>` rows (the generic `{% for child in taskForm %}` loop renders them).
+   The same template is now also the content of the `task_new` page without JavaScript (`dialog_page: true`), and a
+   refused post of the add task dialog answers 422 with it. An override of `_dialog_shells.html.twig` should add the
+   `transition` shell (`nowo-task-board-transition-modal`); without it the board's drag opens the "Move task" page.
+   New templates: `_task_transition_dialog.html.twig`, `_task_duplicate_dialog.html.twig`, `_task_recurrence_dialog.html.twig`.
+5. **Routes.** New `routes.task_transition` (default `/tools/task-board/task/{taskId}/transition`); a host that lists
+   its routes by hand adds it (its tenant copy is made as for the others).
 
 ## To 3.25.0
 

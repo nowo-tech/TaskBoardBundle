@@ -1,5 +1,6 @@
 import { Controller } from '@hotwired/stimulus';
 import { BoardPan, ColumnResize, FitViewport } from './board-layout';
+import { openTransitionDialog } from './transition-dialog';
 
 /**
  * Kanban board: drag tasks between columns, reorder columns, POST changes to the server.
@@ -224,6 +225,16 @@ export default class BoardController extends Controller<HTMLElement> {
                 credentials: 'same-origin',
             });
 
+            // Since 3.26.0 (Beacon minor B): 422, the column requires fields — the "Move task" dialog asks for them.
+            if (response.status === 422) {
+                const payload: unknown = await response.json().catch(() => null);
+                if (!openTransitionDialog(document, payload, (url) => window.location.assign(url))) {
+                    window.location.reload();
+                }
+                this.clearColumnDropTargets();
+
+                return;
+            }
             // 409: the host's limit refused reopening the task; the page shows why.
             if (response.ok || response.status === 409) {
                 window.location.reload();

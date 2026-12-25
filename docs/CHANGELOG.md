@@ -167,6 +167,60 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Required fields of a column transition (Beacon minor B).** A host names the fields a move into a column needs with
+  the new SPI `Transition\ColumnTransitionRequirementsInterface::requiredFieldsFor(ColumnTransition)` (config
+  `column_transition_requirements: <service id>`, default none): the reason (`TransitionField::reason()`) and native
+  custom fields of the board (`TransitionField::customField($id)`). The caller sends them with the write
+  (`Transition\TransitionInput`: the reason and field id => value); the reason is stored as a task comment by the actor
+  through the comment pipeline (plain text, mentions, the same visibility as any comment, never raw HTML) and given on
+  `TASK_STATUS_CHANGED` (new `TaskStatusChangedEvent::$reason`); the values are written as `setField()` writes them, in
+  the same transaction. A field the board does not show (another board's, another tenant's) is never asked for nor
+  named, also when a host policy returns `ColumnTransitionDecision::fieldsRequired()` itself. Asked on every move,
+  status change and create (not on a retag).
+- **Decided again under the write's locks.** The policy and the requirements are asked before anything changes and
+  again inside the write's transaction, once the column's row is locked (`ColumnTransition::$locked`), with the column's
+  task count as committed (`ColumnTransition::$toTaskCount`), so a work-in-progress limit decides on the committed column;
+  the task's stored values are read again under row locks by primary key. A create locks the column's row first and then
+  counts and positions with plain reads (no locking read on the range its INSERT writes into, the MySQL/MariaDB rule);
+  the subtask create with `max_subtask_depth` follows the same plan (Q-B-8).
+- **New decisions.** `ColumnTransitionDecision::fieldsRequired($fields, $message)` (`STATUS_FIELDS_REQUIRED`, with
+  `$fields`) and `ColumnTransitionDecision::wipLimit($message, $limit)` (`WIP_LIMIT`, optional `$limit`);
+  `ColumnTransitionRefusedException::missingFields()` / `isWipLimit()`.
+- **Task API.** 422 `STATUS_FIELDS_REQUIRED` with `fields` (`kind`, `id`, `name`, `type`); a `transition` object on
+  `POST /v2/list/{id}/task`, `PUT /v2/task/{id}` and each bulk item (`{"reason", "custom_fields": [{"id", "value"}]}`);
+  `GET /v2/task/{task_id}/status/{status_id}/requirements` (`{required, missing, allowed, ECODE}`, the access of a status
+  change, 404 out of reach).
+- **Client API.** `422 fields_required` (`code`, `message`, `fields`, a dropdown's `options` inline) and `409 wip_limit`
+  (`code`, `message`, `limit`); `transition` on `POST tasks` and `POST tasks/{id}/move`
+  (`{"reason", "customFields": {"<id>": value}}`); `GET tasks/{id}/move-requirements?columnId=` (the move's scope and
+  access, 404 out of reach).
+- **Board UI.** The "Move task" form (`nowo_task_board_task_transition`, `routes.task_transition`,
+  `GET|POST /tools/task-board/task/{taskId}/transition?columnId=&position=`): the remote dialog the drag opens (it now
+  answers 422 with `fields` and `dialogUrl`) and the same form as a page without JavaScript, where the column buttons and
+  the card menu go. CSRF token `task_board_task_transition`; a refused post (or a field required meanwhile) shows the form
+  again with 422 and every value entered; afterwards the board, a URL built from the route. The add task dialog asks for
+  the start column's fields (`TaskFormType` options `transition_reason` and `required_custom_fields`), answers a refused
+  post with 422 in place, and `task_new` has a page without JavaScript. Duplicate and Repeat open in the task's remote
+  dialog (Q-B-9). 7 locales.
+- **Port for DDD hosts.** `Transition\TaskTransitionRequirementsInterface` (`requiredFieldsFor()`,
+  `requiredFieldsForCreate()`, `moveTask(UserRef, taskId, columnId, position, TransitionInput, ?expectedRevision)`),
+  implemented by `Service\TaskTransitionRequirements` with the access of `TaskCommandsInterface`.
+- **MariaDB 11.4** in `make test-with-db` (as the CI's mariadb job), and real two-connection tests on MySQL, MariaDB and
+  PostgreSQL: two moves or two creates into a column at its limit less one end with one write and one 409 `WIP_LIMIT`;
+  a field required (or emptied) by another connection between the pre-check and the lock refuses with 422 and writes
+  nothing.
+
+### Changed
+
+- **`WIP_LIMIT` is 409, no longer 403** (Task API; client API `409 wip_limit` instead of `403 transition_refused`),
+  also for a policy's `refuse('WIP_LIMIT', …)`. The board's drag keeps 409 for every refusal but required fields (422).
+- **A column transition policy is asked twice per write** (before the locks and under them). A policy must stay
+  stateless; one with side effects runs them twice.
+- `task_new` answers a request that is not a remote dialog with its page (it redirected to the board); `task_create`
+  answers a refused dialog post with 422 and the form (it flashed and redirected; the quick add still does).
+
 ## [3.25.0] - 2026-12-25
 
 ### Added

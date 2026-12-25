@@ -53,14 +53,17 @@ use function number_format;
 use function preg_match;
 use function random_bytes;
 use function rtrim;
+use function sort;
 use function str_contains;
 use function strcmp;
 use function strlen;
 use function strtolower;
+use function strval;
 use function trim;
 use function usort;
 
 use const PHP_INT_MAX;
+use const SORT_STRING;
 
 /**
  * Since 2.19.0 (Beacon spec 234, FR-028): native custom fields — definitions per tenant or per board, values per task
@@ -756,6 +759,46 @@ final readonly class TaskCustomFieldManager
         }
 
         return $byTask;
+    }
+
+    /**
+     * Since 3.26.0 (Beacon minor B): which of `$fieldIds` hold a value on `$task`, read under locks for a move that checks
+     * the fields its transition requires. The caller holds the task's row lock (every value write takes it first), so no
+     * value of the task is written meanwhile. The task's existing value rows are found by a plain read, then locked by
+     * primary key (ascending, existing rows only: no range or gap lock, so the move may insert values afterwards on
+     * MySQL / MariaDB) and read again by that locking read, which sees the last committed values. Inside a transaction.
+     *
+     * @param list<string> $fieldIds
+     *
+     * @return list<string> the field ids that hold a value
+     */
+    public function lockedFilledFieldIds(Task $task, array $fieldIds): array
+    {
+        if ($fieldIds === []) {
+            return [];
+        }
+        /** @var list<string> $ids */
+        $ids = array_map(strval(...), $this->entityManager->createQuery('SELECT v.id FROM ' . TaskCustomFieldValue::class . ' v WHERE IDENTITY(v.task) = :task AND IDENTITY(v.field) IN (:fields)')
+            ->setParameter('task', $task->getId())
+            ->setParameter('fields', $fieldIds)
+            ->getSingleColumnResult());
+        if ($ids === []) {
+            return [];
+        }
+        sort($ids, SORT_STRING);
+        /** @var list<array{field: int|string, text: string|null, number: float|int|string|null}> $rows */
+        $rows = $this->entityManager->createQuery('SELECT IDENTITY(v.field) AS field, v.textValue AS text, v.numberValue AS number FROM ' . TaskCustomFieldValue::class . ' v WHERE v.id IN (:ids) ORDER BY v.id ASC')
+            ->setParameter('ids', $ids)
+            ->setLockMode(LockMode::PESSIMISTIC_WRITE)
+            ->getArrayResult();
+        $filled = [];
+        foreach ($rows as $row) {
+            if ($row['number'] !== null || trim((string) $row['text']) !== '') {
+                $filled[] = (string) $row['field'];
+            }
+        }
+
+        return $filled;
     }
 
     /** The value as people read it: the text, the number without trailing zeros, the option's name. */

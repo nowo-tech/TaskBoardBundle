@@ -7,7 +7,9 @@
     <header class="nowo-task-section__header nowo-task-detail__section-header">
         <h2 class="nowo-task-section__title">{{ include('@NowoTaskBoardBundle/manage/_icon.html.twig', {name: 'repeat'}) }}{{ 'task_board.recurrence.section'|trans({}, 'NowoTaskBoardBundle') }}</h2>
         {% if repeat.canEdit and (_series or not repeat.synced) %}
-            <a class="{{ nowo_ui_class('btn_sm', 'NowoTaskBoardBundle') }} {{ nowo_ui_class('btn_secondary', 'NowoTaskBoardBundle') }}" href="{{ path(nowo_task_board_route('task_recurrence'), {taskId: task.id}) }}" data-testid="nowo-task-repeat-edit">{{ (_series ? 'task_board.recurrence.manage' : 'task_board.recurrence.make')|trans({}, 'NowoTaskBoardBundle') }}</a>
+            {#- Since 3.26.0 (Q-B-9): opens in the task's remote dialog; the link is the page without JavaScript. -#}
+            {%- set _repeatSrc = path(nowo_task_board_route('task_recurrence'), {taskId: task.id}) %}
+            <a class="{{ nowo_ui_class('btn_sm', 'NowoTaskBoardBundle') }} {{ nowo_ui_class('btn_secondary', 'NowoTaskBoardBundle') }}" href="{{ _repeatSrc }}" data-testid="nowo-task-repeat-edit" {{ nowo_ui_html_attrs(nowo_ui_remote_form_opener(taskDialogId|default('nowo-task-board-task-dialog-' ~ task.id), (_series ? 'task_board.recurrence.manage' : 'task_board.recurrence.make')|trans({}, 'NowoTaskBoardBundle'), false, _repeatSrc)|merge({'aria-haspopup': 'dialog'})) }}>{{ (_series ? 'task_board.recurrence.manage' : 'task_board.recurrence.make')|trans({}, 'NowoTaskBoardBundle') }}</a>
         {% endif %}
     </header>
     {% if _series %}

@@ -38,11 +38,17 @@ use Nowo\TaskBoardBundle\Support\ColumnTypes;
 use Nowo\TaskBoardBundle\Support\TaskContentDigest;
 use Nowo\TaskBoardBundle\Sync\Hook\LimitRefusal;
 use Nowo\TaskBoardBundle\Transition\ColumnTransitionPolicyInterface;
+use Nowo\TaskBoardBundle\Transition\TransitionCheck;
+use Nowo\TaskBoardBundle\Transition\TransitionField;
+use Nowo\TaskBoardBundle\Transition\TransitionFieldKind;
+use Nowo\TaskBoardBundle\Transition\TransitionFields;
+use Nowo\TaskBoardBundle\Transition\TransitionInput;
 use Nowo\TaskBoardBundle\Tree\TaskTreeLimits;
 use Nowo\TaskBoardBundle\Tree\TaskTreeRefusedException;
 use Nowo\TaskBoardBundle\Tree\TaskTreeStoreInterface;
 use Nowo\TaskBoardBundle\Validation\TaskConstraints;
 use Nowo\TaskBoardBundle\ValueObject\ColumnTransition;
+use Nowo\TaskBoardBundle\ValueObject\ColumnTransitionDecision;
 use Nowo\TaskBoardBundle\ValueObject\ColumnTransitionVia;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 
@@ -85,6 +91,8 @@ final readonly class TaskManager implements TaskManagerInterface
         // Since 3.0.0 (audit ZAS-1 / ZAS-2): TaskBoard rows the application's manager holds are read again by id at
         // each write entry (none: a service built by hand works on the rows it is given, as in 2.x).
         private ?TaskBoardEntityManager $rows = null,
+        // Since 3.26.0 (Beacon minor B): the fields a transition requires (none: no transition requires any).
+        private ?TransitionFields $transitionFields = null,
     ) {
     }
 
@@ -93,16 +101,26 @@ final readonly class TaskManager implements TaskManagerInterface
      *                             "recurring"), for a host's history label
      * @param ColumnTransitionVia|null $via since 2.16.0 (spec 234): how the task enters its first column, for the column
      *                                      transition policy; null: a person in the board UI (`web`, `create`)
+     * @param TransitionInput|null $input since 3.26.0: the reason and custom field values the first column's transition
+     *                                    requires, written with the task (the reason as its first comment)
      *
-     * @throws ColumnTransitionRefusedException since 2.16.0, when the policy refuses the column: nothing is created
+     * @throws ColumnTransitionRefusedException since 2.16.0, when the policy refuses the column (since 3.26.0 also
+     *                                          `STATUS_FIELDS_REQUIRED` when a required field is empty): nothing is created
      * @throws TaskTreeRefusedException since 2.20.0, `too_deep` when the new subtask would be deeper than
      *                                  `max_subtask_depth` (`conflict` when a concurrent tree change held the parent's rows):
      *                                  nothing is created
      */
-    public function create(TaskBoard $board, TaskFormData $data, object $creator, ?Task $parent = null, ?string $context = null, ?ColumnTransitionVia $via = null): Task
+    public function create(TaskBoard $board, TaskFormData $data, object $creator, ?Task $parent = null, ?string $context = null, ?ColumnTransitionVia $via = null, ?TransitionInput $input = null): Task
     {
         $board  = $this->own($board);
         $parent = $parent instanceof Task ? $this->own($parent) : null;
+        $input ??= TransitionInput::none();
+        $via ??= ColumnTransitionVia::web(ColumnTransitionVia::OP_CREATE);
+        $column = $this->resolveColumn($board, $data->columnId);
+        if ($column instanceof BoardColumn) {
+            // Before anything is locked: a refused column costs no transaction.
+            $this->assertTransition($board, null, $column, $creator, $via, $data->tags, $input);
+        }
         if ($parent instanceof Task && $this->treeLimits->maxSubtaskDepth !== null) {
             if (!$this->tree instanceof TaskTreeStoreInterface) {
                 // No store (a hand-built manager): the loaded tree decides.
@@ -110,24 +128,33 @@ final readonly class TaskManager implements TaskManagerInterface
                     throw TaskTreeRefusedException::tooDeep();
                 }
 
-                return $this->createTask($board, $data, $creator, $parent, $context, $via);
+                return $this->createTask($board, $data, $creator, $parent, $context, $via, $input);
             }
+
+            $tree = $this->tree;
 
             // The parent's path locked, as a parent change locks it: a concurrent move cannot take it deeper meanwhile.
             // @igor-ignore - The closure runs once, now, inside transactional(); the stateless store keeps no reference to it.
-            return $this->tree->transactional(function () use ($board, $data, $creator, $parent, $context, $via): Task {
+            return $this->held(fn (): Task => $tree->transactional(function () use ($board, $data, $creator, $parent, $context, $via, $input, $column): Task {
                 // Since 2.21.0 (Beacon spec 239, audit SF-D1): the column the subtask enters first, as every write that puts
-                // a task in a column (the fixed order: columns, then tasks), and its next free position as committed. Before,
-                // the parent's rows were locked first and a move renumbering that column (it holds the column, then waits
-                // on the parent) deadlocked against it.
-                $position = $this->lockedNextPosition($board, $this->resolveColumn($board, $data->columnId));
+                // a task in a column (the fixed order: columns, then tasks). Since 3.26.0 its row only, by primary key, and
+                // its next position and task count read after that lock without one: the INSERT that follows goes into
+                // the column's range, where a locking read would have taken gap locks (MySQL / MariaDB).
+                $locked = $this->lockedColumnEntry($column);
                 $this->assertSubtaskDepth($this->lockedDepth($parent->getId()) + 1);
 
-                return $this->createTask($board, $data, $creator, $parent, $context, $via, $position);
-            });
+                return $this->createTask($board, $data, $creator, $parent, $context, $via, $input, $locked);
+            }));
+        }
+        $lock = $this->rowLock;
+        if ($column instanceof BoardColumn && $lock instanceof OrderedRowLockInterface && $lock instanceof ColumnTaskCountInterface) {
+            // Since 3.26.0 (Beacon minor B): the column's row locked, then the policy and the required fields asked again
+            // on the column as committed (its task count), in one transaction with the insert; the events after it.
+            // @igor-ignore - The closure runs once, now, inside transactional(); the stateless lock keeps no reference to it.
+            return $this->held(fn (): Task => $lock->transactional(fn (): Task => $this->createTask($board, $data, $creator, $parent, $context, $via, $input, $this->lockedColumnEntry($column))));
         }
 
-        return $this->createTask($board, $data, $creator, $parent, $context, $via);
+        return $this->createTask($board, $data, $creator, $parent, $context, $via, $input);
     }
 
     /**
@@ -155,28 +182,36 @@ final readonly class TaskManager implements TaskManagerInterface
     }
 
     /**
-     * Since 2.21.0 (audit SF-D1): inside a transaction, the column's row locked and its next free position read from its
-     * tasks as committed (each row locked); null without a column or a lock service (the position is then read as before).
+     * Since 3.26.0 (Beacon minor B; before, 2.21.0 audit SF-D1 locked the column's tasks too): inside a transaction, the
+     * column's row locked by primary key, then the column's next free position and its task count read as committed,
+     * without a lock: every write that adds a task to the column holds that row until it commits, so nothing enters it
+     * meanwhile, and as the transaction's first plain read it sees every such write committed before the lock. The
+     * create then inserts into the column: no locking read of the column's tasks before that insert (MySQL / MariaDB gap
+     * locks). Null without a column or the lock service (the position is then read as before, and the policy asked once).
+     *
+     * @return array{position: int, count: int}|null
      */
-    private function lockedNextPosition(TaskBoard $board, ?BoardColumn $column): ?int
+    private function lockedColumnEntry(?BoardColumn $column): ?array
     {
-        if (!$column instanceof BoardColumn || !$this->rowLock instanceof OrderedRowLockInterface) {
+        $lock = $this->rowLock;
+        if (!$column instanceof BoardColumn || !$lock instanceof OrderedRowLockInterface || !$lock instanceof ColumnTaskCountInterface) {
             return null;
         }
-        $this->rowLock->lockColumns([$column->getId()]);
-        $next = 0;
-        foreach ($this->rowLock->lockedColumnTasks($board->getId(), $column->getId()) as $task) {
-            $next = max($next, $task->getPosition() + 1);
-        }
+        $lock->lockColumns([$column->getId()]);
 
-        return $next;
+        return ['position' => $lock->columnNextPosition($column->getId()), 'count' => $lock->columnTaskCount($column->getId())];
     }
 
-    private function createTask(TaskBoard $board, TaskFormData $data, object $creator, ?Task $parent, ?string $context, ?ColumnTransitionVia $via, ?int $position = null): Task
+    /**
+     * @param array{position: int, count: int}|null $locked from {@see self::lockedColumnEntry()}: the column as committed
+     *                                                      under its lock, where the policy and the required fields are
+     *                                                      asked again; null: no lock (asked once, by the caller)
+     */
+    private function createTask(TaskBoard $board, TaskFormData $data, object $creator, ?Task $parent, ?string $context, ColumnTransitionVia $via, TransitionInput $input, ?array $locked = null): Task
     {
         $column = $this->resolveColumn($board, $data->columnId);
-        if ($column instanceof BoardColumn) {
-            $this->assertTransition($board, null, $column, $creator, $via ?? ColumnTransitionVia::web(ColumnTransitionVia::OP_CREATE), $data->tags);
+        if ($column instanceof BoardColumn && $locked !== null) {
+            $this->assertTransition($board, null, $column, $creator, $via, $data->tags, $input, $locked['count']);
         }
 
         $task = new Task(
@@ -187,7 +222,7 @@ final readonly class TaskManager implements TaskManagerInterface
             parent: $parent,
             description: $data->description,
             priority: $data->priority,
-            position: $position ?? $this->nextPosition($board, $column),
+            position: $locked['position'] ?? $this->nextPosition($board, $column),
             estimatedMinutes: $data->estimatedMinutes,
             dueAt: $data->dueAt,
             tags: $data->tags,
@@ -197,6 +232,8 @@ final readonly class TaskManager implements TaskManagerInterface
 
         $this->changeRecorder->recordCreated($task, $creator, $context);
         $this->taskRepository->save($task);
+        // Since 3.26.0: what the first column's transition required, in the same unit as the task.
+        $this->transitionFields?->write($task, $input, $creator);
         $this->dispatch(new TaskCreatedEvent($task, $creator), TaskBoardEvents::TASK_CREATED);
 
         return $task;
@@ -208,6 +245,7 @@ final readonly class TaskManager implements TaskManagerInterface
      * once. A caller that already moved the task passes its current column, so nothing moves twice.
      *
      * @param ColumnTransitionVia|null $via since 2.16.0: how a column change happens; null: a person in the board UI (`web`)
+     * @param TransitionInput|null $input since 3.26.0: what a column change's transition requires, written in the same unit
      *
      * @throws TaskReopenRefusedException when the column change would reopen a completed task over the host's limit: nothing changes
      * @throws ColumnNotFoundException since 2.2.1, when `columnId` is not a column of the task's board: nothing changes
@@ -218,9 +256,10 @@ final readonly class TaskManager implements TaskManagerInterface
      *                                          (audit PC-L2) the new tags of a task that stays in its column (operation
      *                                          `retag`): nothing changes
      */
-    public function update(Task $task, TaskFormData $data, object $user, ?ColumnTransitionVia $via = null): void
+    public function update(Task $task, TaskFormData $data, object $user, ?ColumnTransitionVia $via = null, ?TransitionInput $input = null): void
     {
-        $task                = $this->own($task);
+        $task = $this->own($task);
+        $input ??= TransitionInput::none();
         $oldTitle            = $task->getTitle();
         $oldDescription      = $task->getDescription();
         $oldPriority         = $task->getPriority();
@@ -249,7 +288,7 @@ final readonly class TaskManager implements TaskManagerInterface
         }
         if ($moves) {
             if ($newColumn instanceof BoardColumn) {
-                $this->assertTransition($task->getBoard(), $task, $newColumn, $user, $via ?? ColumnTransitionVia::web(), $data->tags);
+                $this->assertTransition($task->getBoard(), $task, $newColumn, $user, $via ?? ColumnTransitionVia::web(), $data->tags, $input);
             }
             $this->assertReopenAllowed($task, $newColumn, $columns);
         }
@@ -288,23 +327,28 @@ final readonly class TaskManager implements TaskManagerInterface
         };
         // Since 2.21.0 (Beacon spec 239, FR-013, audits SF-L1 / SF-L3): a column change locks the column, reads it and the
         // task as committed, and takes the next free position from there, as a move does.
+        // Since 3.26.0 (Beacon minor B): the reason the transition took, for TASK_STATUS_CHANGED.
+        $reason = null;
         // @igor-ignore - The closure runs once, now (inside transactional() or directly), and is never stored.
-        $save = function () use ($moves, $task, $newColumn, $checked, $write): void {
+        $save = function () use ($moves, $task, $newColumn, $checked, $write, $user, $via, $data, $input, &$reason): void {
             if ($moves) {
                 // @igor-ignore - The closure runs once, now (inside transactional() or directly), and is never stored.
-                $this->lockedColumnWrite($task, $newColumn, $checked, false, $newColumn instanceof BoardColumn, static function (array $siblings, int $next) use ($task, $newColumn, $write): void {
+                $this->lockedColumnWrite($task, $newColumn, $checked, $newColumn instanceof BoardColumn, $newColumn instanceof BoardColumn, function (array $siblings, int $next) use ($task, $newColumn, $write, $user, $via, $data, $input, &$reason): void {
                     if ($newColumn instanceof BoardColumn) {
+                        // Since 3.26.0: asked again on the column as committed, under its lock.
+                        $this->assertTransition($task->getBoard(), $task, $newColumn, $user, $via ?? ColumnTransitionVia::web(), $data->tags, $input, count($siblings));
                         // @igor-ignore - Request data: the row the caller passed, or TaskBoard's own copy of it (own(), audit ZAS-1); not service state.
                         $task->setPosition($next);
                     }
                     $write();
+                    $reason = $this->transitionFields?->write($task, $input, $user);
                 });
             } else {
                 $write();
             }
         };
         // Since 2.31.0 (REQ-RUNTIME-003 rule 4): the edit form's content digest, then the revision under the row lock.
-        $this->atBaseContent($task, $data->baseDigest, $moves ? $newColumn : null, $save);
+        $this->held(fn () => $this->atBaseContent($task, $data->baseDigest, $moves ? $newColumn : null, $save));
 
         $changed = array_keys(array_filter([
             'title'            => $oldTitle !== $task->getTitle(),
@@ -323,7 +367,7 @@ final readonly class TaskManager implements TaskManagerInterface
         }
         if ($moves) {
             $this->dispatch(new TaskMovedEvent($task, $user, $oldColumn, $newColumn), TaskBoardEvents::TASK_MOVED);
-            $this->dispatchStatusChanged($task, $oldColumn, $newColumn, $user, $via ?? ColumnTransitionVia::web());
+            $this->dispatchStatusChanged($task, $oldColumn, $newColumn, $user, $via ?? ColumnTransitionVia::web(), $reason);
         }
         $this->dispatchCompletion($task, $user, $wasCompleted);
     }
@@ -441,14 +485,23 @@ final readonly class TaskManager implements TaskManagerInterface
      * @throws TaskReopenRefusedException since 1.29.0, when the move would reopen a completed task over the host's limit
      * @throws TaskTreeRefusedException since 2.21.0, `conflict` (see above)
      */
-    public function move(Task $task, ?string $columnId, int $position, object $user, ?ColumnTransitionVia $via = null): void
+    public function move(Task $task, ?string $columnId, int $position, object $user, ?ColumnTransitionVia $via = null, ?TransitionInput $input = null): void
     {
         $task = $this->own($task);
-        $this->applyMove($task, $columnId, $position, $user, true, $via);
+        $this->applyMove($task, $columnId, $position, $user, true, $via, $input);
     }
 
-    private function applyMove(Task $task, ?string $columnId, ?int $position, object $user, bool $renumberSiblings, ?ColumnTransitionVia $via): void
+    /**
+     * Since 3.26.0 (Beacon minor B): a move into another column asks the column transition policy and the required fields
+     * twice: before anything changes, and inside the move's transaction once the column's row is locked and its tasks
+     * (and the task) are read again as committed, with the column's task count; the custom field values the task holds
+     * are read under their row locks. `$input` (the reason and the custom field values the transition requires) is
+     * written in the same transaction, the reason as a comment, and reported on TASK_STATUS_CHANGED.
+     */
+    private function applyMove(Task $task, ?string $columnId, ?int $position, object $user, bool $renumberSiblings, ?ColumnTransitionVia $via, ?TransitionInput $input = null): void
     {
+        $input ??= TransitionInput::none();
+        $via ??= ColumnTransitionVia::web();
         $columns      = $this->orderedColumns($task->getBoard());
         $oldColumn    = $task->getColumn();
         $wasCompleted = $task->isCompleted();
@@ -458,20 +511,29 @@ final readonly class TaskManager implements TaskManagerInterface
         if ($columnId !== null && $columnId !== '' && !$column instanceof BoardColumn) {
             throw ColumnNotFoundException::forBoard($columnId, $task->getBoard()->getId());
         }
-        if ($column instanceof BoardColumn && $oldColumn?->getId() !== $column->getId()) {
-            $this->assertTransition($task->getBoard(), $task, $column, $user, $via ?? ColumnTransitionVia::web());
+        $enters = $column instanceof BoardColumn && $oldColumn?->getId() !== $column->getId();
+        if ($enters) {
+            $this->assertTransition($task->getBoard(), $task, $column, $user, $via, null, $input);
         }
         $this->assertReopenAllowed($task, $column, $columns);
 
+        $reason = null;
+        // The column's committed count needs its tasks under the lock; a hand-built manager (no lock service) reads them
+        // only to renumber and gives the policy no count.
+        $counted = $this->rowLock instanceof OrderedRowLockInterface;
+        // The write is built here, not inside the arrow function below: an arrow function captures `$reason` by value.
         // @igor-ignore - The closure runs once, now (inside transactional() or directly), and is never stored.
-        $this->lockedColumnWrite($task, $column, $checked, $renumberSiblings, $position === null, function (array $siblings, int $next) use ($task, $column, $position, $renumberSiblings, $columns, $user, $oldColumn, $wasCompleted): void {
+        $write = function (array $siblings, int $next) use ($task, $column, $position, $renumberSiblings, $columns, $user, $oldColumn, $wasCompleted, $enters, $via, $input, $counted, &$reason): void {
+            if ($enters && $column instanceof BoardColumn) {
+                $this->assertTransition($task->getBoard(), $task, $column, $user, $via, null, $input, $counted ? count($siblings) : null);
+            }
             $at = $position ?? $next;
             $task
                 ->setColumn($column)
                 ->setPosition($at);
 
             if ($renumberSiblings) {
-                $this->renumberColumn($task, $siblings, $at);
+                $this->renumberColumn($task, array_values($siblings), $at);
             }
 
             $this->syncCompletionForColumn($task, $column, $columns);
@@ -482,11 +544,15 @@ final readonly class TaskManager implements TaskManagerInterface
             }
 
             $this->taskRepository->save($task);
-        });
+            if ($enters) {
+                $reason = $this->transitionFields?->write($task, $input, $user);
+            }
+        };
+        $this->held(fn () => $this->lockedColumnWrite($task, $column, $checked, $renumberSiblings || ($enters && $counted), $position === null, $write));
 
         if ($oldColumn?->getId() !== $column?->getId()) {
             $this->dispatch(new TaskMovedEvent($task, $user, $oldColumn, $column), TaskBoardEvents::TASK_MOVED);
-            $this->dispatchStatusChanged($task, $oldColumn, $column, $user, $via ?? ColumnTransitionVia::web());
+            $this->dispatchStatusChanged($task, $oldColumn, $column, $user, $via, $reason);
         }
         $this->dispatchCompletion($task, $user, $wasCompleted);
     }
@@ -593,35 +659,79 @@ final readonly class TaskManager implements TaskManagerInterface
     /**
      * Since 2.16.0 (spec 234): asks the column transition policy whether the task may enter `$to`, without changing
      * anything, for a caller that checks every item of a write before the first save (the Task API's bulk update). Staying
-     * in its column is always allowed. `$tags`: the tags the write gives the task (null: its current ones).
+     * in its column is always allowed. `$tags`: the tags the write gives the task (null: its current ones). Since 3.26.0
+     * the fields the transition requires are asked too, with `$input`.
      *
      * @param list<string>|null $tags
      *
      * @throws ColumnTransitionRefusedException
      */
-    public function assertCanEnter(Task $task, BoardColumn $to, object $actor, ColumnTransitionVia $via, ?array $tags = null): void
+    public function assertCanEnter(Task $task, BoardColumn $to, object $actor, ColumnTransitionVia $via, ?array $tags = null, ?TransitionInput $input = null): void
     {
         if ($task->getColumn()?->getId() !== $to->getId()) {
-            $this->assertTransition($task->getBoard(), $task, $to, $actor, $via, $tags);
+            $this->assertTransition($task->getBoard(), $task, $to, $actor, $via, $tags, $input);
         }
     }
 
     /**
-     * Since 2.16.0 (spec 234, FR-014): asks the column transition policy before anything changes.
+     * Since 3.26.0 (Beacon minor B): what a task (null: one being created on `$board`) needs to enter `$to`, without
+     * changing or locking anything: the fields the transition requires, the empty ones (the task's stored values count;
+     * the reason never does), and the policy's decision now. The write asks both again under its locks.
+     *
+     * @param list<string>|null $tags the tags the task will have (null: its current ones)
+     */
+    public function checkTransition(TaskBoard $board, ?Task $task, BoardColumn $to, object $actor, ColumnTransitionVia $via, ?array $tags = null): TransitionCheck
+    {
+        $transition = $this->transition($board, $task, $to, $actor, $via, $tags, TransitionInput::none(), null);
+        $decision   = $this->transitions?->decide($transition) ?? ColumnTransitionDecision::allow();
+        $required   = $this->transitionFields?->required($transition, $board) ?? [];
+
+        return new TransitionCheck($required, $this->transitionFields?->missing($required, TransitionInput::none(), $task, false) ?? [], $decision);
+    }
+
+    /**
+     * Since 2.16.0 (spec 234, FR-014): asks the column transition policy before anything changes. Since 3.26.0 (Beacon
+     * minor B) also the fields the transition requires (not for a retag: the task stays in its column), after the policy
+     * (a full column is answered before empty fields), and, with `$toTaskCount` (the column's tasks as committed, the
+     * moving task not counted), again inside the write's transaction under the column's lock.
      *
      * @param list<string>|null $tags the tags the task will have (null: its current ones)
      *
      * @throws ColumnTransitionRefusedException
      */
-    private function assertTransition(TaskBoard $board, ?Task $task, BoardColumn $to, object $actor, ColumnTransitionVia $via, ?array $tags = null): void
+    private function assertTransition(TaskBoard $board, ?Task $task, BoardColumn $to, object $actor, ColumnTransitionVia $via, ?array $tags = null, ?TransitionInput $input = null, ?int $toTaskCount = null): void
     {
-        if (!$this->transitions instanceof ColumnTransitionPolicyInterface) {
+        if (!$this->transitions instanceof ColumnTransitionPolicyInterface && !$this->transitionFields instanceof TransitionFields) {
             return;
         }
-        $columns    = $this->orderedColumns($board);
-        $last       = $columns === [] ? null : $columns[array_key_last($columns)];
-        $from       = $task?->getColumn();
-        $transition = new ColumnTransition(
+        $transition = $this->transition($board, $task, $to, $actor, $via, $tags, $input ?? TransitionInput::none(), $toTaskCount);
+        $decision   = $this->transitions?->decide($transition) ?? ColumnTransitionDecision::allow();
+        if (!$decision->allowed) {
+            // Since 3.26.0 (Beacon minor B): a policy's empty fields name only what the board shows (Beacon S-1).
+            if ($decision->requiresFields()) {
+                $decision = ColumnTransitionDecision::fieldsRequired($this->transitionFields?->visible($decision->fields, $board) ?? array_values(array_filter($decision->fields, static fn (TransitionField $field): bool => $field->kind === TransitionFieldKind::Reason)), $decision->message);
+            }
+
+            throw new ColumnTransitionRefusedException($transition, $decision);
+        }
+        if ($this->transitionFields instanceof TransitionFields && $via->operation !== ColumnTransitionVia::OP_RETAG) {
+            $missing = $this->transitionFields->missing($this->transitionFields->required($transition, $board), $transition->input, $task, $transition->locked);
+            if ($missing !== []) {
+                throw new ColumnTransitionRefusedException($transition, ColumnTransitionDecision::fieldsRequired($missing));
+            }
+        }
+    }
+
+    /**
+     * @param list<string>|null $tags
+     */
+    private function transition(TaskBoard $board, ?Task $task, BoardColumn $to, object $actor, ColumnTransitionVia $via, ?array $tags, TransitionInput $input, ?int $toTaskCount): ColumnTransition
+    {
+        $columns = $this->orderedColumns($board);
+        $last    = $columns === [] ? null : $columns[array_key_last($columns)];
+        $from    = $task?->getColumn();
+
+        return new ColumnTransition(
             Snapshots::board($board),
             $task instanceof Task ? Snapshots::task($task) : null,
             $from instanceof BoardColumn ? Snapshots::column($from, $from->getId() === $last?->getId(), $columns) : null,
@@ -630,11 +740,26 @@ final readonly class TaskManager implements TaskManagerInterface
             ActorId::of($actor),
             $via,
             array_values($tags ?? $task?->getTags() ?? []),
+            $toTaskCount,
+            $toTaskCount !== null,
+            $input,
         );
-        $decision = $this->transitions->decide($transition);
-        if (!$decision->allowed) {
-            throw new ColumnTransitionRefusedException($transition, $decision);
-        }
+    }
+
+    /**
+     * Since 3.26.0 (Beacon minor B): runs `$write` with the task events it dispatches (and those of the services it calls:
+     * a reason's comment) held until it returns, after its transaction committed; dropped when it throws. Without the
+     * bundle's deferral (a hand-built manager) it just runs.
+     *
+     * @template T
+     *
+     * @param callable(): T $write
+     *
+     * @return T
+     */
+    private function held(callable $write): mixed
+    {
+        return $this->eventDispatcher instanceof TaskEventDeferral ? $this->eventDispatcher->defer($write) : $write();
     }
 
     /**
@@ -675,7 +800,7 @@ final readonly class TaskManager implements TaskManagerInterface
     /**
      * Since 2.16.0 (spec 234): TASK_STATUS_CHANGED, snapshots only; since 2.19.0 with the new column's type.
      */
-    private function dispatchStatusChanged(Task $task, ?BoardColumn $from, ?BoardColumn $to, object $user, ColumnTransitionVia $via): void
+    private function dispatchStatusChanged(Task $task, ?BoardColumn $from, ?BoardColumn $to, object $user, ColumnTransitionVia $via, ?string $reason = null): void
     {
         if (!$to instanceof BoardColumn || !$this->eventDispatcher instanceof EventDispatcherInterface) {
             return;
@@ -691,6 +816,8 @@ final readonly class TaskManager implements TaskManagerInterface
             $via,
             // Since 2.19.0 (FR-033): the new column's type.
             $target->type,
+            // Since 3.26.0: the reason the transition took.
+            $reason,
         ), TaskBoardEvents::TASK_STATUS_CHANGED);
     }
 
@@ -734,7 +861,7 @@ final readonly class TaskManager implements TaskManagerInterface
      * @throws TaskReopenRefusedException since 1.29.0, when the move would reopen a completed task over the host's limit
      * @throws TaskTreeRefusedException since 2.21.0, `conflict` when the task changed meanwhile (see move())
      */
-    public function moveToPreviousColumn(Task $task, object $user, ?ColumnTransitionVia $via = null): bool
+    public function moveToPreviousColumn(Task $task, object $user, ?ColumnTransitionVia $via = null, ?TransitionInput $input = null): bool
     {
         $task    = $this->own($task);
         $columns = $this->orderedColumns($task->getBoard());
@@ -745,7 +872,7 @@ final readonly class TaskManager implements TaskManagerInterface
         }
 
         $target = $columns[$index - 1];
-        $this->applyMove($task, $target->getId(), null, $user, false, $via);
+        $this->applyMove($task, $target->getId(), null, $user, false, $via, $input);
 
         return true;
     }
@@ -757,7 +884,7 @@ final readonly class TaskManager implements TaskManagerInterface
      * @throws TaskReopenRefusedException since 1.29.0, when the move would reopen a completed task over the host's limit
      * @throws TaskTreeRefusedException since 2.21.0, `conflict` when the task changed meanwhile (see move())
      */
-    public function moveToNextColumn(Task $task, object $user, ?ColumnTransitionVia $via = null): bool
+    public function moveToNextColumn(Task $task, object $user, ?ColumnTransitionVia $via = null, ?TransitionInput $input = null): bool
     {
         $task    = $this->own($task);
         $columns = $this->orderedColumns($task->getBoard());
@@ -768,7 +895,7 @@ final readonly class TaskManager implements TaskManagerInterface
             return false;
         }
 
-        $this->applyMove($task, $target->getId(), null, $user, false, $via);
+        $this->applyMove($task, $target->getId(), null, $user, false, $via, $input);
 
         return true;
     }
@@ -780,7 +907,7 @@ final readonly class TaskManager implements TaskManagerInterface
      * @throws TaskReopenRefusedException since 1.29.0, when the move would reopen a completed task over the host's limit
      * @throws TaskTreeRefusedException since 2.21.0, `conflict` when the task changed meanwhile (see move())
      */
-    public function moveToDone(Task $task, object $user, ?ColumnTransitionVia $via = null): bool
+    public function moveToDone(Task $task, object $user, ?ColumnTransitionVia $via = null, ?TransitionInput $input = null): bool
     {
         $task    = $this->own($task);
         $columns = $this->orderedColumns($task->getBoard());
@@ -790,7 +917,7 @@ final readonly class TaskManager implements TaskManagerInterface
 
         // Since 2.19.0 (FR-033): the first done or closed column (the last one on an untyped board).
         $done = ColumnTypes::doneColumn($task->getBoard(), $columns) ?? $columns[array_key_last($columns)];
-        $this->applyMove($task, $done->getId(), null, $user, false, $via);
+        $this->applyMove($task, $done->getId(), null, $user, false, $via, $input);
 
         return true;
     }
@@ -804,14 +931,14 @@ final readonly class TaskManager implements TaskManagerInterface
      * @throws ColumnTransitionRefusedException when the column transition policy refuses the done column
      * @throws TaskTreeRefusedException `conflict` when the task changed meanwhile (see move())
      */
-    public function complete(Task $task, object $user, ?ColumnTransitionVia $via = null): bool
+    public function complete(Task $task, object $user, ?ColumnTransitionVia $via = null, ?TransitionInput $input = null): bool
     {
         $task = $this->own($task);
         if ($task->isCompleted()) {
             return false;
         }
         if ($this->orderedColumns($task->getBoard()) !== []) {
-            $this->moveToDone($task, $user, $via);
+            $this->moveToDone($task, $user, $via, $input);
 
             return $task->isCompleted();
         }
@@ -833,7 +960,7 @@ final readonly class TaskManager implements TaskManagerInterface
      * @throws TaskReopenRefusedException since 1.29.0, when the move would reopen a completed task over the host's limit
      * @throws TaskTreeRefusedException since 2.21.0, `conflict` when the task changed meanwhile (see move())
      */
-    public function moveToColumn(Task $task, string $columnId, object $user, ?ColumnTransitionVia $via = null): bool
+    public function moveToColumn(Task $task, string $columnId, object $user, ?ColumnTransitionVia $via = null, ?TransitionInput $input = null): bool
     {
         $task = $this->own($task);
         if ($columnId === '') {
@@ -845,7 +972,7 @@ final readonly class TaskManager implements TaskManagerInterface
             return false;
         }
 
-        $this->applyMove($task, $columnId, null, $user, false, $via);
+        $this->applyMove($task, $columnId, null, $user, false, $via, $input);
 
         return true;
     }

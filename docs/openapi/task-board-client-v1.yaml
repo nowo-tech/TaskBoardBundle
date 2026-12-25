@@ -388,6 +388,24 @@ paths:
         '422': {$ref: '#/components/responses/Error'}
         '428': {$ref: '#/components/responses/Error'}
         '503': {$ref: '#/components/responses/Error'}
+  '/tasks/{taskId}/move-requirements':
+    parameters:
+      - {name: taskId, in: path, required: true, schema: {type: string}}
+    get:
+      operationId: task_move_requirements
+      summary: 'What a move into a column needs (since 3.26.0)'
+      description: 'Scope: task-board:write (the move''s), with the move''s access (the edit right on the task). A task or a column out of reach (another board''s, another tenant''s, unknown or missing columnId) is 404 not_found alike. Writes and locks nothing; the move checks again under its locks.'
+      parameters:
+        - {$ref: '#/components/parameters/Context'}
+        - {name: columnId, in: query, required: true, schema: {type: string}}
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/TransitionCheck'}}}}
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
   '/tasks/{taskId}/vote':
     parameters:
       - {name: taskId, in: path, required: true, schema: {type: string}}
@@ -546,7 +564,7 @@ components:
     IfMatch: {name: If-Match, in: header, required: true, description: 'The revision ("<n>"); * only for a reorder inside one column', schema: {type: string}}
   responses:
     Error:
-      description: 'A refusal: invalid_context, context_required, invalid_cursor, invalid_limit, invalid_json, invalid_field (field), invalid_date, search_too_broad; invalid_token; insufficient_scope, module_forbidden (3.5; message, module=tasks; the host signalled a lost Tasks permission; no WWW-Authenticate), context_forbidden, forbidden, plan_limit (reason), transition_refused (policyCode, message); not_found; conflict (currentRevision; currentVersion on an answer), parent_refused (reason), idempotency_mismatch, idempotency_in_flight, unavailable (code, Retry-After), partial (code), question_withdrawn, task_closed (3.10.0); votes_disabled, task_archived (3.22.0, 409); invalid_recipient (3.11.1, 422, field recipients, reason ambiguous); source_forbidden (3.10.0, 403; before: 422 source_not_visible); precondition_required; rate_limited (Retry-After); audit_unavailable, idempotency_unavailable; server_error'
+      description: 'A refusal: invalid_context, context_required, invalid_cursor, invalid_limit, invalid_json, invalid_field (field), invalid_date, search_too_broad; invalid_token; insufficient_scope, module_forbidden (3.5; message, module=tasks; the host signalled a lost Tasks permission; no WWW-Authenticate), context_forbidden, forbidden, plan_limit (reason), transition_refused (policyCode, message); fields_required (3.26.0, 422; code STATUS_FIELDS_REQUIRED, message, fields); wip_limit (3.26.0, 409; code WIP_LIMIT, message, limit when the policy gives it; before 3.26.0 a 403 transition_refused); not_found; conflict (currentRevision; currentVersion on an answer), parent_refused (reason), idempotency_mismatch, idempotency_in_flight, unavailable (code, Retry-After), partial (code), question_withdrawn, task_closed (3.10.0); votes_disabled, task_archived (3.22.0, 409); invalid_recipient (3.11.1, 422, field recipients, reason ambiguous); source_forbidden (3.10.0, 403; before: 422 source_not_visible); precondition_required; rate_limited (Retry-After); audit_unavailable, idempotency_unavailable; server_error'
       content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
   schemas:
     Error:
@@ -564,6 +582,33 @@ components:
         module: {type: string, description: '3.5: module_forbidden only: tasks.'}
         reason: {type: string}
         code: {type: string}
+        fields: {type: array, description: '3.26.0: fields_required only: the empty fields the column requires.', items: {$ref: '#/components/schemas/TransitionField'}}
+        limit: {type: integer, description: '3.26.0: wip_limit only, when the policy gives it.'}
+    TransitionField:
+      description: '3.26.0: a field a column''s transition requires: the reason (kind reason, id reason) or a custom field of the board (its id and type; a dropdown''s options inline).'
+      type: object
+      required: [kind, id, name, type]
+      properties:
+        kind: {type: string, enum: [reason, custom_field]}
+        id: {type: string}
+        name: {type: string}
+        type: {type: [string, 'null'], enum: [text, number, dropdown, null]}
+        options: {type: array, description: 'dropdown only', items: {type: object, required: [id, name], properties: {id: {type: string}, name: {type: string}}}}
+    TransitionCheck:
+      type: object
+      required: [required, missing, allowed, code]
+      properties:
+        required: {type: array, items: {$ref: '#/components/schemas/TransitionField'}}
+        missing: {type: array, items: {$ref: '#/components/schemas/TransitionField'}}
+        allowed: {type: boolean}
+        code: {type: [string, 'null'], description: 'The policy''s refusal (WIP_LIMIT, …), else null'}
+    Transition:
+      description: '3.26.0: what the column''s transition requires: the reason (stored as a comment by the caller, plain text, at most 1000 characters) and custom field values by field id (a dropdown takes an option id or its exact name). Another shape, or a value the field does not take: 400 invalid_field (field transition).'
+      type: [object, 'null']
+      additionalProperties: false
+      properties:
+        reason: {type: [string, 'null'], maxLength: 1000}
+        customFields: {type: object, additionalProperties: {type: [string, number, 'null']}}
     Person:
       type: object
       required: [id, name, initials, avatarUrl]
@@ -730,6 +775,7 @@ components:
         parentId: {type: string}
         templateId: {type: string, description: 'Not in 3.4.0 (400 invalid_field)'}
         source: {type: object, required: [type], additionalProperties: {type: string, maxLength: 128}, description: 'Beacon: {type: chat_message, id: <message uuid>}. Refused or unknown: 403 source_forbidden (3.10.0), nothing created.'}
+        transition: {$ref: '#/components/schemas/Transition'}
     PatchTask:
       type: object
       additionalProperties: false
@@ -748,7 +794,7 @@ components:
       type: object
       required: [columnId]
       additionalProperties: false
-      properties: {columnId: {type: string}, beforeTaskId: {type: string}, afterTaskId: {type: string}}
+      properties: {columnId: {type: string}, beforeTaskId: {type: string}, afterTaskId: {type: string}, transition: {$ref: '#/components/schemas/Transition'}}
     MemberRole:
       type: object
       required: [role]

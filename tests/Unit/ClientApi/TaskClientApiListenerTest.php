@@ -57,7 +57,12 @@ final class TaskClientApiListenerTest extends TestCase
         yield 'plan limit' => [new TaskApiRefusal(403, 'PLAN_002', 'x'), 403, ['error' => 'plan_limit', 'reason' => 'limit']];
         yield 'level' => [TaskApiRefusal::levelRefused(), 403, ['error' => 'forbidden']];
         yield 'other 403' => [new TaskApiRefusal(403, 'TIME_001', 'x'), 403, ['error' => 'forbidden']];
-        yield 'transition' => [new TaskApiRefusal(403, 'WIP_LIMIT', 'Full'), 403, ['error' => 'transition_refused', 'policyCode' => 'WIP_LIMIT', 'message' => 'Full']];
+        yield 'transition' => [new TaskApiRefusal(403, 'STATUS_HUMANS_ONLY', 'People only'), 403, ['error' => 'transition_refused', 'policyCode' => 'STATUS_HUMANS_ONLY', 'message' => 'People only']];
+        // Since 3.26.0 (Beacon minor B): WIP_LIMIT is 409 wip_limit, required fields 422 fields_required.
+        yield 'wip limit' => [new TaskApiRefusal(409, 'WIP_LIMIT', 'Full'), 409, ['error' => 'wip_limit', 'code' => 'WIP_LIMIT', 'message' => 'Full']];
+        yield 'wip limit with its limit' => [new TaskApiRefusal(409, 'WIP_LIMIT', 'Full', ['limit' => 3]), 409, ['error' => 'wip_limit', 'code' => 'WIP_LIMIT', 'message' => 'Full', 'limit' => 3]];
+        yield 'fields required' => [new TaskApiRefusal(422, 'STATUS_FIELDS_REQUIRED', 'Fill', ['fields' => [['kind' => 'reason']]]), 422, ['error' => 'fields_required', 'code' => 'STATUS_FIELDS_REQUIRED', 'message' => 'Fill', 'fields' => [['kind' => 'reason']]]];
+        yield 'fields required without fields' => [new TaskApiRefusal(422, 'STATUS_FIELDS_REQUIRED', 'Fill'), 422, ['error' => 'fields_required', 'code' => 'STATUS_FIELDS_REQUIRED', 'message' => 'Fill', 'fields' => []]];
         yield 'stale' => [TaskApiRefusal::stale(4), 409, ['error' => 'conflict', 'currentRevision' => 4]];
         yield 'lock' => [new TaskApiRefusal(409, TaskApiRefusal::CONFLICT, 'x', [], ['Retry-After' => '1']), 409, ['error' => 'unavailable', 'code' => 'CONFLICT_001']];
         yield 'partial' => [new TaskApiRefusal(409, TaskApiRefusal::CONFLICT_PARTIAL, 'x'), 409, ['error' => 'partial', 'code' => 'CONFLICT_002']];

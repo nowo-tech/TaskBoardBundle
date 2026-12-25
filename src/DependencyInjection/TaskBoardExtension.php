@@ -267,7 +267,9 @@ use Nowo\TaskBoardBundle\Tenancy\TaskBoardTenantContext;
 use Nowo\TaskBoardBundle\Tenancy\TaskBoardTenantResolverInterface;
 use Nowo\TaskBoardBundle\Transition\AllowAllColumnTransitionPolicy;
 use Nowo\TaskBoardBundle\Transition\ColumnTransitionPolicyInterface;
+use Nowo\TaskBoardBundle\Transition\ColumnTransitionRequirementsInterface;
 use Nowo\TaskBoardBundle\Transition\HumansOnlyColumnTransitionPolicy;
+use Nowo\TaskBoardBundle\Transition\NoColumnTransitionRequirements;
 use Nowo\TaskBoardBundle\Trash\Command\TaskBoardTrashPurgeCommand;
 use Nowo\TaskBoardBundle\Trash\ConfiguredTaskBoardTrashRetention;
 use Nowo\TaskBoardBundle\Trash\ManagerTaskBoardTrashPurgePermission;
@@ -515,6 +517,8 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
         $container->getDefinition(HumansOnlyColumnTransitionPolicy::class)->setArgument('$allowChecklist', $config['humans_only_policy']['allow_checklist']);
         // Since 2.16.0 (spec 234, FR-014): whether a task may enter a column; default: always.
         $container->setAlias(ColumnTransitionPolicyInterface::class, $this->serviceOr($config['column_transition_policy'], AllowAllColumnTransitionPolicy::class));
+        // Since 3.26.0 (Beacon minor B): the fields a transition requires; default: none.
+        $container->setAlias(ColumnTransitionRequirementsInterface::class, $this->serviceOr($config['column_transition_requirements'], NoColumnTransitionRequirements::class));
         $this->registerMemberBadgesAndProvenance($container, $config);
         $this->registerTimelineSource($container, $emName);
         $this->registerWeekStartResolver($container, $config['gantt']);

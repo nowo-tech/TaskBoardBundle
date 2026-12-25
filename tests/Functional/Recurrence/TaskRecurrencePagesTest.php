@@ -193,4 +193,27 @@ final class TaskRecurrencePagesTest extends CopyTestCase
 
         return $fresh;
     }
+
+    /** Since 3.26.0 (Beacon minor B, Q-B-9): Repeat opens in the task's remote dialog and comes back to the task. */
+    public function testRepeatInTheRemoteDialog(): void
+    {
+        $task   = $this->task($this->board(), 'Invoices');
+        $dialog = ['HTTP_X_NOWO_DIALOG' => '1', 'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest', 'HTTP_ACCEPT' => 'text/html'];
+        $this->login($this->owner);
+
+        $crawler = $this->client->request('GET', self::BASE . '/task/' . $task->getId() . '/recurrence', server: $dialog);
+        self::assertResponseIsSuccessful();
+        self::assertCount(1, $crawler->filter('form[data-testid="nowo-task-recurrence-dialog"]'));
+        self::assertCount(0, $crawler->filter('[data-testid="nowo-task-repeat-aside"]'));
+
+        $form = ['mode' => 'fixed', 'interval' => '1', 'unit' => 'week', 'weekdays' => ['1'], 'end' => 'date', 'leadDays' => '1', '_token' => PredictableCsrfTokenManager::value(TaskRecurrenceFormType::CSRF_TOKEN_ID)];
+        $this->client->request('POST', self::BASE . '/task/' . $task->getId() . '/recurrence', ['task_recurrence' => $form], server: $dialog);
+        self::assertResponseStatusCodeSame(422);
+        self::assertSelectorTextContains('body', 'Give the end date.');
+
+        $this->client->request('POST', self::BASE . '/task/' . $task->getId() . '/recurrence', ['task_recurrence' => ['end' => 'never'] + $form], server: $dialog);
+        self::assertResponseStatusCodeSame(204);
+        self::assertSame(self::BASE . '/task/' . $task->getId(), $this->client->getResponse()->headers->get('X-Nowo-Redirect'));
+        self::assertInstanceOf(TaskRecurrence::class, $this->em->getRepository(TaskRecurrence::class)->findOneBy([]));
+    }
 }

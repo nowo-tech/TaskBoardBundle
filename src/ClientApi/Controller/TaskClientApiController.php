@@ -62,10 +62,12 @@ final readonly class TaskClientApiController
         'task_create'              => ['POST', '/tasks', 'create', TaskClientPrincipal::SCOPE_WRITE],
         'task_update'              => ['PATCH', '/tasks/{taskId}', 'update', TaskClientPrincipal::SCOPE_WRITE],
         'task_move'                => ['POST', '/tasks/{taskId}/move', 'move', TaskClientPrincipal::SCOPE_WRITE],
-        'task_member_put'          => ['PUT', '/tasks/{taskId}/members/{userId}', 'memberPut', TaskClientPrincipal::SCOPE_WRITE],
-        'task_member_delete'       => ['DELETE', '/tasks/{taskId}/members/{userId}', 'memberDelete', TaskClientPrincipal::SCOPE_WRITE],
-        'checklist_item_create'    => ['POST', '/tasks/{taskId}/checklist-items', 'checklistItemCreate', TaskClientPrincipal::SCOPE_WRITE],
-        'checklist_item_update'    => ['PATCH', '/tasks/{taskId}/checklist-items/{itemId}', 'checklistItemUpdate', TaskClientPrincipal::SCOPE_WRITE],
+        // Since 3.26.0 (Beacon minor B): what a move needs; the move's scope and access.
+        'task_move_requirements' => ['GET', '/tasks/{taskId}/move-requirements', 'moveRequirements', TaskClientPrincipal::SCOPE_WRITE],
+        'task_member_put'        => ['PUT', '/tasks/{taskId}/members/{userId}', 'memberPut', TaskClientPrincipal::SCOPE_WRITE],
+        'task_member_delete'     => ['DELETE', '/tasks/{taskId}/members/{userId}', 'memberDelete', TaskClientPrincipal::SCOPE_WRITE],
+        'checklist_item_create'  => ['POST', '/tasks/{taskId}/checklist-items', 'checklistItemCreate', TaskClientPrincipal::SCOPE_WRITE],
+        'checklist_item_update'  => ['PATCH', '/tasks/{taskId}/checklist-items/{itemId}', 'checklistItemUpdate', TaskClientPrincipal::SCOPE_WRITE],
         // Since 3.7.0 (Beacon Desktop BDA13-L2): no scope (a token may always be given up).
         'logout' => ['POST', '/logout', 'logout', TaskClientApiListener::NO_SCOPE],
         // Since 3.10.0 (Beacon Desktop BD-4, Beacon spec 267 blocks C, D, comments and questions).
@@ -305,6 +307,17 @@ final readonly class TaskClientApiController
 
             return [$this->taskResponse($call, $task), $task->getBoard()];
         });
+    }
+
+    /**
+     * Since 3.26.0: `GET tasks/{id}/move-requirements?columnId=` — `{required, missing, allowed, code}` (each field `kind`,
+     * `id`, `name`, `type`).
+     */
+    public function moveRequirements(Request $request, string $taskId): JsonResponse
+    {
+        $columnId = $request->query->get('columnId');
+
+        return $this->json($this->writer->moveRequirements(TaskClientCall::of($request), $this->taskId($taskId), is_string($columnId) ? $columnId : null)->toArray(true));
     }
 
     /** `PUT tasks/{id}/members/{userId}` `{role}`: `If-Match` required. */

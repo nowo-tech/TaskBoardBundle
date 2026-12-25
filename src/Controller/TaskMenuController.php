@@ -120,16 +120,12 @@ final class TaskMenuController extends AbstractController
         $task    = $this->findTask($taskId, $user);
         $boardId = $task->getBoard()->getId();
         $this->authorize($operation, $task, $user);
-        $done = match ($operation) {
-            TaskMenuOperation::STATUS      => $this->status($task, $value, $user),
-            TaskMenuOperation::PRIORITY    => $this->priority($task, $value, $user),
-            TaskMenuOperation::DUE         => $this->due($task, $value, $user),
-            TaskMenuOperation::ASSIGN_ME   => $this->assignMe($task, $user),
-            TaskMenuOperation::UNASSIGN_ME => $this->unassignMe($task, $user),
-            TaskMenuOperation::TIMER       => $this->startTimer($task, $user),
-            TaskMenuOperation::ARCHIVE     => $this->archive($task, $user),
-            default                        => $this->delete($task, $user),
-        };
+        try {
+            $done = $this->operate($operation, $task, $value, $user);
+        } catch (ColumnTransitionRefusedException $refused) {
+            // Since 3.26.0 (Beacon minor B): a status whose transition requires fields opens the "Move task" dialog's page.
+            return $this->redirectToRoute($this->routes['task_transition']['name'], ['taskId' => $taskId, 'columnId' => $refused->transition->to->id], Response::HTTP_SEE_OTHER);
+        }
         if ($done) {
             $this->logger->info('TaskBoard write: {action}', ['bundle' => 'nowo_task_board', 'action' => 'task_menu_' . $operation, 'task_id' => $taskId, 'board_id' => $boardId]);
         }
@@ -139,6 +135,25 @@ final class TaskMenuController extends AbstractController
         return $target !== null && !($operation === TaskMenuOperation::DELETE && $done && str_starts_with($target, $this->generateUrl($this->routes['task']['name'], ['taskId' => $taskId])))
             ? $this->redirect($target, Response::HTTP_SEE_OTHER)
             : $this->redirectToRoute($this->routes['board']['name'], ['boardId' => $boardId], Response::HTTP_SEE_OTHER);
+    }
+
+    /**
+     * The operation, through the service the rest of the UI uses.
+     *
+     * @throws ColumnTransitionRefusedException a status whose transition requires fields (the dialog asks for them)
+     */
+    private function operate(string $operation, Task $task, string $value, object $user): bool
+    {
+        return match ($operation) {
+            TaskMenuOperation::STATUS      => $this->status($task, $value, $user),
+            TaskMenuOperation::PRIORITY    => $this->priority($task, $value, $user),
+            TaskMenuOperation::DUE         => $this->due($task, $value, $user),
+            TaskMenuOperation::ASSIGN_ME   => $this->assignMe($task, $user),
+            TaskMenuOperation::UNASSIGN_ME => $this->unassignMe($task, $user),
+            TaskMenuOperation::TIMER       => $this->startTimer($task, $user),
+            TaskMenuOperation::ARCHIVE     => $this->archive($task, $user),
+            default                        => $this->delete($task, $user),
+        };
     }
 
     /**
@@ -184,7 +199,12 @@ final class TaskMenuController extends AbstractController
                 return true;
             }
             $this->addFlash('error', 'task_board.flash.task_move_refused');
-        } catch (TaskReopenRefusedException|ColumnTransitionRefusedException|TaskTreeRefusedException $refused) {
+        } catch (ColumnTransitionRefusedException $refused) {
+            if ($refused->decision->requiresFields() && isset($this->routes['task_transition'])) {
+                throw $refused;
+            }
+            $this->addFlash('error', self::moveRefusal($refused));
+        } catch (TaskReopenRefusedException|TaskTreeRefusedException $refused) {
             $this->addFlash('error', self::moveRefusal($refused));
         }
 
