@@ -68,17 +68,27 @@ final readonly class ColumnTransitionVia
      */
     public const OP_COLUMNS = 'columns';
 
+    /** Since 3.27.0 (audit ZQC L2): a `create` that copies a task (Duplicate, `TaskCopier`), not a person's add task. */
+    public const ORIGIN_COPY = 'copy';
+
+    /** Since 3.27.0 (audit ZQC L2): a `create` of a recurring task's next occurrence (`TaskRecurrenceManager`). */
+    public const ORIGIN_RECURRENCE = 'recurrence';
+
     /**
      * @param string $channel `[a-z][a-z0-9_]{0,31}`
      * @param string $operation `[a-z][a-z0-9_]{0,31}`
+     * @param string|null $origin since 3.27.0: what made the write when nobody fills it in, beside the operation (which
+     *                            stays `create` for a copy): {@see self::ORIGIN_COPY}, {@see self::ORIGIN_RECURRENCE};
+     *                            null: a person's or a client's own write. Same label rule.
      */
     public function __construct(
         public string $channel,
         public string $operation = self::OP_MOVE,
+        public ?string $origin = null,
     ) {
-        foreach ([$channel, $operation] as $label) {
+        foreach ([$channel, $operation, $origin ?? 'none'] as $label) {
             if (preg_match('/^[a-z][a-z0-9_]{0,31}$/D', $label) !== 1) {
-                throw new InvalidArgumentException('A column transition channel and operation are lowercase labels of at most 32 characters ([a-z][a-z0-9_]*).');
+                throw new InvalidArgumentException('A column transition channel, operation and origin are lowercase labels of at most 32 characters ([a-z][a-z0-9_]*).');
             }
         }
     }

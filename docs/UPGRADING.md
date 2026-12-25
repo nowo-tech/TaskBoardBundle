@@ -321,9 +321,12 @@ No schema change. `composer update nowo-tech/task-board-bundle`.
    `TaskCustomFieldRefusedException` `not_allowed` for PHP callers), and at most 100 values are taken.
    **Writes nobody fills in are refused when a field is required:** checklist items (`$transition->via->operation`
    `checklist`), a column delete (`column_delete`), a board move (`board_move`), and Duplicate and a recurring task's
-   next occurrence (both a `create` on the `web` channel, as a person's add task). Return `[]` from the requirements
-   for the operations you want to exempt (for example when `$transition->via->operation` is `checklist`,
-   `column_delete` or `board_move`); Duplicate then shows why the copy was refused instead of copying.
+   next occurrence (both still a `create` on the `web` channel, so a policy keyed on `create` behaves as before, with
+   the new `$transition->via->origin` `copy` or `recurrence`; null for a person's or a client's own write). Return `[]`
+   from the requirements for what you want to exempt (for example when `$transition->via->origin` is not null, or
+   `$transition->via->operation` is `checklist`, `column_delete` or `board_move`); otherwise Duplicate shows why the
+   copy was refused and a refused occurrence is not created. `ColumnTransitionVia` gains a last optional constructor
+   argument `origin` and `TaskCopyOptions` a last optional `transitionOrigin`; named arguments are unaffected.
 4. **Template overrides.** If you override `@NowoTaskBoardBundle/manage/_add_task_modal.html.twig`
    (`web_ui.templates` or a bundle override), render the new rows: the template now gets `transitionFields`, and the
    form may hold `transitionReason` and `cf_<id>` rows (the generic `{% for child in taskForm %}` loop renders them).

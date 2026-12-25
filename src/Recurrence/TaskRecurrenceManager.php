@@ -22,6 +22,7 @@ use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncItem;
 use Nowo\TaskBoardBundle\Sync\People\SyncUser;
 use Nowo\TaskBoardBundle\Trash\TrashedRows;
 use Nowo\TaskBoardBundle\User\TaskBoardUsers;
+use Nowo\TaskBoardBundle\ValueObject\ColumnTransitionVia;
 use Psr\Clock\ClockInterface;
 use SortDirection;
 use Symfony\Component\Clock\NativeClock;
@@ -522,6 +523,7 @@ final readonly class TaskRecurrenceManager
             dueAt: $newDue,
             historyContext: 'recurring',
             maxSubtasks: $this->maxSubtasks,
+            transitionOrigin: ColumnTransitionVia::ORIGIN_RECURRENCE,
         );
     }
 

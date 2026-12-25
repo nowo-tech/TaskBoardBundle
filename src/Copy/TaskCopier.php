@@ -31,6 +31,7 @@ use Nowo\TaskBoardBundle\Service\TaskMemberAssigner;
 use Nowo\TaskBoardBundle\Support\UserLabel;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncItem;
 use Nowo\TaskBoardBundle\Tree\TaskTreeLimits;
+use Nowo\TaskBoardBundle\ValueObject\ColumnTransitionVia;
 
 use function array_filter;
 use function array_map;
@@ -185,13 +186,15 @@ final readonly class TaskCopier
         $write = fn (): TaskCopyResult => $this->entityManager->wrapInTransaction(function () use ($source, $options, $actor, $target, $tree): TaskCopyResult {
             // Since 3.27.0 (audit ZQC M2): the columns first, so each create counts and positions them as committed.
             $this->lockTargets($source, $options, $tree);
+            // Since 3.27.0 (audit ZQC L2): a `create` as before, its origin the copy (or the recurrence) for the host.
+            $via     = new ColumnTransitionVia(ColumnTransitionVia::WEB, ColumnTransitionVia::OP_CREATE, $options->transitionOrigin ?? ColumnTransitionVia::ORIGIN_COPY);
             $shift   = $this->shiftDays($source, $options);
             $copies  = [];
             $dropped = [];
             $parent  = $target->getId() === $source->getBoard()->getId() ? $source->getParent() : null;
             foreach ($tree as $task) {
                 $isTop                  = $task === $source;
-                $copy                   = $this->tasks->create($target, $this->formData($task, $target, $options, $isTop, $shift), $actor, $isTop ? $parent : $copies[(string) $task->getParent()?->getId()], $isTop ? $options->historyContext : null);
+                $copy                   = $this->tasks->create($target, $this->formData($task, $target, $options, $isTop, $shift), $actor, $isTop ? $parent : $copies[(string) $task->getParent()?->getId()], $isTop ? $options->historyContext : null, $via);
                 $copies[$task->getId()] = $copy;
                 foreach ($task->getDocuments() as $document) {
                     if (!$document->isSyncFields()) {

@@ -855,7 +855,7 @@ final readonly class TaskManager implements TaskManagerInterface
      */
     private function retag(?ColumnTransitionVia $via): ColumnTransitionVia
     {
-        return new ColumnTransitionVia($via->channel ?? ColumnTransitionVia::WEB, ColumnTransitionVia::OP_RETAG);
+        return new ColumnTransitionVia($via->channel ?? ColumnTransitionVia::WEB, ColumnTransitionVia::OP_RETAG, $via?->origin);
     }
 
     /**

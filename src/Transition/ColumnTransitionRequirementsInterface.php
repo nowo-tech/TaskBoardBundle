@@ -21,9 +21,11 @@ use Nowo\TaskBoardBundle\ValueObject\ColumnTransitionVia;
  * Only the fields named here (or by the policy's {@see ColumnTransitionDecision::fieldsRequired()}) may be written
  * through a transition's input, each with a value (audit ZQC M1). Writes nobody fills in are refused like any other
  * when a field is required: a checklist item (`$transition->via->operation` `checklist`), a column delete
- * (`column_delete`), a board move (`board_move`), and Duplicate and a recurring task's next occurrence (a `create` on
- * the `web` channel, as a person's). Return `[]` for the operations to exempt, e.g.
- * `if (in_array($transition->via->operation, [ColumnTransitionVia::OP_CHECKLIST, ColumnTransitionVia::OP_COLUMN_DELETE, ColumnTransitionVia::OP_BOARD_MOVE], true)) { return []; }`.
+ * (`column_delete`), a board move (`board_move`), and Duplicate and a recurring task's next occurrence (a `create`, as
+ * a person's, with `$transition->via->origin` {@see ColumnTransitionVia::ORIGIN_COPY} or
+ * {@see ColumnTransitionVia::ORIGIN_RECURRENCE}; null for a person's or a client's own write). Return `[]` for what to
+ * exempt, e.g.
+ * `if ($transition->via->origin !== null || in_array($transition->via->operation, [ColumnTransitionVia::OP_CHECKLIST, ColumnTransitionVia::OP_COLUMN_DELETE, ColumnTransitionVia::OP_BOARD_MOVE], true)) { return []; }`.
  */
 interface ColumnTransitionRequirementsInterface
 {

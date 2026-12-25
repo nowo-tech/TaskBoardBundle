@@ -27,6 +27,7 @@ use Nowo\TaskBoardBundle\ValueObject\ColumnTransitionDecision;
 use Nowo\TaskBoardBundle\ValueObject\ColumnTransitionVia;
 
 use function array_fill_keys;
+use function array_key_last;
 use function array_map;
 use function range;
 use function str_repeat;
@@ -221,6 +222,9 @@ final class TransitionWritableTest extends FunctionalTestCase
         self::assertResponseStatusCodeSame(422);
         self::assertStringContainsString('This column is full', $crawler->filter('[data-testid="nowo-task-copy-notice"]')->text());
         self::assertCount(1, $this->em->getRepository(Task::class)->findAll(), 'nothing copied');
+        // Audit ZQC L2: asked as a `create` whose origin is the copy, so a host can exempt it.
+        $last = ScriptedTransitionPolicy::$asked[array_key_last(ScriptedTransitionPolicy::$asked)];
+        self::assertSame(['create', ColumnTransitionVia::ORIGIN_COPY], [$last->via->operation, $last->via->origin]);
     }
 
     /**
