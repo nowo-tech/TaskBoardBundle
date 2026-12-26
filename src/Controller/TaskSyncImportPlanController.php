@@ -891,8 +891,10 @@ final class TaskSyncImportPlanController extends AbstractController
      */
     private function opened(array $posted): array
     {
-        $raw    = is_string($posted['opened'] ?? null) ? $posted['opened'] : '';
-        $opened = array_values(array_filter(explode(',', $raw), static fn (string $id): bool => preg_match(ImportPlanService::CONTAINER_ID, $id) === 1));
+        $raw = is_string($posted['opened'] ?? null) ? $posted['opened'] : '';
+        // Since 3.28.0 (audit ZQA nit): a posted list is split at most MAX_POSTED_OPEN times (the rest, one piece with its
+        // commas, is no id), so a huge body costs no more than the ids looked at.
+        $opened = array_values(array_filter(explode(',', $raw, self::MAX_POSTED_OPEN + 1), static fn (string $id): bool => preg_match(ImportPlanService::CONTAINER_ID, $id) === 1));
 
         // Audit ZPY-v L1: the script keeps the list within MAX_OPEN (ancestors kept). A longer posted list is only cut
         // at MAX_POSTED_OPEN ids: ids no read level lists cost no provider call, and at most MAX_OPEN levels are read.
@@ -914,7 +916,8 @@ final class TaskSyncImportPlanController extends AbstractController
             return [];
         }
 
-        return array_slice(array_values(array_unique(array_filter(explode(',', $raw), static fn (string $id): bool => in_array($id, $opened, true)))), 0, self::MAX_OPEN - 1);
+        // Since 3.28.0 (audit ZQA nit): split at most MAX_OPEN - 1 times, like `opened`.
+        return array_slice(array_values(array_unique(array_filter(explode(',', $raw, self::MAX_OPEN), static fn (string $id): bool => in_array($id, $opened, true)))), 0, self::MAX_OPEN - 1);
     }
 
     /**

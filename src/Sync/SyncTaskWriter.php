@@ -96,7 +96,6 @@ use function end;
 use function explode;
 use function hash;
 use function implode;
-use function in_array;
 use function is_array;
 use function is_scalar;
 use function json_encode;
@@ -589,7 +588,7 @@ final readonly class SyncTaskWriter
             $remoteHash = $this->hash($value);
             $localHash  = $this->hash($this->localValue($task, $field));
             $baseline   = $item->baseline($field);
-            if ($field === 'tags' && $this->legacyTagsBaseline($baseline, $row, $remote, $this->listTag($ctx, $remote))) {
+            if ($field === 'tags' && ListTagBaseline::predates($baseline, $row->tags, $remote->task->tags, $this->listTag($ctx, $remote))) {
                 // Since 3.26.0 (F4 upgrade): the stored baseline predates the list tag on update (null, or the provider's
                 // own tags without it). Nothing is dropped: the task keeps its tags plus the provider's, no conflict
                 // note, and the new remote value becomes the baseline.
@@ -660,28 +659,6 @@ final readonly class SyncTaskWriter
         }
 
         return [$item, $task, $remote, isset($allowed['description'])];
-    }
-
-    /**
-     * Since 3.26.0 (F4 upgrade): whether the tags baseline was stored before the list tag took part in updates — a row
-     * that carries the list tag, and a baseline that is missing or equals the provider's own tags (without it).
-     *
-     * @param array{0: string, 1: string}|null $baseline
-     * @param string|null $listTag the run's list tag for this task ({@see self::listTag()}), null when none
-     */
-    private function legacyTagsBaseline(?array $baseline, ImportedTaskDto $row, RemoteTask $remote, ?string $listTag): bool
-    {
-        if ($listTag === null || !in_array($listTag, $row->tags, true)) {
-            return false;
-        }
-        $own = $this->normalizedTags($remote->task->tags);
-        // Audit ZPY-v N1 / ZPY-v2 N1: a provider tag equal to the list tag makes the baseline look old on every run;
-        // never legacy. The list tag is compared by value, wherever it sits among the row's tags.
-        if (in_array(trim($listTag), $own, true)) {
-            return false;
-        }
-
-        return $baseline === null || ($own !== [] && $baseline[0] === $this->hash($own));
     }
 
     /** A sync item for a task an earlier file import (or an item-less link) put on the board. */
