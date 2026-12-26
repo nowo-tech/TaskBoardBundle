@@ -14,7 +14,7 @@ use function is_string;
 use function sort;
 
 /**
- * Unreleased (ClickUp P0): the checks V1–V13 of the ClickUp import contract — what the published reference leaves
+ * Since 3.28.0 (ClickUp P0): the checks V1–V13 of the ClickUp import contract — what the published reference leaves
  * unconfirmed — read from a diagnostic run's samples. Each check names the kinds of answer it needs and the key paths
  * it looks for (a path ending in `*` covers every path under it). A check is `not_sampled` when no answer of its kinds
  * was read, `seen` when at least one of its paths was in them and `absent` otherwise. Stateless.

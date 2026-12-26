@@ -7,7 +7,7 @@ namespace Nowo\TaskBoardBundle\Sync\Diagnostics;
 use Nowo\TaskBoardBundle\Sync\Provider\ProviderCredential;
 
 /**
- * Unreleased (ClickUp P0, diagnostic capture): what a provider adapter hands over of each decoded answer while a
+ * Since 3.28.0 (ClickUp P0, diagnostic capture): what a provider adapter hands over of each decoded answer while a
  * diagnostic run reads (it travels on {@see ProviderCredential::$capture}, so it lives for that run only). An adapter
  * passes the request path without the base URL and the query; never a header, never the token.
  */

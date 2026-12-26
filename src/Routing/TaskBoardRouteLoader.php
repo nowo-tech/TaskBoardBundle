@@ -230,7 +230,7 @@ final class TaskBoardRouteLoader extends Loader
         // trash page also needs `trash.page`; the API's trash routes need `api.enabled` too.
         private readonly bool $trashEnabled = false,
         private readonly bool $trashPage = true,
-        // Unreleased (ClickUp P0): the diagnostic run routes (`sync.diagnostics.enabled`).
+        // Since 3.28.0 (ClickUp P0): the diagnostic run routes (`sync.diagnostics.enabled`).
         private readonly bool $diagnosticsEnabled = false,
     ) {
         parent::__construct();

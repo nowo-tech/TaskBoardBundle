@@ -1,7 +1,7 @@
 {% extends '@NowoUiKitBundle/page/show.html.twig' %}
 {#
     Since 1.23: the provider connection of a board. Unlinked: provider, stored connection, the container browser and
-    the import options. Linked: status, Refresh, progress, people (since 1.27.0), history, Unlink; unreleased: the
+    the import options. Linked: status, Refresh, progress, people (since 1.27.0), history, Unlink; since 3.28.0: the
     Verification panel of a diagnostic run (sync.diagnostics). Override with
     templates.connection.
 #}
@@ -59,7 +59,7 @@
                             {# Since 1.27.0 (TB-SYNC-3): what the latest run imported, field by field. #}
                             {{ include('@NowoTaskBoardBundle/manage/_connection_completeness.html.twig', {completeness: completeness|default([]), provider: provider}) }}
 
-                            {# Unreleased (ClickUp P0): the Verification panel (with sync.diagnostics.enabled). #}
+                            {# Since 3.28.0 (ClickUp P0): the Verification panel (with sync.diagnostics.enabled). #}
                             {% if diagnostics|default(null) %}
                                 {{ include('@NowoTaskBoardBundle/manage/_connection_diagnostics.html.twig') }}
                             {% endif %}

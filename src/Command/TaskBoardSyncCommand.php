@@ -61,7 +61,7 @@ final class TaskBoardSyncCommand extends Command
         private readonly ?TranslatorInterface $translator = null,
         // Since 3.7.0 (Beacon spec 235): the writes of a run are recorded with the `cli` channel.
         private readonly WriteChannelScope $channels = new WriteChannelScope(),
-        // Unreleased (ClickUp P0): `--diagnose` (with `sync.diagnostics.enabled`).
+        // Since 3.28.0 (ClickUp P0): `--diagnose` (with `sync.diagnostics.enabled`).
         private readonly ?SyncDiagnostics $diagnostics = null,
     ) {
         parent::__construct();
@@ -148,7 +148,7 @@ final class TaskBoardSyncCommand extends Command
         };
     }
 
-    /** Unreleased (ClickUp P0): `--diagnose`. Exit 0 done, 4 when diagnostics are off, 5 busy, 1 failed. */
+    /** Since 3.28.0 (ClickUp P0): `--diagnose`. Exit 0 done, 4 when diagnostics are off, 5 busy, 1 failed. */
     private function diagnose(SymfonyStyle $io, OutputInterface $output, TaskBoard $board, object $actor, bool $json): int
     {
         if (!$this->diagnostics instanceof SyncDiagnostics) {

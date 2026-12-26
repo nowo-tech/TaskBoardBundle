@@ -107,11 +107,11 @@ final class TaskSyncImportPlanController extends AbstractController
     /** How many levels a page keeps open in the tree (`MAX_OPEN` in plan-tree.ts is the same). */
     private const MAX_OPEN = 20;
 
-    /** Unreleased (audit ZPY-v L1): the ids of a posted `opened` list looked at (the levels read stay within MAX_OPEN). */
+    /** Since 3.26.1 (audit ZPY-v L1): the ids of a posted `opened` list looked at (the levels read stay within MAX_OPEN). */
     private const MAX_POSTED_OPEN = 100;
 
     /**
-     * Unreleased: the body field that asks a Tree disclosure POST for that one level (an HTML fragment) instead of the
+     * Since 3.26.0: the body field that asks a Tree disclosure POST for that one level (an HTML fragment) instead of the
      * page; the request is otherwise the same and passes the same checks.
      */
     public const FRAGMENT_FIELD = 'fragment';
@@ -119,15 +119,15 @@ final class TaskSyncImportPlanController extends AbstractController
     public const FRAGMENT_LEVEL = 'level';
 
     /**
-     * Unreleased (audit ZPY-v2 L1): the body field of a fragment request with the level's ancestors, top first (comma
+     * Since 3.26.1 (audit ZPY-v2 L1): the body field of a fragment request with the level's ancestors, top first (comma
      * list). Those of them in `opened` are read first, so the read budget is never spent on other opened levels.
      */
     public const FRAGMENT_PATH_FIELD = 'path';
 
-    /** Unreleased: the response header that marks a tree level fragment (value {@see self::FRAGMENT_LEVEL}). */
+    /** Since 3.26.0: the response header that marks a tree level fragment (value {@see self::FRAGMENT_LEVEL}). */
     public const FRAGMENT_HEADER = 'X-Nowo-Task-Plan-Fragment';
 
-    /** Unreleased: the Tree step's refusals shown next to the tree (a form error), not as a flash. */
+    /** Since 3.26.0: the Tree step's refusals shown next to the tree (a form error), not as a flash. */
     private const TREE_FORM_ERRORS = [ImportPlanException::NO_SOURCES, ImportPlanException::SINGLE_NEEDS_ONE, ImportPlanException::TOO_MANY_ITEMS];
 
     /**
@@ -208,7 +208,7 @@ final class TaskSyncImportPlanController extends AbstractController
             // The boxes ticked so far stay ticked on the page with the new level.
             $ticked = array_values(array_filter((array) ($posted['containers'] ?? []), static fn (mixed $id): bool => is_string($id) && preg_match(ImportPlanService::CONTAINER_ID, $id) === 1));
             if ($fragment) {
-                // Unreleased: the same request with the marker answers only that level (the script swaps it in and
+                // Since 3.26.0: the same request with the marker answers only that level (the script swaps it in and
                 // keeps its own list of opened levels within MAX_OPEN).
                 return $this->treeLevel($plan, $user, $open, in_array($open, $opened, true) ? $opened : [...$opened, $open], $ticked, $this->path($request, $opened));
             }
@@ -253,7 +253,7 @@ final class TaskSyncImportPlanController extends AbstractController
             $this->apply($plan, $current, $version, $data, $user);
         } catch (ImportPlanException $exception) {
             if ($current === ImportPlanStep::Tree && in_array($exception->reason, self::TREE_FORM_ERRORS, true)) {
-                // Unreleased (C9): shown next to the tree, the ticks kept.
+                // Since 3.26.0 (C9): shown next to the tree, the ticks kept.
                 $this->logRefused('import_plan_' . $exception->reason);
                 $form->get('containers')->addError(new FormError($this->translator->trans('task_board.import_plan.error.' . $exception->reason, ['%detail%' => (string) $exception->detail], 'NowoTaskBoardBundle')));
 
@@ -479,7 +479,7 @@ final class TaskSyncImportPlanController extends AbstractController
                 }
                 $options['selected'] = $plan->getWorkspaceId() !== null ? 'w:' . $plan->getWorkspaceId() : null;
                 if (count($options['choices']) === 1) {
-                    // Unreleased (C7): the only workspace is chosen already.
+                    // Since 3.26.0 (C7): the only workspace is chosen already.
                     $options['selected'] = array_key_first($options['choices']);
                 }
                 break;
@@ -501,7 +501,7 @@ final class TaskSyncImportPlanController extends AbstractController
                     $choices            = ['new' => $this->translator->trans('task_board.import_plan.boards.new', [], 'NowoTaskBoardBundle')] + $targets;
                     $options['items'][] = ['id' => $item->getId(), 'label' => $item->getSourceLabel(), 'name' => $item->getBoardName(), 'target' => $item->isCreateBoard() ? 'new' : (string) $item->getBoardId(), 'choices' => $choices];
                 }
-                // Unreleased (Q-IU-6): "lists become tags", on by default.
+                // Since 3.26.0 (Q-IU-6): "lists become tags", on by default.
                 $options['lists_as_tags'] = $this->plans->offersListsAsTags($plan) ? $plan->option(TaskSyncImportPlan::OPTION_LISTS_AS_TAGS, true) : null;
                 break;
             case ImportPlanStep::Statuses:
@@ -536,7 +536,7 @@ final class TaskSyncImportPlanController extends AbstractController
             'items'     => $this->store->items($plan),
             'templates' => $this->templates,
             'error'     => null,
-            // Unreleased: the stepper (the page shown is current) and the host's hint to fold its own chrome.
+            // Since 3.26.0: the stepper (the page shown is current) and the host's hint to fold its own chrome.
             'stepItems'      => $this->stepItems($plan, $step),
             'stepCompact'    => $this->stepCompact($plan, $step),
             'nowo_ui_chrome' => 'compact',
@@ -645,7 +645,7 @@ final class TaskSyncImportPlanController extends AbstractController
             'progress'     => $view,
             'progressUrl'  => $plan->getStatus()->isActive() ? $this->generateUrl($this->routes['import_plan_progress']['name'], ['planId' => $plan->getId()]) : null,
             'pollInterval' => $this->pollInterval,
-            // Unreleased (Q-C-4): the inline runner advances only while this page polls, so the page asks to stay open.
+            // Since 3.26.0 (Q-C-4): the inline runner advances only while this page polls, so the page asks to stay open.
             'advancesOnPoll' => $this->runner->advancesOnPoll(),
             'cancelForm'     => $plan->getStatus()->isActive() ? $this->csrfForm('task_board_import_plan_cancel')->createView() : null,
             'resumeForm'     => in_array($plan->getStatus(), [ImportPlanStatus::Paused, ImportPlanStatus::RateLimited], true) ? $this->csrfForm('task_board_import_plan_resume')->createView() : null,
@@ -900,7 +900,7 @@ final class TaskSyncImportPlanController extends AbstractController
     }
 
     /**
-     * Unreleased (audit ZPY-v2 L1): the posted ancestors of a fragment's level, top first — only ids of `$opened` (the
+     * Since 3.26.1 (audit ZPY-v2 L1): the posted ancestors of a fragment's level, top first — only ids of `$opened` (the
      * levels the page says were read), so the fragment never reads a level the page did not open.
      *
      * @param list<string> $opened
@@ -1012,7 +1012,7 @@ final class TaskSyncImportPlanController extends AbstractController
         );
     }
 
-    /** Unreleased (C2): the provider's name ("ClickUp"), else its id. */
+    /** Since 3.26.0 (C2): the provider's name ("ClickUp"), else its id. */
     private function providerName(TaskSyncImportPlan $plan): string
     {
         try {
@@ -1022,7 +1022,7 @@ final class TaskSyncImportPlanController extends AbstractController
         }
     }
 
-    /** Unreleased (C2): the plan's workspace, and its source once lists were chosen ("Workspace · Space 1"). */
+    /** Since 3.26.0 (C2): the plan's workspace, and its source once lists were chosen ("Workspace · Space 1"). */
     private function subtitle(?TaskSyncImportPlan $plan): Label
     {
         if ($plan?->getWorkspaceName() === null) {
@@ -1040,7 +1040,7 @@ final class TaskSyncImportPlanController extends AbstractController
     }
 
     /**
-     * Unreleased (C3): the stepper — one marker per step (Run is the page itself). The page shown is the current step,
+     * Since 3.26.0 (C3): the stepper — one marker per step (Run is the page itself). The page shown is the current step,
      * the steps before it are done (links back while the plan is a draft), the ones after it inert; the first step not
      * reached yet says what opens it. A started plan shows every step done, without links.
      *
@@ -1066,7 +1066,7 @@ final class TaskSyncImportPlanController extends AbstractController
         return $items;
     }
 
-    /** Unreleased (C3): the stepper on a narrow screen — "Step 3 of 8 · Lists" (a started plan: the steps' name). */
+    /** Since 3.26.0 (C3): the stepper on a narrow screen — "Step 3 of 8 · Lists" (a started plan: the steps' name). */
     private function stepCompact(TaskSyncImportPlan $plan, ImportPlanStep $shown): string
     {
         $markers = self::markers();
@@ -1079,7 +1079,7 @@ final class TaskSyncImportPlanController extends AbstractController
     }
 
     /**
-     * Unreleased: the steps shown in the stepper (every step but Run).
+     * Since 3.26.0: the steps shown in the stepper (every step but Run).
      *
      * @return list<ImportPlanStep>
      */
@@ -1094,7 +1094,7 @@ final class TaskSyncImportPlanController extends AbstractController
     }
 
     /**
-     * Unreleased (C6): what each connection card says under its name — the provider and, when the host knows it, when
+     * Since 3.26.0 (C6): what each connection card says under its name — the provider and, when the host knows it, when
      * it was made.
      *
      * @return array<string, array{description: string}>
@@ -1113,7 +1113,7 @@ final class TaskSyncImportPlanController extends AbstractController
     }
 
     /**
-     * Unreleased (§4): one level of the Tree step as an HTML fragment — the answer to the disclosure POST with the
+     * Since 3.26.0 (§4): one level of the Tree step as an HTML fragment — the answer to the disclosure POST with the
      * fragment marker, after the same checks as the page. An unknown level is 404; a provider error a 422 message.
      *
      * @param list<string> $opened
@@ -1141,7 +1141,7 @@ final class TaskSyncImportPlanController extends AbstractController
     }
 
     /**
-     * Unreleased: the depth of a tree node (1 = a child of the workspace), from the opened levels.
+     * Since 3.26.0: the depth of a tree node (1 = a child of the workspace), from the opened levels.
      *
      * @param array<string, list<RemoteContainer>> $tree
      */

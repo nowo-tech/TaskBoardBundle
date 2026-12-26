@@ -121,7 +121,7 @@ class InMemoryTaskProvider implements TaskProviderInterface, PeopleProviderInter
     /** @var array<string, string> since 1.28.0 */
     private array $taskTypes = [];
 
-    /** @var array<string, list<array{0: string, 1: array<mixed>}>> unreleased: call => raw answers a capture gets */
+    /** @var array<string, list<array{0: string, 1: array<mixed>}>> since 3.28.0: call => raw answers a capture gets */
     private array $rawAnswers = [];
 
     /**
@@ -161,7 +161,7 @@ class InMemoryTaskProvider implements TaskProviderInterface, PeopleProviderInter
     }
 
     /**
-     * Unreleased (ClickUp P0): what a provider's raw answer to `$call` ("method:argument", as in {@see self::$calls})
+     * Since 3.28.0 (ClickUp P0): what a provider's raw answer to `$call` ("method:argument", as in {@see self::$calls})
      * looks like, handed to a diagnostic run's capture as the answer of `$path`.
      *
      * @param array<mixed> $data
@@ -610,7 +610,7 @@ class InMemoryTaskProvider implements TaskProviderInterface, PeopleProviderInter
         if ($credential->reveal() !== $this->acceptedSecret) {
             throw new ProviderException(ProviderErrorCode::AuthFailed);
         }
-        // Unreleased (ClickUp P0): a diagnostic run gets the raw answers set for this call.
+        // Since 3.28.0 (ClickUp P0): a diagnostic run gets the raw answers set for this call.
         foreach ($this->rawAnswers[$call] ?? [] as [$path, $data]) {
             $credential->capture?->observe($path, [], $data);
         }

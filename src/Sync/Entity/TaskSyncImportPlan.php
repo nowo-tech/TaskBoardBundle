@@ -49,7 +49,7 @@ class TaskSyncImportPlan
     public const OPTION_UNMATCHED   = 'deleteUnusedColumns';
 
     /**
-     * Unreleased (Q-IU-6): the lists of a folder or space source become "list:<name>" tags on its board (per_folder and
+     * Since 3.26.0 (Q-IU-6): the lists of a folder or space source become "list:<name>" tags on its board (per_folder and
      * single layouts; on by default). Overrides `sync.list_as_tag` for the plan's syncs.
      */
     public const OPTION_LISTS_AS_TAGS = 'listsAsTags';

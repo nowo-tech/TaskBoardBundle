@@ -85,7 +85,7 @@ final readonly class ImportPlanStore
     }
 
     /**
-     * Unreleased (Q-C-5): whether the board is a target of a plan that is still running (queued, running, paused or
+     * Since 3.26.0 (Q-C-5): whether the board is a target of a plan that is still running (queued, running, paused or
      * rate limited). Its People page then leaves the import to the plan.
      */
     public function boardInActivePlan(string $boardId): bool

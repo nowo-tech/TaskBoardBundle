@@ -1405,7 +1405,7 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
     }
 
     /**
-     * Unreleased (ClickUp P0): `sync.diagnostics` — with `enabled` the diagnostic run service, its eraser listener,
+     * Since 3.28.0 (ClickUp P0): `sync.diagnostics` — with `enabled` the diagnostic run service, its eraser listener,
      * the two routes, the panel on the connection page and `nowo:task-board:sync --diagnose` (the table is mapped in
      * {@see self::prepend()}). Nothing otherwise.
      *
@@ -1875,7 +1875,7 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
         return false;
     }
 
-    /** Unreleased (ClickUp P0): whether `sync.diagnostics.enabled` ends up true (the last config that sets it wins). */
+    /** Since 3.28.0 (ClickUp P0): whether `sync.diagnostics.enabled` ends up true (the last config that sets it wins). */
     private function syncDiagnosticsEnabled(ContainerBuilder $container): bool
     {
         $enabled = false;
@@ -2012,7 +2012,7 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
             ]);
         }
 
-        // Unreleased (ClickUp P0): the diagnostic samples, only with sync.enabled and sync.diagnostics.enabled.
+        // Since 3.28.0 (ClickUp P0): the diagnostic samples, only with sync.enabled and sync.diagnostics.enabled.
         if ($container->hasExtension('doctrine') && $this->syncEnabled($container) && $this->syncDiagnosticsEnabled($container)) {
             $container->prependExtensionConfig('doctrine', [
                 'orm' => [

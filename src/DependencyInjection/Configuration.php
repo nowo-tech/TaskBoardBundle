@@ -909,7 +909,7 @@ final class Configuration implements ConfigurationInterface
                         ->scalarNode('name')->defaultValue('nowo_task_board_board_connection_people_forget')->end()
                     ->end()
                 ->end()
-                // Unreleased (ClickUp P0): the diagnostic run and its JSON download (with sync.diagnostics.enabled).
+                // Since 3.28.0 (ClickUp P0): the diagnostic run and its JSON download (with sync.diagnostics.enabled).
                 ->arrayNode('board_connection_diagnose')
                     ->addDefaultsIfNotSet()
                     ->children()
@@ -2060,7 +2060,7 @@ final class Configuration implements ConfigurationInterface
                 ->end()
                 ->booleanNode('list_as_tag')->defaultFalse()->info('Since 1.25: tag "list:<name>" on tasks synced from a folder or space source.')->end()
                 ->arrayNode('diagnostics')
-                    ->info('Unreleased (ClickUp P0): a "Diagnostic run" on the connection page (and nowo:task-board:sync --diagnose) reads a few answers of the provider without importing anything and keeps their shape in task_board_sync_captures, for the Verification panel and its JSON download. Maps that table: run its migration before turning it on.')
+                    ->info('Since 3.28.0 (ClickUp P0): a "Diagnostic run" on the connection page (and nowo:task-board:sync --diagnose) reads a few answers of the provider without importing anything and keeps their shape in task_board_sync_captures, for the Verification panel and its JSON download. Maps that table: run its migration before turning it on.')
                     ->addDefaultsIfNotSet()
                     ->children()
                         ->booleanNode('enabled')->defaultFalse()->info('false = no table mapping, route, button or command option.')->end()

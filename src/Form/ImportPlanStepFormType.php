@@ -47,10 +47,10 @@ final class ImportPlanStepFormType extends AbstractType
 
     public const NAME = 'task_board_import_plan';
 
-    /** Unreleased: the options whose description takes the warning style (they delete data). */
+    /** Since 3.26.0: the options whose description takes the warning style (they delete data). */
     public const RISKY = [TaskSyncImportPlan::OPTION_UNMATCHED => true];
 
-    /** Unreleased: the choices of the layout radios, value => key stem (`task_board.import_plan.layout.<stem>`). */
+    /** Since 3.26.0: the choices of the layout radios, value => key stem (`task_board.import_plan.layout.<stem>`). */
     public const LAYOUTS = [ImportPlanLayout::PerList->value => 'per_list', ImportPlanLayout::PerFolder->value => 'per_folder', ImportPlanLayout::Single->value => 'single'];
 
     public function buildForm(FormBuilderInterface $builder, array $options): void
@@ -181,7 +181,7 @@ final class ImportPlanStepFormType extends AbstractType
         }
         $names[TaskSyncImportPlan::OPTION_UNMATCHED] = false;
         foreach ($names as $name => $default) {
-            // Unreleased (owner FR): every option says what it does, under its label (aria-describedby); a risky one
+            // Since 3.26.0 (owner FR): every option says what it does, under its label (aria-describedby); a risky one
             // gets the warning style.
             $this->addCheckbox($builder, $name, [
                 'label'     => 'task_board.import_plan.option.' . $name,
@@ -196,12 +196,12 @@ final class ImportPlanStepFormType extends AbstractType
     /**
      * @param list<array{id: string, label: string, name: string, target: string, choices: array<string, string>}> $items
      * @param FormBuilderInterface<mixed> $builder
-     * @param bool|null $listsAsTags unreleased (Q-IU-6): the "lists become tags" checkbox and its value; null = not offered
+     * @param bool|null $listsAsTags since 3.26.0 (Q-IU-6): the "lists become tags" checkbox and its value; null = not offered
      */
     private function boards(FormBuilderInterface $builder, array $items, ?bool $listsAsTags): void
     {
         if ($listsAsTags !== null) {
-            // Unreleased (Q-IU-6): per_folder / single with a folder or space source; on by default.
+            // Since 3.26.0 (Q-IU-6): per_folder / single with a folder or space source; on by default.
             $this->addCheckbox($builder, 'listsAsTags', [
                 'label'     => 'task_board.import_plan.option.listsAsTags',
                 'help'      => 'task_board.import_plan.option.listsAsTags_help',

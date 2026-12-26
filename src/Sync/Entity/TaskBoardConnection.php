@@ -60,15 +60,15 @@ class TaskBoardConnection
     public const OPTION_NATIVE_FIELDS = 'nativeFields';
 
     /**
-     * Unreleased (Q-IU-6): whether the sync tags each task "list:<name>" (set by an import plan); absent: the global
+     * Since 3.26.0 (Q-IU-6): whether the sync tags each task "list:<name>" (set by an import plan); absent: the global
      * `sync.list_as_tag`.
      */
     public const OPTION_LIST_AS_TAG = 'listAsTag';
 
-    /** Unreleased (Q-C-2): an import plan's "checklists" choice; a run of the linked board honours it. */
+    /** Since 3.26.0 (Q-C-2): an import plan's "checklists" choice; a run of the linked board honours it. */
     public const OPTION_CHECKLISTS = 'checklists';
 
-    /** Unreleased (Q-C-2): an import plan's "tracked time" choice, recorded only: time comes in plan runs alone. */
+    /** Since 3.26.0 (Q-C-2): an import plan's "tracked time" choice, recorded only: time comes in plan runs alone. */
     public const OPTION_TIME_ENTRIES = 'timeEntries';
 
     /** Since 3.3.0 (CU-3): the native target "a board field created for the provider field". */
@@ -302,7 +302,7 @@ class TaskBoardConnection
         return is_string($value) && $value !== '' ? explode("\n", $value) : [];
     }
 
-    /** Unreleased (Q-IU-6): the sync's own "list as tag" choice; null when the global `sync.list_as_tag` applies. */
+    /** Since 3.26.0 (Q-IU-6): the sync's own "list as tag" choice; null when the global `sync.list_as_tag` applies. */
     public function listAsTag(): ?bool
     {
         $value = $this->options[self::OPTION_LIST_AS_TAG] ?? null;

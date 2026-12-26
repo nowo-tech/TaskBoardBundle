@@ -335,7 +335,7 @@ final readonly class ImportPlanService
      * Step 4: per item, a new board (its name) or an existing board of the tenant.
      *
      * @param array<string, array{target: string, name: string}> $choices item id => choice (`new` or a board id)
-     * @param bool|null $listsAsTags unreleased (Q-IU-6): the "lists become tags" choice when the step offered it
+     * @param bool|null $listsAsTags since 3.26.0 (Q-IU-6): the "lists become tags" choice when the step offered it
      *                               ({@see self::offersListsAsTags()}); null otherwise (the choice is dropped)
      */
     public function chooseBoards(TaskSyncImportPlan $plan, int $version, array $choices, object $actor, ?bool $listsAsTags = null): void
@@ -378,7 +378,7 @@ final readonly class ImportPlanService
     }
 
     /**
-     * Unreleased (Q-IU-6): whether the Boards step offers "lists become tags" — a per_folder or single plan with a
+     * Since 3.26.0 (Q-IU-6): whether the Boards step offers "lists become tags" — a per_folder or single plan with a
      * folder or space source (a list source holds one list).
      */
     public function offersListsAsTags(TaskSyncImportPlan $plan): bool
@@ -392,7 +392,7 @@ final readonly class ImportPlanService
         return false;
     }
 
-    /** Unreleased (Q-IU-6): whether the plan's "lists become tags" choice applies to a source of that type. */
+    /** Since 3.26.0 (Q-IU-6): whether the plan's "lists become tags" choice applies to a source of that type. */
     public static function listsAsTagsApply(ImportPlanLayout $layout, string $sourceType): bool
     {
         return $layout !== ImportPlanLayout::PerList && in_array($sourceType, [RemoteLocationKind::Folder->value, RemoteLocationKind::Space->value], true);

@@ -590,7 +590,7 @@ final readonly class SyncTaskWriter
             $localHash  = $this->hash($this->localValue($task, $field));
             $baseline   = $item->baseline($field);
             if ($field === 'tags' && $this->legacyTagsBaseline($baseline, $row, $remote, $this->listTag($ctx, $remote))) {
-                // Unreleased (F4 upgrade): the stored baseline predates the list tag on update (null, or the provider's
+                // Since 3.26.0 (F4 upgrade): the stored baseline predates the list tag on update (null, or the provider's
                 // own tags without it). Nothing is dropped: the task keeps its tags plus the provider's, no conflict
                 // note, and the new remote value becomes the baseline.
                 $applyRow        = $row->withTags($this->normalizedTags([...$task->getTags(), ...$row->tags]));
@@ -663,7 +663,7 @@ final readonly class SyncTaskWriter
     }
 
     /**
-     * Unreleased (F4 upgrade): whether the tags baseline was stored before the list tag took part in updates — a row
+     * Since 3.26.0 (F4 upgrade): whether the tags baseline was stored before the list tag took part in updates — a row
      * that carries the list tag, and a baseline that is missing or equals the provider's own tags (without it).
      *
      * @param array{0: string, 1: string}|null $baseline
@@ -997,7 +997,7 @@ final readonly class SyncTaskWriter
     }
 
     /**
-     * Inline images: each allowed URL copied once per task (key "img:<sha1 of the URL>"). Unreleased (Q-C-3): only
+     * Inline images: each allowed URL copied once per task (key "img:<sha1 of the URL>"). Since 3.26.0 (Q-C-3): only
      * with `importAttachments`; a picture copied earlier is still reused.
      *
      * @param list<string> $urls
@@ -1018,7 +1018,7 @@ final readonly class SyncTaskWriter
                 continue;
             }
             if (!$ctx->options->importAttachments) {
-                // Unreleased (Q-C-3): "Attachments" off copies no new picture either; the rewriter shows it as
+                // Since 3.26.0 (Q-C-3): "Attachments" off copies no new picture either; the rewriter shows it as
                 // MapInlineImageRewriter::PLACEHOLDER ("[image not copied]"), never the provider URL.
                 continue;
             }
@@ -1514,9 +1514,9 @@ final readonly class SyncTaskWriter
     }
 
     /**
-     * Since 1.25: the row, its tags plus "list:<name>" for a multi-list source when the run tags lists — since Unreleased
+     * Since 1.25: the row, its tags plus "list:<name>" for a multi-list source when the run tags lists — since 3.26.0
      * (Q-IU-6) the sync's own choice ({@see SyncOptions::$listAsTag}, set by an import plan), else `sync.list_as_tag`.
-     * Unreleased (F4): the tag is part of the row compared and written on update too, so a later tag change in the
+     * Since 3.26.0 (F4): the tag is part of the row compared and written on update too, so a later tag change in the
      * provider no longer drops it.
      */
     private function rowOf(SyncRunContext $ctx, RemoteTask $remote): ImportedTaskDto
@@ -1528,7 +1528,7 @@ final readonly class SyncTaskWriter
     }
 
     /**
-     * Since 1.25: the "list:<name>" tag of a task when the run tags lists, else null. Unreleased (audit ZPY-v2 N1): one
+     * Since 1.25: the "list:<name>" tag of a task when the run tags lists, else null. Since 3.26.1 (audit ZPY-v2 N1): one
      * place for the tag, so the update path compares it by value.
      */
     private function listTag(SyncRunContext $ctx, RemoteTask $remote): ?string

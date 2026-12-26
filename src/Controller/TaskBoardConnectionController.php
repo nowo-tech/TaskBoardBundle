@@ -164,9 +164,9 @@ final class TaskBoardConnectionController extends AbstractController
         // Since 3.4.0 (Beacon spec 208 E): "Forget this person", allowed by a SYNC_PERSON_FORGET_CHECK listener.
         private readonly bool $peopleForget = false,
         private readonly ?EventDispatcherInterface $events = null,
-        // Unreleased (Q-C-5): a board an active import plan fills is left to the plan (its People save starts nothing).
+        // Since 3.26.0 (Q-C-5): a board an active import plan fills is left to the plan (its People save starts nothing).
         private readonly ?ImportPlanStore $importPlans = null,
-        // Unreleased (ClickUp P0): the diagnostic run and its Verification panel (`sync.diagnostics.enabled`).
+        // Since 3.28.0 (ClickUp P0): the diagnostic run and its Verification panel (`sync.diagnostics.enabled`).
         private readonly ?SyncDiagnostics $diagnostics = null,
     ) {
     }
@@ -455,7 +455,7 @@ final class TaskBoardConnectionController extends AbstractController
     }
 
     /**
-     * Unreleased (ClickUp P0): a diagnostic run of the linked board — a few read-only provider calls whose answers are
+     * Since 3.28.0 (ClickUp P0): a diagnostic run of the linked board — a few read-only provider calls whose answers are
      * kept as samples (nothing is imported); the page shows the Verification panel. Managers only, CSRF, 404 without
      * `sync.diagnostics.enabled`.
      */
@@ -483,7 +483,7 @@ final class TaskBoardConnectionController extends AbstractController
     }
 
     /**
-     * Unreleased (ClickUp P0): the latest diagnostic run as a JSON download (key paths and types; no token, header or
+     * Since 3.28.0 (ClickUp P0): the latest diagnostic run as a JSON download (key paths and types; no token, header or
      * query value). 404 when there is none within `ttl_days`.
      */
     #[Route('/tools/task-board/board/{boardId}/connection/diagnostics.json', name: 'nowo_task_board_board_connection_diagnostics', methods: ['GET'])]
@@ -758,7 +758,7 @@ final class TaskBoardConnectionController extends AbstractController
             'peopleSummary'    => $this->peopleSummary($board, $connection),
             // Since 1.27.0 (TB-SYNC-3): what the latest run imported, field by field.
             'completeness' => $this->completeness($connection, $report),
-            // Unreleased (ClickUp P0): the Verification panel (null without `sync.diagnostics.enabled`).
+            // Since 3.28.0 (ClickUp P0): the Verification panel (null without `sync.diagnostics.enabled`).
             'diagnostics' => $this->diagnostics instanceof SyncDiagnostics ? ['latest' => $this->diagnostics->latest($connection), 'form' => $this->csrfForm('task_board_connection_diagnose')->createView()] : null,
         ];
     }
@@ -1009,7 +1009,7 @@ final class TaskBoardConnectionController extends AbstractController
     }
 
     /**
-     * The first import has not started yet (People step): saving the People page starts it. Unreleased (Q-C-5): not
+     * The first import has not started yet (People step): saving the People page starts it. Since 3.26.0 (Q-C-5): not
      * for a board of an active import plan — the plan imports it (Resume on the plan's page).
      */
     private function firstImportPending(TaskBoardConnection $connection): bool

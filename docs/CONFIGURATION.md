@@ -841,8 +841,8 @@ nowo_task_board:
         status_history:
             max_calls_per_run: 200    # since 1.27.0: "time in status" requests per run for the tasks it writes (0 = never)
         # Since 1.25 (ClickUp full import; see sync.md):
-        list_as_tag: false            # tag "list:<name>" on tasks of a folder / space source (an import plan's own "Lists become tags" choice wins, unreleased Q-IU-6)
-        diagnostics:                  # unreleased (ClickUp P0): the diagnostic run and its Verification panel
+        list_as_tag: false            # tag "list:<name>" on tasks of a folder / space source (an import plan's own "Lists become tags" choice wins, since 3.26.0, Q-IU-6)
+        diagnostics:                  # since 3.28.0 (ClickUp P0): the diagnostic run and its Verification panel
             enabled: false            # with true: table task_board_sync_captures (UPGRADING), 2 routes, --diagnose
             mode: shape               # shape: key paths and types only; redacted: also values (text cut, ids/secrets removed)
             samples_per_kind: 5       # 1..20 answers kept per kind (teams, tasks, comments, ...), 64 KiB each
@@ -893,7 +893,7 @@ Since 1.28.0 `board_connection_people_former` (POST, CSRF) is added; it answers 
 Since 3.4.0 `board_connection_people_forget` (POST `…/connection/people/{personId}/forget`, CSRF id
 `task_board_connection_people_forget`) is added; it answers 404 unless `sync.people_forget` is true, and 403 unless a
 `TaskBoardEvents::SYNC_PERSON_FORGET_CHECK` listener allows it (deny by default).
-Unreleased (ClickUp P0) `board_connection_diagnose` (POST `…/connection/diagnose`, CSRF id
+Since 3.28.0 (ClickUp P0) `board_connection_diagnose` (POST `…/connection/diagnose`, CSRF id
 `task_board_connection_diagnose`) and `board_connection_diagnostics` (GET `…/connection/diagnostics.json`) are added only
 with `sync.diagnostics.enabled`; the connection page includes `manage/_connection_diagnostics.html.twig` (variable
 `diagnostics`).

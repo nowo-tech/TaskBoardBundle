@@ -336,7 +336,7 @@ final readonly class SyncStore
         }
         $this->entityManager->createQuery('DELETE FROM ' . TaskSyncItem::class . ' x WHERE x.connection = :c')->setParameter('c', $connection)->execute();
         $this->entityManager->createQuery('DELETE FROM ' . TaskSyncRun::class . ' x WHERE x.connection = :c')->setParameter('c', $connection)->execute();
-        // Unreleased (ClickUp P0): the diagnostic samples, when `sync.diagnostics` maps them (a database that does not
+        // Since 3.28.0 (ClickUp P0): the diagnostic samples, when `sync.diagnostics` maps them (a database that does not
         // enforce the foreign key keeps nothing either).
         if (!$this->entityManager->getMetadataFactory()->isTransient(TaskSyncCapture::class)) {
             $this->entityManager->createQuery('DELETE FROM ' . TaskSyncCapture::class . ' x WHERE x.connection = :c')->setParameter('c', $connection)->execute();

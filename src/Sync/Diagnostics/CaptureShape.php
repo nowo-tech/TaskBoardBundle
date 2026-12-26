@@ -36,7 +36,7 @@ use const FILTER_VALIDATE_EMAIL;
 use const PHP_URL_HOST;
 
 /**
- * Unreleased (ClickUp P0): what a diagnostic capture keeps of an answer. `shape` keeps key paths and value types only;
+ * Since 3.28.0 (ClickUp P0): what a diagnostic capture keeps of an answer. `shape` keeps key paths and value types only;
  * a few values that say how the API behaves are kept as part of the type: the value of a short enum-like key
  * (`type`, `source`, `kind`, `mode`), the host of a URL, and whether a string holds a number. `redacted` also keeps a
  * copy of the answer with every identifier, e-mail, URL and secret replaced by a placeholder and any other text cut

@@ -15,7 +15,7 @@ use const JSON_UNESCAPED_SLASHES;
 use const JSON_UNESCAPED_UNICODE;
 
 /**
- * Unreleased (ClickUp P0): the samples of one diagnostic run, built for that run and dropped after it (never a shared
+ * Since 3.28.0 (ClickUp P0): the samples of one diagnostic run, built for that run and dropped after it (never a shared
  * service: worker mode). At most `samplesPerKind` answers of each kind are kept, each at most {@see self::MAX_BYTES}
  * as JSON; a larger one keeps the first key paths that fit and is marked truncated (a `redacted` copy that does not
  * fit is dropped first). It also records how each step of the run ended.

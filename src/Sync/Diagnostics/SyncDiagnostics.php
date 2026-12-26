@@ -46,7 +46,7 @@ use function is_string;
 use const DATE_ATOM;
 
 /**
- * Unreleased (ClickUp P0, `sync.diagnostics`): the diagnostic run of a linked board — a few read-only provider calls
+ * Since 3.28.0 (ClickUp P0, `sync.diagnostics`): the diagnostic run of a linked board — a few read-only provider calls
  * (the container tree, the first page of the source's tasks, then for some of them the detail, the comments with their
  * replies and the status history, the workspace's people, a week of tracked time and the source's fields) whose answers
  * are kept as samples ({@see SyncCapture}) for the Verification panel and its JSON download. It writes no task, comment

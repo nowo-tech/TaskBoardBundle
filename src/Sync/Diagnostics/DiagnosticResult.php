@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Nowo\TaskBoardBundle\Sync\Diagnostics;
 
 /**
- * Unreleased (ClickUp P0): how a diagnostic run ended — `done` (its steps and checks), `busy` (a sync of the board is
+ * Since 3.28.0 (ClickUp P0): how a diagnostic run ended — `done` (its steps and checks), `busy` (a sync of the board is
  * running) or `failed` (with a reason: `actor_not_allowed`, `not_linked`, `provider_unavailable`,
  * `credential_unavailable`).
  */

@@ -153,7 +153,7 @@ final readonly class ClickUpTaskProvider implements TaskProviderInterface, Threa
         'checklists'      => 'imported', 'tags' => 'imported', 'parent' => 'imported', 'top_level_parent' => 'not_needed',
         'priority'        => 'imported', 'due_date' => 'imported', 'start_date' => 'imported', 'due_date_time' => 'imported',
         'start_date_time' => 'imported', 'points' => 'imported', 'time_estimate' => 'imported',
-        // Unreleased (ClickUp P0): `time_spent` is read but not stored (P3 stores it): not reported as imported.
+        // Since 3.28.0 (ClickUp P0): `time_spent` is read but not stored (P3 stores it): not reported as imported.
         'time_estimates_by_user' => 'imported', 'time_spent' => 'not_supported', 'custom_fields' => 'imported',
         'dependencies'           => 'imported', 'linked_tasks' => 'imported', 'locations' => 'imported',
         'team_id'                => 'internal', 'url' => 'imported', 'sharing' => 'internal', 'permission_level' => 'internal',
@@ -1287,7 +1287,7 @@ final readonly class ClickUpTaskProvider implements TaskProviderInterface, Threa
     {
         // Since 3.2.0 (CU-2): every call of a token takes from its shared budget (keyed by the reference, never the token).
         $data = $this->http->getJson(self::BASE_URI . $path, $query, ['Authorization' => ClickUpAuthorization::header($credential)], self::ID . ':' . $credential->connectionRef);
-        // Unreleased (ClickUp P0): a diagnostic run keeps the shape of the answer (the path and the query's keys only).
+        // Since 3.28.0 (ClickUp P0): a diagnostic run keeps the shape of the answer (the path and the query's keys only).
         $credential->capture?->observe($path, $query, $data);
 
         return $data;

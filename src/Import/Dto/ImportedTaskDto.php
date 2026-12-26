@@ -75,7 +75,7 @@ final readonly class ImportedTaskDto
     }
 
     /**
-     * Unreleased: the same row with other tags (the sync adds its "list:<name>" tag before comparing and writing).
+     * Since 3.26.0: the same row with other tags (the sync adds its "list:<name>" tag before comparing and writing).
      *
      * @param list<string> $tags
      */

@@ -35,14 +35,14 @@ final readonly class ProviderCredential
         public string $connectionRef,
         public array $options = [],
         /**
-         * Unreleased (ClickUp P0): set only for a diagnostic run ({@see self::withCapture()}); an adapter hands it each
+         * Since 3.28.0 (ClickUp P0): set only for a diagnostic run ({@see self::withCapture()}); an adapter hands it each
          * decoded answer. Never set by a host.
          */
         public ?ResponseCaptureInterface $capture = null,
     ) {
     }
 
-    /** Unreleased (ClickUp P0): the same credential, whose answers go to `$capture` too (one diagnostic run). */
+    /** Since 3.28.0 (ClickUp P0): the same credential, whose answers go to `$capture` too (one diagnostic run). */
     public function withCapture(ResponseCaptureInterface $capture): self
     {
         return new self($this->secret, $this->connectionRef, $this->options, $capture);

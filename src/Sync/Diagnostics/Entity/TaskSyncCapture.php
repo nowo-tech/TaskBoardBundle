@@ -11,7 +11,7 @@ use Nowo\TaskBoardBundle\Sync\Entity\TaskBoardConnection;
 use Nowo\TaskBoardBundle\ValueObject\Uuid;
 
 /**
- * Unreleased (ClickUp P0): one sample of a diagnostic run — the key paths and types of one provider answer (and, in
+ * Since 3.28.0 (ClickUp P0): one sample of a diagnostic run — the key paths and types of one provider answer (and, in
  * `redacted` mode, a redacted copy), at most {@see SyncCapture::MAX_BYTES}. Mapped only with `sync.diagnostics.enabled`;
  * removed with its connection, after `sync.diagnostics.ttl_days`, and when a person of the connection's directory is
  * forgotten. Never a token, a header or a URL query value.

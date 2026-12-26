@@ -50,7 +50,7 @@ final readonly class SyncOptions
          */
         public bool $createOnly = false,
         /**
-         * Unreleased (Q-IU-6): tag each task "list:<name>" in this run; null: the global `sync.list_as_tag`. Read from the
+         * Since 3.26.0 (Q-IU-6): tag each task "list:<name>" in this run; null: the global `sync.list_as_tag`. Read from the
          * connection ({@see TaskBoardConnection::listAsTag()}) set by an import plan.
          */
         public ?bool $listAsTag = null,
