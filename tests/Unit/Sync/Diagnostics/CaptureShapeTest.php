@@ -12,7 +12,6 @@ use PHPUnit\Framework\TestCase;
 use function array_column;
 use function array_fill;
 use function array_keys;
-use function array_slice;
 use function json_encode;
 use function str_repeat;
 
@@ -132,30 +131,32 @@ final class CaptureShapeTest extends TestCase
 
     public function testTheRedactedCopyKeepsACustomFieldValueOnlyFromTheAllowList(): void
     {
-        // Audit ZQD L1 (PoC): a phone and a location's formatted_address were kept.
-        $copy = CaptureShape::redact(['custom_fields' => [
-            ['id' => 'f1', 'type' => 'phone', 'value' => '+34 600 123 456'],
-            ['id' => 'f2', 'type' => 'location', 'value' => ['formatted_address' => 'Calle Mayor 1, Madrid', 'location' => ['lat' => 40.4, 'lng' => -3.7]]],
-            ['id' => 'f3', 'type' => 'number', 'value' => 12.5],
-            ['id' => 'f4', 'type' => 'date', 'value' => '1767225600000'],
-            ['id' => 'f5', 'type' => 'drop_down', 'value' => 2],
-            ['id' => 'f6', 'type' => 'labels', 'value' => ['0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b', '1f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b']],
-            ['id' => 'f7', 'type' => 'drop_down', 'value' => '0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b'],
-            ['id' => 'f8', 'type' => 'text', 'value' => 'Customer said call me'],
-            ['id' => 'f9', 'type' => 'checkbox', 'value' => true],
-            ['id' => 'f10', 'type' => 'date', 'value' => '2026-12-26T10:00:00Z'],
-            ['id' => 'f11', 'type' => 'labels', 'value' => ['not an option']],
-        ]]);
-        $json = (string) json_encode($copy);
-        foreach (['123 456', 'Calle', 'Madrid', '40.4', 'Customer', '0f1e2d3c'] as $leak) {
-            self::assertStringNotContainsString($leak, $json, $leak);
+        // Audit ZQD L1 (PoC): a phone and a location's formatted_address were kept. One field per answer: a redacted
+        // list keeps its first MAX_REDACTED_ITEMS items only.
+        $fields = [
+            'phone'     => ['+34 600 123 456', '<value>'],
+            'location'  => [['formatted_address' => 'Calle Mayor 1, Madrid', 'location' => ['lat' => 40.4, 'lng' => -3.7]], '<value>'],
+            'number'    => [12.5, 12.5],
+            'date'      => ['1767225600000', '1767225600000'],
+            'iso_date'  => ['2026-12-26T10:00:00Z', '2026-12-26T10:00:00Z'],
+            'drop_down' => [2, 2],
+            'labels'    => [['0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b', '1f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b'], ['<id>', '<id>']],
+            'option'    => ['0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b', '<id>'],
+            'text'      => ['Customer said call me', '<value>'],
+            'checkbox'  => [true, true],
+            'free_list' => [['not an option'], '<value>'],
+        ];
+        foreach ($fields as $type => [$value, $expected]) {
+            $copy = CaptureShape::redact(['custom_fields' => [['id' => 'f1', 'type' => $type, 'value' => $value]]]);
+            self::assertIsArray($copy['custom_fields']);
+            self::assertIsArray($copy['custom_fields'][0]);
+            self::assertSame($expected, $copy['custom_fields'][0]['value'], $type);
+            self::assertSame($type, $copy['custom_fields'][0]['type']);
+            $json = (string) json_encode($copy);
+            foreach (['123 456', 'Calle', 'Madrid', '40.4', 'Customer', '0f1e2d3c'] as $leak) {
+                self::assertStringNotContainsString($leak, $json, $type . ': ' . $leak);
+            }
         }
-        self::assertIsArray($copy['custom_fields']);
-        $values = array_column($copy['custom_fields'], 'value');
-        self::assertSame('<value>', $values[0]);
-        self::assertSame('<value>', $values[1]);
-        self::assertSame([12.5, '1767225600000', 2, ['<id>', '<id>'], '<id>', '<value>', true, '2026-12-26T10:00:00Z', '<value>'], array_slice($values, 2));
-        self::assertSame('phone', $copy['custom_fields'][0]['type']);
     }
 
     public function testATokenPastedIntoATextIsRedacted(): void
