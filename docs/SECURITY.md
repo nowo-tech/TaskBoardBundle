@@ -319,22 +319,26 @@ Beacon spec 239, block B, FR-013 (audit SF). The multi-row writes of tasks and c
 
 ## Sync diagnostics (3.28.0)
 
-Opt-in (`sync.diagnostics.enabled`, off by default; off, there is no table mapping, route, button or command option).
+Opt-in (`sync.diagnostics.enabled`, off by default; off, there is no table mapping, route or button, and
+`nowo:task-board:sync --diagnose` exits 4 without reading anything).
 
 - **What is read.** A "Diagnostic run" (connection page, POST + CSRF `task_board_connection_diagnose`) or
   `nowo:task-board:sync <boardId> --diagnose` makes a few read-only provider calls through the adapter, under the
-  board's sync lock and the sync's rate budget: containers, the first page of the source's tasks, then for at most
+  board's sync lock (its heartbeat kept before each step) and the sync's rate budget: containers, the first page of the source's tasks, then for at most
   `samples_per_kind` of them the detail, comments and replies, one status history, the workspace's people, 7 days of
   tracked time and the source's fields. Nothing is imported and no cursor moves.
 - **What is kept.** The adapter hands over the API path, the query and the decoded answer
   (`ResponseCaptureInterface::observe()`); never a header, the token or the base URL. The endpoint is stored with its
   ids replaced (`task/{id}/comment`) and the query's keys only. `shape` (default) keeps key paths and value types:
   no value except the short enum value of `type` / `source` / `kind` / `mode`, the host of a URL, and whether a string
-  is numeric. `redacted` also keeps a copy of the answer: ids are `<id>`, e-mails `<email>`, URLs `<url@host>`,
-  secret-like keys (token, secret, password, authorization, cookie, signature, credential, api key, sharing, inbound)
-  `<redacted>` in both modes, every text under a person object (user, creator, assignees, watchers, members…) and
-  every `username` / `email` / `initials` / name-like key `<person>`, other text cut to 40 characters, lists cut to 3
-  items. A key that looks like an id (four digits) is `{key}`.
+  is numeric; a key path keeps only lower snake case keys (`^[a-z][a-z0-9_]{0,63}$`, without four digits in a row),
+  any other key is `{key}`. `redacted` also keeps a copy of the answer: ids are `<id>`, e-mails `<email>`, URLs
+  `<url@host>`, secret-like keys (token, secret, password, authorization, cookie, signature, credential, api key,
+  sharing, inbound) `<redacted>` in both modes; every value under a person (user, userid, creator, assignee…,
+  watchers, members…, and the items of such lists, ids included) and every `username` / `email` / `initials` /
+  name-like key is `<person>`, except its role, type and colour; a custom field's `value` stays only as a number, a
+  boolean, a date or an option id (`<id>`), anything else (phone, location, text…) is `<value>`; a token pasted into a
+  text (`pk_…`, `Bearer …`) is `<redacted>`; other text is cut to 40 characters, lists to 3 items.
 - **Bounds.** At most `samples_per_kind` (1–20) answers per kind, each payload at most 64 KiB as JSON (paths cut, the
   redacted copy dropped first, marked `truncated`); depth 12, 200 keys per object. A connection keeps only its latest
   run.
@@ -349,9 +353,11 @@ Opt-in (`sync.diagnostics.enabled`, off by default; off, there is no table mappi
   the connection's people directory is forgotten (People page, or an erasure through
   `TaskSyncPeopleReassigner::detachUser(…, anonymise: true)`), which deletes every sample of that directory's
   connections.
-- **Known limit.** `redacted` keeps up to 40 characters of other text (task names, comment text) as the ClickUp
-  import contract (Q-CK) asks; use `shape` where that is not wanted. A host that never runs a sync or a diagnostic run
-  after `ttl_days` keeps the expired rows (never shown) until the next one.
+- **Known limit.** `redacted` keeps up to 40 characters of other text (task names, comment text, status names) as
+  the ClickUp import contract (Q-CK) asks, so a person's name or a secret typed into such a text without a known
+  token form can stay there; use `shape` (the default) where that is not wanted. Expired rows are deleted on the
+  sync's prune path (every sync run, next to the run history's `history_keep`) and by each diagnostic run; a host that
+  runs neither after `ttl_days` keeps them, never shown, until the next one.
 
 ## Column transition requirements (3.27.0)
 

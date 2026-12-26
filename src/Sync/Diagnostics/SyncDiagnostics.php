@@ -114,7 +114,7 @@ final readonly class SyncDiagnostics
         $capture      = new SyncCapture($this->mode, $this->samplesPerKind);
         $connectionId = $connection->getId();
         try {
-            $this->probe($provider, $credential->withCapture($capture), $connection, $capture);
+            $this->probe($provider, $credential->withCapture($capture), $connection, $capture, $runId);
             $this->purgeExpired();
             // Still under the board's sync lock: one diagnostic run of a connection saves at a time.
             $this->save($connectionId, $runId, $capture);
@@ -245,7 +245,7 @@ final readonly class SyncDiagnostics
      * The read-only calls. A step the provider refuses records its error code and the next step runs; a rate limit
      * ends the run (what was read is kept).
      */
-    private function probe(TaskProviderInterface $provider, ProviderCredential $credential, TaskBoardConnection $connection, SyncCapture $capture): void
+    private function probe(TaskProviderInterface $provider, ProviderCredential $credential, TaskBoardConnection $connection, SyncCapture $capture, string $runId): void
     {
         $location = $connection->getLocation();
         $source   = null;
@@ -342,6 +342,9 @@ final readonly class SyncDiagnostics
             },
         ];
         foreach ($steps as $name => $step) {
+            // Since 3.28.0 (audit ZQD N3): the sync lock's heartbeat before each step, so a slow provider never makes the
+            // lock look stale to a sync that would take it over.
+            $this->store->heartbeat($connection->getId(), $runId, $this->clock->now());
             try {
                 $capture->step($name, $step());
             } catch (RateLimitedException) {

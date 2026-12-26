@@ -176,8 +176,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Sync diagnostics (ClickUp P0, opt-in `sync.diagnostics`).** A manager may start a diagnostic run of a linked board
   from the connection page or with `nowo:task-board:sync --diagnose`: a few read-only provider calls under the board's
   sync lock (containers, the first page of tasks, details, comments and replies, status history, people, the last 7
-  days of tracked time, custom fields), nothing imported. Each answer is kept as a shape (key paths and types; mode
-  `redacted` also keeps cut values, never ids, tokens, secrets, e-mails or what describes a person), at most
+  days of tracked time, custom fields), nothing imported; the lock's heartbeat is kept between the calls. Each answer
+  is kept as a shape (key paths of lower snake case keys, and types; mode `redacted` also keeps values cut to 40
+  characters, never ids, tokens (also pasted into a text), secrets, e-mails, people (their ids included) or custom
+  field values other than numbers, dates and option ids), at most
   `samples_per_kind` per kind and 64 KiB each, for `ttl_days`; a connection keeps only its latest run. The new
   "Verification" panel shows the checks V1–V13 (seen, absent, not sampled), a JSON download and "Delete samples".
   New table `task_board_sync_captures` (only when enabled), routes `board_connection_diagnose`,

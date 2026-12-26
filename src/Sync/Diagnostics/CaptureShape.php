@@ -27,6 +27,7 @@ use function mb_strlen;
 use function mb_substr;
 use function parse_url;
 use function preg_match;
+use function preg_replace;
 use function sort;
 use function str_ends_with;
 use function str_starts_with;
@@ -62,18 +63,36 @@ final class CaptureShape
     private const SECRET_KEY = '/(token|secret|password|passwd|sharing|inbound|api_?key|authori[sz]ation|cookie|signature|credential)/i';
 
     /** Keys that hold an identifier. */
-    private const ID_KEY = '/(^id$|_id$|^uuid$|^custom_id$|^parent$|^top_level_parent$|^chain_id$)/i';
+    private const ID_KEY = '/(^id$|_id$|^userid$|^uuid$|^custom_id$|^parent$|^top_level_parent$|^chain_id$)/i';
 
     private const SAFE_KEY = '/^[A-Za-z0-9_.-]{1,64}$/D';
 
     /** A key that is an id (four digits in a row): never kept as a key path segment. */
     private const ID_LIKE_KEY = '/\d{4}/';
 
+    /** Since 3.28.0 (audit ZQD N1): the only keys kept in a key path (lower snake case); any other is `{key}`. */
+    private const PATH_KEY = '/^[a-z][a-z0-9_]{0,63}$/D';
+
     /** Since 3.28.0: keys whose value describes a person, anywhere in an answer (`redacted` keeps `<person>`). */
     private const PERSON_KEY = '/^(username|user_?name|email|initials|display_?name|full_?name|first_?name|last_?name|phone(_?number)?|profile_?picture|avatar)$/i';
 
     /** Since 3.28.0: keys whose object (or list of objects) is a person: every text under it is `<person>`. */
-    private const PERSON_PARENT = '/^(user|users|creator|assignee|assignees|group_assignees|watchers|followers|members|member|assigned_by|resolved_by|owner|owners|added_by|invited_by)$/i';
+    private const PERSON_PARENT = '/^(user|users|userid|user_id|creator|assignee\w*|group_assignees|watchers|followers|members|member|assigned_by|resolved_by|owner|owners|added_by|invited_by)$/i';
+
+    /** Since 3.28.0 (audit ZQD L1): values kept under a person: how the API describes it, never who it is. */
+    private const PERSON_SAFE_KEY = '/^(role|role_key|type|kind|mode|source|color|colour)$/i';
+
+    /** Since 3.28.0 (audit ZQD L1): a role or type under a person: one word, never a name with a space. */
+    private const PERSON_ENUM = '/^[A-Za-z0-9_-]{1,32}$/D';
+
+    /** Since 3.28.0 (audit ZQD L1): a token pasted into a text (a ClickUp personal token, a bearer header). */
+    private const TOKEN_TEXT = ['/\bpk_\d+_[A-Z0-9]{16,}/i', '/\bBearer\s+\S+/i'];
+
+    /** Since 3.28.0 (audit ZQD L1): a custom field's value kept as it is: a date as epoch milliseconds or ISO 8601. */
+    private const FIELD_DATE = '/^(\d{13}|\d{4}-\d{2}-\d{2}([T ][0-9:.]+(Z|[+-]\d{2}:?\d{2})?)?)$/D';
+
+    /** Since 3.28.0 (audit ZQD L1): a drop-down or label option id (a UUID). */
+    private const OPTION_ID = '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/Di';
 
     /** Since 3.28.0: text kept under a person object (how the API colours it): a hex colour. */
     private const COLOUR = '/^#[0-9A-Fa-f]{3,8}$/D';
@@ -239,7 +258,7 @@ final class CaptureShape
     /** A key as a path segment: itself when it is a plain name, `{key}` when it is not or looks like an id. */
     private static function keyName(string $name): string
     {
-        return preg_match(self::SAFE_KEY, $name) === 1 && preg_match(self::ID_LIKE_KEY, $name) !== 1 ? $name : '{key}';
+        return preg_match(self::PATH_KEY, $name) === 1 && preg_match(self::ID_LIKE_KEY, $name) !== 1 ? $name : '{key}';
     }
 
     private static function typeOf(mixed $value, ?string $key): string
@@ -302,27 +321,36 @@ final class CaptureShape
 
                 return $out;
             }
+            // A custom field (an item of `custom_fields`): its value only as the allow-list keeps it (audit ZQD L1).
+            $field = $key !== null && strtolower($key) === 'custom_fields';
             foreach (array_slice($value, 0, self::MAX_KEYS, true) as $name => $item) {
                 $name                      = (string) $name;
-                $out[self::keyName($name)] = self::redactValue($item, $name, $depth + 1, $person);
+                $out[self::keyName($name)] = $field && $name === 'value' ? self::fieldValue($item) : self::redactValue($item, $name, $depth + 1, $person);
             }
 
             return $out;
         }
-        if ($key !== null && preg_match(self::ID_KEY, $key) === 1 && $value !== null && !is_bool($value)) {
+        if ($value === null || is_bool($value)) {
+            return $value;
+        }
+        if ($person) {
+            // Under a user, creator, assignee, watcher or member (or an item of such a list): who it is never stays, only
+            // how the API describes it.
+            return $key !== null && preg_match(self::PERSON_SAFE_KEY, $key) === 1 && (!is_string($value) || preg_match(self::PERSON_ENUM, $value) === 1 || preg_match(self::COLOUR, $value) === 1)
+                ? $value
+                : ($value === '' ? '' : '<person>');
+        }
+        if ($key !== null && preg_match(self::ID_KEY, $key) === 1) {
             return '<id>';
         }
-        if ($key !== null && preg_match(self::PERSON_KEY, $key) === 1 && $value !== null && $value !== '') {
-            return '<person>';
+        if ($key !== null && preg_match(self::PERSON_KEY, $key) === 1) {
+            return $value === '' ? '' : '<person>';
         }
         if (!is_string($value)) {
             return $value;
         }
         if ($key !== null && in_array(strtolower($key), self::ENUM_KEYS, true) && preg_match(self::ENUM_VALUE, $value) === 1) {
             return $value;
-        }
-        if ($person && $value !== '' && preg_match(self::COLOUR, $value) !== 1) {
-            return self::hostOf($value) !== null ? '<url@' . self::hostOf($value) . '>' : '<person>';
         }
         $host = self::hostOf($value);
         if ($host !== null) {
@@ -331,7 +359,34 @@ final class CaptureShape
         if (filter_var($value, FILTER_VALIDATE_EMAIL) !== false || preg_match('/[^\s@]+@[^\s@]+\.[^\s@]+/', $value) === 1) {
             return '<email>';
         }
+        // A token pasted into any text goes before the text is cut.
+        $value = (string) preg_replace(self::TOKEN_TEXT, '<redacted>', $value);
 
         return mb_strlen($value) > self::TEXT_CUT ? mb_substr($value, 0, self::TEXT_CUT) . '…' : $value;
+    }
+
+    /**
+     * Since 3.28.0 (audit ZQD L1): a custom field's value in `redacted` mode — a number, a boolean, a date (epoch
+     * milliseconds or ISO 8601) or a drop-down / label option id (as `<id>`) says how the API answers; anything else (a
+     * phone, an address, a location, a text, a person) is `<value>`.
+     */
+    private static function fieldValue(mixed $value): mixed
+    {
+        if ($value === null || is_bool($value) || is_int($value) || is_float($value)) {
+            return $value;
+        }
+        if (is_string($value)) {
+            return match (true) {
+                $value === ''                              => '',
+                preg_match(self::FIELD_DATE, $value) === 1 => $value,
+                preg_match(self::OPTION_ID, $value) === 1  => '<id>',
+                default                                    => '<value>',
+            };
+        }
+        if (is_array($value) && array_is_list($value) && $value !== [] && count(array_filter($value, static fn (mixed $item): bool => is_string($item) && preg_match(self::OPTION_ID, $item) === 1)) === count($value)) {
+            return array_map(static fn (): string => '<id>', array_slice($value, 0, self::MAX_REDACTED_ITEMS));
+        }
+
+        return '<value>';
     }
 }
