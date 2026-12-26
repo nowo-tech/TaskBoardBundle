@@ -40,7 +40,7 @@ use function max;
 use function mb_strtolower;
 use function uksort;
 
-final readonly class DoctrineOrmTaskRepository implements TaskRepositoryInterface, BoundedTaskRepositoryInterface, ArchiveAwareTaskRepositoryInterface, TaskCalendarRepositoryInterface
+final readonly class DoctrineOrmTaskRepository implements TaskRepositoryInterface, BoundedTaskRepositoryInterface, ArchiveAwareTaskRepositoryInterface, TaskCalendarRepositoryInterface, ReloadableTaskRepositoryInterface
 {
     /** Since 1.23: ids per query of {@see self::findImportedByExternalIds()}. */
     private const ID_CHUNK = 500;
@@ -68,6 +68,17 @@ final readonly class DoctrineOrmTaskRepository implements TaskRepositoryInterfac
     {
         $this->entityManager->persist($task);
         RecoveringFlusher::flush($this->entityManager, $this->managerRegistry);
+    }
+
+    public function reload(Task $task): ?Task
+    {
+        if ($this->entityManager->isOpen() && $this->entityManager->contains($task)) {
+            $this->entityManager->refresh($task);
+
+            return $task;
+        }
+
+        return $this->entityManager->isOpen() ? $this->entityManager->find(Task::class, $task->getId()) : null;
     }
 
     public function findById(string $id): ?Task
