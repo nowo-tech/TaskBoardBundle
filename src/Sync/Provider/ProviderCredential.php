@@ -6,6 +6,7 @@ namespace Nowo\TaskBoardBundle\Sync\Provider;
 
 use LogicException;
 use Nowo\TaskBoardBundle\Port\Internal\ProviderCredentialResolverInterface;
+use Nowo\TaskBoardBundle\Sync\Diagnostics\ResponseCaptureInterface;
 use SensitiveParameter;
 
 use function array_key_exists;
@@ -33,7 +34,18 @@ final readonly class ProviderCredential
         private string $secret,
         public string $connectionRef,
         public array $options = [],
+        /**
+         * Unreleased (ClickUp P0): set only for a diagnostic run ({@see self::withCapture()}); an adapter hands it each
+         * decoded answer. Never set by a host.
+         */
+        public ?ResponseCaptureInterface $capture = null,
     ) {
+    }
+
+    /** Unreleased (ClickUp P0): the same credential, whose answers go to `$capture` too (one diagnostic run). */
+    public function withCapture(ResponseCaptureInterface $capture): self
+    {
+        return new self($this->secret, $this->connectionRef, $this->options, $capture);
     }
 
     /** The secret, for the provider adapter's Authorization header only. */
@@ -73,7 +85,7 @@ final readonly class ProviderCredential
             }
         }
 
-        return ['connectionRef' => $this->connectionRef, 'secret' => '[redacted]', 'options' => $options];
+        return ['connectionRef' => $this->connectionRef, 'secret' => '[redacted]', 'options' => $options, 'capture' => $this->capture !== null];
     }
 
     /**

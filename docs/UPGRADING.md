@@ -5,6 +5,9 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 ## Table of contents
 
 - [Unreleased](#unreleased)
+- [To 3.28.0](#to-3280)
+  - [Sync diagnostics (ClickUp P0)](#sync-diagnostics-clickup-p0)
+  - [Schema change when you turn diagnostics on](#schema-change-when-you-turn-diagnostics-on)
 - [To 3.27.0](#to-3270)
   - [From 3.26](#from-326)
 - [To 3.26.1](#to-3261)
@@ -300,6 +303,48 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
   - [FormKitBundle (admin forms)](#formkitbundle-admin-forms)
 
 ## Unreleased
+
+## To 3.28.0
+
+From **3.27.0**: no BC break; one opt-in table (below).
+
+### Sync diagnostics (ClickUp P0)
+
+New opt-in `sync.diagnostics` (`enabled: false`, `mode: shape|redacted`, `samples_per_kind: 5`, `ttl_days: 7`). Off,
+nothing changes: no table, no route, no panel. On, a manager may start a **diagnostic run** from the connection page
+("Verification" → "Diagnostic run") or with `nowo:task-board:sync <boardId> --diagnose [--format=json]`: a few
+read-only provider calls under the board's sync lock, nothing imported, whose answers are kept as shapes (key paths and
+types; `redacted` also keeps values with text cut and ids, tokens and secrets removed) for `ttl_days`. The panel shows
+the checks V1–V13 and a JSON download (`…/connection/diagnostics.json`). New routes
+`routes.board_connection_diagnose` and `routes.board_connection_diagnostics`.
+
+- `ProviderCredential` takes an optional 4th argument `?ResponseCaptureInterface $capture` (`withCapture()`); a
+  host provider may call `$credential->capture?->observe($path, $query, $data)` after each read to feed the panel.
+- ClickUp's completeness report lists `time_spent` as "not supported" (it was listed as imported, but no value was
+  stored).
+- The samples go with the connection (unlink), with every person forgotten from the connection's directory and after
+  `ttl_days` (on the next diagnostic or sync run).
+
+### Schema change when you turn diagnostics on
+
+Only with `sync.enabled` and `sync.diagnostics.enabled`. A new table; nothing else changes.
+
+```sql
+-- MySQL / MariaDB
+CREATE TABLE task_board_sync_captures (id VARCHAR(36) NOT NULL, run_id VARCHAR(36) NOT NULL, kind VARCHAR(32) NOT NULL, position SMALLINT NOT NULL, endpoint VARCHAR(191) NOT NULL, mode VARCHAR(16) NOT NULL, payload JSON NOT NULL, truncated TINYINT NOT NULL, created_at DATETIME NOT NULL, connection_id VARCHAR(36) NOT NULL, INDEX idx_task_board_sync_captures_created (created_at), UNIQUE INDEX uniq_task_board_sync_captures_sample (connection_id, run_id, kind, position), INDEX IDX_29976485DD03F01 (connection_id), PRIMARY KEY (id)) DEFAULT CHARACTER SET utf8;
+ALTER TABLE task_board_sync_captures ADD CONSTRAINT FK_29976485DD03F01 FOREIGN KEY (connection_id) REFERENCES task_board_connections (id) ON DELETE CASCADE;
+-- PostgreSQL
+CREATE TABLE task_board_sync_captures (id VARCHAR(36) NOT NULL, run_id VARCHAR(36) NOT NULL, kind VARCHAR(32) NOT NULL, position SMALLINT NOT NULL, endpoint VARCHAR(191) NOT NULL, mode VARCHAR(16) NOT NULL, payload JSON NOT NULL, truncated BOOLEAN NOT NULL, created_at TIMESTAMP(0) WITHOUT TIME ZONE NOT NULL, connection_id VARCHAR(36) NOT NULL, PRIMARY KEY (id));
+CREATE INDEX idx_task_board_sync_captures_created ON task_board_sync_captures (created_at);
+CREATE UNIQUE INDEX uniq_task_board_sync_captures_sample ON task_board_sync_captures (connection_id, run_id, kind, position);
+CREATE INDEX IDX_29976485DD03F01 ON task_board_sync_captures (connection_id);
+ALTER TABLE task_board_sync_captures ADD CONSTRAINT FK_29976485DD03F01 FOREIGN KEY (connection_id) REFERENCES task_board_connections (id) ON DELETE CASCADE NOT DEFERRABLE;
+-- SQLite
+CREATE TABLE task_board_sync_captures (id VARCHAR(36) NOT NULL, run_id VARCHAR(36) NOT NULL, kind VARCHAR(32) NOT NULL, position SMALLINT NOT NULL, endpoint VARCHAR(191) NOT NULL, mode VARCHAR(16) NOT NULL, payload CLOB NOT NULL, truncated BOOLEAN NOT NULL, created_at DATETIME NOT NULL, connection_id VARCHAR(36) NOT NULL, PRIMARY KEY (id), CONSTRAINT FK_29976485DD03F01 FOREIGN KEY (connection_id) REFERENCES task_board_connections (id) ON DELETE CASCADE NOT DEFERRABLE INITIALLY IMMEDIATE);
+CREATE INDEX idx_task_board_sync_captures_created ON task_board_sync_captures (created_at);
+CREATE UNIQUE INDEX uniq_task_board_sync_captures_sample ON task_board_sync_captures (connection_id, run_id, kind, position);
+CREATE INDEX IDX_29976485DD03F01 ON task_board_sync_captures (connection_id);
+```
 
 ## To 3.27.0
 

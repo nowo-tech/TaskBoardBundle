@@ -9,6 +9,7 @@ use Nowo\TaskBoardBundle\Port\Internal\SyncActorResolverInterface;
 use Nowo\TaskBoardBundle\Provenance\WriteChannel;
 use Nowo\TaskBoardBundle\Provenance\WriteChannelScope;
 use Nowo\TaskBoardBundle\Repository\TaskBoardRepositoryInterface;
+use Nowo\TaskBoardBundle\Sync\Diagnostics\SyncDiagnostics;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncOptions;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncReport;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncStatus;
@@ -25,7 +26,10 @@ use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Style\SymfonyStyle;
 use Symfony\Contracts\Translation\TranslatorInterface;
 
+use function array_keys;
+use function array_map;
 use function count;
+use function implode;
 use function json_encode;
 use function sprintf;
 
@@ -57,6 +61,8 @@ final class TaskBoardSyncCommand extends Command
         private readonly ?TranslatorInterface $translator = null,
         // Since 3.7.0 (Beacon spec 235): the writes of a run are recorded with the `cli` channel.
         private readonly WriteChannelScope $channels = new WriteChannelScope(),
+        // Unreleased (ClickUp P0): `--diagnose` (with `sync.diagnostics.enabled`).
+        private readonly ?SyncDiagnostics $diagnostics = null,
     ) {
         parent::__construct();
     }
@@ -70,6 +76,7 @@ final class TaskBoardSyncCommand extends Command
             ->addOption('allow-mass-archive', null, InputOption::VALUE_NONE, 'Archive even when the provider no longer lists most linked tasks')
             ->addOption('time-entries', null, InputOption::VALUE_NONE, 'Also read tracked time and hand it to the host\'s sink (sync.time_entries.sink)')
             ->addOption('restart', null, InputOption::VALUE_NONE, 'Ignore a stored cursor and start a new run')
+            ->addOption('diagnose', null, InputOption::VALUE_NONE, 'Diagnostic run instead of a sync: a few read-only provider calls whose answer shapes are kept for the Verification panel (needs sync.diagnostics.enabled; imports nothing)')
             ->addOption('format', null, InputOption::VALUE_REQUIRED, 'text or json', 'text');
     }
 
@@ -99,6 +106,9 @@ final class TaskBoardSyncCommand extends Command
             $io->error('No user to run the sync as (the user who linked the board is gone, disabled or erased).');
 
             return self::EXIT_INVALID;
+        }
+        if ($input->getOption('diagnose') === true) {
+            return $this->diagnose($io, $output, $board, $actor, $input->getOption('format') === 'json');
         }
         if ($input->getOption('restart') === true) {
             $connection->setCursor(null);
@@ -135,6 +145,38 @@ final class TaskBoardSyncCommand extends Command
             SyncStatus::Refused                          => self::EXIT_REFUSED,
             SyncStatus::Busy                             => self::EXIT_BUSY,
             default                                      => Command::FAILURE,
+        };
+    }
+
+    /** Unreleased (ClickUp P0): `--diagnose`. Exit 0 done, 4 when diagnostics are off, 5 busy, 1 failed. */
+    private function diagnose(SymfonyStyle $io, OutputInterface $output, TaskBoard $board, object $actor, bool $json): int
+    {
+        if (!$this->diagnostics instanceof SyncDiagnostics) {
+            $io->error('--diagnose needs sync.diagnostics.enabled.');
+
+            return self::EXIT_REFUSED;
+        }
+        $result = $this->diagnostics->diagnose($board, $actor);
+        if ($json) {
+            $output->writeln((string) json_encode($result->toArray(), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+        } else {
+            $io->title(sprintf('Diagnostic run %s%s', $result->status, $result->reason !== null ? ' (' . $result->reason . ')' : ''));
+            if ($result->steps !== []) {
+                $io->table(['Step', 'Outcome'], array_map(static fn (string $step, string $outcome): array => [$step, $outcome], array_keys($result->steps), $result->steps));
+            }
+            if ($result->checks !== []) {
+                $io->table(['Check', 'Result', 'Seen'], array_map(static fn (array $check): array => [
+                    $check['id'],
+                    $check['status'],
+                    implode("\n", array_map(static fn (string $path, array $types): string => $path . ': ' . implode(', ', $types), array_keys($check['paths']), $check['paths'])),
+                ], $result->checks));
+            }
+        }
+
+        return match ($result->status) {
+            SyncDiagnostics::STATUS_DONE => Command::SUCCESS,
+            SyncDiagnostics::STATUS_BUSY => self::EXIT_BUSY,
+            default                      => Command::FAILURE,
         };
     }
 

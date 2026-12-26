@@ -230,6 +230,8 @@ final class TaskBoardRouteLoader extends Loader
         // trash page also needs `trash.page`; the API's trash routes need `api.enabled` too.
         private readonly bool $trashEnabled = false,
         private readonly bool $trashPage = true,
+        // Unreleased (ClickUp P0): the diagnostic run routes (`sync.diagnostics.enabled`).
+        private readonly bool $diagnosticsEnabled = false,
     ) {
         parent::__construct();
         $this->attributeLoader = new ControllerAttributeRouteLoader();
@@ -348,6 +350,10 @@ final class TaskBoardRouteLoader extends Loader
             $this->addRoute($collection, $attributes, 'board_connection_people_former', TaskBoardConnectionController::class . '::peopleFormer');
             // Since 3.4.0 (Beacon spec 208 E).
             $this->addRoute($collection, $attributes, 'board_connection_people_forget', TaskBoardConnectionController::class . '::peopleForget');
+            if ($this->diagnosticsEnabled) {
+                $this->addRoute($collection, $attributes, 'board_connection_diagnose', TaskBoardConnectionController::class . '::diagnose');
+                $this->addRoute($collection, $attributes, 'board_connection_diagnostics', TaskBoardConnectionController::class . '::diagnostics');
+            }
             if ($this->importPlansEnabled) {
                 // Since 3.2.0 (CU-2): the guided import.
                 foreach (['import_plans' => 'plans', 'import_plan_new' => 'create', 'import_plan' => 'show', 'import_plan_step' => 'save', 'import_plan_start' => 'start', 'import_plan_progress' => 'progress', 'import_plan_cancel' => 'cancel', 'import_plan_resume' => 'resume', 'import_plan_delete' => 'delete', 'import_plan_report' => 'report'] as $key => $action) {

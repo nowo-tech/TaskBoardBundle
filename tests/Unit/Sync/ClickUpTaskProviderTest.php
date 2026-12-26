@@ -7,6 +7,7 @@ namespace Nowo\TaskBoardBundle\Tests\Unit\Sync;
 use DateTimeImmutable;
 use Nowo\TaskBoardBundle\Enum\TaskDependencyType;
 use Nowo\TaskBoardBundle\Enum\TaskPriority;
+use Nowo\TaskBoardBundle\Sync\Diagnostics\ResponseCaptureInterface;
 use Nowo\TaskBoardBundle\Sync\Exception\ProviderErrorCode;
 use Nowo\TaskBoardBundle\Sync\Exception\ProviderException;
 use Nowo\TaskBoardBundle\Sync\Http\ProviderHttpClient;
@@ -31,6 +32,7 @@ use function iterator_to_array;
 use function json_encode;
 use function parse_str;
 use function parse_url;
+use function print_r;
 use function strlen;
 
 /**
@@ -58,6 +60,35 @@ final class ClickUpTaskProviderTest extends TestCase
         self::assertSame(['fa', 'fb'], [$fields[0]->id, $fields[1]->id]);
         self::assertNull($fields[0]->value);
         self::assertSame([], $provider->listCustomFields($credential, new RemoteSource(RemoteLocation::list('L1'), 'Backlog')));
+    }
+
+    /**
+     * Unreleased (ClickUp P0): every read answer goes to the run's capture (path, query, decoded body) — the token is
+     * never part of it — and `time_spent` is reported as not supported (it is not stored).
+     */
+    public function testEveryReadAnswerGoesToTheCapture(): void
+    {
+        $provider = $this->provider(['team' => 'team.json']);
+        $seen     = [];
+        $capture  = new class($seen) implements ResponseCaptureInterface {
+            /** @param list<array{string, array<string, mixed>, array<string, mixed>}> $seen */
+            public function __construct(private array &$seen)
+            {
+            }
+
+            public function observe(string $path, array $query, array $data): void
+            {
+                $this->seen[] = [$path, $query, $data];
+            }
+        };
+        $credential = (new ProviderCredential('pk_test_token', 'conn-1'))->withCapture($capture);
+        $provider->listContainers($credential);
+        self::assertCount(1, $seen);
+        self::assertSame('team', $seen[0][0]);
+        self::assertArrayHasKey('teams', $seen[0][2]);
+        self::assertStringNotContainsString('pk_test_token', (string) json_encode($seen));
+        self::assertSame('not_supported', $provider->fieldCoverage()['time_spent']);
+        self::assertStringNotContainsString('pk_test_token', print_r($credential, true));
     }
 
     public function testTheTreeLevelByLevel(): void

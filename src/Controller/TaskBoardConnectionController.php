@@ -22,6 +22,7 @@ use Nowo\TaskBoardBundle\Repository\TaskBoardRepositoryInterface;
 use Nowo\TaskBoardBundle\Security\TaskBoardAccessCheckerInterface;
 use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
 use Nowo\TaskBoardBundle\Support\UserLabel;
+use Nowo\TaskBoardBundle\Sync\Diagnostics\SyncDiagnostics;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncReport;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncRequest;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncStatus;
@@ -71,6 +72,7 @@ use Psr\Log\NullLogger;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\Form\FormInterface;
 use Symfony\Component\Form\FormView;
+use Symfony\Component\HttpFoundation\HeaderUtils;
 use Symfony\Component\HttpFoundation\InputBag;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\RedirectResponse;
@@ -108,6 +110,11 @@ use function str_starts_with;
 use function substr;
 use function unserialize;
 use function usort;
+
+use const JSON_PRESERVE_ZERO_FRACTION;
+use const JSON_PRETTY_PRINT;
+use const JSON_UNESCAPED_SLASHES;
+use const JSON_UNESCAPED_UNICODE;
 
 /**
  * Since 1.23: the provider connection of a board — connect (pick a provider, a stored connection and a remote list),
@@ -159,6 +166,8 @@ final class TaskBoardConnectionController extends AbstractController
         private readonly ?EventDispatcherInterface $events = null,
         // Unreleased (Q-C-5): a board an active import plan fills is left to the plan (its People save starts nothing).
         private readonly ?ImportPlanStore $importPlans = null,
+        // Unreleased (ClickUp P0): the diagnostic run and its Verification panel (`sync.diagnostics.enabled`).
+        private readonly ?SyncDiagnostics $diagnostics = null,
     ) {
     }
 
@@ -446,6 +455,57 @@ final class TaskBoardConnectionController extends AbstractController
     }
 
     /**
+     * Unreleased (ClickUp P0): a diagnostic run of the linked board — a few read-only provider calls whose answers are
+     * kept as samples (nothing is imported); the page shows the Verification panel. Managers only, CSRF, 404 without
+     * `sync.diagnostics.enabled`.
+     */
+    #[Route('/tools/task-board/board/{boardId}/connection/diagnose', name: 'nowo_task_board_board_connection_diagnose', methods: ['POST'])]
+    public function diagnose(string $boardId, Request $request): RedirectResponse
+    {
+        $user  = $this->requireUser();
+        $board = $this->findManagedBoard($boardId, $user);
+        if (!$this->diagnostics instanceof SyncDiagnostics) {
+            throw new NotFoundHttpException('Not found.');
+        }
+        $this->denyUnlessValidCsrf($request, 'task_board_connection_diagnose');
+        if (!$this->store->findConnection($board) instanceof TaskBoardConnection) {
+            throw new NotFoundHttpException('The board is not linked.');
+        }
+        $result = $this->diagnostics->diagnose($board, $user);
+        $this->logWrite('sync_diagnose', ['board_id' => $boardId, 'status' => $result->status, 'run_id' => $result->runId]);
+        match ($result->status) {
+            SyncDiagnostics::STATUS_DONE => $this->addFlash('success', $this->translator->trans('task_board.sync.diagnostics.flash.done', [], 'NowoTaskBoardBundle')),
+            SyncDiagnostics::STATUS_BUSY => $this->addFlash('error', $this->translator->trans('task_board.sync.status.busy', [], 'NowoTaskBoardBundle')),
+            default                      => $this->addFlash('error', $this->translator->trans('task_board.sync.diagnostics.flash.failed', ['%reason%' => (string) $result->reason], 'NowoTaskBoardBundle')),
+        };
+
+        return $this->backToPage($boardId);
+    }
+
+    /**
+     * Unreleased (ClickUp P0): the latest diagnostic run as a JSON download (key paths and types; no token, header or
+     * query value). 404 when there is none within `ttl_days`.
+     */
+    #[Route('/tools/task-board/board/{boardId}/connection/diagnostics.json', name: 'nowo_task_board_board_connection_diagnostics', methods: ['GET'])]
+    public function diagnostics(string $boardId): JsonResponse
+    {
+        $user       = $this->requireUser();
+        $board      = $this->findManagedBoard($boardId, $user);
+        $connection = $this->store->findConnection($board);
+        $export     = $connection instanceof TaskBoardConnection ? $this->diagnostics?->export($connection) : null;
+        if ($export === null) {
+            throw new NotFoundHttpException('No diagnostic run.');
+        }
+        $response = new JsonResponse($export, Response::HTTP_OK, [], false);
+        $response->setEncodingOptions(JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION);
+        $response->headers->set('Content-Disposition', HeaderUtils::makeDisposition(HeaderUtils::DISPOSITION_ATTACHMENT, 'task-board-diagnostics-' . substr((string) $export['run_id'], 0, 8) . '.json'));
+        $response->headers->set('Cache-Control', 'no-store');
+        $response->headers->set('X-Content-Type-Options', 'nosniff');
+
+        return $response;
+    }
+
+    /**
      * Since 1.27.0 (TB-SYNC-2): the People page — every remote person of the connection's directory with a host-user
      * select (pre-filled by e-mail, then by name). Managers only (remote e-mails are shown here).
      */
@@ -698,6 +758,8 @@ final class TaskBoardConnectionController extends AbstractController
             'peopleSummary'    => $this->peopleSummary($board, $connection),
             // Since 1.27.0 (TB-SYNC-3): what the latest run imported, field by field.
             'completeness' => $this->completeness($connection, $report),
+            // Unreleased (ClickUp P0): the Verification panel (null without `sync.diagnostics.enabled`).
+            'diagnostics' => $this->diagnostics instanceof SyncDiagnostics ? ['latest' => $this->diagnostics->latest($connection), 'form' => $this->csrfForm('task_board_connection_diagnose')->createView()] : null,
         ];
     }
 
