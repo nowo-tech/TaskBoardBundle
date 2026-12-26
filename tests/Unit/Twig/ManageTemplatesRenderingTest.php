@@ -1539,6 +1539,8 @@ final class ManageTemplatesRenderingTest extends TestCase
         $requestStack->push($request);
         $app = new AppVariable();
         $app->setRequestStack($requestStack);
+        // UiKit 2.90 reads app.debug in the tree partial; a bare AppVariable throws until debug is set.
+        $app->setDebug(false);
         $twig->addGlobal('app', $app);
         $twig->addFunction(new TwigFunction('csrf_token', static fn (string $id): string => 'token-' . $id));
 
