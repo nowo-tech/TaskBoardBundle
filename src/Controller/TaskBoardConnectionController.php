@@ -483,6 +483,30 @@ final class TaskBoardConnectionController extends AbstractController
     }
 
     /**
+     * Since 3.28.0 (ClickUp P0, Q-CK-2): deletes every diagnostic sample of the linked board's connection. Managers only,
+     * CSRF, 404 without `sync.diagnostics.enabled`.
+     */
+    #[Route('/tools/task-board/board/{boardId}/connection/diagnostics/delete', name: 'nowo_task_board_board_connection_diagnostics_delete', methods: ['POST'])]
+    public function deleteDiagnostics(string $boardId, Request $request): RedirectResponse
+    {
+        $user  = $this->requireUser();
+        $board = $this->findManagedBoard($boardId, $user);
+        if (!$this->diagnostics instanceof SyncDiagnostics) {
+            throw new NotFoundHttpException('Not found.');
+        }
+        $this->denyUnlessValidCsrf($request, 'task_board_connection_diagnostics_delete');
+        $connection = $this->store->findConnection($board);
+        if (!$connection instanceof TaskBoardConnection) {
+            throw new NotFoundHttpException('The board is not linked.');
+        }
+        $removed = $this->diagnostics->forgetConnection($connection);
+        $this->logWrite('sync_diagnostics_delete', ['board_id' => $boardId, 'removed' => $removed]);
+        $this->addFlash('success', $this->translator->trans('task_board.sync.diagnostics.flash.deleted', [], 'NowoTaskBoardBundle'));
+
+        return $this->backToPage($boardId);
+    }
+
+    /**
      * Since 3.28.0 (ClickUp P0): the latest diagnostic run as a JSON download (key paths and types; no token, header or
      * query value). 404 when there is none within `ttl_days`.
      */
@@ -759,7 +783,7 @@ final class TaskBoardConnectionController extends AbstractController
             // Since 1.27.0 (TB-SYNC-3): what the latest run imported, field by field.
             'completeness' => $this->completeness($connection, $report),
             // Since 3.28.0 (ClickUp P0): the Verification panel (null without `sync.diagnostics.enabled`).
-            'diagnostics' => $this->diagnostics instanceof SyncDiagnostics ? ['latest' => $this->diagnostics->latest($connection), 'form' => $this->csrfForm('task_board_connection_diagnose')->createView()] : null,
+            'diagnostics' => $this->diagnostics instanceof SyncDiagnostics ? ['latest' => $this->diagnostics->latest($connection), 'form' => $this->csrfForm('task_board_connection_diagnose')->createView(), 'deleteForm' => $this->csrfForm('task_board_connection_diagnostics_delete')->createView()] : null,
         ];
     }
 

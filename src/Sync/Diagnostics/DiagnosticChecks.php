@@ -96,7 +96,7 @@ final class DiagnosticChecks
         foreach (array_keys($paths) as $path) {
             $types = $paths[$path];
             if (is_string($path) && is_array($types)) {
-                $typed[$path] = array_values(array_filter($types, 'is_string'));
+                $typed[$path] = array_values(array_filter($types, is_string(...)));
             }
         }
 

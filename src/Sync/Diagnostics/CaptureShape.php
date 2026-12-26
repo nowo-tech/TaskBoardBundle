@@ -40,7 +40,9 @@ use const PHP_URL_HOST;
  * a few values that say how the API behaves are kept as part of the type: the value of a short enum-like key
  * (`type`, `source`, `kind`, `mode`), the host of a URL, and whether a string holds a number. `redacted` also keeps a
  * copy of the answer with every identifier, e-mail, URL and secret replaced by a placeholder and any other text cut
- * to 40 characters. Stateless (worker mode).
+ * to 40 characters; what describes a person (a user, creator, assignee, watcher or member object, and keys such as
+ * `username`, `email`, `initials` anywhere) is `<person>` there, and a key that holds a number of four or more digits
+ * (an id used as a key) is `{key}` in both modes. Stateless (worker mode).
  */
 final class CaptureShape
 {
@@ -63,6 +65,18 @@ final class CaptureShape
     private const ID_KEY = '/(^id$|_id$|^uuid$|^custom_id$|^parent$|^top_level_parent$|^chain_id$)/i';
 
     private const SAFE_KEY = '/^[A-Za-z0-9_.-]{1,64}$/D';
+
+    /** A key that is an id (four digits in a row): never kept as a key path segment. */
+    private const ID_LIKE_KEY = '/\d{4}/';
+
+    /** Since 3.28.0: keys whose value describes a person, anywhere in an answer (`redacted` keeps `<person>`). */
+    private const PERSON_KEY = '/^(username|user_?name|email|initials|display_?name|full_?name|first_?name|last_?name|phone(_?number)?|profile_?picture|avatar)$/i';
+
+    /** Since 3.28.0: keys whose object (or list of objects) is a person: every text under it is `<person>`. */
+    private const PERSON_PARENT = '/^(user|users|creator|assignee|assignees|group_assignees|watchers|followers|members|member|assigned_by|resolved_by|owner|owners|added_by|invited_by)$/i';
+
+    /** Since 3.28.0: text kept under a person object (how the API colours it): a hex colour. */
+    private const COLOUR = '/^#[0-9A-Fa-f]{3,8}$/D';
 
     private const ENUM_VALUE = '/^[A-Za-z0-9_ -]{1,32}$/D';
 
@@ -123,7 +137,7 @@ final class CaptureShape
         foreach ($segments as $index => $segment) {
             $segments[$index] = $index % 2 === 1 || preg_match(self::SAFE_KEY, $segment) !== 1 ? '{id}' : $segment;
         }
-        $keys = array_values(array_filter(array_map('strval', array_keys($query)), static fn (string $key): bool => preg_match(self::SAFE_KEY, $key) === 1));
+        $keys = array_values(array_filter(array_map(strval(...), array_keys($query)), static fn (string $key): bool => preg_match(self::SAFE_KEY, $key) === 1));
         sort($keys);
 
         $endpoint = implode('/', $segments);
@@ -161,7 +175,7 @@ final class CaptureShape
      */
     public static function redact(array $data): array
     {
-        $redacted = self::redactValue($data, null, 0);
+        $redacted = self::redactValue($data, null, 0, false);
 
         return is_array($redacted) ? $redacted : [];
     }
@@ -214,12 +228,18 @@ final class CaptureShape
             }
             foreach (array_slice($value, 0, self::MAX_KEYS, true) as $name => $item) {
                 $name = (string) $name;
-                self::walk($item, ($path === '' ? '' : $path . '.') . (preg_match(self::SAFE_KEY, $name) === 1 ? $name : '{key}'), $paths, $depth + 1, $name);
+                self::walk($item, ($path === '' ? '' : $path . '.') . self::keyName($name), $paths, $depth + 1, $name);
             }
 
             return;
         }
         $paths[$at][] = self::typeOf($value, $key);
+    }
+
+    /** A key as a path segment: itself when it is a plain name, `{key}` when it is not or looks like an id. */
+    private static function keyName(string $name): string
+    {
+        return preg_match(self::SAFE_KEY, $name) === 1 && preg_match(self::ID_LIKE_KEY, $name) !== 1 ? $name : '{key}';
     }
 
     private static function typeOf(mixed $value, ?string $key): string
@@ -261,11 +281,12 @@ final class CaptureShape
         return preg_match(self::HOST, $host) === 1 ? $host : 'invalid';
     }
 
-    private static function redactValue(mixed $value, ?string $key, int $depth): mixed
+    private static function redactValue(mixed $value, ?string $key, int $depth, bool $person): mixed
     {
         if ($key !== null && preg_match(self::SECRET_KEY, $key) === 1) {
             return '<redacted>';
         }
+        $person = $person || ($key !== null && preg_match(self::PERSON_PARENT, $key) === 1);
         if (is_array($value)) {
             if ($depth >= self::MAX_DEPTH) {
                 return '<deeper>';
@@ -273,7 +294,7 @@ final class CaptureShape
             $out = [];
             if (array_is_list($value)) {
                 foreach (array_slice($value, 0, self::MAX_REDACTED_ITEMS) as $item) {
-                    $out[] = self::redactValue($item, $key, $depth + 1);
+                    $out[] = self::redactValue($item, $key, $depth + 1, $person);
                 }
                 if (count($value) > self::MAX_REDACTED_ITEMS) {
                     $out[] = '<' . (count($value) - self::MAX_REDACTED_ITEMS) . ' more>';
@@ -282,8 +303,8 @@ final class CaptureShape
                 return $out;
             }
             foreach (array_slice($value, 0, self::MAX_KEYS, true) as $name => $item) {
-                $name                                                           = (string) $name;
-                $out[preg_match(self::SAFE_KEY, $name) === 1 ? $name : '{key}'] = self::redactValue($item, $name, $depth + 1);
+                $name                      = (string) $name;
+                $out[self::keyName($name)] = self::redactValue($item, $name, $depth + 1, $person);
             }
 
             return $out;
@@ -291,11 +312,17 @@ final class CaptureShape
         if ($key !== null && preg_match(self::ID_KEY, $key) === 1 && $value !== null && !is_bool($value)) {
             return '<id>';
         }
+        if ($key !== null && preg_match(self::PERSON_KEY, $key) === 1 && $value !== null && $value !== '') {
+            return '<person>';
+        }
         if (!is_string($value)) {
             return $value;
         }
         if ($key !== null && in_array(strtolower($key), self::ENUM_KEYS, true) && preg_match(self::ENUM_VALUE, $value) === 1) {
             return $value;
+        }
+        if ($person && $value !== '' && preg_match(self::COLOUR, $value) !== 1) {
+            return self::hostOf($value) !== null ? '<url@' . self::hostOf($value) . '>' : '<person>';
         }
         $host = self::hostOf($value);
         if ($host !== null) {

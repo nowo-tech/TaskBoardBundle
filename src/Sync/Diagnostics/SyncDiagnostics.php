@@ -51,10 +51,11 @@ use const DATE_ATOM;
  * replies and the status history, the workspace's people, a week of tracked time and the source's fields) whose answers
  * are kept as samples ({@see SyncCapture}) for the Verification panel and its JSON download. It writes no task, comment
  * or file and moves no cursor; it holds the board's sync lock while it reads (a running sync makes it busy). Every call
- * goes through the adapter, so the HTTP client and the token's rate budget are the sync's own. The samples are removed
- * after `ttl_days`, with the connection and when a person of its directory is forgotten. Stateless (worker mode).
+ * goes through the adapter, so the HTTP client and the token's rate budget are the sync's own. A connection keeps only
+ * its latest run (since 3.28.0); the samples are removed after `ttl_days` (by the next sync or diagnostic run), with the
+ * connection, by a manager's "Delete samples" and when a person of its directory is forgotten. Stateless (worker mode).
  */
-final class SyncDiagnostics
+final readonly class SyncDiagnostics
 {
     public const STATUS_DONE = 'done';
 
@@ -72,15 +73,15 @@ final class SyncDiagnostics
     private const TIME_DAYS = 7;
 
     public function __construct(
-        private readonly SyncStore $store,
-        private readonly TaskProviderRegistry $providers,
-        private readonly TaskBoardResourceAccessChecker $accessChecker,
-        private readonly ?ProviderCredentialResolverInterface $credentials = null,
-        private readonly string $mode = CaptureShape::MODE_SHAPE,
-        private readonly int $samplesPerKind = 5,
-        private readonly int $ttlDays = 7,
-        private readonly LoggerInterface $logger = new NullLogger(),
-        private readonly ClockInterface $clock = new NativeClock(),
+        private SyncStore $store,
+        private TaskProviderRegistry $providers,
+        private TaskBoardResourceAccessChecker $accessChecker,
+        private ?ProviderCredentialResolverInterface $credentials = null,
+        private string $mode = CaptureShape::MODE_SHAPE,
+        private int $samplesPerKind = 5,
+        private int $ttlDays = 7,
+        private LoggerInterface $logger = new NullLogger(),
+        private ClockInterface $clock = new NativeClock(),
     ) {
     }
 
@@ -114,11 +115,13 @@ final class SyncDiagnostics
         $connectionId = $connection->getId();
         try {
             $this->probe($provider, $credential->withCapture($capture), $connection, $capture);
+            $this->purgeExpired();
+            // Still under the board's sync lock: one diagnostic run of a connection saves at a time.
+            $this->save($connectionId, $runId, $capture);
+            $this->dropOtherRuns($connectionId, $runId);
         } finally {
             $this->store->releaseLock($connectionId, $runId);
         }
-        $this->purgeExpired();
-        $this->save($connectionId, $runId, $capture);
         $this->logger->info('TaskBoard sync diagnostic run', ['bundle' => 'nowo_task_board', 'board_id' => $board->getId(), 'run_id' => $runId, 'steps' => $capture->steps()]);
 
         return new DiagnosticResult(self::STATUS_DONE, $runId, $capture->steps(), DiagnosticChecks::evaluate($capture->samples()));
@@ -196,6 +199,15 @@ final class SyncDiagnostics
             ->setParameter('cutoff', $this->cutoff())->execute();
     }
 
+    /**
+     * Since 3.28.0: removes every sample of the connection (the manager's "Delete samples"). Returns the rows removed.
+     */
+    public function forgetConnection(TaskBoardConnection $connection): int
+    {
+        return (int) $this->store->entityManager()->createQuery('DELETE FROM ' . TaskSyncCapture::class . ' c WHERE c.connection = :connection')
+            ->setParameter('connection', $connection->getId())->execute();
+    }
+
     /** Removes every sample of the connections of a people directory (a person of it was forgotten). */
     public function forgetDirectory(string $directoryId): int
     {
@@ -207,6 +219,16 @@ final class SyncDiagnostics
         }
 
         return (int) $em->createQuery('DELETE FROM ' . TaskSyncCapture::class . ' c WHERE IDENTITY(c.connection) IN (:ids)')->setParameter('ids', $ids)->execute();
+    }
+
+    /**
+     * Since 3.28.0: a connection keeps only its latest diagnostic run. A statement of its own after the run's inserts are
+     * committed (no locking read before an insert in the same unit).
+     */
+    private function dropOtherRuns(string $connectionId, string $runId): void
+    {
+        $this->store->entityManager()->createQuery('DELETE FROM ' . TaskSyncCapture::class . ' c WHERE c.connection = :connection AND c.runId <> :run')
+            ->setParameter('connection', $connectionId)->setParameter('run', $runId)->execute();
     }
 
     private function cutoff(): DateTimeImmutable

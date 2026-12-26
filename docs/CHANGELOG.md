@@ -177,16 +177,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   from the connection page or with `nowo:task-board:sync --diagnose`: a few read-only provider calls under the board's
   sync lock (containers, the first page of tasks, details, comments and replies, status history, people, the last 7
   days of tracked time, custom fields), nothing imported. Each answer is kept as a shape (key paths and types; mode
-  `redacted` also keeps cut values, never ids, tokens or secrets), at most `samples_per_kind` per kind and 64 KiB each,
-  for `ttl_days`. The new "Verification" panel shows the checks V1–V13 (seen, absent, not sampled) and a JSON download.
-  New table `task_board_sync_captures` (only when enabled), routes `board_connection_diagnose` and
-  `board_connection_diagnostics`, `ResponseCaptureInterface` and an optional `capture` on `ProviderCredential`. The
-  samples go with the connection, with a person forgotten from its directory and after `ttl_days`.
+  `redacted` also keeps cut values, never ids, tokens, secrets, e-mails or what describes a person), at most
+  `samples_per_kind` per kind and 64 KiB each, for `ttl_days`; a connection keeps only its latest run. The new
+  "Verification" panel shows the checks V1–V13 (seen, absent, not sampled), a JSON download and "Delete samples".
+  New table `task_board_sync_captures` (only when enabled), routes `board_connection_diagnose`,
+  `board_connection_diagnostics` and `board_connection_diagnostics_delete`, `ResponseCaptureInterface` and an optional
+  `capture` on `ProviderCredential`. The samples go with the connection, with a person forgotten from its directory,
+  with "Delete samples" and after `ttl_days`. See [SECURITY.md](SECURITY.md#sync-diagnostics-3280).
 
 ### Fixed
 
 - **ClickUp's completeness report no longer lists `time_spent` as imported.** No value of it was stored; it now reads
   "not supported".
+- **After a refused save the task panel shows the task as stored (audit ZQC-v2 nit).** A save from the panel whose
+  required value someone changed meanwhile (or any other refusal) was rolled back, but the panel answered with the
+  values of that save. The bundle's Doctrine task repository now reads the task again (new optional
+  `Repository\ReloadableTaskRepositoryInterface`; a host repository without it keeps the old behaviour).
+
+### Changed
+
+- **Import wizard nits (audit ZQA).** A posted `opened` / `path` list is split at most as many times as ids are looked
+  at (`explode` limit); the Tree step's 422 test names the error by its id; the list-tag baseline rule is
+  `Sync\ListTagBaseline` (internal), tested without reflection.
 
 ## [3.27.0] - 2026-12-25
 

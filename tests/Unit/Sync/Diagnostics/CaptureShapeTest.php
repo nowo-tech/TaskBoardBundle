@@ -14,7 +14,7 @@ use function json_encode;
 use function str_repeat;
 
 /**
- * Unreleased (ClickUp P0): what a diagnostic sample keeps — the shape of an answer (key paths and types, no value but
+ * Since 3.28.0 (ClickUp P0): what a diagnostic sample keeps — the shape of an answer (key paths and types, no value but
  * short enum codes and hosts), the redacted copy (cut text, no id, no secret), the size cap and the checks V1–V13.
  */
 final class CaptureShapeTest extends TestCase
@@ -69,6 +69,40 @@ final class CaptureShapeTest extends TestCase
         foreach (['share-token', 'sig=', '86a1x'] as $leak) {
             self::assertStringNotContainsString($leak, $json, $leak);
         }
+    }
+
+    public function testTheRedactedCopyKeepsNoPersonAndNoIdAsAKey(): void
+    {
+        // Since 3.28.0: what describes a person is <person> in the copy; an id used as a key is {key} in both modes.
+        $answer = [
+            'creator'   => ['id' => 7, 'username' => 'Ada Lovelace', 'color' => '#7b68ee', 'initials' => 'AL', 'profilePicture' => 'https://attachments.clickup.com/profilePictures/7.jpg'],
+            'assignees' => [['id' => 8, 'username' => 'Grace Hopper', 'email' => 'grace@example.com']],
+            'members'   => [['user' => ['id' => 9, 'username' => 'Linus', 'role_key' => 'member'], 'role' => 3]],
+            'author'    => ['display_name' => 'Barbara Liskov'],
+            'by_user'   => ['123456' => ['time' => 60], 'type' => 'drop_down'],
+            'name'      => 'Task name',
+        ];
+        $copy = CaptureShape::redact($answer);
+        $json = (string) json_encode($copy);
+        foreach (['Ada', 'Lovelace', 'AL"', 'Grace', 'grace@', 'Linus', 'Barbara', '123456', 'profilePictures'] as $leak) {
+            self::assertStringNotContainsString($leak, $json, $leak);
+        }
+        self::assertIsArray($copy['creator']);
+        self::assertSame('<person>', $copy['creator']['username']);
+        self::assertSame('#7b68ee', $copy['creator']['color'], 'a colour says how the API answers');
+        self::assertSame('<person>', $copy['creator']['profilePicture']);
+        self::assertSame('<id>', $copy['creator']['id']);
+        self::assertIsArray($copy['members']);
+        self::assertSame(3, $copy['members'][0]['role']);
+        self::assertSame('<person>', $copy['members'][0]['user']['role_key']);
+        self::assertSame('<person>', $copy['author']['display_name']);
+        self::assertSame('Task name', $copy['name'], 'text outside a person is cut, not removed');
+        self::assertIsArray($copy['by_user']);
+        self::assertSame(['{key}', 'type'], array_keys($copy['by_user']));
+
+        $paths = CaptureShape::shape($answer);
+        self::assertArrayHasKey('by_user.{key}.time', $paths);
+        self::assertStringNotContainsString('123456', (string) json_encode($paths));
     }
 
     public function testKindsAndEndpointTemplates(): void

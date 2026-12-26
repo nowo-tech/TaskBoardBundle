@@ -308,22 +308,29 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 
 From **3.27.0**: no BC break; one opt-in table (below).
 
+- A host task repository aliased to `TaskRepositoryInterface` may also implement the new
+  `Repository\ReloadableTaskRepositoryInterface::reload(Task): ?Task`, so that a refused save from the task panel
+  answers the task as stored; without it the panel keeps the loaded copy, as before.
+
 ### Sync diagnostics (ClickUp P0)
 
 New opt-in `sync.diagnostics` (`enabled: false`, `mode: shape|redacted`, `samples_per_kind: 5`, `ttl_days: 7`). Off,
 nothing changes: no table, no route, no panel. On, a manager may start a **diagnostic run** from the connection page
 ("Verification" → "Diagnostic run") or with `nowo:task-board:sync <boardId> --diagnose [--format=json]`: a few
 read-only provider calls under the board's sync lock, nothing imported, whose answers are kept as shapes (key paths and
-types; `redacted` also keeps values with text cut and ids, tokens and secrets removed) for `ttl_days`. The panel shows
-the checks V1–V13 and a JSON download (`…/connection/diagnostics.json`). New routes
-`routes.board_connection_diagnose` and `routes.board_connection_diagnostics`.
+types; `redacted` also keeps values with text cut and ids, tokens, secrets, e-mails and people removed) for
+`ttl_days`; a connection keeps only its latest run. The panel shows the checks V1–V13, a JSON download
+(`…/connection/diagnostics.json`) and "Delete samples". New routes `routes.board_connection_diagnose`,
+`routes.board_connection_diagnostics` and `routes.board_connection_diagnostics_delete`; a host that lists its routes
+or overrides `manage/_connection_diagnostics.html.twig` adds the third (variable `diagnostics.deleteForm`).
 
 - `ProviderCredential` takes an optional 4th argument `?ResponseCaptureInterface $capture` (`withCapture()`); a
   host provider may call `$credential->capture?->observe($path, $query, $data)` after each read to feed the panel.
 - ClickUp's completeness report lists `time_spent` as "not supported" (it was listed as imported, but no value was
   stored).
-- The samples go with the connection (unlink), with every person forgotten from the connection's directory and after
-  `ttl_days` (on the next diagnostic or sync run).
+- The samples go with the connection (unlink), with every person forgotten from the connection's directory, with
+  "Delete samples" and after `ttl_days` (on the next diagnostic or sync run). What is kept, who sees it and when it
+  goes: [SECURITY.md](SECURITY.md#sync-diagnostics-3280).
 
 ### Schema change when you turn diagnostics on
 

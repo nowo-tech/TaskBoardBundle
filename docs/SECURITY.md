@@ -24,6 +24,7 @@
 - [Task API (2.2)](#task-api-22)
 - [Shared write rules (2.2)](#shared-write-rules-22)
 - [Concurrency: fixed lock order (2.21)](#concurrency-fixed-lock-order-221)
+- [Sync diagnostics (3.28.0)](#sync-diagnostics-3280)
 - [Column transition requirements (3.27.0)](#column-transition-requirements-3270)
 - [Task menus, context menus and focus mode (2.22)](#task-menus-context-menus-and-focus-mode-222)
 - [Lock conflicts: 409 + Retry-After (2.22)](#lock-conflicts-409--retry-after-222)
@@ -315,6 +316,42 @@ Beacon spec 239, block B, FR-013 (audit SF). The multi-row writes of tasks and c
 - **Gap locks (MySQL, InnoDB).** The locking read of a column's tasks walks the `column_id` index (checked with `EXPLAIN`: `ref` on the foreign-key index, ordered by the primary key it carries, no filesort). Under REPEATABLE READ it also takes next-key locks on that index range. A new task created in the same column waits for the write's commit; other columns and boards are not touched. No extra index is needed.
 - **Known limit: a caller's own transaction.** The fixed order holds inside the bundle's writes and the Task API, which locks the columns its `status` fields enter before its tasks. A host that locks task rows in its own transaction and then calls one of these writes takes those rows before the column. Such a host can still cross a concurrent move in that column; the database rolls one of the two back for the caller to retry. Lock the column first (`OrderedRowLockInterface` is internal; take the column's row with `SELECT … FOR UPDATE`), or retry.
 - **Known limit: import and provider sync.** The import batches (`TaskImportOrchestrator` / `ImportedTaskUpdater`) and the provider sync writers (`SyncTaskWriter`, `SyncChecklistWriter`) write in file or remote order, inside their own long transaction, without the fixed order or the read after the lock. Only one run per board goes at a time. A board move or a column change during a run can still deadlock against it, and one of the two is rolled back (the run reports it; nothing is half-written). New tasks, imported rows and synced rows take the column's next position without the column lock.
+
+## Sync diagnostics (3.28.0)
+
+Opt-in (`sync.diagnostics.enabled`, off by default; off, there is no table mapping, route, button or command option).
+
+- **What is read.** A "Diagnostic run" (connection page, POST + CSRF `task_board_connection_diagnose`) or
+  `nowo:task-board:sync <boardId> --diagnose` makes a few read-only provider calls through the adapter, under the
+  board's sync lock and the sync's rate budget: containers, the first page of the source's tasks, then for at most
+  `samples_per_kind` of them the detail, comments and replies, one status history, the workspace's people, 7 days of
+  tracked time and the source's fields. Nothing is imported and no cursor moves.
+- **What is kept.** The adapter hands over the API path, the query and the decoded answer
+  (`ResponseCaptureInterface::observe()`); never a header, the token or the base URL. The endpoint is stored with its
+  ids replaced (`task/{id}/comment`) and the query's keys only. `shape` (default) keeps key paths and value types:
+  no value except the short enum value of `type` / `source` / `kind` / `mode`, the host of a URL, and whether a string
+  is numeric. `redacted` also keeps a copy of the answer: ids are `<id>`, e-mails `<email>`, URLs `<url@host>`,
+  secret-like keys (token, secret, password, authorization, cookie, signature, credential, api key, sharing, inbound)
+  `<redacted>` in both modes, every text under a person object (user, creator, assignees, watchers, members…) and
+  every `username` / `email` / `initials` / name-like key `<person>`, other text cut to 40 characters, lists cut to 3
+  items. A key that looks like an id (four digits) is `{key}`.
+- **Bounds.** At most `samples_per_kind` (1–20) answers per kind, each payload at most 64 KiB as JSON (paths cut, the
+  redacted copy dropped first, marked `truncated`); depth 12, 200 keys per object. A connection keeps only its latest
+  run.
+- **Where.** `task_board_sync_captures`, one row per sample and one per run (`kind = run`: how each step ended), keyed
+  by connection (foreign key `ON DELETE CASCADE`).
+- **Who sees it.** The Verification panel, its JSON download (`Cache-Control: no-store`, `nosniff`, attachment) and
+  "Delete samples" (POST + CSRF `task_board_connection_diagnostics_delete`) answer only to someone who manages the
+  board's connection (`findManagedBoard`), like the rest of the connection page; the command needs the console. The
+  run is logged with the board id, the run id and the step outcomes only.
+- **When it goes.** After `ttl_days` (1–30, default 7): hidden at once, deleted by the next sync or diagnostic run; when
+  a newer run is saved; with "Delete samples"; with the connection (unlink, and the foreign key); and when a person of
+  the connection's people directory is forgotten (People page, or an erasure through
+  `TaskSyncPeopleReassigner::detachUser(…, anonymise: true)`), which deletes every sample of that directory's
+  connections.
+- **Known limit.** `redacted` keeps up to 40 characters of other text (task names, comment text) as the ClickUp
+  import contract (Q-CK) asks; use `shape` where that is not wanted. A host that never runs a sync or a diagnostic run
+  after `ttl_days` keeps the expired rows (never shown) until the next one.
 
 ## Column transition requirements (3.27.0)
 

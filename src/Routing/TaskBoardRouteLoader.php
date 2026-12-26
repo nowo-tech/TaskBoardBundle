@@ -353,6 +353,7 @@ final class TaskBoardRouteLoader extends Loader
             if ($this->diagnosticsEnabled) {
                 $this->addRoute($collection, $attributes, 'board_connection_diagnose', TaskBoardConnectionController::class . '::diagnose');
                 $this->addRoute($collection, $attributes, 'board_connection_diagnostics', TaskBoardConnectionController::class . '::diagnostics');
+                $this->addRoute($collection, $attributes, 'board_connection_diagnostics_delete', TaskBoardConnectionController::class . '::deleteDiagnostics');
             }
             if ($this->importPlansEnabled) {
                 // Since 3.2.0 (CU-2): the guided import.

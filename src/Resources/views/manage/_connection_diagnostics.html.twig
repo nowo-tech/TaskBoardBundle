@@ -2,7 +2,7 @@
     Since 3.28.0 (ClickUp P0, sync.diagnostics): the Verification panel of a linked board — the "Diagnostic run" button (a
     POST: a few read-only provider calls, nothing imported), then for the latest run within ttl_days the checks V1–V13
     (seen / absent / not sampled, with the key paths and types seen), how each step ended and the JSON download.
-    diagnostics = {latest: null|{runId, capturedAt, mode, steps, checks, samples}, form}, board.
+    diagnostics = {latest: null|{runId, capturedAt, mode, steps, checks, samples}, form, deleteForm (since 3.28.0)}, board.
 #}
 {% set _b = 'NowoTaskBoardBundle' %}
 {% set _latest = diagnostics.latest %}
@@ -15,6 +15,9 @@
         {{ form_end(diagnostics.form) }}
         {% if _latest %}
             <a class="{{ nowo_ui_class('btn_secondary', _b) }}" href="{{ path(nowo_task_board_route('board_connection_diagnostics'), {boardId: board.id}) }}" download data-testid="nowo-task-sync-diagnostics-download">{{ 'task_board.sync.diagnostics.download'|trans({}, _b) }}</a>
+            {{ form_start(diagnostics.deleteForm, {action: path(nowo_task_board_route('board_connection_diagnostics_delete'), {boardId: board.id}), method: 'POST', attr: {class: 'd-inline'}}) }}
+                <button type="submit" class="{{ nowo_ui_class('btn_secondary', _b) }}" data-testid="nowo-task-sync-diagnostics-delete">{{ 'task_board.sync.diagnostics.delete'|trans({}, _b) }}</button>
+            {{ form_end(diagnostics.deleteForm) }}
         {% endif %}
     </div>
     {% if _latest %}

@@ -33,7 +33,7 @@ use function substr;
 use function trim;
 
 /**
- * Unreleased (ClickUp P0, `sync.diagnostics`): the diagnostic run of a linked board over HTTP and the console — who may
+ * Since 3.28.0 (ClickUp P0, `sync.diagnostics`): the diagnostic run of a linked board over HTTP and the console — who may
  * start it, CSRF, what is kept (shapes, never a token or a value in `shape` mode), the Verification panel and its JSON
  * download, the eraser paths (unlink, a forgotten person, the retention) and the UPGRADING DDL.
  */
@@ -157,7 +157,7 @@ final class SyncDiagnosticsTest extends SyncFunctionalTestCase
         $this->em->persist($directory);
         $this->em->flush();
         $this->em->getConnection()->executeStatement('UPDATE task_board_connections SET directory_id = ?', [$directory->getId()]);
-        $dispatcher = static::getContainer()->get('event_dispatcher');
+        $dispatcher = self::getContainer()->get('event_dispatcher');
         self::assertInstanceOf(EventDispatcherInterface::class, $dispatcher);
         $dispatcher->dispatch(new SyncPersonAnonymisedEvent('another-directory', 'p', null), TaskBoardEvents::SYNC_PERSON_ANONYMISED);
         self::assertGreaterThan(0, $this->captures(), 'another directory: kept');
@@ -169,6 +169,32 @@ final class SyncDiagnosticsTest extends SyncFunctionalTestCase
         self::assertGreaterThan(0, $this->captures());
         $this->service()->unlink($this->fresh($board), $this->owner);
         self::assertSame(0, $this->captures());
+    }
+
+    public function testAManagerDeletesTheSamplesAndAConnectionKeepsOnlyItsLatestRun(): void
+    {
+        // Since 3.28.0 (Q-CK-2): "Delete samples" (managers, CSRF) and one run per connection.
+        $board = $this->linkedBoard();
+        $first = $this->diagnostics()->diagnose($this->fresh($board), $this->owner)->runId;
+        $last  = $this->diagnostics()->diagnose($this->fresh($board), $this->owner)->runId;
+        self::assertNotSame($first, $last);
+        self::assertSame([$last], $this->em->getConnection()->fetchFirstColumn('SELECT DISTINCT run_id FROM ' . TaskSyncCapture::TABLE));
+
+        $url = self::BASE . $board->getId() . '/connection/diagnostics/delete';
+        $this->login($this->user('reader@example.com'));
+        $this->client->request('POST', $url, ['_token' => PredictableCsrfTokenManager::value('task_board_connection_diagnostics_delete')]);
+        self::assertResponseStatusCodeSame(404);
+        $this->login($this->owner);
+        $crawler = $this->client->request('GET', self::BASE . $board->getId() . '/connection');
+        self::assertCount(1, $crawler->filter('[data-testid="nowo-task-sync-diagnostics-delete"]'));
+        $this->client->request('POST', $url);
+        self::assertResponseStatusCodeSame(403);
+        self::assertGreaterThan(0, $this->captures());
+        $this->client->request('POST', $url, ['_token' => PredictableCsrfTokenManager::value('task_board_connection_diagnostics_delete')]);
+        self::assertResponseRedirects();
+        self::assertSame(0, $this->captures());
+        $this->client->request('GET', self::BASE . $board->getId() . '/connection/diagnostics.json');
+        self::assertResponseStatusCodeSame(404);
     }
 
     public function testTheCommandRunsItAsJson(): void
@@ -229,7 +255,7 @@ final class SyncDiagnosticsTest extends SyncFunctionalTestCase
 
     private function diagnostics(): SyncDiagnostics
     {
-        $service = static::getContainer()->get(SyncDiagnostics::class);
+        $service = self::getContainer()->get(SyncDiagnostics::class);
         self::assertInstanceOf(SyncDiagnostics::class, $service);
 
         return $service;

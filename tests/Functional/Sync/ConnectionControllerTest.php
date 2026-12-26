@@ -46,12 +46,14 @@ final class ConnectionControllerTest extends SyncFunctionalTestCase
         $this->client->request('GET', self::BASE . $board->getId());
         self::assertSelectorExists('[data-testid="nowo-task-sync-connect-link"]');
 
-        // Unreleased (ClickUp P0): without sync.diagnostics.enabled there is no diagnostic route and no panel.
+        // Since 3.28.0 (ClickUp P0): without sync.diagnostics.enabled there is no diagnostic route and no panel.
         $this->client->request('POST', self::BASE . $board->getId() . '/connection/diagnose', ['_token' => PredictableCsrfTokenManager::value('task_board_connection_diagnose')]);
         self::assertResponseStatusCodeSame(404);
         $this->client->request('GET', self::BASE . $board->getId() . '/connection/diagnostics.json');
         self::assertResponseStatusCodeSame(404);
-        self::assertFalse(static::getContainer()->has(SyncDiagnostics::class));
+        $this->client->request('POST', self::BASE . $board->getId() . '/connection/diagnostics/delete', ['_token' => PredictableCsrfTokenManager::value('task_board_connection_diagnostics_delete')]);
+        self::assertResponseStatusCodeSame(404);
+        self::assertFalse(self::getContainer()->has(SyncDiagnostics::class));
     }
 
     /**

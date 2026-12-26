@@ -843,10 +843,10 @@ nowo_task_board:
         # Since 1.25 (ClickUp full import; see sync.md):
         list_as_tag: false            # tag "list:<name>" on tasks of a folder / space source (an import plan's own "Lists become tags" choice wins, since 3.26.0, Q-IU-6)
         diagnostics:                  # since 3.28.0 (ClickUp P0): the diagnostic run and its Verification panel
-            enabled: false            # with true: table task_board_sync_captures (UPGRADING), 2 routes, --diagnose
-            mode: shape               # shape: key paths and types only; redacted: also values (text cut, ids/secrets removed)
+            enabled: false            # with true: table task_board_sync_captures (UPGRADING), 3 routes, --diagnose
+            mode: shape               # shape: key paths and types only; redacted: also values (text cut, ids/secrets/people removed)
             samples_per_kind: 5       # 1..20 answers kept per kind (teams, tasks, comments, ...), 64 KiB each
-            ttl_days: 7               # 1..30; older samples are removed on the next diagnostic or sync run
+            ttl_days: 7               # 1..30; older samples are removed on the next diagnostic or sync run; only the latest run is kept
         lookup:
             cache_pool: ~             # PSR-6 pool for the list search (300 s, keyed by a hash of the connection ref); null = no cache
         people:
@@ -894,9 +894,10 @@ Since 3.4.0 `board_connection_people_forget` (POST `…/connection/people/{perso
 `task_board_connection_people_forget`) is added; it answers 404 unless `sync.people_forget` is true, and 403 unless a
 `TaskBoardEvents::SYNC_PERSON_FORGET_CHECK` listener allows it (deny by default).
 Since 3.28.0 (ClickUp P0) `board_connection_diagnose` (POST `…/connection/diagnose`, CSRF id
-`task_board_connection_diagnose`) and `board_connection_diagnostics` (GET `…/connection/diagnostics.json`) are added only
-with `sync.diagnostics.enabled`; the connection page includes `manage/_connection_diagnostics.html.twig` (variable
-`diagnostics`).
+`task_board_connection_diagnose`), `board_connection_diagnostics` (GET `…/connection/diagnostics.json`) and
+`board_connection_diagnostics_delete` (POST `…/connection/diagnostics/delete`, CSRF id
+`task_board_connection_diagnostics_delete`) are added only with `sync.diagnostics.enabled`; the connection page includes
+`manage/_connection_diagnostics.html.twig` (variable `diagnostics`).
 Since 1.27.0 the partials `manage/_connection_completeness.html.twig` (variable `completeness`, on the connection page)
 and `manage/_task_sync_details.html.twig` / `_task_sync_fields.html.twig` (task panel) are included by the bundle's
 templates; a host with its own `templates.connection` includes the first one itself.

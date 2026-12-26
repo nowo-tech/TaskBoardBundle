@@ -63,7 +63,7 @@ final class ClickUpTaskProviderTest extends TestCase
     }
 
     /**
-     * Unreleased (ClickUp P0): every read answer goes to the run's capture (path, query, decoded body) — the token is
+     * Since 3.28.0 (ClickUp P0): every read answer goes to the run's capture (path, query, decoded body) — the token is
      * never part of it — and `time_spent` is reported as not supported (it is not stored).
      */
     public function testEveryReadAnswerGoesToTheCapture(): void

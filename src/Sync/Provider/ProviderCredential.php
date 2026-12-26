@@ -85,7 +85,7 @@ final readonly class ProviderCredential
             }
         }
 
-        return ['connectionRef' => $this->connectionRef, 'secret' => '[redacted]', 'options' => $options, 'capture' => $this->capture !== null];
+        return ['connectionRef' => $this->connectionRef, 'secret' => '[redacted]', 'options' => $options, 'capture' => $this->capture instanceof ResponseCaptureInterface];
     }
 
     /**
