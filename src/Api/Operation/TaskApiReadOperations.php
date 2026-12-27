@@ -415,6 +415,9 @@ final readonly class TaskApiReadOperations
     /**
      * The fields a provider sync imported for the board; none without one.
      *
+     * @deprecated since 3.32.0, use {@see self::allBoardFields()} (its `synced` list; it asks only `ReadOwn`). This
+     *             method keeps asking `ReadEverything`.
+     *
      * @throws TaskApiRefusal
      *
      * @return list<TaskSyncField>

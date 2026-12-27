@@ -1495,7 +1495,9 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
             ->setArgument('$logger', new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE))
             ->setArgument('$maxItemsPerRun', $backlog['max_items_per_run'])
             ->setArgument('$maxAttempts', $backlog['max_attempts'])
-            ->setArgument('$retrySeconds', $backlog['retry_seconds']));
+            ->setArgument('$retrySeconds', $backlog['retry_seconds'])
+            // Since 3.32.0: never a host's autowired Randomizer; a bundle-private id (unset: the secure default).
+            ->setArgument('$randomizer', new Reference('nowo_task_board.sync.backlog.probe_randomizer', ContainerInterface::NULL_ON_INVALID_REFERENCE)));
         $drainer = new Reference(SyncBacklogDrainer::class);
         $container->getDefinition(TaskBoardSyncService::class)->setArgument('$backlog', $drainer);
         $container->getDefinition(TaskBoardConnectionController::class)->setArgument('$backlog', $drainer);

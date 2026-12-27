@@ -328,7 +328,10 @@ composer update nowo-tech/task-board-bundle
 - **Task API: field definitions.** `GET /v2/list/{id}/field` (`TaskApiReadOperations::allBoardFields()`) now asks the
   level of `GET /v2/list/{id}` (*My tasks* and up) instead of *Read*. It still answers only for a board within reach
   (404 otherwise) and returns definitions only, never a task's value. Hosts that relied on *My tasks* tokens getting
-  403 `TOKEN_001` there should expect 200.
+  403 `TOKEN_001` there should expect 200. *My tasks* tokens now receive the field definitions of every board they can
+  view, including every option name of native and synced dropdown/labels fields, even fields none of their own tasks
+  carry; hosts handing *My tasks* tokens to guests should take that into account. `TaskApiReadOperations::boardFields()`
+  is deprecated in favour of `allBoardFields()` (its level is unchanged).
 - **Sync backlog.** When both halves of a refused bulk status-history chunk are refused, the task asked alone in each
   half is now drawn at random (it was the first task). Nothing to change.
 

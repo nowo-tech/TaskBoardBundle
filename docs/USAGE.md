@@ -2596,6 +2596,8 @@ $facet->scanned;  // the tasks read, within the readable boards
   `scanned` (the tasks read). It reads only live tasks of the readable boards, applies `$contains` after that, and makes
   the same queries as `labels()` (the scan's last batch asks for one task more to tell a stop). With `topLevelOnly` the
   labels come from the matching tasks at any level. `labels()` is unchanged and returns `labelFacet()->labels`.
+  Overriding the `MultiBoardTaskHierarchyInterface` alias does not re-point `MultiBoardLabelFacetInterface`: it stays
+  on the bundle's `MultiBoardTaskList` unless you alias it too.
 - **Sub-task counts in a flat page** (since 3.32.0). `page()` without `topLevelOnly` fills `subtaskCount` too (one more
   grouped query per page, the one the tree uses: live sub-tasks on the boards of the list only), with or without a
   `label` filter. `subtaskMatchCount`, `matches` and `matchingChildIds` keep their defaults there. Every row carries
