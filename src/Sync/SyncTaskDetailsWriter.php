@@ -6,6 +6,7 @@ namespace Nowo\TaskBoardBundle\Sync;
 
 use DateTimeImmutable;
 use Nowo\TaskBoardBundle\Entity\Task;
+use Nowo\TaskBoardBundle\Sync\Backlog\SyncBacklogKind;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncItem;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncPerson;
 use Nowo\TaskBoardBundle\Sync\Exception\ProviderErrorCode;
@@ -13,6 +14,7 @@ use Nowo\TaskBoardBundle\Sync\Exception\ProviderException;
 use Nowo\TaskBoardBundle\Sync\Exception\RateLimitedException;
 use Nowo\TaskBoardBundle\Sync\People\PeopleSession;
 use Nowo\TaskBoardBundle\Sync\People\PersonToken;
+use Nowo\TaskBoardBundle\Sync\Provider\BulkStatusHistoryProviderInterface;
 use Nowo\TaskBoardBundle\Sync\Provider\RemoteStatusTime;
 use Nowo\TaskBoardBundle\Sync\Provider\RemoteTask;
 use Nowo\TaskBoardBundle\Sync\Provider\RemoteTaskDetails;
@@ -174,13 +176,24 @@ final readonly class SyncTaskDetailsWriter
         $last     = $item->getRemoteMeta()['statusHistory'] ?? null;
         $last     = is_array($last) ? $last : null;
         $provider = $ctx->provider;
-        if (!$provider instanceof StatusHistoryProviderInterface || ($ctx->stats[self::STAT_STATUS_CALLS] ?? 0) >= $this->maxStatusCalls) {
+        // Since 3.31.0 (ClickUp P1): a backlog revisit leaves the history to its own rows (no request, nothing deferred).
+        if (!$provider instanceof StatusHistoryProviderInterface || $ctx->revisiting) {
             return $last;
         }
         // A token that may not read it never will: one refusal stops the requests of the whole run.
         if ($ctx->stat(self::STAT_STATUS_FORBIDDEN) > 0) {
             $ctx->count(self::STAT_STATUS_SKIPPED);
 
+            return $last;
+        }
+        // Since 3.31.0 (ClickUp P1): with the backlog, a bulk provider is asked 100 tasks per request at the end of the run,
+        // and a task past the per-run budget waits in the backlog instead of being left out.
+        if ($ctx->backlogOn && ($provider instanceof BulkStatusHistoryProviderInterface || ($ctx->stats[self::STAT_STATUS_CALLS] ?? 0) >= $this->maxStatusCalls)) {
+            $ctx->defer(SyncBacklogKind::StatusHistory, $item->getExternalId());
+
+            return $last;
+        }
+        if (($ctx->stats[self::STAT_STATUS_CALLS] ?? 0) >= $this->maxStatusCalls) {
             return $last;
         }
         $ctx->count(self::STAT_STATUS_CALLS);
@@ -206,7 +219,34 @@ final readonly class SyncTaskDetailsWriter
         // Since 1.28.0: the provider answered: nothing to say any more.
         $ctx->connection->setStatusHistoryUnavailable(false);
 
-        return $statuses === null ? $last : array_map(static fn (RemoteStatusTime $status): array => [
+        return $statuses === null ? $last : self::historyMeta($statuses);
+    }
+
+    /**
+     * Since 3.31.0 (ClickUp P1): the status history the backlog drain read for a task, kept as {@see self::write()} keeps
+     * it (the rest of the task's details stays as it is). True when it changed.
+     *
+     * @param list<RemoteStatusTime> $statuses
+     */
+    public function applyHistory(TaskSyncItem $item, array $statuses): bool
+    {
+        if ($statuses === []) {
+            return false;
+        }
+        $meta                  = $item->getRemoteMeta();
+        $meta['statusHistory'] = self::historyMeta($statuses);
+
+        return $item->setRemoteMeta($meta);
+    }
+
+    /**
+     * @param list<RemoteStatusTime> $statuses
+     *
+     * @return list<array{status: string, since: string|null, minutes: int, current: bool}>
+     */
+    private static function historyMeta(array $statuses): array
+    {
+        return array_map(static fn (RemoteStatusTime $status): array => [
             'status'  => $status->status,
             'since'   => $status->since?->format(DATE_ATOM),
             'minutes' => $status->minutes,

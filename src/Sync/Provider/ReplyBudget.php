@@ -14,6 +14,18 @@ final class ReplyBudget
     /** Threads left unread because the budget ran out. */
     public int $skipped = 0;
 
+    /**
+     * Since 3.31.0 (ClickUp P1): where the comments of the task are read from (an adapter's cursor of older comments,
+     * given back by {@see self::$next} on an earlier read); null = the newest.
+     */
+    public ?string $from = null;
+
+    /**
+     * Since 3.31.0 (ClickUp P1): set by an adapter that stopped at its per-read cap with older comments left: the cursor
+     * to read them from. The sync writes it to the backlog (`comments`), so the cap is a budget, not a total.
+     */
+    public ?string $next = null;
+
     /** Since 1.28.0: {@see self::wants()} found a thread longer than what is kept. */
     private bool $grown = false;
 

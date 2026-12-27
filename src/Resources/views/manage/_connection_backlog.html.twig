@@ -1,0 +1,32 @@
+{#
+    Since 3.31.0 (ClickUp complete import, P1): the report's "Still pending" section — per kind, what the sync still has to
+    read from the provider (pending or unavailable backlog rows), the oldest of them and the minutes the next runs need
+    at the token's rate. backlog = list<SyncBacklogSummary> (empty without sync.backlog.enabled).
+#}
+{% if backlog|default([]) is not empty %}
+    {% set _b = 'NowoTaskBoardBundle' %}
+    <section class="nowo-task-sync__backlog nowo-task-mb-3" data-testid="nowo-task-sync-backlog" aria-labelledby="nowo-task-sync-backlog-title">
+        <h3 class="h6" id="nowo-task-sync-backlog-title">{{ 'task_board.sync.backlog.title'|trans({}, _b) }}</h3>
+        <table class="{{ nowo_ui_class('table', _b) }}">
+            <caption class="visually-hidden">{{ 'task_board.sync.backlog.caption'|trans({}, _b) }}</caption>
+            <thead>
+                <tr>
+                    <th scope="col">{{ 'task_board.sync.backlog.kind'|trans({}, _b) }}</th>
+                    <th scope="col">{{ 'task_board.sync.backlog.count'|trans({}, _b) }}</th>
+                    <th scope="col">{{ 'task_board.sync.backlog.oldest'|trans({}, _b) }}</th>
+                    <th scope="col">{{ 'task_board.sync.backlog.minutes'|trans({}, _b) }}</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for line in backlog %}
+                    <tr data-backlog-kind="{{ line.kind.value }}">
+                        <td>{{ ('task_board.sync.backlog.kinds.' ~ line.kind.value)|trans({}, _b) }}</td>
+                        <td>{{ line.count }}{% if line.unavailable > 0 %} ({{ 'task_board.sync.backlog.unavailable'|trans({'%count%': line.unavailable}, _b) }}){% endif %}</td>
+                        <td><code>{{ line.oldestItem }}</code> <time datetime="{{ line.oldestAt|date('c') }}">{{ line.oldestAt|date('Y-m-d H:i') }}</time></td>
+                        <td>{{ 'task_board.sync.backlog.minutes_value'|trans({'%minutes%': line.estimatedMinutes}, _b) }}</td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </section>
+{% endif %}

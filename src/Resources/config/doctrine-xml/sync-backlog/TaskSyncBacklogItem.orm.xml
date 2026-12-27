@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Generated from the ORM attributes by scripts/generate-xml-mapping.php (2.15.0, REQ-ARCH-001 rule 2). Do not edit. -->
+<doctrine-mapping xmlns="http://doctrine-project.org/schemas/orm/doctrine-mapping"
+                  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                  xsi:schemaLocation="http://doctrine-project.org/schemas/orm/doctrine-mapping https://www.doctrine-project.org/schemas/orm/doctrine-mapping.xsd">
+    <entity name="Nowo\TaskBoardBundle\Sync\Backlog\Entity\TaskSyncBacklogItem" table="task_board_sync_backlog">
+        <indexes>
+            <index name="idx_task_board_sync_backlog_due" columns="connection_id,state,created_at"/>
+        </indexes>
+        <unique-constraints>
+            <unique-constraint name="uniq_task_board_sync_backlog_item" columns="connection_id,kind,item_id,scope_key"/>
+        </unique-constraints>
+        <id name="id" type="string" length="36"/>
+        <field name="kind" type="string" length="32"/>
+        <field name="itemId" type="string" column="item_id" length="128"/>
+        <field name="scopeKey" type="string" column="scope_key" length="128"/>
+        <field name="cursor" type="string" column="cursor_value" length="255" nullable="true"/>
+        <field name="remoteMarker" type="string" column="remote_marker" length="64" nullable="true"/>
+        <field name="state" type="string" length="16"/>
+        <field name="attempts" type="integer"/>
+        <field name="lastErrorCode" type="string" column="last_error_code" length="32" nullable="true"/>
+        <field name="nextAttemptAt" type="datetime_immutable" column="next_attempt_at" nullable="true"/>
+        <field name="createdAt" type="datetime_immutable" column="created_at"/>
+        <field name="updatedAt" type="datetime_immutable" column="updated_at"/>
+        <many-to-one field="connection" target-entity="Nowo\TaskBoardBundle\Sync\Entity\TaskBoardConnection">
+            <join-column name="connection_id" nullable="false" on-delete="CASCADE"/>
+        </many-to-one>
+    </entity>
+</doctrine-mapping>

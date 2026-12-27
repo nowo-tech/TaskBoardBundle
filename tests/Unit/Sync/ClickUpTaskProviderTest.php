@@ -27,13 +27,19 @@ use Symfony\Component\Clock\MockClock;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
 
+use function array_keys;
+use function array_map;
 use function count;
 use function iterator_to_array;
 use function json_encode;
 use function parse_str;
 use function parse_url;
 use function print_r;
+use function str_repeat;
 use function strlen;
+use function strval;
+use function substr_count;
+use function trim;
 
 /**
  * Since 1.23: the ClickUp v2 adapter against the (provisional) fixtures of tests/Fixtures/ClickUp — paths, query,
@@ -453,6 +459,106 @@ final class ClickUpTaskProviderTest extends TestCase
         $page = $provider->fetchTasks($credential, 'L', null, null);
         self::assertSame([null, null], [$page->tasks[0]->details?->doneAt, $page->tasks[0]->details?->closedAt]);
         self::assertSame([false, true], [$page->tasks[0]->attachmentsKnown, $page->tasks[1]->attachmentsKnown]);
+    }
+
+    /** Since 3.31.0 (ClickUp P1): a capped comment read gives the cursor of the older ones, and a read resumes from it. */
+    public function testCommentCursorsResumeACappedRead(): void
+    {
+        $page = static function (string $prefix, int $date): array {
+            $rows = [];
+            for ($i = 0; $i < 25; ++$i) {
+                $rows[] = ['id' => $prefix . $i, 'comment_text' => $prefix . $i, 'date' => (string) ($date - $i)];
+            }
+
+            return $rows;
+        };
+        $provider   = $this->provider(['task/T/comment?' => new MockResponse((string) json_encode(['comments' => $page('n', 1793000000000)]))], maxComments: 25);
+        $credential = new ProviderCredential('pk_test_token', 'conn-1');
+
+        $budget = new ReplyBudget(5);
+        self::assertCount(25, $provider->fetchCommentsWithin($credential, 'T', $budget));
+        self::assertSame('1792999999976:n24', $budget->next, 'older comments remain: the oldest date and id read');
+
+        $provider      = $this->provider(['task/T/comment?start' => new MockResponse((string) json_encode(['comments' => [['id' => 'o1', 'comment_text' => 'Old', 'date' => '1792000000000']]]))], maxComments: 25);
+        $resumed       = new ReplyBudget(5);
+        $resumed->from = '1792999999976:n24';
+        self::assertSame(['Old'], array_map(static fn (RemoteComment $c): string => $c->body, $provider->fetchCommentsWithin($credential, 'T', $resumed)));
+        self::assertSame(['start' => '1792999999976', 'start_id' => 'n24'], $this->requests[0]['query']);
+        self::assertNull($resumed->next, 'a short page ends the comments');
+
+        // A cursor that is not one reads from the newest; a date that is not epoch milliseconds gives no cursor.
+        $odd = $page('x', 0);
+        foreach ($odd as $i => $row) {
+            $odd[$i]['date'] = 'yesterday';
+        }
+        $provider    = $this->provider(['task/T/comment?' => new MockResponse((string) json_encode(['comments' => $odd]))], maxComments: 25);
+        $bogus       = new ReplyBudget(5);
+        $bogus->from = '../evil';
+        $provider->fetchCommentsWithin($credential, 'T', $bogus);
+        self::assertSame([], $this->requests[0]['query']);
+        self::assertNull($bogus->next);
+    }
+
+    /** Since 3.31.0 (ClickUp P1): the bulk "time in status" of up to 100 tasks in one request. */
+    public function testBulkStatusHistories(): void
+    {
+        $provider = $this->provider(['task/bulk_time_in_status/task_ids' => new MockResponse((string) json_encode([
+            'a1'  => ['current_status' => ['status' => 'done', 'total_time' => ['by_minute' => 3]], 'status_history' => [['status' => 'open', 'total_time' => ['by_minute' => 7]]]],
+            '123' => ['current_status' => ['status' => 'open']],
+            'b@d' => ['current_status' => ['status' => 'open']],
+            'x2'  => 'junk',
+        ]))]);
+        $credential = new ProviderCredential('pk_test_token', 'conn-1');
+
+        $histories = $provider->fetchStatusHistories($credential, ['a1', '123', 'a1']);
+        self::assertSame(['a1', '123'], array_map(strval(...), array_keys($histories)));
+        self::assertSame([['open', 7, false], ['done', 3, true]], array_map(static fn (RemoteStatusTime $s): array => [$s->status, $s->minutes, $s->current], $histories['a1']));
+        self::assertCount(1, $this->requests);
+        self::assertStringEndsWith('task/bulk_time_in_status/task_ids?task_ids=a1&task_ids=123', $this->requests[0]['url']);
+        self::assertSame([], $provider->fetchStatusHistories($credential, []));
+        self::assertCount(1, $this->requests, 'no ids: no request');
+
+        $ids = [];
+        for ($i = 0; $i < 150; ++$i) {
+            $ids[] = 't' . $i;
+        }
+        $provider = $this->provider(['task/bulk_time_in_status/task_ids' => new MockResponse('{}')]);
+        self::assertSame([], $provider->fetchStatusHistories($credential, $ids));
+        self::assertSame(100, substr_count($this->requests[0]['url'], 'task_ids='), 'at most 100 tasks a request');
+
+        $this->expectException(ProviderException::class);
+        $provider->fetchStatusHistories($credential, ['../x']);
+    }
+
+    /** Since 3.31.0 (ClickUp P5): what is cut to fit is also handed over whole, for the optional raw archive. */
+    public function testOverLimitTextIsKeptRawForTheArchive(): void
+    {
+        $long     = trim(str_repeat('word ', 1200));
+        $provider = $this->provider([
+            'list/L/task?page=0' => new MockResponse((string) json_encode(['tasks' => [
+                ['id' => 'a1', 'name' => 'Long', 'markdown_description' => $long, 'date_updated' => '1793000000000'],
+                ['id' => 'a2', 'name' => 'Short', 'text_content' => 'short', 'date_updated' => '1793000000000'],
+            ], 'last_page' => true])),
+            'task/a1/comment?' => new MockResponse((string) json_encode(['comments' => [
+                ['id' => 'c1', 'comment_text' => $long, 'date' => '1793000000000'],
+                ['id' => 'c2', 'comment_text' => 'short', 'date' => '1793000000001'],
+            ]])),
+        ]);
+        $credential = new ProviderCredential('pk_test_token', 'conn-1');
+
+        $tasks = $provider->fetchTasks($credential, 'L', null, null)->tasks;
+        self::assertNull($tasks[0]->rawDescription, 'within the description limit');
+        self::assertNull($tasks[1]->rawDescription);
+        // The API answers newest first: c2, then c1, oldest first.
+        $comments = $provider->fetchComments($credential, 'a1');
+        self::assertSame(['c2', 'c1'], array_map(static fn (RemoteComment $c): string => $c->id, $comments));
+        self::assertSame($long, $comments[1]->rawBody);
+        self::assertLessThanOrEqual(ClickUpTaskProvider::MAX_COMMENT_BYTES, strlen($comments[1]->body));
+        self::assertNull($comments[0]->rawBody);
+
+        $client = new MockHttpClient(new MockResponse((string) json_encode(['tasks' => [['id' => 'a1', 'name' => 'Long', 'markdown_description' => $long]], 'last_page' => true])));
+        $small  = new ClickUpTaskProvider(new ProviderHttpClient($client, new RecordingSleeper(), new MockClock()), maxDescriptionLength: 100, logger: new RecordingLogger());
+        self::assertSame($long, $small->fetchTasks($credential, 'L', null, null)->tasks[0]->rawDescription);
     }
 
     /**

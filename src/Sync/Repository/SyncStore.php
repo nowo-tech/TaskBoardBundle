@@ -10,6 +10,7 @@ use Nowo\TaskBoardBundle\Doctrine\TaskBoardSavepoint;
 use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
 use Nowo\TaskBoardBundle\Support\ExactKey;
+use Nowo\TaskBoardBundle\Sync\Backlog\Entity\TaskSyncBacklogItem;
 use Nowo\TaskBoardBundle\Sync\Diagnostics\Entity\TaskSyncCapture;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskBoardConnection;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncAttachment;
@@ -340,6 +341,10 @@ final readonly class SyncStore
         // enforce the foreign key keeps nothing either).
         if (!$this->entityManager->getMetadataFactory()->isTransient(TaskSyncCapture::class)) {
             $this->entityManager->createQuery('DELETE FROM ' . TaskSyncCapture::class . ' x WHERE x.connection = :c')->setParameter('c', $connection)->execute();
+        }
+        // Since 3.31.0 (ClickUp P1): the backlog rows, when `sync.backlog` maps them (same reason).
+        if (!$this->entityManager->getMetadataFactory()->isTransient(TaskSyncBacklogItem::class)) {
+            $this->entityManager->createQuery('DELETE FROM ' . TaskSyncBacklogItem::class . ' x WHERE x.connection = :c')->setParameter('c', $connection)->execute();
         }
         $this->entityManager->createQuery('DELETE FROM ' . TaskBoardConnection::class . ' x WHERE x.id = :id')->setParameter('id', $connection->getId())->execute();
         // Audit FP-L5: the DQL deletes bypass the identity map. Rows of this connection that are still loaded would make

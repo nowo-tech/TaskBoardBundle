@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\TaskBoardBundle\DependencyInjection;
 
+use Doctrine\ORM\EntityManagerInterface;
 use LogicException;
 use Nowo\AuditKitBundle\Timeline\TimelineSourceInterface;
 use Nowo\CorrelationContract\CorrelationIdProviderInterface;
@@ -220,6 +221,12 @@ use Nowo\TaskBoardBundle\Service\TaskTimeTrackTotals;
 use Nowo\TaskBoardBundle\Service\TaskTimeVoidService;
 use Nowo\TaskBoardBundle\Support\ChannelIcons;
 use Nowo\TaskBoardBundle\Support\ColumnIcon;
+use Nowo\TaskBoardBundle\Sync\Archive\NullSyncRawArchive;
+use Nowo\TaskBoardBundle\Sync\Archive\SyncRawArchiveEraser;
+use Nowo\TaskBoardBundle\Sync\Archive\SyncRawArchiveInterface;
+use Nowo\TaskBoardBundle\Sync\Archive\SyncRawArchiver;
+use Nowo\TaskBoardBundle\Sync\Backlog\SyncBacklog;
+use Nowo\TaskBoardBundle\Sync\Backlog\SyncBacklogDrainer;
 use Nowo\TaskBoardBundle\Sync\Diagnostics\SyncCaptureEraser;
 use Nowo\TaskBoardBundle\Sync\Diagnostics\SyncDiagnostics;
 use Nowo\TaskBoardBundle\Sync\Field\SyncCustomFieldWriter;
@@ -250,6 +257,8 @@ use Nowo\TaskBoardBundle\Sync\Plan\MessengerPlanRunner;
 use Nowo\TaskBoardBundle\Sync\Plan\RunImportPlanSlice;
 use Nowo\TaskBoardBundle\Sync\Plan\RunImportPlanSliceHandler;
 use Nowo\TaskBoardBundle\Sync\Provider\ClickUp\ClickUpTaskProvider;
+use Nowo\TaskBoardBundle\Sync\Provider\ClickUp\Read\ClickUpReader;
+use Nowo\TaskBoardBundle\Sync\Provider\ClickUp\Read\ClickUpReadInterface;
 use Nowo\TaskBoardBundle\Sync\Provider\Jira\JiraIssueMapper;
 use Nowo\TaskBoardBundle\Sync\Provider\Jira\JiraTaskProvider;
 use Nowo\TaskBoardBundle\Sync\Provider\TaskProviderInterface as SyncTaskProviderInterface;
@@ -1370,6 +1379,14 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
                 ->setAutowired(true)
                 ->setArgument('$client', new Reference('nowo_task_board.sync.api_client'))
                 ->setArgument('$allowLoopbackRedirect', '%kernel.debug%'));
+            // Since 3.31.0 (ClickUp complete import): the GET-only read port for the host's Docs / Chat / Goals jobs, on the
+            // token's shared budget; the "feature off" flags of API v3 in the rate-limit pool.
+            $container->setDefinition(ClickUpReader::class, (new Definition(ClickUpReader::class))
+                ->setArgument('$http', new Reference(ProviderHttpClient::class))
+                ->setArgument('$credentials', new Reference(ProviderCredentialResolverInterface::class))
+                ->setArgument('$cache', new Reference($this->serviceOr($sync['rate_limit']['storage'], 'cache.app'), ContainerInterface::NULL_ON_INVALID_REFERENCE))
+                ->setArgument('$secret', '%kernel.secret%'));
+            $container->setAlias(ClickUpReadInterface::class, ClickUpReader::class)->setPublic(true);
         }
         if ($sync['providers']['jira']['enabled']) {
             // Since 3.12.0: Jira Cloud (API token); stateless, like the ClickUp adapter.
@@ -1399,6 +1416,7 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
         $this->registerSyncPeople($container, $sync);
         $this->registerSyncPlans($container, $sync);
         $this->registerSyncDiagnostics($container, $sync);
+        $this->registerSyncBacklog($container, $sync);
         $container->getDefinition(TaskBoardTwigExtension::class)
             ->setArgument('$connectionBadges', new Reference(ConnectionBadgeProvider::class));
         $container->getDefinition(TaskBoardRouteLoader::class)->setArgument('$syncEnabled', true);
@@ -1434,6 +1452,52 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
         $container->getDefinition(TaskBoardConnectionController::class)->setArgument('$diagnostics', $diagnose);
         $container->getDefinition(TaskBoardSyncCommand::class)->setArgument('$diagnostics', $diagnose);
         $container->getDefinition(TaskBoardRouteLoader::class)->setArgument('$diagnosticsEnabled', true);
+    }
+
+    /**
+     * Since 3.31.0 (ClickUp complete import): `sync.backlog` (P1) — with `enabled` the backlog store and its drain, given
+     * to the sync service, the connection page and the time phase (the table is mapped in {@see self::prepend()}); and
+     * `sync.raw_archive` (P5) — with a `service` the archiver given to the writer and the service, and its eraser.
+     *
+     * @param array<string, mixed> $sync
+     */
+    private function registerSyncBacklog(ContainerBuilder $container, array $sync): void
+    {
+        /** @var array{service: string|null, max_bytes: int} $archive */
+        $archive = $sync['raw_archive'];
+        $container->setDefinition(NullSyncRawArchive::class, new Definition(NullSyncRawArchive::class));
+        $container->setAlias(SyncRawArchiveInterface::class, $this->serviceOr($archive['service'], NullSyncRawArchive::class));
+        if (is_string($archive['service']) && $archive['service'] !== '') {
+            $container->setDefinition(SyncRawArchiver::class, (new Definition(SyncRawArchiver::class))
+                ->setArgument('$archive', new Reference($archive['service']))
+                ->setArgument('$logger', new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE))
+                ->setArgument('$maxBytes', $archive['max_bytes']));
+            $container->setDefinition(SyncRawArchiveEraser::class, (new Definition(SyncRawArchiveEraser::class))
+                ->setAutowired(true)
+                ->addTag('kernel.event_listener', ['event' => TaskBoardEvents::SYNC_PERSON_ANONYMISED, 'method' => '__invoke']));
+            $archiver = new Reference(SyncRawArchiver::class);
+            $container->getDefinition(SyncTaskWriter::class)->setArgument('$archiver', $archiver);
+            $container->getDefinition(TaskBoardSyncService::class)->setArgument('$archiver', $archiver);
+        }
+        /** @var array{enabled: bool, max_items_per_run: int, max_attempts: int, retry_seconds: int} $backlog */
+        $backlog = $sync['backlog'];
+        $container->setParameter('nowo_task_board.sync.backlog.enabled', $backlog['enabled']);
+        if (!$backlog['enabled']) {
+            return;
+        }
+        $container->setDefinition(SyncBacklog::class, (new Definition(SyncBacklog::class))
+            ->setArgument('$db', new Reference(EntityManagerInterface::class)));
+        $container->setDefinition(SyncBacklogDrainer::class, (new Definition(SyncBacklogDrainer::class))
+            ->setAutowired(true)
+            ->setArgument('$budget', new Reference(ProviderRateBudget::class, ContainerInterface::NULL_ON_INVALID_REFERENCE))
+            ->setArgument('$logger', new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE))
+            ->setArgument('$maxItemsPerRun', $backlog['max_items_per_run'])
+            ->setArgument('$maxAttempts', $backlog['max_attempts'])
+            ->setArgument('$retrySeconds', $backlog['retry_seconds']));
+        $drainer = new Reference(SyncBacklogDrainer::class);
+        $container->getDefinition(TaskBoardSyncService::class)->setArgument('$backlog', $drainer);
+        $container->getDefinition(TaskBoardConnectionController::class)->setArgument('$backlog', $drainer);
+        $container->getDefinition(TimeEntryPhase::class)->setArgument('$backlog', new Reference(SyncBacklog::class));
     }
 
     /**
@@ -1889,6 +1953,20 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
         return $enabled;
     }
 
+    /** Since 3.31.0 (ClickUp P1): whether `sync.backlog.enabled` ends up true (the last config that sets it wins). */
+    private function syncBacklogEnabled(ContainerBuilder $container): bool
+    {
+        $enabled = false;
+        foreach ($container->getExtensionConfig(Configuration::ALIAS) as $config) {
+            $backlog = is_array($config['sync'] ?? null) ? ($config['sync']['backlog'] ?? null) : null;
+            if (is_array($backlog) && array_key_exists('enabled', $backlog)) {
+                $enabled = $backlog['enabled'] === true;
+            }
+        }
+
+        return $enabled;
+    }
+
     /**
      * Since 3.17.0: whether `task_questions.reminders.enabled` ends up true (the last config that sets it wins).
      */
@@ -2022,6 +2100,22 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
                             'is_bundle' => false,
                             'dir'       => __DIR__ . '/../Sync/Diagnostics/Entity',
                             'prefix'    => 'Nowo\\TaskBoardBundle\\Sync\\Diagnostics\\Entity',
+                        ],
+                    ],
+                ],
+            ]);
+        }
+
+        // Since 3.31.0 (ClickUp P1): the sync backlog, only with sync.enabled and sync.backlog.enabled.
+        if ($container->hasExtension('doctrine') && $this->syncEnabled($container) && $this->syncBacklogEnabled($container)) {
+            $container->prependExtensionConfig('doctrine', [
+                'orm' => [
+                    'mappings' => [
+                        'TaskBoardSyncBacklog' => $this->xmlMapping($container) ? $this->xmlMappingOf('sync-backlog', 'Nowo\\TaskBoardBundle\\Sync\\Backlog\\Entity') : [
+                            'type'      => 'attribute',
+                            'is_bundle' => false,
+                            'dir'       => __DIR__ . '/../Sync/Backlog/Entity',
+                            'prefix'    => 'Nowo\\TaskBoardBundle\\Sync\\Backlog\\Entity',
                         ],
                     ],
                 ],

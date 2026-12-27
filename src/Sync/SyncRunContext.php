@@ -7,6 +7,8 @@ namespace Nowo\TaskBoardBundle\Sync;
 use DateTimeImmutable;
 use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
+use Nowo\TaskBoardBundle\Sync\Backlog\SyncBacklogKind;
+use Nowo\TaskBoardBundle\Sync\Backlog\SyncBacklogRequest;
 use Nowo\TaskBoardBundle\Sync\Dto\FileCounts;
 use Nowo\TaskBoardBundle\Sync\Dto\PeopleCounts;
 use Nowo\TaskBoardBundle\Sync\Dto\SkipCounts;
@@ -153,6 +155,26 @@ final class SyncRunContext
      */
     public array $writableUsers = [];
 
+    /** Since 3.31.0 (ClickUp P1): `sync.backlog.enabled` and not a dry run: what a budget leaves unread is deferred. */
+    public bool $backlogOn = false;
+
+    /**
+     * Since 3.31.0 (ClickUp P1): what this slice deferred, written to the backlog after each page and after the drain.
+     *
+     * @var array<string, SyncBacklogRequest>
+     */
+    public array $deferred = [];
+
+    /**
+     * Since 3.31.0 (ClickUp P1): while the backlog is drained, the comments cursor each revisited task resumes from.
+     *
+     * @var array<string, string>
+     */
+    public array $commentCursors = [];
+
+    /** Since 3.31.0 (ClickUp P1): a backlog drain is revisiting a task (its status history is not asked again). */
+    public bool $revisiting = false;
+
     public function __construct(
         public string $runId,
         public TaskBoard $board,
@@ -233,6 +255,20 @@ final class SyncRunContext
     {
         // @igor-ignore - Built per sync run, not a shared service.
         $this->stats[$name] = ($this->stats[$name] ?? 0) + $by;
+    }
+
+    /**
+     * Since 3.31.0 (ClickUp P1): something a per-run budget leaves unread goes to the backlog (nothing without
+     * `sync.backlog.enabled` or on a dry run: the run then behaves as before 3.31.0).
+     */
+    public function defer(SyncBacklogKind $kind, string $itemId, ?string $cursor = null, ?string $remoteMarker = null, string $scopeKey = ''): void
+    {
+        if (!$this->backlogOn) {
+            return;
+        }
+        $request = new SyncBacklogRequest($kind, $itemId, $scopeKey, $cursor, $remoteMarker);
+        // @igor-ignore - Built per sync run, not a shared service.
+        $this->deferred[$request->key()] = $request;
     }
 
     /**

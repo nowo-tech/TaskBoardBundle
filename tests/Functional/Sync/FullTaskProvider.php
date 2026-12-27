@@ -51,8 +51,16 @@ final class FullTaskProvider extends InMemoryTaskProvider implements StatusHisto
         return $this->details[$taskId] ?? null;
     }
 
+    /** @var array<string, array<string, string>> since 3.31.0: task id => cursor read from ('' = newest) => the cursor of older comments */
+    public array $commentNext = [];
+
+    /** @var list<string|null> since 3.31.0: the cursor each comment read started from */
+    public array $commentFrom = [];
+
     public function fetchCommentsWithin(ProviderCredential $credential, string $taskId, ReplyBudget $budget): iterable
     {
+        $this->commentFrom[] = $budget->from;
+        $budget->next        = $this->commentNext[$taskId][$budget->from ?? ''] ?? null;
         for ($thread = 0; $thread < $this->threads; ++$thread) {
             $budget->take();
         }

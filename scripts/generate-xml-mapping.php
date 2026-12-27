@@ -28,6 +28,8 @@ $groups = [
     'question-reminder' => ['dir' => $root . '/src/Question/Reminder/Entity', 'namespace' => 'Nowo\\TaskBoardBundle\\Question\\Reminder\\Entity'],
     // Unreleased (ClickUp P0): the diagnostic samples, mapped only with sync.diagnostics.enabled.
     'sync-diagnostics' => ['dir' => $root . '/src/Sync/Diagnostics/Entity', 'namespace' => 'Nowo\\TaskBoardBundle\\Sync\\Diagnostics\\Entity'],
+    // Unreleased (ClickUp P1): the sync backlog, mapped only with sync.backlog.enabled.
+    'sync-backlog' => ['dir' => $root . '/src/Sync/Backlog/Entity', 'namespace' => 'Nowo\\TaskBoardBundle\\Sync\\Backlog\\Entity'],
 ];
 
 /** @return list<object> */

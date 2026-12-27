@@ -36,6 +36,8 @@ final readonly class RemoteComment
         public ?bool $resolved = null,
         /** Since 1.27.0: when the provider says the comment was last edited (null = unknown). */
         public ?DateTimeImmutable $updatedAt = null,
+        /** Since 3.31.0 (ClickUp P5): the body as it came, only when it was over the adapter's size limit and cut. */
+        public ?string $rawBody = null,
     ) {
     }
 }

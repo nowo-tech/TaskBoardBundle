@@ -21,6 +21,8 @@ use Nowo\TaskBoardBundle\Port\Internal\ProviderCredentialResolverInterface;
 use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
 use Nowo\TaskBoardBundle\Service\BoardColumnManager;
 use Nowo\TaskBoardBundle\Support\Text;
+use Nowo\TaskBoardBundle\Sync\Archive\SyncRawArchiver;
+use Nowo\TaskBoardBundle\Sync\Backlog\SyncBacklogDrainer;
 use Nowo\TaskBoardBundle\Sync\Diagnostics\SyncDiagnostics;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncCursor;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncError;
@@ -130,6 +132,10 @@ final readonly class TaskBoardSyncService
         private ?EventDispatcherInterface $taskEvents = null,
         // Since 3.28.0 (ClickUp P0): with `sync.diagnostics`, each run also removes the samples past their `ttl_days`.
         private ?SyncDiagnostics $diagnostics = null,
+        // Since 3.31.0 (ClickUp P1, `sync.backlog.enabled`): what the per-run budgets leave is kept and drained by every run.
+        private ?SyncBacklogDrainer $backlog = null,
+        // Since 3.31.0 (ClickUp P5): an unlink also forgets what the host's raw archive keeps for the connection.
+        private ?SyncRawArchiver $archiver = null,
     ) {
     }
 
@@ -254,6 +260,7 @@ final readonly class TaskBoardSyncService
 
             throw $exception;
         }
+        $this->archiver?->forgetConnection($connectionId);
         $this->eventDispatcher?->dispatch($event, TaskBoardEvents::BOARD_CONNECTION_UNLINKED);
         $this->logger->info('TaskBoard sync unlinked', ['bundle' => 'nowo_task_board', 'board_id' => $board->getId(), 'provider' => $event->provider]);
     }
@@ -438,6 +445,8 @@ final readonly class TaskBoardSyncService
         }
         // Since 1.25: people (and so tracked time) go through the directory only when the run asks for them.
         $ctx->directoryId = $options->people ? $connection->getDirectory()?->getId() : null;
+        // Since 3.31.0 (ClickUp P1): a dry run keeps nothing, the backlog included.
+        $ctx->backlogOn = $this->backlog instanceof SyncBacklogDrainer && !$options->dryRun;
 
         return $ctx;
     }
@@ -473,6 +482,7 @@ final readonly class TaskBoardSyncService
                     $seenWas = $ctx->tasksSeen;
                     $this->writer->writePage($ctx, $page->tasks);
                     $this->dispatchTaskEvents($ctx);
+                    $this->backlog?->flush($ctx);
                     $this->reload($ctx);
                     ++$ctx->pagesDone;
                     ++$slicePages;
@@ -516,6 +526,8 @@ final readonly class TaskBoardSyncService
                 }
             }
             if ($ctx->phase === SyncPhase::Deletions) {
+                // Since 3.31.0 (ClickUp P1): every run drains the backlog, oldest first, within its budgets (never fails it).
+                $this->backlog?->drain($ctx, fn () => $this->reload($ctx));
                 $ctx->phase = SyncPhase::TimeEntries;
             }
             if ($ctx->phase === SyncPhase::TimeEntries && !$ctx->options->dryRun && $this->timePhase instanceof TimeEntryPhase && $this->timePhase->supports($ctx)) {
