@@ -5,6 +5,7 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 ## Table of contents
 
 - [Unreleased](#unreleased)
+- [To 3.28.1](#to-3281)
 - [To 3.28.0](#to-3280)
   - [Sync diagnostics (ClickUp P0)](#sync-diagnostics-clickup-p0)
   - [Schema change when you turn diagnostics on](#schema-change-when-you-turn-diagnostics-on)
@@ -303,6 +304,14 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
   - [FormKitBundle (admin forms)](#formkitbundle-admin-forms)
 
 ## Unreleased
+
+## To 3.28.1
+
+From **3.28.0**:
+
+```bash
+composer update nowo-tech/task-board-bundle
+```
 
 ## To 3.28.0
 
