@@ -17,7 +17,7 @@ namespace Nowo\TaskBoardBundle\MultiBoard;
  * task of a board the list reads (a parent the viewer cannot read, archived or in the trash makes its child top level).
  * A top-level task whose sub-tasks (followed at most `min(max_subtask_depth ?? 7, 10)` levels down) match the filter
  * while it does not comes back as a context row (`matches: false`). Every condition of the filter but the board narrows
- * the matches; the board narrows the tree.
+ * the matches; the board narrows the tree. Since 3.30.0 a match deeper than that sets the page's `partial`.
  */
 interface MultiBoardTaskHierarchyInterface extends MultiBoardTaskListInterface
 {
@@ -38,6 +38,14 @@ interface MultiBoardTaskHierarchyInterface extends MultiBoardTaskListInterface
      * @return list<MultiBoardTaskRow>
      */
     public function children(MultiBoardViewer $viewer, string $parentId, MultiBoardTaskFilter $filter): array;
+
+    /**
+     * Since 3.30.0 (audit ZQP-L2): {@see self::children()} with `capped`, true when the list may be missing sub-tasks
+     * (more than {@see self::MAX_CHILDREN} of them, or more than `MultiBoardQueryContext::MAX_PATHS` matching sub-tasks
+     * followed below the parent), or, with a `label` filter, when the label scan stopped (`scan_max_rows` read, or more
+     * than 1000 label matches; audit ZQV-L2). The same queries as `children()`.
+     */
+    public function childrenPage(MultiBoardViewer $viewer, string $parentId, MultiBoardTaskFilter $filter): MultiBoardTaskChildren;
 
     /**
      * The distinct labels of the tasks that match the filter (its own `label` ignored) on the boards the viewer may read,

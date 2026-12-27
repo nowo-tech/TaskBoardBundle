@@ -195,7 +195,7 @@ final class TaskBoardRouteLoader extends Loader
     private readonly ControllerAttributeRouteLoader $attributeLoader;
 
     /**
-     * @param array<string, array{path: string, name: string}> $routes
+     * @param array<string, array{path: string, name: string, host_path?: string|null}> $routes
      * @param array{enabled?: bool, tenant_paths?: list<array{path: string, name_prefix: string, slug_prefix?: string, slug_requirement?: string|null}>} $tenancy
      *                                                                                                                                                            `tenancy` (since 1.10)
      */
@@ -410,7 +410,8 @@ final class TaskBoardRouteLoader extends Loader
             return;
         }
 
-        $collection->add($this->routes[$key]['name'], $this->fromAttribute($attributes, $controller, $this->routePrefix . $this->routes[$key]['path']));
+        // Since 3.30.0: `host_path` (routes.my_questions) moves the host-level route only; tenant copies keep `path`.
+        $collection->add($this->routes[$key]['name'], $this->fromAttribute($attributes, $controller, $this->routePrefix . ($this->routes[$key]['host_path'] ?? $this->routes[$key]['path'])));
     }
 
     /**

@@ -1053,7 +1053,13 @@ Beacon spec 242. Opt-in: with `enabled: false` nothing is mapped, registered, ro
 Routes (`routes.*`, each `path` and `name`; copied under `tenancy.tenant_paths` like every manage route):
 `task_question_ask` (`/tools/task-board/task/{taskId}/question`), `task_question_answer`
 (`…/question/{questionId}/answer`), `task_question_withdraw` (`…/withdraw`), `task_question_publish` (`…/publish`),
-`my_questions` (`/tools/task-board/questions`). Template: `web_ui.templates.my_questions`. The schema change is additive
+`my_questions` (`/tools/task-board/questions`). Template: `web_ui.templates.my_questions`.
+
+Since 3.30.0 (Beacon D-20261226-14) `routes.my_questions.host_path` (default `null`) sets the path of the host-level
+*My open questions* route only (`route_prefix` still applies), so a host can place it under its own menu (for example
+`/tasks/questions` under a *Tasks* section) without moving the tenant copies, which keep being built from
+`routes.my_questions.path`. The route name does not change, so links and menus keep working; a host that moves the
+path should redirect the old one (301) itself if it was published. It must start with `/`. The schema change is additive
 (four new tables): see [UPGRADING "To 2.23.0"](UPGRADING.md#to-2230). Both mapping types are shipped (group `question`),
 user references by id work, and the private entity manager covers the tables too. See
 [USAGE — Questions on tasks](USAGE.md#questions-on-tasks-since-223).
@@ -1112,7 +1118,7 @@ All off by default, under `nowo_task_board.multi_board`. Usage, access rules and
 | `scope_provider` | `null` | Service id of a `Nowo\TaskBoardBundle\MultiBoard\MultiBoardScopeProviderInterface`. `null`: no board for anyone (deny by default) |
 | `path` | `/tools/task-board/tasks` | Path of the list, after `route_prefix`. May hold route variables (`/organisations/{organisation}/tasks`), passed to the provider in `MultiBoardViewer::$context`. Must start with `/`; `{format}` is reserved. Never copied under `tenancy.tenant_paths` |
 | `per_page` | `25` | Rows per page by default: 10, 25, 50 or 100 |
-| `max_boards` | `500` | The most boards of one scope read (in the provider's order; the rest is left out and logged as a warning). Bounds the IN-list and the per-board access checks. On SQLite keep it at most 1500 with the task hierarchy: the tree binds the board list once per ancestor level and SQLite allows 32766 parameters |
+| `max_boards` | `500` | The most boards of one scope read (in the provider's order; the rest is left out and logged as a warning). Bounds the IN-list and the per-board access checks. Since 3.30.0 the task hierarchy binds the board list a fixed number of times (not once per ancestor level), plus the boards that hold a cross-board parent once per level: with few such boards, values up to 2000 fit SQLite's 32766 parameters; on SQLite keep it at most 1500 when many boards of a scope hold cross-board parents (about 33 000 parameters at 2000 boards and depth 10) |
 | `scan_max_rows` | `10000` | The most tasks a label filter compares in PHP per page, workload or export (max 50000; an export reads them twice). Above it the page says the result is partial and the export sends `X-Task-Board-Export-Partial: 1` |
 | `export.max_rows` | `5000` | The most rows of one export (max 100000) |
 | `web_ui.templates.tasks` | `@NowoTaskBoardBundle/manage/tasks.html.twig` | The page |

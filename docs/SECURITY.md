@@ -34,6 +34,7 @@
 - [Logging and personal data](#logging-and-personal-data)
 - [Personal data in synced tasks (RGPD / LOPDGDD)](#personal-data-in-synced-tasks-rgpd--lopdgdd)
 - [Client API v1 (since 3.4.0)](#client-api-v1-since-340)
+  - [Client API: descriptionSource (since 3.30.0)](#client-api-descriptionsource-since-3300)
 - [Personal-data export and "Forget this person" (since 3.4.0)](#personal-data-export-and-forget-this-person-since-340)
 - [Dependencies](#dependencies)
 - [Reporting](#reporting)
@@ -625,6 +626,32 @@ New authenticated surface (immediate audit per the Beacon Desktop plan): `/task-
 | 3.10.0: flooding writes, comments, searches, files, previews | Per-person, per-kind budgets (`TaskApiKindRateLimiterInterface`) on top of the person's budget, spent before every other check; `429 rate_limited` + `Retry-After`; `request_id` on every error for support without personal data. |
 | 3.20.0: a `webUrl` that leads elsewhere or reveals an item | Given only for an item the reader may open (`canViewBoard()` / `canViewTask()`); the host's resolver gets scalars only; the bundle keeps only absolute `https://` URLs of at most 2048 bytes with an ASCII host without `%`, no user info, no `\\`, no whitespace, control, format or separator character and valid UTF-8 (ChatKit ZKA-L1 rules), else null; a failing resolver is logged by class name only (no ids in the message) and gives null. |
 | 3.10.0: an agent lowering a *humans only* gate | `api` / `mcp` may only raise a gate (`api.machine_may_tighten_humans_only`, default true; false = no change at all); clearing, deleting a flagged column, reordering or retyping it away from the completion stays `403 STATUS_HUMANS_ONLY`, and `API_WRITE.changedFields` names `humans_only` when an agent sets it. |
+
+### Client API: descriptionSource (since 3.30.0)
+
+Beacon Desktop spec 318 FR-005, owner approval Q-DS-1..6 (2026-12-26). The task detail carries `descriptionSource`,
+the stored Markdown exactly as saved ([CLIENT-API](CLIENT-API.md#descriptionsource-since-3300)).
+
+- **What the raw source can hold** that tokens/1 hides from this reader: host references `#[title](type:id)` the
+  reference resolver denies (their written title and id), embedded file ids the file resolver would not show, and any
+  HTML or unusual Markdown as typed.
+- **Who gets it.** Only a call with the write level (`task-board:write`) whose person `canEditTask()` allows on this
+  task: the rule of `permissions.canEdit`, so a host's `TASK_ACCESS_CHECK` listener that marks the task read-only (a
+  locked task) also withholds it. Everyone else gets `null`: a read-only token, a write token without the edit right,
+  and every card or list (the key is never there).
+- **Why that is acceptable.** Those people already see and edit the same raw source in the web editor (the task page's
+  description field holds it as saved), so the API exposes nothing they could not read there. Editing needs it: a round
+  trip must keep the references and files the editor cannot resolve, and only the raw source makes that possible; a
+  rebuild from tokens/1 would drop them on save.
+- **No new write path.** The source is read-only output; a change still goes through `PATCH tasks/{id}` with the
+  detail's `revision` (`If-Match`, `409` when stale) and every check of the client API's writes.
+- **Caching and storage.** Every client API answer is `Cache-Control: no-store, private` (also the `PATCH` and other
+  write answers that carry a detail; a test asserts the `GET` and the `PATCH`). An answer kept for an
+  `Idempotency-Key` replay holds the detail as sent (scoped to the token, 24 hours, dropped by the host's `forget()` on
+  revocation or erasure; a replay re-checks reach first). The bundle never logs it. The Desktop keeps it in memory for
+  the open editor only (CLIENTS confirmation).
+- **Size.** At most `TaskClientInput::DESCRIPTION_MAX` (100 000 characters): a longer stored text (only possible from
+  another channel) is `null`, never cut.
 
 ## Personal-data export and "Forget this person" (since 3.4.0)
 

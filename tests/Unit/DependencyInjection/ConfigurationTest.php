@@ -110,4 +110,28 @@ final class ConfigurationTest extends TestCase
         self::assertSame(['templates' => ['index' => 'i.html.twig']], Configuration::refuseRemovedOptions(['templates' => ['index' => 'i.html.twig']]));
         self::assertSame(['templates' => 'not an array'], Configuration::refuseRemovedOptions(['templates' => 'not an array']));
     }
+
+    /** Since 3.30.0 (Beacon D-20261226-14): `routes.my_questions.host_path`, null by default, a path or null. */
+    public function testTheHostPathOfMyQuestions(): void
+    {
+        $routes = (new Processor())->processConfiguration(new Configuration(), [['user_class' => User::class]])['routes'];
+        self::assertNull($routes['my_questions']['host_path']);
+        self::assertSame('/tools/task-board/questions', $routes['my_questions']['path']);
+
+        foreach (['/tasks/questions', null] as $path) {
+            $routes = (new Processor())->processConfiguration(new Configuration(), [['user_class' => User::class, 'routes' => ['my_questions' => ['host_path' => $path]]]])['routes'];
+            self::assertSame($path, $routes['my_questions']['host_path']);
+        }
+
+        foreach (['tasks/questions', '/tasks//questions', '/tasks/', '/tasks/{id}', '/tasks?x=1', '/tasks#a', '/my tasks', '/tasks/../admin', '/tasks/./q', '/..', '', 42] as $bad) {
+            try {
+                (new Processor())->processConfiguration(new Configuration(), [['user_class' => User::class, 'routes' => ['my_questions' => ['host_path' => $bad]]]]);
+                self::fail('Accepted host_path ' . var_export($bad, true));
+            } catch (InvalidConfigurationException $e) {
+                self::assertStringContainsString('routes.my_questions.host_path must be a path such as /tasks/questions', $e->getMessage());
+            }
+        }
+        $routes = (new Processor())->processConfiguration(new Configuration(), [['user_class' => User::class, 'routes' => ['my_questions' => ['host_path' => '/tasks/my-questions.v2']]]])['routes'];
+        self::assertSame('/tasks/my-questions.v2', $routes['my_questions']['host_path']);
+    }
 }

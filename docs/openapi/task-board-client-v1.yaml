@@ -640,7 +640,7 @@ components:
         scopes: {type: array, items: {type: string}}
         context: {$ref: '#/components/schemas/Context'}
         contexts: {type: array, items: {$ref: '#/components/schemas/Context'}}
-        features: {type: object, additionalProperties: true, description: '3.10.0: realtime and files (booleans) — whether GET /realtime and GET /tasks/{id}/files/{fileId} answer. 3.7.0: serverLogout (boolean) — true when POST /logout revokes the token on the server; false when the host configured no token revoker (logout then only tells the client to forget its token).'}
+        features: {type: object, additionalProperties: true, description: '3.10.0: realtime and files (booleans) — whether GET /realtime and GET /tasks/{id}/files/{fileId} answer. 3.7.0: serverLogout (boolean) — true when POST /logout revokes the token on the server; false when the host configured no token revoker (logout then only tells the client to forget its token). 3.30.0: descriptionSource (true) — the task detail carries descriptionSource.'}
         limits: {type: object, additionalProperties: true}
         enums: {type: object, additionalProperties: true}
     Column:
@@ -713,6 +713,7 @@ components:
             - type: object
               properties:
                 description: {$ref: '#/components/schemas/Tokens'}
+                descriptionSource: {type: [string, 'null'], maxLength: 100000, description: 'Since 3.30.0: the stored Markdown byte for byte ("" without a description; no normalisation or reference resolution), only when the call has task-board:write and canEditTask allows the task (permissions.canEdit); else null. Never on cards or lists. Edit with PATCH and the detail revision as If-Match (stale: 409).'}
                 parent: {type: [object, 'null']}
                 members: {type: array, items: {type: object}}
                 checklists: {type: array, items: {type: object}}
