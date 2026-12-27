@@ -56,6 +56,9 @@ mapping of the sync tables and no header change.
   - [Dates, points, links, ids, location, status history, archived tasks, recurrence](#dates-points-links-ids-location-status-history-archived-tasks-recurrence)
   - [Completeness report](#completeness-report)
   - [Time entries one by one](#time-entries-one-by-one)
+- [Backlog (since 3.31.0)](#backlog-since-3310)
+- [Raw archive (since 3.31.0)](#raw-archive-since-3310)
+- [ClickUp read port (since 3.31.0)](#clickup-read-port-since-3310)
 - [Events](#events)
 - [Testing with the in-memory provider](#testing-with-the-in-memory-provider)
 - [Adding a provider](#adding-a-provider)
@@ -1280,6 +1283,97 @@ end, duration, description, billable, tags) reaches the host's `sync.time_entrie
 `ImportedTimeEntryCandidate`; since 1.27.0 `ImportedTimeEntryCandidate::user()` gives the mapped host user. The bundle
 never deletes tracked time: not on a re-sync, not when a task, a board or a user is deleted. **Hosts that must never delete
 imported time ignore `$windowComplete`** (it only says a window was read in full).
+
+## Backlog (since 3.31.0)
+
+Opt-in `sync.backlog` (ClickUp complete import, P1; owner decisions Q-CK-1..16). Off (the default), a run behaves as
+before 3.31.0: its caps are totals and what they leave waits for the task to change again (or a full sync). On, the
+caps become **per-run budgets**: what a run cannot read is written to `task_board_sync_backlog` and every later run —
+incremental included, never a dry run — drains it **oldest first**, within `sync.backlog.max_items_per_run` units, at the
+end of its task pages (before the time phase). One unit is one task revisited (one detail request, then whatever its
+comments, threads, files and checklists need within the run's own budgets) or one time-in-status request (100 tasks with
+ClickUp's bulk endpoint).
+
+| Kind | Written when | Drained by |
+|---|---|---|
+| `detail` | `sync.watchers.max_detail_calls_per_run` is spent | the task's detail, then its files, comments, watchers, checklists, details |
+| `attachments_detail` | a list row leaves out the files and the detail is not read | the same revisit |
+| `comments` | `sync.max_comments_per_task` stopped with older comments left (`start:start_id` cursor) | the revisit, reading on from the cursor |
+| `replies` | `sync.comments.max_reply_calls_per_run` is spent | the revisit (threads within the run's budget) |
+| `checklist_items` | `sync.checklists.max_items_per_run` is spent | the revisit |
+| `status_history` | `sync.status_history.max_calls_per_run` is spent; with ClickUp always (bulk) | `GET task/bulk_time_in_status/task_ids` (100 tasks) or one task per request |
+| `time_fallback` | the member fallback read `fallback_max_tasks_per_run` tasks | the next run's fallback, from the task after the last one read |
+
+`estimates_v3`, `points_v3`, `group_watchers_v3`, `comment_files_v3`, `rich_overflow` and `field_overflow` are
+registered (enum `SyncBacklogKind`, labels in the 7 locales) for the next minors and never written yet.
+
+- **Rows.** One per connection, kind, item (task id) and scope (`time_fallback` uses scope `tasks`), with its cursor,
+  the remote date it was written for, a state (`pending`, `unavailable`, `done`), attempts, the last error code and the
+  next attempt. A need already queued is not queued twice: the row is made pending again with the new cursor.
+- **Writes (MySQL / MariaDB rule).** A plain unique-keyed `INSERT`; on a duplicate (inside a savepoint when a
+  transaction is open) one `UPDATE` of that row by its unique key. Cursors and "done" move by compare-and-set
+  (`… WHERE id = ? AND cursor_value <=> ? AND remote_marker <=> ? AND state = ?`, written portably): a row another
+  process moved meanwhile is left as that process left it. No locking read comes before an insert.
+- **Failures.** A provider error counts an attempt; after `max_attempts` the row is `unavailable` and asked again a day
+  later. A refusal the provider will repeat (`400` — e.g. the Time in Status ClickApp is off —, `403`, `404`) is
+  `unavailable` at once; a `403` / `400` on time in status also marks the connection (`time_in_status` *Unavailable*). A
+  rate limit stops the drain; the rows stay pending (`backlog_rate_limited`). The drain never fails the run.
+- **Report.** While rows remain the run warns `backlog_pending` (with the count) and the connection page shows **Still
+  pending** (`manage/_connection_backlog.html.twig`, variable `backlog`: per kind, how many rows, how many are
+  unavailable, the oldest item and the minutes the drain needs at the token's request rate). In the completeness table
+  a key the backlog still has rows for reads *Still pending*, never *Imported*. The `PENDING_*` bits of each task are
+  kept as before.
+- **Tenancy and erasure.** Rows hold remote ids and cursors only (no text, no person, no token), hang off
+  `connection_id` (`ON DELETE CASCADE`) and are deleted with the unlink.
+
+## Raw archive (since 3.31.0)
+
+Optional (P5). `Sync\Archive\SyncRawArchiveInterface` — `archive(SyncRawArchiveItem $item): void` and
+`forgetConnection(string $connectionId): void`; the default `NullSyncRawArchive` keeps nothing. Set
+`sync.raw_archive.service` to a host service (Beacon: StorageKit, context `taskboard_sync_archive`) and what the sync
+cuts to fit also goes there whole:
+
+- `task_description` — a task description longer than the description limit (ClickUp: 100 000 bytes), when the run
+  writes the description;
+- `comment_body` — a comment body longer than 5000 bytes, when the comment is new or changed.
+
+`rich_segments`, `field_value` and `audit_log` are reserved; audit logs are not read (Q-CK-11, off by default).
+`SyncRawArchiveItem` carries the provider, connection id and reference, board id, kind, remote id, content type,
+payload, SHA-256, bytes, reason (`over_size_limit`), run id and capture time. Payloads over `sync.raw_archive.max_bytes`
+are not sent (`archive.too_large`); nothing is sent on a dry run. An exception from the archive is caught, logged with
+its class only and counted (`archive.failed`): the run goes on. Unlink calls `forgetConnection()` after its commit, and
+a forgotten person (`SYNC_PERSON_ANONYMISED`) calls it for every connection of that person's directory.
+
+## ClickUp read port (since 3.31.0)
+
+`Sync\Provider\ClickUp\Read\ClickUpReadInterface` (public service, with `sync.providers.clickup.enabled`) is for a
+host's own ClickUp reads (Docs, Chat, Goals…) on a board connection, sharing the board syncs' rate budget:
+
+```php
+public function get(TenantRef $tenant, string $connectionRef, string $version, string $path, array $query = []): ClickUpReadResult;
+/** @return iterable<ClickUpReadResult> */
+public function pages(TenantRef $tenant, string $connectionRef, string $version, string $path, array $query = [], ?string $cursor = null, int $maxPages = 10): iterable;
+```
+
+- `$version` is `v2` or `v3` (`ClickUpApiVersion`); `$path` is relative to `https://api.clickup.com/api/<version>/`:
+  segments of `[A-Za-z0-9_.:-]`, at most 16 segments and 512 characters, no `.` / `..`, no `//`, no query, fragment,
+  encoded character, scheme or host — anything else is `refused:path` before any request. `$query`: at most 50 keys
+  (`[A-Za-z0-9_]` with an optional `[]`), each a scalar (`true` / `false` for booleans) or a list of at most 100 scalars
+  (repeated key), values up to 1024 bytes without control characters (`refused:query`).
+- The credential is the tenant's (`TenantCredentialResolverInterface::tenantCredentialFor()`); another tenant's or an
+  unknown reference is `refused:connection`. The token only goes in the `Authorization` header; it is never returned,
+  logged or cached.
+- GET only, through the sync's `ProviderHttpClient` (timeouts, body cap, retries) and the shared `ProviderRateBudget`
+  key `clickup:<connectionRef>`. `429`: `Retry-After`, else `X-RateLimit-Reset`, else 60 s; waited inline up to
+  `sync.rate_limit.max_inline_wait_seconds`, else `rate_limited` with `retryAfterSeconds`.
+- A v3 `400` is `unavailable:<kind>` (the feature is off for the workspace; `kind` is the segment after
+  `workspaces/{id}/`, else the first one) and that kind is not asked again for 24 h on the connection (PSR-6 pool of
+  `sync.rate_limit.storage`, else `cache.app`; key from an HMAC of the reference). Any other error is `failed:<code>`.
+- `pages()` follows v3's `next_cursor` (or `cursor`) and v2's `page` (until `last_page` or a list shorter than 100); a
+  cursor that does not move ends it, as does an error (yielded last) or `$maxPages` (at most 100).
+- `ClickUpReadResult`: `status` (`ClickUpReadStatus::Ok|Unavailable|RateLimited|Refused|Failed`), `data`,
+  `nextCursor`, `kind`, `retryAfterSeconds`, `reason`, `isOk()`, `code()` (`ok`, `unavailable:<kind>`, `rate_limited`,
+  `refused:<connection|version|path|query>`, `failed:<error code>`).
 
 ## Events
 

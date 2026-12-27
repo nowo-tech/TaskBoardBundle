@@ -5,6 +5,8 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 ## Table of contents
 
 - [Unreleased](#unreleased)
+  - [ClickUp complete import: backlog, raw archive, read port](#clickup-complete-import-backlog-raw-archive-read-port)
+  - [Schema change when you turn the backlog on](#schema-change-when-you-turn-the-backlog-on)
 - [To 3.29.0](#to-3290)
   - [Task hierarchy in the multi-board list](#task-hierarchy-in-the-multi-board-list)
 - [To 3.28.1](#to-3281)
@@ -306,6 +308,46 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
   - [FormKitBundle (admin forms)](#formkitbundle-admin-forms)
 
 ## Unreleased
+
+From **3.29.0** (or the 3.30 line): no BC break; one opt-in table (below). Aiming at the next minor.
+
+### ClickUp complete import: backlog, raw archive, read port
+
+- **`sync.backlog`** (off by default). Off, nothing changes: no table mapping, no drain, no "Still pending" section. On,
+  the per-run caps (`watchers.max_detail_calls_per_run`, `comments.max_reply_calls_per_run`, `max_comments_per_task`,
+  `checklists.max_items_per_run`, `status_history.max_calls_per_run`, `time_entries.fallback_max_tasks_per_run`) become
+  budgets: the rest goes to `task_board_sync_backlog` and every run drains it (`max_items_per_run`, `max_attempts`,
+  `retry_seconds`). With ClickUp, time in status is then read 100 tasks per request at the end of the run. Create the
+  table (below) **before** turning it on. See [sync](sync.md#backlog-since-3310).
+- **`sync.raw_archive.service`** (none by default): a `SyncRawArchiveInterface` service that keeps descriptions and
+  comment bodies over the size limits whole; it must delete everything of a connection in `forgetConnection()`. See
+  [sync](sync.md#raw-archive-since-3310).
+- **`ClickUpReadInterface`**: a new public service (GET-only reads on a tenant's ClickUp connection, on the shared
+  budget). See [sync](sync.md#clickup-read-port-since-3310).
+- A provider adapter that implemented `StatusHistoryProviderInterface` keeps working; the new
+  `BulkStatusHistoryProviderInterface` (one request for up to 100 tasks) is optional. `ProviderHttpClient` now throws
+  `ProviderBadRequestException` (a subclass of `ProviderException`, still `invalid_response`) for a `400`.
+
+### Schema change when you turn the backlog on
+
+Only with `sync.enabled` and `sync.backlog.enabled`. A new table; nothing else changes.
+
+```sql
+-- MySQL / MariaDB
+CREATE TABLE task_board_sync_backlog (id VARCHAR(36) NOT NULL, kind VARCHAR(32) NOT NULL, item_id VARCHAR(128) NOT NULL, scope_key VARCHAR(128) NOT NULL, cursor_value VARCHAR(255) DEFAULT NULL, remote_marker VARCHAR(64) DEFAULT NULL, state VARCHAR(16) NOT NULL, attempts INT NOT NULL, last_error_code VARCHAR(32) DEFAULT NULL, next_attempt_at DATETIME DEFAULT NULL, created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL, connection_id VARCHAR(36) NOT NULL, INDEX idx_task_board_sync_backlog_due (connection_id, state, created_at), UNIQUE INDEX uniq_task_board_sync_backlog_item (connection_id, kind, item_id, scope_key), INDEX IDX_CA1F59CCDD03F01 (connection_id), PRIMARY KEY (id)) DEFAULT CHARACTER SET utf8mb4;
+ALTER TABLE task_board_sync_backlog ADD CONSTRAINT FK_CA1F59CCDD03F01 FOREIGN KEY (connection_id) REFERENCES task_board_connections (id) ON DELETE CASCADE;
+-- PostgreSQL
+CREATE TABLE task_board_sync_backlog (id VARCHAR(36) NOT NULL, kind VARCHAR(32) NOT NULL, item_id VARCHAR(128) NOT NULL, scope_key VARCHAR(128) NOT NULL, cursor_value VARCHAR(255) DEFAULT NULL, remote_marker VARCHAR(64) DEFAULT NULL, state VARCHAR(16) NOT NULL, attempts INT NOT NULL, last_error_code VARCHAR(32) DEFAULT NULL, next_attempt_at TIMESTAMP(0) WITHOUT TIME ZONE DEFAULT NULL, created_at TIMESTAMP(0) WITHOUT TIME ZONE NOT NULL, updated_at TIMESTAMP(0) WITHOUT TIME ZONE NOT NULL, connection_id VARCHAR(36) NOT NULL, PRIMARY KEY (id));
+CREATE INDEX idx_task_board_sync_backlog_due ON task_board_sync_backlog (connection_id, state, created_at);
+CREATE UNIQUE INDEX uniq_task_board_sync_backlog_item ON task_board_sync_backlog (connection_id, kind, item_id, scope_key);
+CREATE INDEX IDX_CA1F59CCDD03F01 ON task_board_sync_backlog (connection_id);
+ALTER TABLE task_board_sync_backlog ADD CONSTRAINT FK_CA1F59CCDD03F01 FOREIGN KEY (connection_id) REFERENCES task_board_connections (id) ON DELETE CASCADE NOT DEFERRABLE;
+-- SQLite
+CREATE TABLE task_board_sync_backlog (id VARCHAR(36) NOT NULL, kind VARCHAR(32) NOT NULL, item_id VARCHAR(128) NOT NULL, scope_key VARCHAR(128) NOT NULL, cursor_value VARCHAR(255) DEFAULT NULL, remote_marker VARCHAR(64) DEFAULT NULL, state VARCHAR(16) NOT NULL, attempts INTEGER NOT NULL, last_error_code VARCHAR(32) DEFAULT NULL, next_attempt_at DATETIME DEFAULT NULL, created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL, connection_id VARCHAR(36) NOT NULL, PRIMARY KEY (id), CONSTRAINT FK_CA1F59CCDD03F01 FOREIGN KEY (connection_id) REFERENCES task_board_connections (id) ON DELETE CASCADE NOT DEFERRABLE INITIALLY IMMEDIATE);
+CREATE INDEX idx_task_board_sync_backlog_due ON task_board_sync_backlog (connection_id, state, created_at);
+CREATE UNIQUE INDEX uniq_task_board_sync_backlog_item ON task_board_sync_backlog (connection_id, kind, item_id, scope_key);
+CREATE INDEX IDX_CA1F59CCDD03F01 ON task_board_sync_backlog (connection_id);
+```
 
 ## To 3.29.0
 

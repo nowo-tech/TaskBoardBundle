@@ -847,6 +847,14 @@ nowo_task_board:
             mode: shape               # shape: key paths and types only; redacted: also values (text cut, ids/secrets/people removed)
             samples_per_kind: 5       # 1..20 answers kept per kind (teams, tasks, comments, ...), 64 KiB each
             ttl_days: 7               # 1..30; older samples are removed on the next diagnostic or sync run; only the latest run is kept
+        backlog:                      # since 3.31.0 (ClickUp P1): per-run budgets, the rest drained by the next runs (sync.md "Backlog")
+            enabled: false            # with true: table task_board_sync_backlog (UPGRADING), "Still pending" on the connection page
+            max_items_per_run: 200    # 1..10000 units one run drains (a task revisited, or one time-in-status request)
+            max_attempts: 5           # failed attempts before a row is unavailable (asked again a day later)
+            retry_seconds: 3600       # wait before a failed row is tried again
+        raw_archive:                  # since 3.31.0 (ClickUp P5): texts cut to fit, kept whole by the host
+            service: ~                # SyncRawArchiveInterface service id; null = NullSyncRawArchive (nothing kept)
+            max_bytes: 16777216       # larger payloads are not sent (archive.too_large)
         lookup:
             cache_pool: ~             # PSR-6 pool for the list search (300 s, keyed by a hash of the connection ref); null = no cache
         people:
