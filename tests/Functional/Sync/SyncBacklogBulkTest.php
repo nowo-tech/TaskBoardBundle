@@ -16,6 +16,7 @@ use Nowo\TaskBoardBundle\Sync\Exception\ProviderException;
 use Nowo\TaskBoardBundle\Sync\Provider\ContainerType;
 use Nowo\TaskBoardBundle\Sync\Provider\RemoteContainer;
 use Nowo\TaskBoardBundle\Sync\Provider\RemoteStatusTime;
+use Nowo\TaskBoardBundle\Tests\Functional\App\ScriptedRandomEngine;
 
 use function array_column;
 use function array_fill_keys;
@@ -37,6 +38,28 @@ final class SyncBacklogBulkTest extends SyncFunctionalTestCase
         return array_replace_recursive(parent::syncConfig(), ['sync' => [
             'backlog' => ['enabled' => true, 'max_items_per_run' => 1, 'max_attempts' => 3],
         ]]);
+    }
+
+    protected function tearDown(): void
+    {
+        ScriptedRandomEngine::reset();
+        parent::tearDown();
+    }
+
+    public function testTheProbeOfEachHalfIsDrawnAtRandom(): void
+    {
+        // Audit ZQU-v3 (info): the first task of each half refused; with the first tasks as probes the feature would be
+        // turned off. Drawn at random (here the second task of each half), the probes are read and the chunk narrows down.
+        ScriptedRandomEngine::$next = 1;
+        [$board, $provider]         = $this->tasks('t1', 't2', 't3', 't4', 't5', 't6');
+        $provider->refuse           = ['t1', 't4'];
+
+        $this->sync($board, $provider);
+
+        self::assertSame([['t1', 't2', 't3', 't4', 't5', 't6'], ['t1', 't2', 't3'], ['t4', 't5', 't6'], ['t2'], ['t5'], ['t1'], ['t3'], ['t4'], ['t6']], $this->calls($provider));
+        self::assertFalse($this->connection($board)->isStatusHistoryUnavailable(), 'two tasks, not the feature');
+        self::assertSame(['t1', 't4'], $this->unavailableItems());
+
     }
 
     public function testARefusedTaskIsNarrowedDownAndTheOthersAreRead(): void

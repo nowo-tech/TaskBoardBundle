@@ -15,6 +15,10 @@ use Nowo\TaskBoardBundle\Enum\TaskPriority;
  * hierarchy fields (`subtaskCount`, `subtaskMatchCount`, `matches`, `matchingChildIds`) are filled by
  * {@see MultiBoardTaskHierarchyInterface}: a page with `topLevelOnly` and `children()`; elsewhere they keep their
  * defaults. `columnType` and `columnColor` are filled everywhere (export included).
+ *
+ * Since 3.32.0 (Beacon spec 326 B, G2): a flat `page()` fills `subtaskCount` too (the other hierarchy fields keep their
+ * defaults there), and `hierarchyFilled` says the counts were computed, so a 0 is never mistaken for "not computed"
+ * (false in the export).
  */
 final readonly class MultiBoardTaskRow
 {
@@ -33,6 +37,7 @@ final readonly class MultiBoardTaskRow
      *                                       {@see self::MAX_MATCHING_CHILD_IDS}
      * @param ColumnType|null $columnType since 3.29.0: the column's type as the board resolves it (null: no column)
      * @param string|null $columnColor since 3.29.0: the column's colour
+     * @param bool $hierarchyFilled since 3.32.0: true when `subtaskCount` was computed (flat and tree pages, `children()`)
      */
     public function __construct(
         public string $taskId,
@@ -57,6 +62,7 @@ final readonly class MultiBoardTaskRow
         public array $matchingChildIds = [],
         public ?ColumnType $columnType = null,
         public ?string $columnColor = null,
+        public bool $hierarchyFilled = false,
     ) {
     }
 

@@ -312,6 +312,29 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 
 ## Unreleased
 
+From **3.31.1**: no BC break.
+
+```bash
+composer update nowo-tech/task-board-bundle
+```
+
+- **Multi-board label facet.** New port `MultiBoardLabelFacetInterface` (extends `MultiBoardTaskHierarchyInterface`,
+  autowirable alias of the bundle's `MultiBoardTaskList`) with `labelFacet()`, which returns `MultiBoardLabelFacet`
+  (`labels`, `partial`, `scanned`). `labels()` keeps its signature and output. A host that implements the tree port
+  itself needs no change; implement the new port only to offer the facet.
+- **Sub-task counts in a flat page.** `page()` without `topLevelOnly` now fills `MultiBoardTaskRow::$subtaskCount`
+  (one more grouped query per page) and the new `MultiBoardTaskRow::$hierarchyFilled` (default false; false in the
+  export). Code that read `subtaskCount` as always 0 outside tree mode should read `hierarchyFilled` first.
+- **Task API: field definitions.** `GET /v2/list/{id}/field` (`TaskApiReadOperations::allBoardFields()`) now asks the
+  level of `GET /v2/list/{id}` (*My tasks* and up) instead of *Read*. It still answers only for a board within reach
+  (404 otherwise) and returns definitions only, never a task's value. Hosts that relied on *My tasks* tokens getting
+  403 `TOKEN_001` there should expect 200. *My tasks* tokens now receive the field definitions of every board they can
+  view, including every option name of native and synced dropdown/labels fields, even fields none of their own tasks
+  carry; hosts handing *My tasks* tokens to guests should take that into account. `TaskApiReadOperations::boardFields()`
+  is deprecated in favour of `allBoardFields()` (its level is unchanged).
+- **Sync backlog.** When both halves of a refused bulk status-history chunk are refused, the task asked alone in each
+  half is now drawn at random (it was the first task). Nothing to change.
+
 ## To 3.31.1
 
 From **3.31.0**:

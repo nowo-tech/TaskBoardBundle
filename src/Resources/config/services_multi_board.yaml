@@ -28,6 +28,10 @@ services:
     Nowo\TaskBoardBundle\MultiBoard\MultiBoardTaskHierarchyInterface:
         alias: Nowo\TaskBoardBundle\MultiBoard\MultiBoardTaskList
 
+    # Since 3.32.0 (Beacon spec 326 B): the label facet with its truncation flag (extends the tree port).
+    Nowo\TaskBoardBundle\MultiBoard\MultiBoardLabelFacetInterface:
+        alias: Nowo\TaskBoardBundle\MultiBoard\MultiBoardTaskList
+
     Nowo\TaskBoardBundle\MultiBoard\Export\MultiBoardExportTable: ~
 
     Nowo\TaskBoardBundle\Form\MultiBoardTaskFilterType: ~

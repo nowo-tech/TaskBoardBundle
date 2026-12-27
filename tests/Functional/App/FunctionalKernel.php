@@ -32,6 +32,7 @@ use Nowo\TaskBoardBundle\Tests\Support\PrivateEntityManagerReplay;
 use Nowo\TaskBoardBundle\Tests\Support\TwinPorts\TwinPortAdapters;
 use Nowo\TimeTrackBundle\TimeTrackBundle;
 use Nowo\UiKitBundle\NowoUiKitBundle;
+use Random\Randomizer;
 use Symfony\Bundle\FrameworkBundle\FrameworkBundle;
 use Symfony\Bundle\FrameworkBundle\Kernel\MicroKernelTrait;
 use Symfony\Bundle\SecurityBundle\SecurityBundle;
@@ -53,6 +54,7 @@ use function is_array;
 use function is_string;
 use function md5;
 use function serialize;
+use function Symfony\Component\DependencyInjection\Loader\Configurator\inline_service;
 use function sys_get_temp_dir;
 
 use const PHP_VERSION_ID;
@@ -198,6 +200,8 @@ final class FunctionalKernel extends Kernel
         }
         // Since 3.9.0: scripted statement failures (ScriptedSqlFault::failNext()), inert until a test scripts one.
         $container->services()->set('app.scripted_sql_fault', ScriptedSqlFault::class)->tag('doctrine.middleware');
+        // Since 3.32.0: the sync backlog's probe picker (bundle-private id) draws from a scripted engine (ScriptedRandomEngine::$next).
+        $container->services()->set('nowo_task_board.sync.backlog.probe_randomizer', Randomizer::class)->args([inline_service(ScriptedRandomEngine::class)]);
         // Since 3.20.0: a host's header actions (UiKit's header slot), answered only for the subjects a test enables.
         $container->services()->set('app.header_slot_provider', HeaderSlotTestProvider::class)->tag('nowo_ui_kit.header_actions_provider');
         // Since 3.15.0 (spec 274): a purge permission that allows nobody.

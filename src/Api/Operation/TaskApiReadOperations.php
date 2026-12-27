@@ -415,6 +415,9 @@ final readonly class TaskApiReadOperations
     /**
      * The fields a provider sync imported for the board; none without one.
      *
+     * @deprecated since 3.32.0, use {@see self::allBoardFields()} (its `synced` list; it asks only `ReadOwn`). This
+     *             method keeps asking `ReadEverything`.
+     *
      * @throws TaskApiRefusal
      *
      * @return list<TaskSyncField>
@@ -427,13 +430,19 @@ final readonly class TaskApiReadOperations
     /**
      * Since 2.19.0 (FR-028): the board's native custom fields (its tenant's and its own) and its synced ones.
      *
+     * Since 3.32.0 it asks what {@see self::board()} asks (`ReadOwn`: every level, *My tasks* included), so a client that
+     * may open the board may read its field definitions. Only definitions are returned, never a task's value: the board
+     * must be within reach (where, tenancy, the host's space and `canViewBoard()`, else 404), the native ones are those of
+     * the board's own tenant without a board plus those of this board (never another board's), and the synced ones are
+     * those a provider sync defined on this board.
+     *
      * @throws TaskApiRefusal
      *
      * @return array{native: list<TaskCustomField>, synced: list<TaskSyncField>}
      */
     public function allBoardFields(TaskApiPrincipal $principal, string $boardId): array
     {
-        $board = $this->guard->board($principal, $boardId, TaskApiCapability::ReadEverything);
+        $board = $this->guard->board($principal, $boardId, TaskApiCapability::ReadOwn);
 
         return ['native' => $this->customFields?->fieldsFor($board) ?? [], 'synced' => $this->queries->fieldsOf($board->getId())];
     }

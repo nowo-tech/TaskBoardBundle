@@ -65,9 +65,10 @@ use const SORT_STRING;
  * provider once, loads the scope's boards in one query, keeps those `canViewBoard()` allows (defense in depth) and then
  * reads the tasks of exactly those boards. Stateless: every value lives in the call (FrankenPHP worker mode).
  *
- * Since 3.29.0 it also implements {@see MultiBoardTaskHierarchyInterface} (the task tree, Beacon spec 326 §1).
+ * Since 3.29.0 it also implements {@see MultiBoardTaskHierarchyInterface} (the task tree, Beacon spec 326 §1), and
+ * since 3.32.0 {@see MultiBoardLabelFacetInterface} (the label facet with its truncation flag, spec 326 B).
  */
-final readonly class MultiBoardTaskList implements MultiBoardTaskHierarchyInterface
+final readonly class MultiBoardTaskList implements MultiBoardLabelFacetInterface
 {
     /** Tasks per query of an export or a label scan. */
     public const BATCH = 500;
@@ -145,7 +146,7 @@ final readonly class MultiBoardTaskList implements MultiBoardTaskHierarchyInterf
             $page  = min($page, max(1, (int) ceil($total / $perPage)));
             $raw   = $this->query->rows($ids, $filter, $now, ($page - 1) * $perPage, $perPage, $context);
 
-            return new MultiBoardTaskPage($this->toRows($raw, $boards, $now, $columns), $total, $page, $perPage, array_values($boards), $assignees, $columns['names']);
+            return new MultiBoardTaskPage($this->toRows($raw, $boards, $now, $columns, counts: $this->subtaskCounts($raw, $ids, $now)), $total, $page, $perPage, array_values($boards), $assignees, $columns['names']);
         }
 
         // A label filter: tags are a JSON column no portable query can search, so the matching tasks are read in batches
@@ -170,7 +171,7 @@ final readonly class MultiBoardTaskList implements MultiBoardTaskHierarchyInterf
             $window = $total === 0 ? [] : array_slice($tail, -(($total - 1) % $perPage + 1));
         }
 
-        return new MultiBoardTaskPage($this->toRows($window, $boards, $now, $columns), $total, $page, $perPage, array_values($boards), $assignees, $columns['names'], $this->query->count($ids, $filter, $now, $context) > $this->scanMaxRows);
+        return new MultiBoardTaskPage($this->toRows($window, $boards, $now, $columns, counts: $this->subtaskCounts($window, $ids, $now)), $total, $page, $perPage, array_values($boards), $assignees, $columns['names'], $this->query->count($ids, $filter, $now, $context) > $this->scanMaxRows);
     }
 
     public function children(MultiBoardViewer $viewer, string $parentId, MultiBoardTaskFilter $filter): array
@@ -221,10 +222,19 @@ final readonly class MultiBoardTaskList implements MultiBoardTaskHierarchyInterf
 
     public function labels(MultiBoardViewer $viewer, MultiBoardTaskFilter $filter, ?string $contains = null, int $limit = self::DEFAULT_LABELS): array
     {
+        return $this->labelFacet($viewer, $filter, $contains, $limit)->labels;
+    }
+
+    /**
+     * Since 3.32.0: the scan reads at most `scan_max_rows` tasks; its last batch asks for one task more, so a stop with
+     * matching tasks left is told without another query.
+     */
+    public function labelFacet(MultiBoardViewer $viewer, MultiBoardTaskFilter $filter, ?string $contains = null, int $limit = self::DEFAULT_LABELS): MultiBoardLabelFacet
+    {
         $limit  = max(1, min($limit, self::MAX_LABELS));
         $boards = $this->resolve($viewer);
         if ($boards === []) {
-            return [];
+            return new MultiBoardLabelFacet();
         }
 
         [$filter, $ids] = $this->narrow($filter, $boards);
@@ -232,10 +242,19 @@ final readonly class MultiBoardTaskList implements MultiBoardTaskHierarchyInterf
         $context        = $this->context($boards, $ids, $filter);
         $contains       = $contains !== null ? mb_strtolower(mb_substr(trim($contains), 0, 100)) : '';
         /** @var array<string, string> $labels lower-case => first spelling met */
-        $labels = [];
+        $labels  = [];
+        $scanned = 0;
+        $more    = false;
         for ($offset = 0; $offset < $this->scanMaxRows; $offset += self::BATCH) {
             $size  = min(self::BATCH, $this->scanMaxRows - $offset);
-            $batch = $this->query->tags($ids, $filter, $now, $context, $offset, $size);
+            $last  = $offset + $size >= $this->scanMaxRows;
+            $batch = $this->query->tags($ids, $filter, $now, $context, $offset, $last ? $size + 1 : $size);
+            if (count($batch) > $size) {
+                // The one task past scan_max_rows: matching tasks are left, it is not read.
+                $more  = true;
+                $batch = array_slice($batch, 0, $size);
+            }
+            $scanned += count($batch);
             foreach ($batch as $tags) {
                 foreach ($this->tagsOf($tags) as $label) {
                     $key = mb_strtolower($label);
@@ -250,7 +269,7 @@ final readonly class MultiBoardTaskList implements MultiBoardTaskHierarchyInterf
         }
         ksort($labels, SORT_STRING);
 
-        return array_slice(array_values($labels), 0, $limit);
+        return new MultiBoardLabelFacet(array_slice(array_values($labels), 0, $limit), $more || count($labels) > $limit, $scanned);
     }
 
     /**
@@ -313,6 +332,20 @@ final readonly class MultiBoardTaskList implements MultiBoardTaskHierarchyInterf
             'tree'     => $tree,
             'capped'   => $capped,
         ];
+    }
+
+    /**
+     * Since 3.32.0 (Beacon spec 326 B, G2): the direct sub-task counts of a flat page's rows, in the one grouped query the
+     * tree uses (live sub-tasks on the boards of the query only); none for an empty page.
+     *
+     * @param list<array<string, mixed>> $raw
+     * @param list<string> $ids
+     *
+     * @return array<string, int>
+     */
+    private function subtaskCounts(array $raw, array $ids, DateTimeImmutable $now): array
+    {
+        return $raw === [] ? [] : $this->query->childCounts($ids, array_map(static fn (array $row): string => (string) $row['taskId'], $raw), $now);
     }
 
     /**
@@ -642,11 +675,13 @@ final readonly class MultiBoardTaskList implements MultiBoardTaskHierarchyInterf
      * @param array{names: list<string>, types: array<string, ColumnType>, colors: array<string, string|null>, open: list<string>, closed: list<string>} $columns
      * @param array{matching: array<string, int>, counts: array<string, int>, tree: array<string, array<string, true>>, capped: bool}|null $hierarchy
      *                                                                                                                                                since 3.29.0: the tree fields (null: their defaults)
+     * @param array<string, int>|null $counts since 3.32.0: the direct sub-task counts of a flat page (null: not computed)
      *
      * @return list<MultiBoardTaskRow>
      */
-    private function toRows(array $raw, array $boards, DateTimeImmutable $now, array $columns, ?array $hierarchy = null): array
+    private function toRows(array $raw, array $boards, DateTimeImmutable $now, array $columns, ?array $hierarchy = null, ?array $counts = null): array
     {
+        $counts ??= $hierarchy['counts'] ?? null;
         if ($raw === []) {
             return [];
         }
@@ -695,12 +730,13 @@ final readonly class MultiBoardTaskList implements MultiBoardTaskHierarchyInterf
                 parentId: isset($row['parentId']) && $row['parentId'] !== '' ? (string) $row['parentId'] : null,
                 overdue: !$completed instanceof DateTimeImmutable && $due instanceof DateTimeImmutable && $due < $now,
                 customFields: $values[$taskId] ?? [],
-                subtaskCount: $hierarchy['counts'][$taskId] ?? 0,
+                subtaskCount: $counts[$taskId] ?? 0,
                 subtaskMatchCount: count($onPath),
                 matches: $hierarchy === null || isset($hierarchy['matching'][$taskId]),
                 matchingChildIds: array_slice($onPath, 0, MultiBoardTaskRow::MAX_MATCHING_CHILD_IDS),
                 columnType: $columnId !== null ? $columns['types'][$columnId] ?? null : null,
                 columnColor: $columnId !== null ? $columns['colors'][$columnId] ?? null : null,
+                hierarchyFilled: $counts !== null,
             );
         }
 

@@ -24,6 +24,7 @@ use Nowo\TaskBoardBundle\Sync\SyncTaskWriter;
 use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
+use Random\Randomizer;
 use Symfony\Component\Clock\NativeClock;
 use Throwable;
 
@@ -76,6 +77,8 @@ final readonly class SyncBacklogDrainer
     /** Since audit ZQU-M3: units between two heartbeats of the run (its lock and its progress). */
     public const HEARTBEAT_EVERY = 10;
 
+    private Randomizer $randomizer;
+
     public function __construct(
         private SyncBacklog $backlog,
         private SyncTaskWriter $writer,
@@ -87,7 +90,10 @@ final readonly class SyncBacklogDrainer
         private int $maxItemsPerRun = 200,
         private int $maxAttempts = 5,
         private int $retrySeconds = 3600,
+        // Since 3.32.0 (audit ZQU-v3, info): picks the probe of each refused half (null: a secure randomizer).
+        ?Randomizer $randomizer = null,
     ) {
+        $this->randomizer = $randomizer ?? new Randomizer();
     }
 
     /** Writes what the run deferred so far (after a committed page, and after the drain). Nothing on a dry run. */
@@ -322,8 +328,9 @@ final readonly class SyncBacklogDrainer
      * Audit ZQU-M2: tasks that left the board are settled before the request; only the tasks the answer holds are done,
      * one it leaves out counts a failed attempt, and an answer with none of them is an invalid response (nothing done). A
      * 400 / 404 on a chunk is narrowed down by halves, then the halves that fail split again until the task that fails.
-     * Audit ZQU-v-L2 / v2-L2: both halves refused, the first task of each half is asked alone: both refused, the
-     * feature is off (the whole chunk); otherwise a refused probe is that task and the rest of its half is asked again. Audit ZQU-v-L3: narrowing makes at most 2·⌈log2 n⌉ + 4 requests and stops at
+     * Audit ZQU-v-L2 / v2-L2: both halves refused, one task of each half (since 3.32.0 a random one, audit ZQU-v3) is
+     * asked alone: both refused, the feature is off (the whole chunk); otherwise a refused probe is that task and the rest
+     * of its half is asked again. Audit ZQU-v-L3: narrowing makes at most 2·⌈log2 n⌉ + 4 requests and stops at
      * the deadline; the tasks it did not reach count an attempt (`narrow_stopped`).
      *
      * @throws RateLimitedException
@@ -460,16 +467,18 @@ final readonly class SyncBacklogDrainer
                     $probes[] = [$half[0], $exception];
                     continue;
                 }
+                // Since 3.32.0 (audit ZQU-v3): a random task of the half, so a retried chunk does not ask the same two.
+                $probe = $half[$this->randomizer->getInt(0, count($half) - 1)];
                 try {
-                    $narrowing->histories += $this->ask($ctx, $provider, [$half[0]], $narrowing);
-                    $probes[] = [$half[0], null];
+                    $narrowing->histories += $this->ask($ctx, $provider, [$probe], $narrowing);
+                    $probes[] = [$probe, null];
                 } catch (SyncBacklogNarrowingStopped) {
                     return [$narrowing->histories, [], $ids];
                 } catch (ProviderException $exception) {
                     if (!$this->narrowable($exception)) {
                         throw $exception;
                     }
-                    $probes[] = [$half[0], $exception];
+                    $probes[] = [$probe, $exception];
                 }
             }
             if ($probes[0][1] instanceof ProviderException && $probes[1][1] instanceof ProviderException) {

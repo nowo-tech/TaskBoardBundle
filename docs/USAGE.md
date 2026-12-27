@@ -2556,6 +2556,12 @@ foreach ($page->rows as $row) {
 $children = $tree->children($viewer, $row->taskId, $filter);       // one level, at most 500 rows
 $level    = $tree->childrenPage($viewer, $row->taskId, $filter);   // 3.30: the same rows, and $level->capped
 $tags     = $tree->labels($viewer, $filter, contains: 'list:', limit: 200);
+
+// Since 3.32.0: MultiBoardLabelFacetInterface (extends the tree port; the bundle's list implements it).
+$facet = $facets->labelFacet($viewer, $filter, contains: 'list:', limit: 200);
+$facet->labels;   // what labels() returns
+$facet->partial;  // the scan stopped at scan_max_rows with matching tasks left, or the limit cut the list
+$facet->scanned;  // the tasks read, within the readable boards
 ```
 
 - **Top level.** With `topLevelOnly`, a row is a task whose parent is not a live task of a board the list reads: a
@@ -2584,6 +2590,19 @@ $tags     = $tree->labels($viewer, $filter, contains: 'list:', limit: 200);
 - **`labels($viewer, $filter, $contains, $limit)`** returns the distinct tags of the tasks that match the filter (its own
   `label` ignored) on the readable boards, merged case-insensitively, sorted, at most `$limit` (1 to 1000). Tags are a
   JSON column: at most `multi_board.scan_max_rows` tasks are read.
+- **`labelFacet($viewer, $filter, $contains, $limit)`** (since 3.32.0, `MultiBoardLabelFacetInterface`, which extends
+  `MultiBoardTaskHierarchyInterface`) returns `MultiBoardLabelFacet`: the same `labels`, `partial` (the scan stopped at
+  `scan_max_rows` with more matching tasks left, the rule of the page's `partial`, or `$limit` cut the list) and
+  `scanned` (the tasks read). It reads only live tasks of the readable boards, applies `$contains` after that, and makes
+  the same queries as `labels()` (the scan's last batch asks for one task more to tell a stop). With `topLevelOnly` the
+  labels come from the matching tasks at any level. `labels()` is unchanged and returns `labelFacet()->labels`.
+  Overriding the `MultiBoardTaskHierarchyInterface` alias does not re-point `MultiBoardLabelFacetInterface`: it stays
+  on the bundle's `MultiBoardTaskList` unless you alias it too.
+- **Sub-task counts in a flat page** (since 3.32.0). `page()` without `topLevelOnly` fills `subtaskCount` too (one more
+  grouped query per page, the one the tree uses: live sub-tasks on the boards of the list only), with or without a
+  `label` filter. `subtaskMatchCount`, `matches` and `matchingChildIds` keep their defaults there. Every row carries
+  `hierarchyFilled`: true when the counts were computed (flat and tree pages, `children()`), false in the export, so a
+  0 is never mistaken for "not computed".
 - **Label filter.** With `topLevelOnly` and `label`, the matches come from the bounded scan and at most 1000 of them are
   followed up the tree; past that, or when the scan stopped, `partial` is true. On MySQL 8 with a scope of many boards
   this is the slow case: each tree query holds the board list and the matched ids on the same table, and the server

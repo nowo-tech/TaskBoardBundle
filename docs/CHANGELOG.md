@@ -177,6 +177,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Multi-board label facet** (Beacon spec 326 B). New port `MultiBoardLabelFacetInterface` (extends
+  `MultiBoardTaskHierarchyInterface`) with `labelFacet($viewer, $filter, $contains, $limit)`, returning
+  `MultiBoardLabelFacet` (`labels`, `partial`, `scanned`): `partial` is true when the label scan stopped at
+  `multi_board.scan_max_rows` with more matching tasks left, or when `$limit` cut the list. Same queries as
+  `labels()`, which keeps its output and now returns `labelFacet()->labels`. The bundle's `MultiBoardTaskList`
+  implements it.
+- **Sub-task counts in a flat multi-board page.** `page()` without `topLevelOnly` fills `MultiBoardTaskRow::$subtaskCount`
+  with one grouped query per page (live sub-tasks on the boards of the list only). New
+  `MultiBoardTaskRow::$hierarchyFilled`, true when the counts were computed (flat and tree pages, `children()`), false
+  in the export.
+
+### Changed
+
+- **Task API: field definitions at the board's read level.** `GET /v2/list/{id}/field`
+  (`TaskApiReadOperations::allBoardFields()`) asks the same level as `GET /v2/list/{id}` (*My tasks* and up; *Read*
+  before). The board must still be within reach (404 otherwise), and the answer holds field definitions only: the
+  native fields of the board's tenant and of that board, then those a provider sync defined on it, never a task's
+  value. *My tasks* tokens now receive the field definitions of every board they can view, including every option
+  name of native and synced dropdown/labels fields, even fields none of their own tasks carry; hosts handing *My tasks*
+  tokens to guests should take that into account.
+
+### Deprecated
+
+- `TaskApiReadOperations::boardFields()`: use `allBoardFields()` (its `synced` list). Its level is unchanged.
+- **Sync backlog: bulk status history probe.** When both halves of a refused chunk are refused, the task asked alone in
+  each half is drawn at random instead of being the first one, so a retried chunk does not always ask the same tasks.
+
 ## [3.31.1] - 2026-12-27
 
 ### Fixed

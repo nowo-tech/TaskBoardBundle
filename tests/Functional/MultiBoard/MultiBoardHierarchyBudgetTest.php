@@ -6,6 +6,7 @@ namespace Nowo\TaskBoardBundle\Tests\Functional\MultiBoard;
 
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
 use Nowo\TaskBoardBundle\MultiBoard\DoctrineMultiBoardTaskQuery;
+use Nowo\TaskBoardBundle\MultiBoard\MultiBoardLabelFacetInterface;
 use Nowo\TaskBoardBundle\MultiBoard\MultiBoardTaskFilter;
 use Nowo\TaskBoardBundle\MultiBoard\MultiBoardTaskList;
 use Nowo\TaskBoardBundle\MultiBoard\MultiBoardViewer;
@@ -33,7 +34,8 @@ final class MultiBoardHierarchyBudgetTest extends MultiBoardTestCase
 {
     /**
      * The most queries one call of the tree may make, whatever the scope or the page holds (measured: 14 in 3.29.0; 16
-     * since 3.30.0, which adds the cross-board parents' boards, audit ZQP-L3, and the deep-match check, ZQP-L1).
+     * since 3.30.0, which adds the cross-board parents' boards, audit ZQP-L3, and the deep-match check, ZQP-L1). Since
+     * 3.32.0 a flat page adds one grouped sub-task count (G2) and stays within it.
      */
     private const BUDGET = 16;
 
@@ -69,11 +71,14 @@ final class MultiBoardHierarchyBudgetTest extends MultiBoardTestCase
             'tree page, task code'   => fn (): mixed => $this->hierarchy()->page($this->viewer(), (new MultiBoardTaskFilter(search: 'NOPE-1'))->withTopLevelOnly(), 1, 25),
             'flat page, assignee'    => fn (): mixed => $this->hierarchy()->page($this->viewer(), new MultiBoardTaskFilter(sort: 'assignee'), 1, 25),
             'flat page, column type' => fn (): mixed => $this->hierarchy()->page($this->viewer(), new MultiBoardTaskFilter(sort: 'column_type'), 1, 25),
+            'flat page'              => fn (): mixed => $this->hierarchy()->page($this->viewer(), $mine, 1, 25),
+            'flat page, label'       => fn (): mixed => $this->hierarchy()->page($this->viewer(), new MultiBoardTaskFilter(label: 'list:backend'), 1, 25),
             'children'               => fn (): mixed => $this->hierarchy()->children($this->viewer(), $parent, $mine),
             'children, all'          => fn (): mixed => $this->hierarchy()->children($this->viewer(), $parent, new MultiBoardTaskFilter(status: MultiBoardTaskFilter::STATUS_ALL)),
             'children page'          => fn (): mixed => $this->hierarchy()->childrenPage($this->viewer(), $parent, $mine),
             'labels'                 => fn (): mixed => $this->hierarchy()->labels($this->viewer(), new MultiBoardTaskFilter()),
             'labels, contains'       => fn (): mixed => $this->hierarchy()->labels($this->viewer(), new MultiBoardTaskFilter(), 'back'),
+            'label facet'            => fn (): mixed => $this->facets()->labelFacet($this->viewer(), new MultiBoardTaskFilter()),
         ];
 
         foreach ($calls as $name => $call) {
@@ -87,6 +92,14 @@ final class MultiBoardHierarchyBudgetTest extends MultiBoardTestCase
             self::assertLessThanOrEqual(self::BUDGET, $counts[50], $name);
             fwrite(STDERR, sprintf("\n[budget] %s: %d queries with 1, 10 and 50 boards\n", $name, $counts[1]));
         }
+    }
+
+    private function facets(): MultiBoardLabelFacetInterface
+    {
+        $facets = $this->hierarchy();
+        self::assertInstanceOf(MultiBoardLabelFacetInterface::class, $facets);
+
+        return $facets;
     }
 
     private function viewer(): MultiBoardViewer
