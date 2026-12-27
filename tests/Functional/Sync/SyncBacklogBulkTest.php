@@ -10,6 +10,7 @@ use Nowo\TaskBoardBundle\Sync\Backlog\SyncBacklog;
 use Nowo\TaskBoardBundle\Sync\Backlog\SyncBacklogDrainer;
 use Nowo\TaskBoardBundle\Sync\Backlog\SyncBacklogKind;
 use Nowo\TaskBoardBundle\Sync\Backlog\SyncBacklogRequest;
+use Nowo\TaskBoardBundle\Sync\Dto\SyncStatus;
 use Nowo\TaskBoardBundle\Sync\Exception\ProviderErrorCode;
 use Nowo\TaskBoardBundle\Sync\Exception\ProviderException;
 use Nowo\TaskBoardBundle\Sync\Provider\ContainerType;
@@ -18,6 +19,7 @@ use Nowo\TaskBoardBundle\Sync\Provider\RemoteStatusTime;
 
 use function array_column;
 use function array_fill_keys;
+use function array_map;
 use function array_replace_recursive;
 use function sort;
 
@@ -73,7 +75,13 @@ final class SyncBacklogBulkTest extends SyncFunctionalTestCase
         $provider->history['zz'] = [new RemoteStatusTime('Done', null, 1, true)];
         $provider->answerAll     = true;
 
+        // Audit ZQU-v2-L3: no time left before the drain: the slice pauses with the drain pending.
+        $paused = $this->sync($board, $provider, timeBudgetSeconds: 0);
+        self::assertSame(SyncStatus::Paused, $paused->status);
+        self::assertSame([], $provider->bulkCalls);
+        // The next slice drains first; with no time of its own either, the rows wait and the run ends.
         $stopped = $this->sync($board, $provider, timeBudgetSeconds: 0);
+        self::assertSame(SyncStatus::Succeeded, $stopped->status);
         self::assertSame([], $provider->bulkCalls, 'the slice has no time left: the rows wait');
         self::assertSame(2, $stopped->stat(SyncBacklogDrainer::STAT_REMAINING));
 
@@ -121,7 +129,7 @@ final class SyncBacklogBulkTest extends SyncFunctionalTestCase
         $this->sync($board, $provider);
         self::assertTrue($this->connection($board)->isStatusHistoryUnavailable(), 'both halves refused: the feature is off');
         self::assertSame([[3, 'unavailable', 'invalid_response']], $this->states($board));
-        self::assertCount(4, $provider->bulkCalls, 'the chunk, its two halves and one task alone, no more');
+        self::assertCount(5, $provider->bulkCalls, 'the chunk, its two halves and one task of each alone, no more');
     }
 
     public function testBothHalvesRefusedAskOneTaskBeforeTurningTheFeatureOff(): void
@@ -137,6 +145,99 @@ final class SyncBacklogBulkTest extends SyncFunctionalTestCase
         self::assertSame(2, $report->stat(SyncBacklogDrainer::STAT_DRAINED));
         self::assertSame([[1, 'unavailable', 'invalid_response']], $this->states($board));
         self::assertFalse($this->connection($board)->isStatusHistoryUnavailable(), 'two tasks, not the feature');
+    }
+
+    public function testARefusedOldestTaskDoesNotTurnTheFeatureOff(): void
+    {
+        // Audit ZQU-v2-L2: one task of each half is probed; the oldest refused alone is that task, not the feature.
+        [$board, $provider] = $this->tasks('t1', 't2', 't3', 't4');
+        $provider->refuse   = ['t1', 't4'];
+
+        $report = $this->sync($board, $provider);
+
+        // The chunk, both halves, t1 alone (refused) and t3 alone (read), then the rest of t1's half: t2 (read); t4 is
+        // what refused its half.
+        self::assertSame([['t1', 't2', 't3', 't4'], ['t1', 't2'], ['t3', 't4'], ['t1'], ['t3'], ['t2']], $this->calls($provider));
+        self::assertSame(2, $report->stat(SyncBacklogDrainer::STAT_DRAINED));
+        self::assertSame([[1, 'unavailable', 'invalid_response']], $this->states($board));
+        self::assertFalse($this->connection($board)->isStatusHistoryUnavailable(), 'two tasks, not the feature');
+    }
+
+    public function testARefusedProbeLeavesTheRestOfItsHalfToAsk(): void
+    {
+        // Audit ZQU-v2-L2: a refused probe is that task; the rest of its half is asked on its own.
+        [$board, $provider] = $this->tasks('t1', 't2', 't3', 't4', 't5', 't6');
+        $provider->refuse   = ['t1', 't5'];
+
+        $this->sync($board, $provider);
+
+        // [t1 t2 t3] and [t4 t5 t6] refused; t1 refused alone, t4 read; [t2 t3] asked (read); [t5 t6] narrowed down.
+        self::assertSame([['t1', 't2', 't3', 't4', 't5', 't6'], ['t1', 't2', 't3'], ['t4', 't5', 't6'], ['t1'], ['t4'], ['t2', 't3'], ['t5'], ['t6']], $this->calls($provider));
+        self::assertFalse($this->connection($board)->isStatusHistoryUnavailable());
+        self::assertSame(['t1', 't5'], $this->unavailableItems());
+    }
+
+    public function testAHalfOfOneTaskIsItsOwnProbe(): void
+    {
+        [$board, $provider] = $this->tasks('t1', 't2', 't3');
+        $provider->refuse   = ['t2', 't3'];
+
+        $this->sync($board, $provider);
+
+        // [t1 t2] and [t3] refused; t1 alone is read, t3 was already asked alone: t2 and t3 are the refused tasks.
+        self::assertSame([['t1', 't2', 't3'], ['t1', 't2'], ['t3'], ['t1']], $this->calls($provider));
+        self::assertFalse($this->connection($board)->isStatusHistoryUnavailable());
+        self::assertSame(['t2', 't3'], $this->unavailableItems());
+    }
+
+    public function testTheRestOfARefusedProbesHalfIsNarrowedDown(): void
+    {
+        [$board, $provider] = $this->tasks('t1', 't2', 't3', 't4', 't5', 't6');
+        $provider->refuse   = ['t1', 't2', 't5'];
+
+        $this->sync($board, $provider);
+
+        self::assertSame([['t1', 't2', 't3', 't4', 't5', 't6'], ['t1', 't2', 't3'], ['t4', 't5', 't6'], ['t1'], ['t4'], ['t2', 't3'], ['t2'], ['t3'], ['t5'], ['t6']], $this->calls($provider));
+        self::assertSame(['t1', 't2', 't5'], $this->unavailableItems());
+    }
+
+    public function testOtherErrorsWhileProbingFailTheChunk(): void
+    {
+        // A timeout on a probe: the whole chunk fails with it.
+        [$board, $provider]   = $this->tasks('t1', 't2', 't3', 't4');
+        $provider->refuse     = ['t2', 't3'];
+        $provider->failOnCall = [4 => new ProviderException(ProviderErrorCode::Timeout)];
+        $this->sync($board, $provider);
+        self::assertSame([[1, 'pending', 'timeout']], $this->states($board));
+    }
+
+    public function testOtherErrorsOnTheRestOfARefusedProbesHalfFailTheChunk(): void
+    {
+        [$board, $provider]   = $this->tasks('t1', 't2', 't3', 't4', 't5', 't6');
+        $provider->refuse     = ['t1', 't2', 't5'];
+        $provider->failOnCall = [6 => new ProviderException(ProviderErrorCode::Timeout)];
+        $this->sync($board, $provider);
+        self::assertSame([[1, 'pending', 'timeout']], $this->states($board));
+    }
+
+    public function testASliceWithNoTimeLeftPausesWithTheDrainPending(): void
+    {
+        // Audit ZQU-v2-L3: the deletions scan spent the slice; the next slice drains without scanning again.
+        [$board, $provider] = $this->tasks('t1', 't2');
+        $provider->slowScan = 2;
+
+        $first = $this->sync($board, $provider, timeBudgetSeconds: 2);
+        self::assertSame(SyncStatus::Paused, $first->status);
+        self::assertSame([1, []], [$provider->scans, $provider->bulkCalls], 'scanned once, nothing drained yet');
+        $this->em->clear();
+        self::assertTrue($this->connectionOf($board)?->getCursor()?->drainPending);
+
+        $provider->slowScan = 0;
+        $next               = $this->sync($board, $provider, timeBudgetSeconds: 30);
+        self::assertSame(SyncStatus::Succeeded, $next->status);
+        self::assertSame(1, $provider->scans, 'no second deletions scan');
+        self::assertSame([['t1', 't2']], $this->calls($provider));
+        self::assertSame([], $this->pendingKinds($board));
     }
 
     public function testTwoTasksBothRefusedNeedNoProbe(): void
@@ -223,6 +324,14 @@ final class SyncBacklogBulkTest extends SyncFunctionalTestCase
         $provider->history = array_fill_keys($ids, [new RemoteStatusTime('To do', null, 4, true)]);
 
         return [$board, $provider];
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function unavailableItems(): array
+    {
+        return array_map(strval(...), $this->em->getConnection()->fetchFirstColumn("SELECT item_id FROM task_board_sync_backlog WHERE state = 'unavailable' ORDER BY item_id"));
     }
 
     /**

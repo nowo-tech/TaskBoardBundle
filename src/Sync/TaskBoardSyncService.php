@@ -456,6 +456,7 @@ final readonly class TaskBoardSyncService
             $ctx->timeSplitStart   = $resume->timeSplitStart;
             $ctx->timeSplitSeconds = $resume->timeSplitSeconds;
             $ctx->timeMode         = $resume->timeMode;
+            $ctx->drainPending     = $resume->drainPending;
         }
         // Since 1.25: people (and so tracked time) go through the directory only when the run asks for them.
         $ctx->directoryId = $options->people ? $connection->getDirectory()?->getId() : null;
@@ -522,7 +523,7 @@ final readonly class TaskBoardSyncService
                 $ctx->phase          = SyncPhase::Deletions;
                 $ctx->providerCursor = null;
             }
-            if ($ctx->phase === SyncPhase::Deletions && $ctx->options->archiveRemoteDeletions) {
+            if ($ctx->phase === SyncPhase::Deletions && $ctx->options->archiveRemoteDeletions && !$ctx->drainPending) {
                 try {
                     $ids      = [];
                     $existing = $source instanceof RemoteSource && $ctx->provider instanceof SourceProviderInterface
@@ -543,6 +544,14 @@ final readonly class TaskBoardSyncService
             if ($ctx->phase === SyncPhase::Deletions) {
                 // Since 3.31.0 (ClickUp P1): every run drains the backlog, oldest first, within its budgets (never fails it).
                 // Audit ZQU-M3: it heartbeats the run and stops at the slice's time budget (the rows left stay pending).
+                // Audit ZQU-v2-L3: a slice whose time is already spent pauses with the drain pending, so the next slice
+                // drains (with its own time) without scanning for deletions again.
+                if ($ctx->backlogOn && !$ctx->drainPending && $deadline !== null && $this->clock->now()->getTimestamp() >= $deadline && $this->backlog?->hasDue($ctx) === true) {
+                    $ctx->drainPending = true;
+
+                    return SyncStatus::Paused;
+                }
+                $ctx->drainPending = false;
                 $this->backlog?->drain(
                     $ctx,
                     fn () => $this->reload($ctx),

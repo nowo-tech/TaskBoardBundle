@@ -159,6 +159,17 @@ final readonly class SyncBacklogDrainer
     }
 
     /**
+     * Since 3.31.1 (audit ZQU-v2-L3): whether the drain has rows due now (the run's own deferred needs written first).
+     */
+    public function hasDue(SyncRunContext $ctx): bool
+    {
+        $this->flush($ctx);
+        $kinds = array_values(array_filter(SyncBacklogKind::live(), static fn (SyncBacklogKind $kind): bool => $kind->revisitsTask() || $kind === SyncBacklogKind::StatusHistory));
+
+        return $this->backlog->due($ctx->connection->getId(), $kinds, $this->clock->now(), 1) !== [];
+    }
+
+    /**
      * @param Closure(): void $clear
      */
     private function revisitTasks(SyncRunContext $ctx, SyncBacklogDrain $drain, Closure $clear): void
@@ -247,6 +258,7 @@ final readonly class SyncBacklogDrainer
                 $resuming                     = true;
             }
         }
+        $before = $this->progressMark($ctx);
         try {
             $detail = $provider->fetchTaskDetail($ctx->credential, $taskId);
             if ($detail instanceof RemoteTask && !$this->writer->revisit($ctx, $item, $detail)) {
@@ -264,24 +276,34 @@ final readonly class SyncBacklogDrainer
         $ctx->count('backlog.revisited', $detail instanceof RemoteTask ? 1 : 0);
         // Audit ZQU-L3: a read of older comments (from a cursor) did not read the newest threads: the task's replies row
         // stays as it is, for a revisit from the newest comments.
-        $this->settle($ctx, $resuming ? array_values(array_filter($rows, static fn (SyncBacklogRow $row): bool => $row->kind !== SyncBacklogKind::Replies || isset($ctx->deferred[$row->key()]))) : $rows);
+        $this->settle($ctx, $resuming ? array_values(array_filter($rows, static fn (SyncBacklogRow $row): bool => $row->kind !== SyncBacklogKind::Replies || isset($ctx->deferred[$row->key()]))) : $rows, $this->progressMark($ctx) !== $before);
+    }
+
+    /**
+     * Since 3.31.1 (audit ZQU-v2-L1): what a revisit moves for rows without a cursor — reply requests, checklist subtasks
+     * created, file bytes.
+     */
+    private function progressMark(SyncRunContext $ctx): string
+    {
+        return $ctx->stat('comments.reply_calls') . ':' . $ctx->stat('checklist.created') . ':' . $ctx->bytes;
     }
 
     /**
      * The rows read: each one is done, unless the run deferred the same need again (then its cursor moves). Audit
      * ZQU-v-L1: deferred again with the same cursor and remote date, the read made no progress: one more attempt
-     * (`no_progress`), so `max_attempts` ends a row that would come back for ever.
+     * (`no_progress`), so `max_attempts` ends a row that would come back for ever. Audit ZQU-v2-L1: a row without a
+     * cursor (replies, checklist subtasks…) counts it only when the revisit moved nothing (`$moved` false).
      *
      * @param list<SyncBacklogRow> $rows
      */
-    private function settle(SyncRunContext $ctx, array $rows): void
+    private function settle(SyncRunContext $ctx, array $rows, bool $moved = false): void
     {
         $now = $this->clock->now();
         foreach ($rows as $row) {
             $again = $ctx->deferred[$row->key()] ?? null;
             if ($again instanceof SyncBacklogRequest) {
                 unset($ctx->deferred[$row->key()]);
-                if ($again->cursor === $row->cursor && $again->remoteMarker === $row->remoteMarker) {
+                if ($again->cursor === $row->cursor && $again->remoteMarker === $row->remoteMarker && ($row->cursor !== null || !$moved)) {
                     $this->backlog->fail($row, self::NO_PROGRESS, $now, $this->maxAttempts, $this->retrySeconds);
                     continue;
                 }
@@ -300,8 +322,8 @@ final readonly class SyncBacklogDrainer
      * Audit ZQU-M2: tasks that left the board are settled before the request; only the tasks the answer holds are done,
      * one it leaves out counts a failed attempt, and an answer with none of them is an invalid response (nothing done). A
      * 400 / 404 on a chunk is narrowed down by halves, then the halves that fail split again until the task that fails.
-     * Audit ZQU-v-L2: both halves refused, one task is asked alone: refused too, the feature is off (the whole chunk);
-     * read, both halves are narrowed down. Audit ZQU-v-L3: narrowing makes at most 2·⌈log2 n⌉ + 4 requests and stops at
+     * Audit ZQU-v-L2 / v2-L2: both halves refused, the first task of each half is asked alone: both refused, the
+     * feature is off (the whole chunk); otherwise a refused probe is that task and the rest of its half is asked again. Audit ZQU-v-L3: narrowing makes at most 2·⌈log2 n⌉ + 4 requests and stops at
      * the deadline; the tasks it did not reach count an attempt (`narrow_stopped`).
      *
      * @throws RateLimitedException
@@ -425,25 +447,76 @@ final readonly class SyncBacklogDrainer
             }
         }
         if (count($refused) === count($halves)) {
-            // Both halves refused: one task alone tells a refused request (the feature is off) from refused tasks.
+            // Both halves refused: one task of each, alone, tells a refused request (the feature is off) from refused
+            // tasks (audit ZQU-v2-L2: never the same task each time, so one refused task cannot lock the chunk out).
             if (count($halves[0]) === 1) {
                 throw $refused[0][1];
             }
-            $probe = $ids[0];
-            try {
-                $narrowing->histories += $this->ask($ctx, $provider, [$probe], $narrowing);
-            } catch (SyncBacklogNarrowingStopped) {
-                return [$narrowing->histories, [], $ids];
-            } catch (ProviderException $exception) {
-                throw $this->narrowable($exception) ? $refused[0][1] : $exception;
+            /** @var list<array{0: string, 1: ?ProviderException}> $probes */
+            $probes = [];
+            foreach ($refused as [$half, $exception]) {
+                if (count($half) === 1) {
+                    // A half of one task already was asked alone.
+                    $probes[] = [$half[0], $exception];
+                    continue;
+                }
+                try {
+                    $narrowing->histories += $this->ask($ctx, $provider, [$half[0]], $narrowing);
+                    $probes[] = [$half[0], null];
+                } catch (SyncBacklogNarrowingStopped) {
+                    return [$narrowing->histories, [], $ids];
+                } catch (ProviderException $exception) {
+                    if (!$this->narrowable($exception)) {
+                        throw $exception;
+                    }
+                    $probes[] = [$half[0], $exception];
+                }
             }
-            $refused[0][0] = array_values(array_diff($refused[0][0], [$probe]));
+            if ($probes[0][1] instanceof ProviderException && $probes[1][1] instanceof ProviderException) {
+                throw $refused[0][1];
+            }
+            foreach ($refused as $index => [$half, $exception]) {
+                [$probe, $probeRefusal] = $probes[$index];
+                $rest                   = array_values(array_diff($half, [$probe]));
+                if (!$probeRefusal instanceof ProviderException) {
+                    // The probe was read: the rest holds the refused task(s).
+                    $this->narrow($ctx, $provider, $rest, $exception, $narrowing);
+                    continue;
+                }
+                // The probe is refused itself: the rest is unknown and asked on its own.
+                $narrowing->failures[$probe] = $probeRefusal;
+                $this->split($ctx, $provider, $rest, $narrowing);
+            }
+
+            return [$narrowing->histories, $narrowing->failures, $narrowing->stopped];
         }
         foreach ($refused as [$half, $exception]) {
             $this->narrow($ctx, $provider, $half, $exception, $narrowing);
         }
 
         return [$narrowing->histories, $narrowing->failures, $narrowing->stopped];
+    }
+
+    /**
+     * Since 3.31.1 (audit ZQU-v2-L2): asks a part whose state is unknown; refused, it is narrowed down.
+     *
+     * @param list<string> $ids
+     */
+    private function split(SyncRunContext $ctx, BulkStatusHistoryProviderInterface $provider, array $ids, SyncBacklogNarrowing $narrowing): void
+    {
+        if ($ids === []) {
+            return;
+        }
+        try {
+            $narrowing->histories += $this->ask($ctx, $provider, $ids, $narrowing);
+        } catch (SyncBacklogNarrowingStopped) {
+            $narrowing->stopped = [...$narrowing->stopped, ...$ids];
+        } catch (ProviderException $exception) {
+            if (!$this->narrowable($exception)) {
+                throw $exception;
+            }
+            $this->narrow($ctx, $provider, $ids, $exception, $narrowing);
+        }
     }
 
     /**

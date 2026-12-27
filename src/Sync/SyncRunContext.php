@@ -124,6 +124,9 @@ final class SyncRunContext
 
     public ?string $timeMode = null;
 
+    /** Since 3.31.1 (audit ZQU-v2-L3): the slice paused before the backlog drain; the next one drains first. */
+    public bool $drainPending = false;
+
     /**
      * Since 1.27.0 (TB-SYNC-3): the board's custom field definitions loaded or created on this page (remote id =>
      * entity); cleared with the entity manager after each page.
@@ -303,6 +306,7 @@ final class SyncRunContext
             timeMode: $this->timeMode,
             timeSplitStart: $this->timeSplitStart,
             timeSplitSeconds: $this->timeSplitSeconds,
+            drainPending: $this->drainPending,
         );
     }
 

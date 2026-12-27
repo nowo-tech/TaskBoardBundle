@@ -176,6 +176,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Sync backlog: rows without a cursor.** A `replies` or `checklist_items` row read again and queued again now counts a
+  `no_progress` attempt only when the revisit moved nothing (no reply request, no subtask created, no file bytes); a
+  revisit that made progress keeps the row pending without an attempt.
+- **Sync backlog: bulk status history probe.** When both halves of a refused chunk are refused, the first task of each
+  half is asked alone; the feature is considered off only when both are refused. A refused probe is that task, and the
+  rest of its half is asked again, so one refused task no longer marks the whole chunk unavailable.
+- **Sync backlog: slices with no time left.** When the slice's time budget is already spent before the drain and rows
+  are due, the run pauses with `drainPending` in its cursor (`SyncCursor::$drainPending`, new last constructor
+  argument); the next slice drains first, with its own time, and does not scan for deletions again.
+
 ## [3.31.0] - 2026-12-27
 
 ### Added

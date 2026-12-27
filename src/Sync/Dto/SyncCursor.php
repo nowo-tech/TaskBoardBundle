@@ -45,6 +45,11 @@ final readonly class SyncCursor
         public ?DateTimeImmutable $timeSplitStart = null,
         /** Since 1.25 (audit FP-L4): the split length in seconds the window was halved to (0 = the whole window). */
         public int $timeSplitSeconds = 0,
+        /**
+         * Since 3.31.1 (audit ZQU-v2-L3): the slice ended before the backlog drain (its time was spent): the next slice
+         * drains without scanning for deletions again.
+         */
+        public bool $drainPending = false,
     ) {
     }
 
@@ -69,6 +74,7 @@ final readonly class SyncCursor
             'timeMode'            => $this->timeMode,
             'timeSplitStart'      => $this->timeSplitStart?->format(DateTimeInterface::ATOM),
             'timeSplitSeconds'    => $this->timeSplitSeconds,
+            'drainPending'        => $this->drainPending,
         ];
     }
 
@@ -101,6 +107,7 @@ final readonly class SyncCursor
             timeMode: isset($data['timeMode']) ? SyncValues::string($data['timeMode']) : null,
             timeSplitStart: SyncValues::date($data['timeSplitStart'] ?? null),
             timeSplitSeconds: SyncValues::int($data['timeSplitSeconds'] ?? 0),
+            drainPending: ($data['drainPending'] ?? false) === true,
         );
     }
 }

@@ -44,6 +44,21 @@ final class BulkTaskProvider extends InMemoryTaskProvider implements BulkStatusH
     /** @var array<int, int> seconds the n-th bulk request (1-based) takes before it answers */
     public array $slowCalls = [];
 
+    /** Since 3.31.1: seconds the deletions scan takes. */
+    public int $slowScan = 0;
+
+    public int $scans = 0;
+
+    public function existingTaskIds(ProviderCredential $credential, string $listId): iterable
+    {
+        ++$this->scans;
+        if ($this->slowScan > 0) {
+            sleep($this->slowScan);
+        }
+
+        return parent::existingTaskIds($credential, $listId);
+    }
+
     /** Answer every history it has, asked for or not. */
     public bool $answerAll = false;
 
