@@ -1309,7 +1309,9 @@ registered (enum `SyncBacklogKind`, labels in the 7 locales) for the next minors
 
 - **Rows.** One per connection, kind, item (task id) and scope (`time_fallback` uses scope `tasks`), with its cursor,
   the remote date it was written for, a state (`pending`, `unavailable`, `done`), attempts, the last error code and the
-  next attempt. A need already queued is not queued twice: the row is made pending again with the new cursor.
+  next attempt. A need already queued is not queued twice: its cursor moves; a `done` row, or a row written for an
+  older remote date, is pending again with no attempts, while a row still waiting for the same remote date keeps its
+  attempts, back-off and state.
 - **Writes (MySQL / MariaDB rule).** A plain unique-keyed `INSERT`; on a duplicate (inside a savepoint when a
   transaction is open) one `UPDATE` of that row by its unique key. Cursors and "done" move by compare-and-set
   (`… WHERE id = ? AND cursor_value <=> ? AND remote_marker <=> ? AND state = ?`, written portably): a row another
@@ -1317,7 +1319,20 @@ registered (enum `SyncBacklogKind`, labels in the 7 locales) for the next minors
 - **Failures.** A provider error counts an attempt; after `max_attempts` the row is `unavailable` and asked again a day
   later. A refusal the provider will repeat (`400` — e.g. the Time in Status ClickApp is off —, `403`, `404`) is
   `unavailable` at once; a `403` / `400` on time in status also marks the connection (`time_in_status` *Unavailable*). A
-  rate limit stops the drain; the rows stay pending (`backlog_rate_limited`). The drain never fails the run.
+  rate limit stops the drain; the rows stay pending (`backlog_rate_limited`). Any other error ends the drain with
+  `backlog_failed` (its class is logged): the drain never fails the run.
+- **Bulk status history.** Tasks that left the board are settled before the request. Only the tasks the answer holds are
+  done; one it leaves out counts an attempt (`not_answered`), and an answer with none of the tasks asked is an invalid
+  response (nothing done). A `400` / `404` on a chunk is narrowed down by halves: both halves refused means the feature
+  is off (the whole chunk, the connection marked); otherwise the failing half is split again until the task that fails.
+  A chunk is one unit whatever it costs.
+- **Time and heartbeat.** The drain heartbeats the run (its lock and progress) every 10 units and stops at the slice's
+  `SyncOptions::$timeBudgetSeconds`; the rows left stay pending for the next run. A task whose every row waits for a
+  budget this run already spent (reply requests, file bytes) is not revisited and spends no unit.
+- **Replies and older comments.** A revisit that reads older comments from a cursor does not settle the task's
+  `replies` row and does not mark its threads read. A thread the task's comment cap leaves out counts as unread
+  (`comments.replies_unread`) and queues a `replies` row. A task with more replies in its newest comments than the cap
+  keeps that row pending.
 - **Report.** While rows remain the run warns `backlog_pending` (with the count) and the connection page shows **Still
   pending** (`manage/_connection_backlog.html.twig`, variable `backlog`: per kind, how many rows, how many are
   unavailable, the oldest item and the minutes the drain needs at the token's request rate). In the completeness table
@@ -1342,7 +1357,10 @@ cuts to fit also goes there whole:
 payload, SHA-256, bytes, reason (`over_size_limit`), run id and capture time. Payloads over `sync.raw_archive.max_bytes`
 are not sent (`archive.too_large`); nothing is sent on a dry run. An exception from the archive is caught, logged with
 its class only and counted (`archive.failed`): the run goes on. Unlink calls `forgetConnection()` after its commit, and
-a forgotten person (`SYNC_PERSON_ANONYMISED`) calls it for every connection of that person's directory.
+a forgotten person (`SYNC_PERSON_ANONYMISED`) calls it for every connection of that person's directory. **That erasure
+is per directory, not per person, and permanent:** everything archived for those connections goes (other people's
+payloads included); the next runs archive again only what is still over the limit and new or changed. An archive
+that can erase one author's payloads only needs an author reference the item does not carry yet.
 
 ## ClickUp read port (since 3.31.0)
 
@@ -1365,14 +1383,23 @@ public function pages(TenantRef $tenant, string $connectionRef, string $version,
   logged or cached.
 - GET only, through the sync's `ProviderHttpClient` (timeouts, body cap, retries) and the shared `ProviderRateBudget`
   key `clickup:<connectionRef>`. `429`: `Retry-After`, else `X-RateLimit-Reset`, else 60 s; waited inline up to
-  `sync.rate_limit.max_inline_wait_seconds`, else `rate_limited` with `retryAfterSeconds`.
-- A v3 `400` is `unavailable:<kind>` (the feature is off for the workspace; `kind` is the segment after
-  `workspaces/{id}/`, else the first one) and that kind is not asked again for 24 h on the connection (PSR-6 pool of
-  `sync.rate_limit.storage`, else `cache.app`; key from an HMAC of the reference). Any other error is `failed:<code>`.
+  `sync.http.max_inline_wait`, else `rate_limited` with `retryAfterSeconds`.
+- **Host precondition.** The reference must name a ClickUp connection. The bundle cannot see a stored connection's
+  provider: it refuses (`refused:connection`) only credentials whose scheme ClickUp does not take (`basic`,
+  `key_token`); a personal token of another provider would be sent to ClickUp and refused there.
+- A v3 `400` on the first page (no `cursor` in the query) is `unavailable:<kind>` (the feature is off for the
+  workspace; `kind` is the segment after `workspaces/{id}/`, else the first one, each its own) and that workspace and
+  kind is not asked again for 24 h on the connection (PSR-6 pool of `sync.rate_limit.storage`, else `cache.app`; key
+  from an HMAC of the reference, workspace, kind and the connection's generation). A `400` with a cursor is
+  `failed:invalid_response`. ClickUp's `ECODE` of a `400` (bounded to `[A-Za-z0-9_]{1,64}`, read from the first 4 KiB,
+  never the body) is `ClickUpReadResult::$providerCode`; no ECODE is known to mean "off" for sure, so none is trusted
+  yet. `forget(string $connectionRef)` drops every flag of the connection; the bundle calls it when a board links or
+  unlinks a ClickUp connection, and a host calls it when the stored token changes. Any other error is `failed:<code>`.
 - `pages()` follows v3's `next_cursor` (or `cursor`) and v2's `page` (until `last_page` or a list shorter than 100); a
-  cursor that does not move ends it, as does an error (yielded last) or `$maxPages` (at most 100).
+  cursor that does not move ends it, as does a page whose answer equals the previous one (not yielded), an error
+  (yielded last) or `$maxPages` (at most 100).
 - `ClickUpReadResult`: `status` (`ClickUpReadStatus::Ok|Unavailable|RateLimited|Refused|Failed`), `data`,
-  `nextCursor`, `kind`, `retryAfterSeconds`, `reason`, `isOk()`, `code()` (`ok`, `unavailable:<kind>`, `rate_limited`,
+  `nextCursor`, `kind`, `retryAfterSeconds`, `reason`, `providerCode`, `isOk()`, `code()` (`ok`, `unavailable:<kind>`, `rate_limited`,
   `refused:<connection|version|path|query>`, `failed:<error code>`).
 
 ## Events

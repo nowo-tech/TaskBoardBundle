@@ -23,9 +23,9 @@ use function implode;
 use function is_numeric;
 use function is_string;
 use function max;
+use function mb_strcut;
 use function random_bytes;
 use function strlen;
-use function substr;
 
 /**
  * Since 3.31.0 (ClickUp complete import, P1): the `task_board_sync_backlog` rows of a connection, with plain DBAL
@@ -202,7 +202,7 @@ final readonly class SyncBacklog
         return (int) $this->connection()->executeStatement('DELETE FROM ' . self::TABLE . ' WHERE connection_id = ?', [$connectionId]);
     }
 
-    /** True when this call inserted the row; false when it made an existing one pending again. */
+    /** True when this call inserted the row; false when the row existed (see the reset rule below). */
     private function upsert(string $connectionId, SyncBacklogRequest $request, DateTimeImmutable $now): bool
     {
         $db     = $this->connection();
@@ -229,17 +229,44 @@ final readonly class SyncBacklog
 
             return true;
         } catch (UniqueConstraintViolationException) {
-            // The row exists: one UPDATE by its unique key (it locks the row). A done row is a new need: it queues as new.
-            // `created_at` is assigned first: MySQL reads the columns a SET list already assigned.
-            $db->executeStatement(
-                'UPDATE ' . self::TABLE . ' SET created_at = CASE WHEN state = ? THEN ? ELSE created_at END, state = ?, cursor_value = ?, remote_marker = ?, attempts = 0, last_error_code = NULL, next_attempt_at = NULL, updated_at = ?'
-                . ' WHERE connection_id = ? AND kind = ? AND item_id = ? AND scope_key = ?',
-                [self::DONE, $now, self::PENDING, $cursor, $marker, $now, $connectionId, $request->kind->value, $itemId, $scope],
-                [1 => Types::DATETIME_IMMUTABLE, 5 => Types::DATETIME_IMMUTABLE],
-            );
+            // The row exists: one UPDATE by its unique key (it locks the row). A done row, or a new remote version (another
+            // marker), is a new need: pending again with no attempts (a done row queues as new). The same need of a row
+            // still waiting keeps its attempts, its back-off and its state (audit ZQU-L1); only the cursor moves.
+            // MySQL reads the columns a SET list already assigned: `state` and `remote_marker` are assigned last.
+            // NULL-safe: a row without a marker never equals a new one.
+            $sameMarker = $marker === null ? 'remote_marker IS NULL' : '(remote_marker IS NOT NULL AND remote_marker = ?)';
+            $reset      = '(state = ? OR NOT (' . $sameMarker . '))';
+            $params     = [self::DONE, $now];
+            $types      = [1 => Types::DATETIME_IMMUTABLE];
+            $sets       = ['created_at = CASE WHEN state = ? THEN ? ELSE created_at END'];
+            foreach (['attempts' => '0', 'last_error_code' => 'NULL', 'next_attempt_at' => 'NULL'] as $column => $value) {
+                $sets[] = $column . ' = CASE WHEN ' . $reset . ' THEN ' . $value . ' ELSE ' . $column . ' END';
+                $params = [...$params, ...$this->resetParams($marker)];
+            }
+            $sets[]                = 'cursor_value = ?';
+            $params[]              = $cursor;
+            $sets[]                = 'updated_at = ?';
+            $types[count($params)] = Types::DATETIME_IMMUTABLE;
+            $params[]              = $now;
+            $sets[]                = 'state = CASE WHEN ' . $reset . ' THEN ? ELSE state END';
+            $params                = [...$params, ...$this->resetParams($marker), self::PENDING];
+            $sets[]                = 'remote_marker = ?';
+            $params[]              = $marker;
+            $params                = [...$params, $connectionId, $request->kind->value, $itemId, $scope];
+            $db->executeStatement('UPDATE ' . self::TABLE . ' SET ' . implode(', ', $sets) . ' WHERE connection_id = ? AND kind = ? AND item_id = ? AND scope_key = ?', $params, $types);
 
             return false;
         }
+    }
+
+    /**
+     * The parameters of the upsert's reset condition: `done`, then the marker unless it is null.
+     *
+     * @return list<string>
+     */
+    private function resetParams(?string $marker): array
+    {
+        return $marker === null ? [self::DONE] : [self::DONE, $marker];
     }
 
     /**
@@ -323,7 +350,7 @@ final readonly class SyncBacklog
 
     private function cut(?string $value, int $length): ?string
     {
-        return $value === null || strlen($value) <= $length ? $value : substr($value, 0, $length);
+        return $value === null || strlen($value) <= $length ? $value : mb_strcut($value, 0, $length, 'UTF-8');
     }
 
     private function connection(): Connection

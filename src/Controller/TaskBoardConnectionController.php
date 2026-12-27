@@ -863,9 +863,14 @@ final class TaskBoardConnectionController extends AbstractController
             $key     = self::BACKLOG_KEYS[$line->kind->value] ?? $line->kind->value;
             $matched = false;
             foreach ($rows as $index => $row) {
-                if ($row['key'] === $key) {
+                if ($row['key'] !== $key) {
+                    continue;
+                }
+                $matched = true;
+                // Audit ZQU-L6: only a row that would read as imported or not imported yet becomes "Still pending"; a
+                // reason (unavailable, not read, pending person…) stays as it is.
+                if (in_array($row['status'], [FieldCoverageProviderInterface::IMPORTED, 'not_imported_yet'], true)) {
                     $rows[$index]['status'] = self::STILL_PENDING;
-                    $matched                = true;
                 }
             }
             if (!$matched) {

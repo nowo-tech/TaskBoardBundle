@@ -1387,6 +1387,8 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
                 ->setArgument('$cache', new Reference($this->serviceOr($sync['rate_limit']['storage'], 'cache.app'), ContainerInterface::NULL_ON_INVALID_REFERENCE))
                 ->setArgument('$secret', '%kernel.secret%'));
             $container->setAlias(ClickUpReadInterface::class, ClickUpReader::class)->setPublic(true);
+            // Audit ZQU-M1: a link or unlink of a ClickUp connection forgets its "feature off" flags.
+            $container->getDefinition(TaskBoardSyncService::class)->setArgument('$reader', new Reference(ClickUpReader::class));
         }
         if ($sync['providers']['jira']['enabled']) {
             // Since 3.12.0: Jira Cloud (API token); stateless, like the ClickUp adapter.

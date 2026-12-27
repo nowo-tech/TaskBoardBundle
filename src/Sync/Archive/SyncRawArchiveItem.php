@@ -8,8 +8,9 @@ use DateTimeImmutable;
 
 /**
  * Since 3.31.0 (ClickUp complete import, P5): one raw provider payload the board could not keep whole, handed to the
- * host's {@see SyncRawArchiveInterface}. Plain values only; never a token, a header or a signed URL query (the payload is
- * the provider's text as it came, before the bundle's sanitizing and cut: treat it as untrusted content).
+ * host's {@see SyncRawArchiveInterface}. Plain values only; the bundle adds no token and no header. The payload is the
+ * provider's text as it came, before the bundle's sanitizing and cut: it holds whatever the remote text holds (links,
+ * signed attachment URLs included), so treat it as untrusted content and store it as private as the board.
  *
  * The same item may be handed again by a later run when the remote text changed; `sha256` identifies the content, so
  * (`connectionId`, `kind`, `remoteId`, `sha256`) makes the archive idempotent.

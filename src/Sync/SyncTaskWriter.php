@@ -430,6 +430,20 @@ final readonly class SyncTaskWriter
     }
 
     /**
+     * Since 3.31.0 (audit ZQU-L2): whether this run already spent the budget a backlog row of `$kind` needs (the reply
+     * requests for `replies`, the bytes for `attachments_detail`); a drain does not revisit a task whose
+     * every row waits for a spent budget.
+     */
+    public function budgetSpent(SyncRunContext $ctx, SyncBacklogKind $kind): bool
+    {
+        return match ($kind) {
+            SyncBacklogKind::Replies           => $this->maxReplyCalls - $ctx->stat('comments.reply_calls') <= 0,
+            SyncBacklogKind::AttachmentsDetail => $ctx->filesBlocked || $ctx->bytes >= $ctx->budgetBytes,
+            default                            => false,
+        };
+    }
+
+    /**
      * The end of a page or of a revisit: the people session's counters, a flush, then the files the rows no longer point
      * at leave the host's storage (audit EG-I3).
      */
@@ -1200,7 +1214,10 @@ final readonly class SyncTaskWriter
             $ctx->count('comments.replies_unread', $replies->skipped);
             $ctx->warn('replies_budget');
         }
-        $item->setPendingRead(TaskSyncItem::PENDING_REPLIES, $replies->skipped > 0);
+        // Audit ZQU-L3: a read of older comments (from a cursor) says nothing about the newest threads.
+        if ($replies->from === null || $replies->skipped > 0) {
+            $item->setPendingRead(TaskSyncItem::PENDING_REPLIES, $replies->skipped > 0);
+        }
         // Since 3.31.0 (ClickUp P1, Q-CK-4): the caps are per-run budgets; what they leave goes to the backlog.
         if ($replies->skipped > 0) {
             $ctx->defer(SyncBacklogKind::Replies, $item->getExternalId(), remoteMarker: (string) $remoteTask->remoteUpdatedAt->getTimestamp());
@@ -1209,7 +1226,7 @@ final readonly class SyncTaskWriter
             $ctx->defer(SyncBacklogKind::Comments, $item->getExternalId(), $replies->next, (string) $remoteTask->remoteUpdatedAt->getTimestamp());
         }
 
-        return !$done && $replies->skipped === 0 && $provider instanceof ThreadedCommentProviderInterface;
+        return !$done && $replies->skipped === 0 && $replies->from === null && $provider instanceof ThreadedCommentProviderInterface;
     }
 
     /**

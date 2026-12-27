@@ -399,7 +399,15 @@ final readonly class ClickUpTaskProvider implements TaskProviderInterface, Threa
         $left     = $this->maxComments - count($comments);
         foreach (array_reverse($comments) as $comment) {
             $threaded[] = $comment;
-            if ($left <= 0 || !isset($replies[$comment->id]) || !$budget->wants($comment->id, $replies[$comment->id]) || !$budget->take()) {
+            if (!isset($replies[$comment->id]) || !$budget->wants($comment->id, $replies[$comment->id])) {
+                continue;
+            }
+            // Audit ZQU-L3: a thread the task's cap leaves out is said (skipped, so the sync defers the replies).
+            if ($left <= 0) {
+                ++$budget->skipped;
+                continue;
+            }
+            if (!$budget->take()) {
                 continue;
             }
             // Audit GW-L6: a request that brings no reply also counts against the task's cap.

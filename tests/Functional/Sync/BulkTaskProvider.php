@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\TaskBoardBundle\Tests\Functional\Sync;
 
+use Nowo\TaskBoardBundle\Sync\Exception\ProviderBadRequestException;
 use Nowo\TaskBoardBundle\Sync\Exception\ProviderException;
 use Nowo\TaskBoardBundle\Sync\Provider\BulkStatusHistoryProviderInterface;
 use Nowo\TaskBoardBundle\Sync\Provider\ProviderCredential;
@@ -13,7 +14,9 @@ use Nowo\TaskBoardBundle\Sync\Provider\TaskDetailProviderInterface;
 use Nowo\TaskBoardBundle\Sync\Testing\InMemoryTaskProvider;
 
 use function array_flip;
+use function array_intersect;
 use function array_intersect_key;
+use function count;
 
 /**
  * Since 3.31.0 (ClickUp P1): the in-memory provider with ClickUp's bulk "time in status" (100 tasks per request) and a
@@ -31,6 +34,15 @@ final class BulkTaskProvider extends InMemoryTaskProvider implements BulkStatusH
 
     public ?ProviderException $failure = null;
 
+    /** @var list<string> task ids a request is refused for (400), as ClickUp does for a bad id */
+    public array $refuse = [];
+
+    /** @var array<int, ProviderException> the error of the n-th bulk request (1-based) */
+    public array $failOnCall = [];
+
+    /** Answer every history it has, asked for or not. */
+    public bool $answerAll = false;
+
     public function fetchTaskDetail(ProviderCredential $credential, string $taskId): ?RemoteTask
     {
         return null;
@@ -46,10 +58,16 @@ final class BulkTaskProvider extends InMemoryTaskProvider implements BulkStatusH
     public function fetchStatusHistories(ProviderCredential $credential, array $taskIds): array
     {
         $this->bulkCalls[] = $taskIds;
+        if (isset($this->failOnCall[count($this->bulkCalls)])) {
+            throw $this->failOnCall[count($this->bulkCalls)];
+        }
         if ($this->failure instanceof ProviderException) {
             throw $this->failure;
         }
+        if (array_intersect($taskIds, $this->refuse) !== []) {
+            throw new ProviderBadRequestException();
+        }
 
-        return array_intersect_key($this->history, array_flip($taskIds));
+        return $this->answerAll ? $this->history : array_intersect_key($this->history, array_flip($taskIds));
     }
 }

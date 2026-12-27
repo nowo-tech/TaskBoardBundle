@@ -15,6 +15,7 @@ use Nowo\TaskBoardBundle\Sync\Provider\StatusHistoryProviderInterface;
 use Nowo\TaskBoardBundle\Sync\Provider\TaskDetailProviderInterface;
 use Nowo\TaskBoardBundle\Sync\Provider\ThreadedCommentProviderInterface;
 use Nowo\TaskBoardBundle\Sync\Testing\InMemoryTaskProvider;
+use Throwable;
 
 /**
  * The in-memory provider with a scripted "time in status" (null = not served for that task) and, when set, scripted
@@ -35,7 +36,7 @@ final class FullTaskProvider extends InMemoryTaskProvider implements StatusHisto
 
     public int $detailCalls = 0;
 
-    /** @var array<string, ProviderException> */
+    /** @var array<string, Throwable> since audit ZQU-L4 any error, not only a provider one */
     public array $detailFailures = [];
 
     /** Threads each task's comments would read, one request each. */

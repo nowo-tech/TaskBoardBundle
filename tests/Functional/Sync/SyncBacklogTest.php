@@ -62,9 +62,13 @@ final class SyncBacklogTest extends SyncFunctionalTestCase
         $section = $crawler->filter('[data-testid="nowo-task-sync-backlog"]');
         self::assertCount(3, $section->filter('tr[data-backlog-kind]'));
         self::assertStringContainsString('Task detail', $section->text());
-        self::assertSame('still_pending', $crawler->filter('[data-completeness-key="task_detail"]')->attr('data-completeness-status'));
-        self::assertSame('still_pending', $crawler->filter('[data-completeness-key="attachments"]')->attr('data-completeness-status'));
-        self::assertStringContainsString('Still pending', $crawler->filter('[data-completeness-key="attachments"]')->text());
+        // Audit ZQU-L6: a reason (here "not read", from the task's pending bits) stays; one row per key.
+        self::assertSame('not_read', $crawler->filter('[data-completeness-key="task_detail"]')->attr('data-completeness-status'));
+        self::assertCount(1, $crawler->filter('[data-completeness-key="task_detail"]'));
+        self::assertSame('not_read', $crawler->filter('[data-completeness-key="attachments"]')->attr('data-completeness-status'));
+        // A key the backlog holds with no row of its own reads "Still pending".
+        self::assertSame('still_pending', $crawler->filter('[data-completeness-key="time_in_status"]')->attr('data-completeness-status'));
+        self::assertStringContainsString('Still pending', $crawler->filter('[data-completeness-key="time_in_status"]')->text());
 
         // Incremental runs with no change drain the rest (one unit each); nothing is pending any more.
         $this->sync($board, $provider);
@@ -115,8 +119,11 @@ final class SyncBacklogTest extends SyncFunctionalTestCase
         $ids = $provider->bulkCalls[0];
         sort($ids);
         self::assertSame(['t1', 't2', 't3'], $ids);
-        self::assertSame(0, $report->stat(SyncBacklogDrainer::STAT_REMAINING), 't3 is not in the answer: nothing to read');
+        // Audit ZQU-M2: only the tasks the answer holds are done; t3, left out, counts an attempt.
+        self::assertSame(1, $report->stat(SyncBacklogDrainer::STAT_REMAINING), 't3 is not in the answer: one more attempt');
+        self::assertSame(2, $report->stat(SyncBacklogDrainer::STAT_DRAINED));
         self::assertSame(7, $this->item($board, 't1')->getRemoteMeta()['statusHistory'][0]['minutes'] ?? null);
+        self::assertSame(1, (int) $this->em->getConnection()->fetchOne("SELECT attempts FROM task_board_sync_backlog WHERE item_id = 't3' AND state = 'pending' AND last_error_code = 'not_answered'"));
 
         // The Time in Status ClickApp switched off: said on the connection, the rows wait a day.
         foreach (['t1', 't2', 't3'] as $i => $id) {
@@ -128,6 +135,7 @@ final class SyncBacklogTest extends SyncFunctionalTestCase
         self::assertContains('backlog_rate_limited', $this->codes($limited));
         self::assertSame(3, $limited->stat(SyncBacklogDrainer::STAT_REMAINING));
 
+        $this->due();
         $provider->failure = new ProviderBadRequestException();
         $failed            = $this->sync($board, $provider);
         self::assertSame(3, $failed->stat(SyncBacklogDrainer::STAT_REMAINING));

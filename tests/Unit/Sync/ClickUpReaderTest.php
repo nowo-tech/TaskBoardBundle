@@ -136,9 +136,11 @@ final class ClickUpReaderTest extends TestCase
         $plain = new ClickUpReader($this->http([]), $this->createStub(ProviderCredentialResolverInterface::class));
         self::assertSame('refused:connection', $plain->get($tenant, 'conn-1', 'v2', 'team')->code());
         self::assertSame([], $this->requests);
-        // A credential ClickUp does not take fails before any request too.
+        // Audit ZQU-I3: a credential ClickUp does not take (Jira, Trello) is refused before any request too.
         $basic = $this->reader([], new ProviderCredential(self::SECRET, 'conn-1', [CredentialScheme::OPTION => CredentialScheme::Basic->value]));
-        self::assertSame('failed:unsupported_credential', $basic->get($tenant, 'conn-1', 'v2', 'team')->code());
+        self::assertSame('refused:connection', $basic->get($tenant, 'conn-1', 'v2', 'team')->code());
+        $trello = $this->reader([], new ProviderCredential(self::SECRET, 'conn-1', [CredentialScheme::OPTION => CredentialScheme::KeyToken->value]));
+        self::assertSame('refused:connection', $trello->get($tenant, 'conn-1', 'v2', 'team')->code());
         self::assertSame([], $this->requests);
     }
 
@@ -152,6 +154,7 @@ final class ClickUpReaderTest extends TestCase
         self::assertSame(ClickUpReadStatus::Unavailable, $first->status);
         self::assertSame('unavailable:chat', $first->code());
         self::assertSame('chat', $first->kind);
+        self::assertSame('X', $first->providerCode, 'the bounded ECODE, never the body');
         // Cached: no second request for the same kind; another kind is asked.
         self::assertSame('unavailable:chat', $reader->get($tenant, 'conn-1', 'v3', 'workspaces/9/chat/channels/c1/messages')->code());
         self::assertCount(1, $this->requests);
@@ -162,6 +165,74 @@ final class ClickUpReaderTest extends TestCase
         self::assertCount(1, $keys);
         self::assertStringNotContainsString('conn-1', $keys[0]);
         self::assertStringNotContainsString(self::SECRET, $keys[0]);
+    }
+
+    /**
+     * Audit ZQU-M1: a v3 400 on a later page (a cursor) is a failure, not "feature off"; nothing is kept.
+     */
+    public function testAV3BadRequestWithACursorIsAFailure(): void
+    {
+        $reader = $this->reader([
+            new MockResponse('{"err": "Invalid cursor", "ECODE": "CURSOR_001"}', ['http_code' => 400]),
+            new MockResponse('{"err": "Invalid cursor"}', ['http_code' => 400]),
+            new MockResponse('{"docs": []}'),
+        ]);
+        $tenant = new TenantRef('t1');
+
+        $failed = $reader->get($tenant, 'conn-1', 'v3', 'workspaces/9/docs', ['cursor' => 'c9']);
+        self::assertSame('failed:invalid_response', $failed->code());
+        self::assertSame('CURSOR_001', $failed->providerCode);
+        $pages = iterator_to_array($reader->pages($tenant, 'conn-1', 'v3', 'workspaces/9/docs', [], 'c10'), false);
+        self::assertSame(['failed:invalid_response'], array_map(static fn (ClickUpReadResult $page): string => $page->code(), $pages));
+        self::assertNull($pages[0]->providerCode);
+        self::assertTrue($reader->get($tenant, 'conn-1', 'v3', 'workspaces/9/docs')->isOk(), 'nothing was kept');
+        self::assertCount(3, $this->requests);
+    }
+
+    /**
+     * Audit ZQU-M1: one flag per connection, workspace and kind (no shared bucket), dropped by forget().
+     */
+    public function testFlagsArePerWorkspaceAndKindAndForgetDropsThem(): void
+    {
+        $off    = static fn (): MockResponse => new MockResponse('{}', ['http_code' => 400]);
+        $reader = $this->reader([$off(), new MockResponse('{}'), $off(), new MockResponse('{}'), new MockResponse('{}')]);
+        $tenant = new TenantRef('t1');
+
+        self::assertSame('unavailable:docs', $reader->get($tenant, 'conn-1', 'v3', 'workspaces/9/docs')->code());
+        self::assertTrue($reader->get($tenant, 'conn-1', 'v3', 'workspaces/8/docs')->isOk(), 'another workspace is asked');
+        self::assertSame('unavailable:Weird-Kind', $reader->get($tenant, 'conn-1', 'v3', 'Weird-Kind/1')->code());
+        self::assertTrue($reader->get($tenant, 'conn-1', 'v3', 'Other.Kind')->isOk(), 'another unusual kind is its own');
+        self::assertSame('unavailable:docs', $reader->get($tenant, 'conn-1', 'v3', 'workspaces/9/docs')->code());
+        self::assertCount(4, $this->requests);
+
+        $reader->forget('conn-1');
+        self::assertTrue($reader->get($tenant, 'conn-1', 'v3', 'workspaces/9/docs')->isOk(), 'asked again after forget()');
+        self::assertCount(5, $this->requests);
+
+        // A workspace path without a feature segment is its own kind.
+        $bare = $this->reader([$off()]);
+        self::assertSame('unavailable:workspaces', $bare->get($tenant, 'conn-1', 'v3', 'workspaces/9')->code());
+
+        // Without a pool, or with a failing one, forget() is a no-op.
+        $this->reader([], noPool: true)->forget('conn-1');
+        $pool = $this->createStub(CacheItemPoolInterface::class);
+        $pool->method('getItem')->willThrowException(new RuntimeException('down'));
+        $this->reader([], pool: $pool)->forget('conn-1');
+    }
+
+    /**
+     * Audit ZQU-I4: an answer equal to the previous page (an API that ignores the cursor) ends the listing.
+     */
+    public function testAPageEqualToThePreviousEndsTheListing(): void
+    {
+        $full   = (string) json_encode(['tasks' => range(1, 100)]);
+        $reader = $this->reader([new MockResponse($full), new MockResponse($full), new MockResponse($full)]);
+
+        $pages = iterator_to_array($reader->pages(new TenantRef('t1'), 'conn-1', 'v2', 'team/1/task'), false);
+
+        self::assertCount(1, $pages);
+        self::assertSame('1', $pages[0]->nextCursor);
+        self::assertCount(2, $this->requests);
     }
 
     public function testAV2BadRequestAndOtherErrorsAreFailures(): void

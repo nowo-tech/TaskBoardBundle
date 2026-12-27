@@ -27,6 +27,7 @@ final readonly class ClickUpReadResult
      * @param string|null $nextCursor the cursor of the next page ({@see ClickUpReadInterface::pages()}), null on the last page
      * @param string|null $kind the feature of a {@see ClickUpReadStatus::Unavailable} answer (`docs`, `chat`, `goals`…)
      * @param string|null $reason the refusal (`REFUSED_*`) or the provider error code of a failure
+     * @param string|null $providerCode ClickUp's `ECODE` of a 400 answer (`[A-Za-z0-9_]{1,64}`), never the body
      */
     public function __construct(
         public ClickUpReadStatus $status,
@@ -35,6 +36,7 @@ final readonly class ClickUpReadResult
         public ?string $kind = null,
         public ?int $retryAfterSeconds = null,
         public ?string $reason = null,
+        public ?string $providerCode = null,
     ) {
     }
 

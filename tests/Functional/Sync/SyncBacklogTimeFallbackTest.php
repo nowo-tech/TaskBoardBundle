@@ -63,6 +63,31 @@ final class SyncBacklogTimeFallbackTest extends SyncPeopleFunctionalTestCase
         self::assertSame(['pending', true], $this->scope());
     }
 
+    /** Audit ZQU-L5: a run cut short keeps the tasks it read; the next one goes on after them. */
+    public function testARunCutShortKeepsWhatItRead(): void
+    {
+        $board = $this->boardWithColumns('To do', 'Done');
+        $this->provider->withWorkspace(self::WORKSPACE, [self::member('9001')], new TimeAccess(TimeAccessMode::Member, '9001'));
+        $this->provider->withTimeEntries([]);
+        $this->put($this->row('t1', 'One', 1), $this->row('t2', 'Two', 2), $this->row('t3', 'Three', 3));
+        $this->sync($board);
+        // The fallback reads the tasks in the order of their sync row ids: the second one is not served.
+        $order  = array_map(strval(...), $this->em->getConnection()->fetchFirstColumn("SELECT external_id FROM task_board_sync_items WHERE item_kind = 'task' ORDER BY id"));
+        $second = $order[1];
+        $this->provider->withTaskIntervals($second, null);
+
+        $first = $this->sync($board, timeEntries: true, timeFallbackPerTask: true);
+        self::assertSame(1, $first->time->fallbackTasks, 'the first read, then the second is not served');
+        self::assertContains('time_fallback_unavailable', array_map(static fn (SyncError $w): string => $w->code, $first->warnings));
+        self::assertSame(['pending', true], $this->scope(), 't1 is kept');
+
+        RecordingTimeSink::reset();
+        $this->provider->withTaskIntervals($second, []);
+        $again = $this->sync($board, timeEntries: true, timeFallbackPerTask: true);
+        self::assertSame(2, $again->time->fallbackTasks, 'the second and the third, not the first again');
+        self::assertSame(['done', true], $this->scope());
+    }
+
     /**
      * @return array{0: string, 1: bool} the state of the fallback's row and whether it has a position
      */

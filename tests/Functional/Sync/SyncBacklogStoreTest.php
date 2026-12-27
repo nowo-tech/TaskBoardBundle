@@ -96,6 +96,55 @@ final class SyncBacklogStoreTest extends SyncFunctionalTestCase
         self::assertSame([], $this->backlog->due($id, [SyncBacklogKind::Replies], $t0, 0));
     }
 
+    /**
+     * Audit ZQU-L1: the same need of a row still waiting keeps its attempts, back-off and state; a new remote version
+     * (another marker, or a marker where there was none) or a done row starts over.
+     */
+    public function testADuplicateKeepsTheBackOffUnlessTheRemoteVersionChanged(): void
+    {
+        $id  = $this->connection->getId();
+        $t0  = new DateTimeImmutable('2026-12-01 10:00:00');
+        $req = static fn (?string $marker, ?string $cursor = null): SyncBacklogRequest => new SyncBacklogRequest(SyncBacklogKind::Detail, 't1', '', $cursor, $marker);
+        $this->backlog->defer($id, [$req('17')], $t0);
+        $row = $this->backlog->due($id, [SyncBacklogKind::Detail], $t0, 10)[0];
+        self::assertTrue($this->backlog->fail($row, 'timeout', $t0, 5, 3600));
+
+        $this->backlog->defer($id, [$req('17', 'c1')], $t0->modify('+1 minute'));
+        self::assertSame([], $this->backlog->due($id, [SyncBacklogKind::Detail], $t0->modify('+10 minutes'), 10), 'still backing off');
+        $kept = $this->backlog->due($id, [SyncBacklogKind::Detail], $t0->modify('+2 hours'), 10)[0];
+        self::assertSame([1, SyncBacklogState::Pending, 'c1'], [$kept->attempts, $kept->state, $kept->cursor]);
+
+        // Unavailable stays unavailable for the same version.
+        self::assertTrue($this->backlog->fail($kept, 'forbidden', $t0, 5, 3600, true));
+        $this->backlog->defer($id, [$req('17')], $t0->modify('+3 minutes'));
+        self::assertSame([[2, 'unavailable']], $this->attemptsAndStates());
+
+        // A new remote version starts over.
+        $this->backlog->defer($id, [$req('18')], $t0->modify('+4 minutes'));
+        self::assertSame([[0, 'pending']], $this->attemptsAndStates());
+        self::assertCount(1, $this->backlog->due($id, [SyncBacklogKind::Detail], $t0->modify('+5 minutes'), 10));
+
+        // A row without a marker and a need with one: a new version too.
+        $this->backlog->defer($id, [new SyncBacklogRequest(SyncBacklogKind::Replies, 't2')], $t0);
+        $replies = $this->backlog->due($id, [SyncBacklogKind::Replies], $t0, 10)[0];
+        $this->backlog->fail($replies, 'timeout', $t0, 5, 3600);
+        $this->backlog->defer($id, [new SyncBacklogRequest(SyncBacklogKind::Replies, 't2')], $t0);
+        self::assertSame(1, $this->backlog->due($id, [SyncBacklogKind::Replies], $t0->modify('+2 hours'), 10)[0]->attempts, 'no marker, no marker: the same version');
+        $this->backlog->defer($id, [new SyncBacklogRequest(SyncBacklogKind::Replies, 't2', remoteMarker: '5')], $t0);
+        self::assertSame(0, $this->backlog->due($id, [SyncBacklogKind::Replies], $t0, 10)[0]->attempts);
+    }
+
+    /** Audit ZQU-I5: a value cut to its column never splits a UTF-8 character. */
+    public function testValuesAreCutOnACharacter(): void
+    {
+        $id = $this->connection->getId();
+        $t0 = new DateTimeImmutable('2026-12-01 10:00:00');
+        $this->backlog->defer($id, [new SyncBacklogRequest(SyncBacklogKind::Comments, 't1', '', str_repeat('é', 200))], $t0);
+        $cursor = (string) $this->backlog->due($id, [SyncBacklogKind::Comments], $t0, 10)[0]->cursor;
+        self::assertSame(254, strlen($cursor));
+        self::assertSame(str_repeat('é', 127), $cursor);
+    }
+
     public function testCursorsMoveByCompareAndSet(): void
     {
         $id  = $this->connection->getId();
@@ -196,5 +245,16 @@ final class SyncBacklogStoreTest extends SyncFunctionalTestCase
             static fn (string $sql): bool => str_contains($sql, TaskSyncBacklogItem::TABLE),
         ));
         self::assertSame([], $diff, $section);
+    }
+
+    /**
+     * @return list<array{0: int, 1: string}>
+     */
+    private function attemptsAndStates(): array
+    {
+        return array_map(
+            static fn (array $row): array => [(int) $row['attempts'], (string) $row['state']],
+            $this->em->getConnection()->fetchAllAssociative("SELECT attempts, state FROM task_board_sync_backlog WHERE kind = 'detail'"),
+        );
     }
 }

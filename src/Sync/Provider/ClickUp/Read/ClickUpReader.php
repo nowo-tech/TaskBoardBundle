@@ -12,17 +12,21 @@ use Nowo\TaskBoardBundle\Sync\Exception\RateLimitedException;
 use Nowo\TaskBoardBundle\Sync\Http\ProviderHttpClient;
 use Nowo\TaskBoardBundle\Sync\Provider\ClickUp\ClickUpAuthorization;
 use Nowo\TaskBoardBundle\Sync\Provider\ClickUp\ClickUpTaskProvider;
+use Nowo\TaskBoardBundle\Sync\Provider\CredentialScheme;
 use Nowo\TaskBoardBundle\Sync\Provider\ProviderCredential;
 use Nowo\TaskBoardBundle\ValueObject\TenantRef;
+use Psr\Cache\CacheItemInterface;
 use Psr\Cache\CacheItemPoolInterface;
 use Throwable;
 
 use function array_is_list;
+use function bin2hex;
 use function count;
 use function ctype_digit;
 use function explode;
 use function hash_hmac;
 use function implode;
+use function in_array;
 use function is_array;
 use function is_bool;
 use function is_int;
@@ -31,13 +35,15 @@ use function is_string;
 use function max;
 use function min;
 use function preg_match;
+use function random_bytes;
 use function rawurlencode;
 use function str_contains;
 use function strlen;
 
 /**
  * Since 3.31.0 (ClickUp complete import): the bundle's {@see ClickUpReadInterface}. Stateless: the only memory is the
- * "feature off" flag of a v3 kind, kept a day in the PSR-6 pool under an HMAC of the connection reference.
+ * "feature off" flag of a v3 kind, kept a day in the PSR-6 pool under an HMAC of the connection reference, its
+ * workspace and kind, and the connection's generation ({@see self::forget()} starts a new one).
  */
 final readonly class ClickUpReader implements ClickUpReadInterface
 {
@@ -85,11 +91,13 @@ final readonly class ClickUpReader implements ClickUpReadInterface
         $credential = $this->credentials instanceof TenantCredentialResolverInterface && $this->credentials->supportsTenants()
             ? $this->credentials->tenantCredentialFor($tenant, $connectionRef)
             : null;
-        if (!$credential instanceof ProviderCredential || $credential->connectionRef !== $connectionRef) {
+        // Audit ZQU-I3: a credential ClickUp does not take (Jira's Basic, Trello's key / token) is refused before a request.
+        if (!$credential instanceof ProviderCredential || $credential->connectionRef !== $connectionRef
+            || !in_array($credential->scheme(), [CredentialScheme::Personal, CredentialScheme::OAuth], true)) {
             return new ClickUpReadResult(ClickUpReadStatus::Refused, reason: ClickUpReadResult::REFUSED_CONNECTION);
         }
-        $kind = $this->kind($path);
-        if ($api === ClickUpApiVersion::V3 && $this->isUnavailable($connectionRef, $kind)) {
+        [$workspace, $kind] = $this->feature($path);
+        if ($api === ClickUpApiVersion::V3 && $this->isUnavailable($connectionRef, $workspace, $kind)) {
             return new ClickUpReadResult(ClickUpReadStatus::Unavailable, kind: $kind);
         }
         try {
@@ -99,13 +107,15 @@ final readonly class ClickUpReader implements ClickUpReadInterface
         } catch (RateLimitedException $exception) {
             return new ClickUpReadResult(ClickUpReadStatus::RateLimited, retryAfterSeconds: $exception->retryAfterSeconds);
         } catch (ProviderBadRequestException $exception) {
-            if ($api === ClickUpApiVersion::V3) {
-                $this->markUnavailable($connectionRef, $kind);
+            // Audit ZQU-M1: only the first page of a v3 read means "feature off" (a 400 on a later page is a bad cursor
+            // or query, not the workspace's settings). No ECODE is known to say "off" for sure, so it is not trusted.
+            if ($api === ClickUpApiVersion::V3 && !isset($normalized['cursor'])) {
+                $this->markUnavailable($connectionRef, $workspace, $kind);
 
-                return new ClickUpReadResult(ClickUpReadStatus::Unavailable, kind: $kind);
+                return new ClickUpReadResult(ClickUpReadStatus::Unavailable, kind: $kind, providerCode: $exception->providerCode);
             }
 
-            return new ClickUpReadResult(ClickUpReadStatus::Failed, reason: $exception->errorCode->value);
+            return new ClickUpReadResult(ClickUpReadStatus::Failed, reason: $exception->errorCode->value, providerCode: $exception->providerCode);
         } catch (ProviderException $exception) {
             return new ClickUpReadResult(ClickUpReadStatus::Failed, reason: $exception->errorCode->value);
         }
@@ -115,8 +125,9 @@ final readonly class ClickUpReader implements ClickUpReadInterface
 
     public function pages(TenantRef $tenant, string $connectionRef, string $version, string $path, array $query = [], ?string $cursor = null, int $maxPages = 10): iterable
     {
-        $v3    = $version === ClickUpApiVersion::V3->value;
-        $limit = min(max(1, $maxPages), self::MAX_PAGES);
+        $v3       = $version === ClickUpApiVersion::V3->value;
+        $limit    = min(max(1, $maxPages), self::MAX_PAGES);
+        $previous = null;
         for ($page = 0; $page < $limit; ++$page) {
             $ask = $query;
             if ($cursor !== null) {
@@ -128,8 +139,13 @@ final readonly class ClickUpReader implements ClickUpReadInterface
 
                 return;
             }
-            $next   = $v3 ? $this->v3Cursor($result->data, $cursor) : $this->v2Cursor($result->data, $cursor);
-            $result = new ClickUpReadResult(ClickUpReadStatus::Ok, $result->data, $next);
+            // Audit ZQU-I4: the same answer again (the API ignored the cursor) ends the listing.
+            if ($previous !== null && $result->data === $previous) {
+                return;
+            }
+            $previous = $result->data;
+            $next     = $v3 ? $this->v3Cursor($result->data, $cursor) : $this->v2Cursor($result->data, $cursor);
+            $result   = new ClickUpReadResult(ClickUpReadStatus::Ok, $result->data, $next);
 
             yield $result;
 
@@ -267,31 +283,54 @@ final readonly class ClickUpReader implements ClickUpReadInterface
         return strlen($value) <= self::MAX_QUERY_VALUE && preg_match('/[\x00-\x1F\x7F]/', $value) !== 1 ? $value : null;
     }
 
-    /** The feature of a path: the segment after `workspaces/{id}/` (v3), else the first segment, lower-cased letters only. */
-    private function kind(string $path): string
-    {
-        $segments = explode('/', $path);
-        $kind     = $segments[0] === 'workspaces' && isset($segments[2]) ? $segments[2] : $segments[0];
-
-        return preg_match('/^[a-z_]{1,32}$/D', $kind) === 1 ? $kind : 'other';
-    }
-
-    private function isUnavailable(string $connectionRef, string $kind): bool
-    {
-        try {
-            return $this->cache?->getItem($this->cacheKey($connectionRef, $kind))->isHit() === true;
-        } catch (Throwable) {
-            return false;
-        }
-    }
-
-    private function markUnavailable(string $connectionRef, string $kind): void
+    public function forget(string $connectionRef): void
     {
         if (!$this->cache instanceof CacheItemPoolInterface) {
             return;
         }
         try {
-            $item = $this->cache->getItem($this->cacheKey($connectionRef, $kind));
+            // A new generation: every flag of the old one is out of reach (they expire on their own within the TTL).
+            $item = $this->cache->getItem($this->generationKey($connectionRef));
+            $item->set(bin2hex(random_bytes(8)));
+            $item->expiresAfter(self::UNAVAILABLE_TTL);
+            $this->cache->save($item);
+        } catch (Throwable) {
+            // The flags expire within a day anyway.
+        }
+    }
+
+    /**
+     * The workspace (`workspaces/{id}/…`, else none) and the feature of a path: the segment after `workspaces/{id}/`,
+     * else the first segment, as it is (each feature its own flag; the segment pattern already bounds it).
+     *
+     * @return array{0: string, 1: string}
+     */
+    private function feature(string $path): array
+    {
+        $segments = explode('/', $path);
+        if ($segments[0] === 'workspaces' && isset($segments[1])) {
+            return [$segments[1], $segments[2] ?? $segments[0]];
+        }
+
+        return ['', $segments[0]];
+    }
+
+    private function isUnavailable(string $connectionRef, string $workspace, string $kind): bool
+    {
+        try {
+            return $this->cache?->getItem($this->cacheKey($connectionRef, $workspace, $kind))->isHit() === true;
+        } catch (Throwable) {
+            return false;
+        }
+    }
+
+    private function markUnavailable(string $connectionRef, string $workspace, string $kind): void
+    {
+        if (!$this->cache instanceof CacheItemPoolInterface) {
+            return;
+        }
+        try {
+            $item = $this->cache->getItem($this->cacheKey($connectionRef, $workspace, $kind));
             $item->set(true);
             $item->expiresAfter(self::UNAVAILABLE_TTL);
             $this->cache->save($item);
@@ -300,8 +339,16 @@ final readonly class ClickUpReader implements ClickUpReadInterface
         }
     }
 
-    private function cacheKey(string $connectionRef, string $kind): string
+    private function cacheKey(string $connectionRef, string $workspace, string $kind): string
     {
-        return 'nowo_task_board_cu_off_' . hash_hmac('sha256', $connectionRef, $this->secret) . '_' . $kind;
+        $generation = $this->cache?->getItem($this->generationKey($connectionRef));
+        $generation = $generation instanceof CacheItemInterface && $generation->isHit() && is_string($generation->get()) ? $generation->get() : '0';
+
+        return 'nowo_task_board_cu_off_' . hash_hmac('sha256', $generation . "\0" . $connectionRef . "\0" . $workspace . "\0" . $kind, $this->secret);
+    }
+
+    private function generationKey(string $connectionRef): string
+    {
+        return 'nowo_task_board_cu_gen_' . hash_hmac('sha256', $connectionRef, $this->secret);
     }
 }

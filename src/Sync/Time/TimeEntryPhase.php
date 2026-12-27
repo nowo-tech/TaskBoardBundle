@@ -262,27 +262,33 @@ final readonly class TimeEntryPhase
         if ($more && !$rolling) {
             $ctx->warn('time_fallback_partial');
         }
-        $last = null;
-        foreach (array_values($items) as $index => $item) {
-            if ($index >= $this->fallbackMaxTasks) {
-                break;
-            }
-            $intervals = $provider->fetchTaskTimeIntervals($ctx->credential, $item->getExternalId());
-            if ($intervals === null) {
-                $ctx->warn('time_fallback_unavailable');
+        $last     = null;
+        $finished = false;
+        try {
+            foreach (array_values($items) as $index => $item) {
+                if ($index >= $this->fallbackMaxTasks) {
+                    break;
+                }
+                $intervals = $provider->fetchTaskTimeIntervals($ctx->credential, $item->getExternalId());
+                if ($intervals === null) {
+                    $ctx->warn('time_fallback_unavailable');
 
-                return;
+                    return;
+                }
+                $ctx->count('time.fallbackTasks');
+                $entries = [];
+                foreach ($intervals as $entry) {
+                    $entries[] = $entry;
+                }
+                $this->deliver($ctx, $directory, $window, new TimeAccess(TimeAccessMode::Member), $entries, true);
+                $last = $item->getId();
             }
-            $ctx->count('time.fallbackTasks');
-            $entries = [];
-            foreach ($intervals as $entry) {
-                $entries[] = $entry;
+            $finished = true;
+        } finally {
+            // Audit ZQU-L5: a run cut short (rate limit, error, unavailable) still keeps the tasks it read.
+            if ($rolling && $this->backlog instanceof SyncBacklog && ($finished || $last !== null)) {
+                $this->roll($this->backlog, $ctx, $scope, $finished && !$more ? null : $last, $now);
             }
-            $this->deliver($ctx, $directory, $window, new TimeAccess(TimeAccessMode::Member), $entries, true);
-            $last = $item->getId();
-        }
-        if ($rolling && $this->backlog instanceof SyncBacklog) {
-            $this->roll($this->backlog, $ctx, $scope, $more ? $last : null, $now);
         }
     }
 

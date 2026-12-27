@@ -13,12 +13,14 @@ use Nowo\TaskBoardBundle\Sync\Exception\RateLimitedException;
 use Nowo\TaskBoardBundle\Sync\Http\ProviderHttpClient;
 use Nowo\TaskBoardBundle\Sync\Http\SystemSleeper;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\HttpClient\Exception\TimeoutException;
 use Symfony\Component\HttpClient\Exception\TransportException;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
 
+use function is_string;
 use function rtrim;
 use function str_repeat;
 
@@ -118,6 +120,26 @@ final class ProviderHttpClientTest extends TestCase
             self::assertStringNotContainsString('pk_secret', $exception->getMessage());
         }
         self::assertSame([], $this->sleeper->waits);
+        self::assertNull($exception->providerCode);
+    }
+
+    /**
+     * Audit ZQU-M1: only ClickUp's bounded `ECODE` is read from a 400 body (its first 4 KiB), never the body itself.
+     */
+    public function testABadRequestCarriesOnlyTheBoundedErrorCode(): void
+    {
+        self::assertSame('TEAM_017', $this->badRequestCode('{"err": "Not enabled pk_secret", "ECODE":"TEAM_017"}'));
+        self::assertNull($this->badRequestCode('not json'));
+        self::assertNull($this->badRequestCode('{"ECODE": "' . str_repeat('A', 65) . '"}'), 'too long: no code');
+        self::assertNull($this->badRequestCode('{"ECODE": "a b"}'));
+        self::assertNull($this->badRequestCode(str_repeat(' ', 4096) . '{"ECODE": "LATE"}'), 'past the first 4 KiB');
+        self::assertSame('EDGE', $this->badRequestCode(str_repeat(' ', 4000) . '{"ECODE": "EDGE"}'));
+        // A body that cannot be read gives no code.
+        self::assertNull($this->badRequestCode(static function (): iterable {
+            yield '{"ECO';
+
+            throw new RuntimeException('reset');
+        }));
     }
 
     public function testBodiesAreCappedAndMustBeJsonObjects(): void
@@ -201,8 +223,20 @@ final class ProviderHttpClientTest extends TestCase
     }
 
     /**
-     * @param list<MockResponse> $responses
+     * @param callable(): iterable<string>|string $body
      */
+    private function badRequestCode(string|callable $body): ?string
+    {
+        try {
+            $this->client([new MockResponse(is_string($body) ? $body : $body(), ['http_code' => 400])])->getJson('https://api.test/x', [], []);
+        } catch (ProviderBadRequestException $exception) {
+            self::assertStringNotContainsString('pk_secret', $exception->getMessage());
+
+            return $exception->providerCode;
+        }
+        self::fail('400');
+    }
+
     private function client(array $responses, int $maxInlineWait = 30, int $maxBytes = 8_388_608): ProviderHttpClient
     {
         $this->sleeper = new RecordingSleeper();

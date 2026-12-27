@@ -50,6 +50,8 @@ use Nowo\TaskBoardBundle\Sync\Field\SyncNativeFieldWriter;
 use Nowo\TaskBoardBundle\Sync\Hook\LimitRefusal;
 use Nowo\TaskBoardBundle\Sync\People\PeopleMappingService;
 use Nowo\TaskBoardBundle\Sync\People\TaskSyncPeopleDirectoryService;
+use Nowo\TaskBoardBundle\Sync\Provider\ClickUp\ClickUpTaskProvider;
+use Nowo\TaskBoardBundle\Sync\Provider\ClickUp\Read\ClickUpReadInterface;
 use Nowo\TaskBoardBundle\Sync\Provider\ContainerType;
 use Nowo\TaskBoardBundle\Sync\Provider\PeopleProviderInterface;
 use Nowo\TaskBoardBundle\Sync\Provider\ProviderCredential;
@@ -136,6 +138,8 @@ final readonly class TaskBoardSyncService
         private ?SyncBacklogDrainer $backlog = null,
         // Since 3.31.0 (ClickUp P5): an unlink also forgets what the host's raw archive keeps for the connection.
         private ?SyncRawArchiver $archiver = null,
+        // Since 3.31.0 (audit ZQU-M1): linking or unlinking a ClickUp connection forgets its "feature off" flags.
+        private ?ClickUpReadInterface $reader = null,
     ) {
     }
 
@@ -182,6 +186,7 @@ final readonly class TaskBoardSyncService
         $connection->setStatusColumnMap($map);
         $this->entityManager->persist($connection);
         $this->entityManager->flush();
+        $this->forgetReads($connection);
         $this->eventDispatcher?->dispatch(new BoardConnectionEvent($board, $provider->id(), $connection->getContainerId(), $connection->getContainerLabel(), $connection->getConnectionRef(), $actor), TaskBoardEvents::BOARD_CONNECTION_LINKED);
         $this->logger->info('TaskBoard sync linked', ['bundle' => 'nowo_task_board', 'board_id' => $board->getId(), 'provider' => $provider->id()]);
 
@@ -261,8 +266,17 @@ final readonly class TaskBoardSyncService
             throw $exception;
         }
         $this->archiver?->forgetConnection($connectionId);
+        $this->forgetReads($connection);
         $this->eventDispatcher?->dispatch($event, TaskBoardEvents::BOARD_CONNECTION_UNLINKED);
         $this->logger->info('TaskBoard sync unlinked', ['bundle' => 'nowo_task_board', 'board_id' => $board->getId(), 'provider' => $event->provider]);
+    }
+
+    /** Since 3.31.0 (audit ZQU-M1): the read port asks ClickUp again about the features of a (re)linked connection. */
+    private function forgetReads(TaskBoardConnection $connection): void
+    {
+        if ($connection->getProvider() === ClickUpTaskProvider::ID) {
+            $this->reader?->forget($connection->getConnectionRef());
+        }
     }
 
     /** Asks a running run of the board to stop after its current page. */
@@ -527,7 +541,13 @@ final readonly class TaskBoardSyncService
             }
             if ($ctx->phase === SyncPhase::Deletions) {
                 // Since 3.31.0 (ClickUp P1): every run drains the backlog, oldest first, within its budgets (never fails it).
-                $this->backlog?->drain($ctx, fn () => $this->reload($ctx));
+                // Audit ZQU-M3: it heartbeats the run and stops at the slice's time budget (the rows left stay pending).
+                $this->backlog?->drain(
+                    $ctx,
+                    fn () => $this->reload($ctx),
+                    fn () => $this->progress($ctx),
+                    $ctx->options->timeBudgetSeconds !== null ? $this->clock->now()->getTimestamp() + $ctx->options->timeBudgetSeconds : null,
+                );
                 $ctx->phase = SyncPhase::TimeEntries;
             }
             if ($ctx->phase === SyncPhase::TimeEntries && !$ctx->options->dryRun && $this->timePhase instanceof TimeEntryPhase && $this->timePhase->supports($ctx)) {

@@ -371,6 +371,11 @@ final class ClickUpTaskProviderTest extends TestCase
         $capped = $this->provider(['task/T/comment?' => new MockResponse((string) json_encode(['comments' => [['id' => 'c1', 'comment_text' => 'A', 'reply_count' => 3], ['id' => 'c0', 'comment_text' => 'B']]]))], maxComments: 2);
         self::assertCount(2, [...$capped->fetchComments($credential, 'T')]);
         self::assertCount(1, $this->requests);
+        // Audit ZQU-L3: within a budget, the thread the cap leaves out is said (skipped), so the sync defers it.
+        $budget = new ReplyBudget(10);
+        $capped = $this->provider(['task/T/comment?' => new MockResponse((string) json_encode(['comments' => [['id' => 'c1', 'comment_text' => 'A', 'reply_count' => 3], ['id' => 'c0', 'comment_text' => 'B']]]))], maxComments: 2);
+        self::assertCount(2, [...$capped->fetchCommentsWithin($credential, 'T', $budget)]);
+        self::assertSame([0, 1], [$budget->used, $budget->skipped]);
         $one = $this->provider([
             'task/T/comment?'  => new MockResponse((string) json_encode(['comments' => [['id' => 'c1', 'comment_text' => 'A', 'reply_count' => 3]]])),
             'comment/c1/reply' => new MockResponse((string) json_encode(['comments' => [['id' => 'r1', 'comment_text' => 'x'], ['id' => 'r2', 'comment_text' => 'y']]])),
@@ -522,6 +527,7 @@ final class ClickUpTaskProviderTest extends TestCase
         for ($i = 0; $i < 150; ++$i) {
             $ids[] = 't' . $i;
         }
+        // An answer without any of the tasks is empty here; the drain takes it as an invalid response (nothing done).
         $provider = $this->provider(['task/bulk_time_in_status/task_ids' => new MockResponse('{}')]);
         self::assertSame([], $provider->fetchStatusHistories($credential, $ids));
         self::assertSame(100, substr_count($this->requests[0]['url'], 'task_ids='), 'at most 100 tasks a request');

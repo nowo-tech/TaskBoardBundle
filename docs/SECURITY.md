@@ -329,10 +329,14 @@ Beacon spec 239, block B, FR-013 (audit SF). The multi-row writes of tasks and c
   comment body cut to fit is handed over whole, with the board and connection ids. The payload is remote content
   (it may hold personal data); the host decides where it is stored and for how long. A failing archive is logged with the
   exception class only (never the payload). Erasure: unlink and a forgotten person of the connection's directory call
-  `forgetConnection()`; the host must delete everything it keeps for that connection id.
+  `forgetConnection()`; the host must delete everything it keeps for that connection id. This is per directory, not
+  per person, and permanent: the other people's payloads of those connections go too (no author reference is carried
+  yet). The payload may hold signed attachment URLs from the remote text: store it as private as the board.
 - **ClickUp read port.** GET only, on the tenant's own connection, to two fixed base URIs with a validated relative path
   (no host, scheme, traversal or encoded characters) — not a general HTTP proxy. The token stays in the request header;
-  the "feature off" flag is cached under an HMAC of the connection reference (`kernel.secret`), never the token.
+  the "feature off" flag is cached under an HMAC of the connection reference, workspace and kind (`kernel.secret`), never
+  the token. Of a `400` body only a bounded `ECODE` is read (first 4 KiB); the body is never kept or returned. The host
+  must hand it ClickUp references only: credentials ClickUp does not take are refused, any other is sent to ClickUp.
 
 ## Sync diagnostics (3.28.0)
 
