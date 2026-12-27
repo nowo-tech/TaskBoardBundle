@@ -11,6 +11,8 @@ use Nowo\TaskBoardBundle\Entity\TaskMember;
 use Nowo\TaskBoardBundle\Enum\TaskMemberRole;
 use Nowo\TaskBoardBundle\Enum\TaskPriority;
 use Nowo\TaskBoardBundle\MultiBoard\MultiBoardScopeEntry;
+use Nowo\TaskBoardBundle\MultiBoard\MultiBoardTaskHierarchyInterface;
+use Nowo\TaskBoardBundle\MultiBoard\MultiBoardTaskListInterface;
 use Nowo\TaskBoardBundle\Tests\Functional\App\Entity\AppUser;
 use Nowo\TaskBoardBundle\Tests\Functional\App\ScriptedMultiBoardScope;
 use Nowo\TaskBoardBundle\Tests\Functional\FunctionalTestCase;
@@ -47,11 +49,11 @@ abstract class MultiBoardTestCase extends FunctionalTestCase
     }
 
     /**
-     * @param array{priority?: TaskPriority, due?: string|null, start?: string|null, tags?: list<string>, estimate?: int|null, logged?: int, completed?: bool, assignees?: list<AppUser>, column?: int} $options
+     * @param array{priority?: TaskPriority, due?: string|null, start?: string|null, tags?: list<string>, estimate?: int|null, logged?: int, completed?: bool, assignees?: list<AppUser>, column?: int, parent?: Task} $options
      */
     protected function make(TaskBoard $board, string $title, array $options = []): Task
     {
-        $task = new Task(board: $board, title: $title, creator: $board->getCreator(), column: $board->getColumns()->get($options['column'] ?? 0), priority: $options['priority'] ?? TaskPriority::Normal, estimatedMinutes: $options['estimate'] ?? null, dueAt: isset($options['due']) ? new DateTimeImmutable($options['due']) : null, tags: $options['tags'] ?? []);
+        $task = new Task(board: $board, title: $title, creator: $board->getCreator(), column: $board->getColumns()->get($options['column'] ?? 0), parent: $options['parent'] ?? null, priority: $options['priority'] ?? TaskPriority::Normal, estimatedMinutes: $options['estimate'] ?? null, dueAt: isset($options['due']) ? new DateTimeImmutable($options['due']) : null, tags: $options['tags'] ?? []);
         if (isset($options['start'])) {
             $task->setStartAt(new DateTimeImmutable($options['start']));
         }
@@ -68,6 +70,18 @@ abstract class MultiBoardTestCase extends FunctionalTestCase
         $this->em->flush();
 
         return $task;
+    }
+
+    /**
+     * Since 3.29.0: the bundle's list service through the tree port (the alias of the 2.13 port is the one the controller
+     * keeps in the container; the same service implements both).
+     */
+    protected function hierarchy(): MultiBoardTaskHierarchyInterface
+    {
+        $tasks = static::getContainer()->get(MultiBoardTaskListInterface::class);
+        self::assertInstanceOf(MultiBoardTaskHierarchyInterface::class, $tasks);
+
+        return $tasks;
     }
 
     /**

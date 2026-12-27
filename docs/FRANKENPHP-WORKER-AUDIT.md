@@ -15,6 +15,7 @@
 | Re-audit (2026-11-12, 2.15.0, user references and XML mapping) | `User\TaskBoardUsers` keeps the host users found for references (`database.user_reference: id`) for the current unit of work only: it implements `ResetInterface` (reset tested in `TaskBoardUsersTest`) and is cleared at every request, Messenger and console boundary by `TaskBoardRequestBoundarySubscriber` (registered in its state list, before the private entity manager). The column type, the reference value object and the XML mapping hold no state. `DddHostKernelTest` runs the DDD host (plain users, XML mapping, private manager, references by id) through the pages |
 | Re-audit (2026-11-17, 2.22.0) | The task and column menus add no state: `Menu\TaskMenuBuilder`, `Controller\TaskMenuController`, `Twig\TaskMenuTwigExtension`, `Bridge\TimeTrack\TimeTrackTaskTimerStarter` and `Api\Security\TaskApiConflictResponseFormatter` are `final readonly` (or have only constructor dependencies); a page's decisions (`Menu\TaskMenuContext`, with the closure of `TaskBoardResourceAccessChecker::taskEditDecider()`) and every `Menu\TaskMenu` are values built per call, held by the template's variables only. `Doctrine\LockConflictChain` and `Text\ReservedAttributeStripper` are static and pure. The shared `ConflictResponsePolicy` is an immutable value. Collapsed columns and the focus mode live in the browser (`localStorage`) |
 | Re-audit (2026-11-19, 2.24.0, calendar event sources) | `Calendar\CalendarEventCollector` is `final readonly` (the tagged sources, the logger, the configured timezone and limit); the viewer, the range, the timezone of a request without `calendar.events.timezone` (read per call), every event and the reschedule live in the call. Sources must resolve per call. Tests: `tests/Functional/Calendar/CalendarEventSourceTest.php` (two viewers on one kernel without reboot), `tests/Unit/Calendar/CalendarEventCollectorTest.php` (the default timezone read per call) |
+| Re-audit (2026-12-26, 3.29.0, task hierarchy) | The tree port adds no state: `MultiBoardTaskList` and `DoctrineMultiBoardTaskQuery` stay `final readonly`; the new `MultiBoardQueryContext` (readable boards, position column types, assignee order, prefix boards, depth) is a value built per call and passed down, never kept; `ColumnTypes::ofValues()` is pure. Worker test `tests/Functional/MultiBoard/MultiBoardHierarchyWorkerTest.php`: one production kernel without the resetter, alice and bob alternate over 300 iterations of a tree page (task-code search, assignee sort), `children()` and `labels()`, each answer holds only its viewer's tasks and labels, memory < 4 MiB after a 30-iteration warm-up |
 | Remediation (2026-09-25) | W-01, W-03 (positions), W-04, W-05 resolved; W-02 resolved for access decisions and timer aggregation (refresh) with identity-map clearing for rendered pages left to the host; closed EntityManagers are reset by the bundle after failed flushes (`Doctrine\RecoveringFlusher`); regression tests simulate consecutive requests without `reset()` |
 | **Verdict** | ✅ **Viable under scenario B** — bundle services hold no per-request state, a failed flush no longer leaves the worker with a closed EntityManager, time-tracking access and timer aggregation reload managed entities before deciding/mutating. Clearing Doctrine's identity map between requests (freshness of rendered HTML, memory) remains the application's responsibility |
 
@@ -143,6 +144,7 @@ boundary. Without the subscriber the worker test fails at its first iteration.
 | `MultiBoard\Export\MultiBoardExportTable` | none | Translator per call |
 | `MultiBoard\Export\XlsxStreamWriter` | per file | `new` per export inside the response callback, never a service |
 | `Controller\TaskBoardMultiBoardController` | none | The viewer is built from `getUser()` and the request per action |
+| `MultiBoard\MultiBoardQueryContext` (3.29.0) | per call | A value built by `MultiBoardTaskList` for one call and passed to the query; never a service |
 
 The host's `MultiBoardScopeProviderInterface` must resolve per call too (stated on the interface).
 
@@ -152,6 +154,10 @@ The host's `MultiBoardScopeProviderInterface` must resolve per call too (stated 
 export of each (1,800 requests). Each response must hold its own user's tasks and none of the other's tasks, boards or
 e-mail; memory after a cycle collection grows less than **4 MiB** after a 30-iteration warm-up. The test host clears its
 entity manager at each boundary (REQ-RUNTIME-002 rule 7).
+
+**Since 3.29.0** `tests/Functional/MultiBoard/MultiBoardHierarchyWorkerTest.php` does the same for the tree port
+(`page()` with `topLevelOnly`, `children()`, `labels()`), called directly on the one service instance: no prefix,
+assignee order or column type of one viewer's call reaches the other's.
 
 ## AI Flow features (2.16.0)
 

@@ -8,10 +8,13 @@ use DateTimeImmutable;
 use Nowo\TaskBoardBundle\Enum\TaskPriority;
 
 use function array_filter;
+use function array_key_exists;
+use function ctype_digit;
 use function in_array;
 use function is_string;
 use function mb_substr;
 use function preg_match;
+use function strlen;
 use function trim;
 
 /**
@@ -43,6 +46,10 @@ final readonly class MultiBoardTaskFilter
         'number'   => 'asc',
         'created'  => 'desc',
         'updated'  => 'desc',
+        // Since 3.29.0: the column's type (open, custom, done, closed; no column last) and the first assignee's name
+        // (unassigned last).
+        'column_type' => 'asc',
+        'assignee'    => 'asc',
     ];
 
     public const DEFAULT_SORT = 'due';
@@ -50,6 +57,9 @@ final readonly class MultiBoardTaskFilter
     private const TEXT_MAX = 100;
 
     private const ID_MAX = 128;
+
+    /** Since 3.29.0: the most digits of a task number (`number`, `#123`, `<PREFIX>-123`). */
+    public const NUMBER_MAX_DIGITS = 9;
 
     public function __construct(
         public ?string $boardId = null,
@@ -64,6 +74,12 @@ final readonly class MultiBoardTaskFilter
         public ?string $search = null,
         public string $sort = self::DEFAULT_SORT,
         public string $direction = 'asc',
+        // Since 3.29.0: only top-level tasks are rows (a task whose parent is not a live task of a board the list reads);
+        // a parent whose sub-tasks match comes back as a context row. Set by the host ({@see self::withTopLevelOnly()}),
+        // never read from the URL.
+        public bool $topLevelOnly = false,
+        // Since 3.29.0: the task with this number (with `boardId`: on that board).
+        public ?int $number = null,
     ) {
     }
 
@@ -88,6 +104,7 @@ final readonly class MultiBoardTaskFilter
         $sort      = $text('sort', 16);
         $direction = $text('dir', 4);
         $sort      = $sort !== null && isset(self::SORTS[$sort]) ? $sort : self::DEFAULT_SORT;
+        $number    = $text('number', self::NUMBER_MAX_DIGITS + 1);
 
         return new self(
             boardId: $text('board', self::ID_MAX),
@@ -102,19 +119,64 @@ final readonly class MultiBoardTaskFilter
             search: $text('q', self::TEXT_MAX),
             sort: $sort,
             direction: in_array($direction, ['asc', 'desc'], true) ? $direction : self::SORTS[$sort],
+            number: $number !== null && strlen($number) <= self::NUMBER_MAX_DIGITS && ctype_digit($number) ? (int) $number : null,
         );
     }
 
     /** The same filter without a board (a board the viewer may not read is ignored). */
     public function withoutBoard(): self
     {
-        return new self(null, $this->assigneeId, $this->column, $this->status, $this->priority, $this->dueFrom, $this->dueTo, $this->overdue, $this->label, $this->search, $this->sort, $this->direction);
+        return $this->copy(['boardId' => null]);
     }
 
     /** The same filter without an assignee (an assignee with no task on the readable boards is ignored). */
     public function withoutAssignee(): self
     {
-        return new self($this->boardId, null, $this->column, $this->status, $this->priority, $this->dueFrom, $this->dueTo, $this->overdue, $this->label, $this->search, $this->sort, $this->direction);
+        return $this->copy(['assigneeId' => null]);
+    }
+
+    /** Since 3.29.0: the same filter with (or without) {@see self::$topLevelOnly}. */
+    public function withTopLevelOnly(bool $topLevelOnly = true): self
+    {
+        return $this->copy(['topLevelOnly' => $topLevelOnly]);
+    }
+
+    /** Since 3.29.0: the same filter with every status (the workload and the label scan count open and done apart). */
+    public function withAllStatuses(): self
+    {
+        return $this->copy(['status' => self::STATUS_ALL]);
+    }
+
+    /** Since 3.29.0: the same filter without a label (the label scan compares the tags itself). */
+    public function withoutLabel(): self
+    {
+        return $this->copy(['label' => null]);
+    }
+
+    /**
+     * Since 3.29.0: a copy with some values changed. Every field is passed by name, so a field added later is never dropped
+     * by a copy (before, the copies were positional).
+     *
+     * @param array{boardId?: null, assigneeId?: null, status?: string, label?: null, topLevelOnly?: bool} $changes
+     */
+    private function copy(array $changes): self
+    {
+        return new self(
+            boardId: array_key_exists('boardId', $changes) ? $changes['boardId'] : $this->boardId,
+            assigneeId: array_key_exists('assigneeId', $changes) ? $changes['assigneeId'] : $this->assigneeId,
+            column: $this->column,
+            status: $changes['status'] ?? $this->status,
+            priority: $this->priority,
+            dueFrom: $this->dueFrom,
+            dueTo: $this->dueTo,
+            overdue: $this->overdue,
+            label: array_key_exists('label', $changes) ? $changes['label'] : $this->label,
+            search: $this->search,
+            sort: $this->sort,
+            direction: $this->direction,
+            topLevelOnly: $changes['topLevelOnly'] ?? $this->topLevelOnly,
+            number: $this->number,
+        );
     }
 
     /**
@@ -135,6 +197,7 @@ final readonly class MultiBoardTaskFilter
             'overdue'  => $this->overdue ? '1' : null,
             'label'    => $this->label,
             'q'        => $this->search,
+            'number'   => $this->number !== null ? (string) $this->number : null,
         ], static fn (?string $value): bool => $value !== null);
     }
 

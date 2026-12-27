@@ -583,10 +583,12 @@ Grouped by feature; each row names the semantic requirement of [`spec.md`](spec.
 | `MultiBoard/MultiBoardBoard.php` | FR-MULTI-001 |
 | `MultiBoard/MultiBoardExportRows.php` | FR-MULTI-001 |
 | `MultiBoard/MultiBoardPerson.php` | FR-MULTI-001 |
+| `MultiBoard/MultiBoardQueryContext.php` | FR-MULTI-001 |
 | `MultiBoard/MultiBoardScope.php` | FR-MULTI-001 |
 | `MultiBoard/MultiBoardScopeEntry.php` | FR-MULTI-001 |
 | `MultiBoard/MultiBoardScopeProviderInterface.php` | FR-MULTI-001 |
 | `MultiBoard/MultiBoardTaskFilter.php` | FR-MULTI-001 |
+| `MultiBoard/MultiBoardTaskHierarchyInterface.php` | FR-MULTI-001 |
 | `MultiBoard/MultiBoardTaskList.php` | FR-MULTI-001 |
 | `MultiBoard/MultiBoardTaskListInterface.php` | FR-MULTI-001 |
 | `MultiBoard/MultiBoardTaskPage.php` | FR-MULTI-001 |

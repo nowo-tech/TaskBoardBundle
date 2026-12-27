@@ -18,8 +18,14 @@ services:
             $maxBoards: '%nowo_task_board.multi_board.max_boards%'
             $scanMaxRows: '%nowo_task_board.multi_board.scan_max_rows%'
             $exportMaxRows: '%nowo_task_board.multi_board.export.max_rows%'
+            # Since 3.29.0: the depth the task tree queries follow (min(it ?? 7, 10)).
+            $maxSubtaskDepth: '%nowo_task_board.max_subtask_depth%'
 
     Nowo\TaskBoardBundle\MultiBoard\MultiBoardTaskListInterface:
+        alias: Nowo\TaskBoardBundle\MultiBoard\MultiBoardTaskList
+
+    # Since 3.29.0 (Beacon spec 326 §1): the task tree (extends the list port).
+    Nowo\TaskBoardBundle\MultiBoard\MultiBoardTaskHierarchyInterface:
         alias: Nowo\TaskBoardBundle\MultiBoard\MultiBoardTaskList
 
     Nowo\TaskBoardBundle\MultiBoard\Export\MultiBoardExportTable: ~

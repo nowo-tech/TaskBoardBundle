@@ -107,6 +107,38 @@ final class MultiBoardDddHostTest extends MultiBoardTestCase
         self::assertTrue($tasks->page(new MultiBoardViewer('999999'), new MultiBoardTaskFilter(), 1, 10)->isEmptyScope());
     }
 
+    /**
+     * Since 3.29.0: the tree port, called by ids from the host's application layer (no request, no token).
+     */
+    public function testTheHostReadsTheTaskTreeByIds(): void
+    {
+        $alice = $this->user('alice@example.com');
+        $bob   = $this->user('bob@example.com');
+        $web   = $this->board('Website', creator: $alice);
+        $hr    = $this->board('HR', creator: $bob);
+        $epic  = $this->make($web, 'Epic');
+        $this->make($web, 'Sub-task', ['parent' => $epic, 'assignees' => [$alice], 'tags' => ['web']]);
+        $secret = $this->make($hr, 'Payroll');
+        $this->make($web, 'Under a hidden parent', ['parent' => $secret]);
+        $domain = self::getContainer()->get('app.domain_scope');
+        self::assertInstanceOf(DomainProjectBoardScope::class, $domain);
+        $domain->projects = [
+            'p-web' => ['name' => 'Web project', 'boardId' => $web->getId(), 'members' => [(string) $alice->getId()], 'organisation' => 'acme'],
+            'p-hr'  => ['name' => 'HR project', 'boardId' => $hr->getId(), 'members' => [(string) $alice->getId()], 'organisation' => 'acme'],
+        ];
+        $tree   = $this->hierarchy();
+        $viewer = new MultiBoardViewer((string) $alice->getId(), ['organisation' => 'acme']);
+
+        $page = $tree->page($viewer, MultiBoardTaskFilter::fromQuery(['assignee' => (string) $alice->getId()])->withTopLevelOnly(), 1, 10);
+        self::assertSame(['Epic'], array_map(static fn (MultiBoardTaskRow $row): string => $row->title, $page->rows));
+        self::assertFalse($page->rows[0]->matches);
+        self::assertSame(['Sub-task'], array_map(static fn (MultiBoardTaskRow $row): string => $row->title, $tree->children($viewer, $epic->getId(), new MultiBoardTaskFilter())));
+        self::assertSame(['web'], $tree->labels($viewer, new MultiBoardTaskFilter()));
+        self::assertNull($tree->page($viewer, new MultiBoardTaskFilter(search: 'Under'), 1, 10)->rows[0]->parentId, 'the HR parent is refused by the bundle');
+        self::assertSame([], $tree->children(new MultiBoardViewer('999999'), $epic->getId(), new MultiBoardTaskFilter()));
+        self::assertSame([], $tree->labels(new MultiBoardViewer('999999'), new MultiBoardTaskFilter()));
+    }
+
     public function testTheManageRolesOfTheSignedInUserApplyOnlyToThatUser(): void
     {
         $alice = $this->user('alice@example.com');

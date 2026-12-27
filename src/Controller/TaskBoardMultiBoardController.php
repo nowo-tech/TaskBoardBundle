@@ -266,7 +266,8 @@ final class TaskBoardMultiBoardController extends AbstractController
                 new Column('title', TaskBoardPages::label('task_board.multi.column.title'), sortable: true, required: true),
                 new Column('board', TaskBoardPages::label('task_board.multi.column.board'), sortable: true),
                 new Column('column', TaskBoardPages::label('task_board.multi.column.column'), sortable: true, priority: 2),
-                new Column('assignees', TaskBoardPages::label('task_board.multi.column.assignees'), priority: 1),
+                // Since 3.29.0: sorted by the first assignee's name (unassigned last).
+                new Column('assignees', TaskBoardPages::label('task_board.multi.column.assignees'), sortable: true, priority: 1, sortKey: 'assignee'),
                 new Column('priority', TaskBoardPages::label('task_board.multi.column.priority'), sortable: true, priority: 2, sortFirst: 'desc'),
                 new Column('due', TaskBoardPages::label('task_board.multi.column.due'), sortable: true),
             ];

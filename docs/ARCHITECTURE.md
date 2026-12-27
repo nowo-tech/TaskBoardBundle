@@ -58,7 +58,7 @@ know, fails closed when it is built); `RemovedPortsPass` stops it when a service
 (an alias or decorator of a removed id, an autodiscovered class implementing one, the service a key names).
 
 The other ports (`TaskBoardAccessCheckerInterface`, `TaskBoardTenantResolverInterface`, `TaskObjectLinkResolverInterface`,
-`MultiBoardScopeProviderInterface`, `CalendarDayAnnotationProviderInterface`, `CalendarEventSourceInterface` / `CalendarEventReschedulerInterface` (2.24: `CalendarEvent`, `CalendarEventRange`, `CalendarEventReschedule`, `CalendarEventRescheduleResult`), `Template\TaskTemplatePermissionInterface` (2.16: `TaskTemplateScope`, `TaskBoardSnapshot`, `TaskTemplateSnapshot`), the API users / workspace / plan gate /
+`MultiBoardScopeProviderInterface` (and the read ports `MultiBoardTaskListInterface` / `MultiBoardTaskHierarchyInterface`, 3.29), `CalendarDayAnnotationProviderInterface`, `CalendarEventSourceInterface` / `CalendarEventReschedulerInterface` (2.24: `CalendarEvent`, `CalendarEventRange`, `CalendarEventReschedule`, `CalendarEventRescheduleResult`), `Template\TaskTemplatePermissionInterface` (2.16: `TaskTemplateScope`, `TaskBoardSnapshot`, `TaskTemplateSnapshot`), the API users / workspace / plan gate /
 rate limiter / idempotency store, the providers, ...) already take values only.
 
 **Since 2.16 (Beacon spec 234), new ports are framework-free from the start** (no deprecated twin):

@@ -88,6 +88,7 @@
   - [Standard Symfony host](#standard-symfony-host)
   - [DDD / hexagonal host](#ddd--hexagonal-host)
   - [Filters, sort, workload and export](#filters-sort-workload-and-export)
+  - [Task hierarchy (since 3.29)](#task-hierarchy-since-329)
 - [Member badges and write provenance (since 2.18)](#member-badges-and-write-provenance-since-218)
   - [Standard Symfony host](#standard-symfony-host-1)
   - [DDD / hexagonal host](#ddd--hexagonal-host-1)
@@ -2499,12 +2500,15 @@ user's own rights count (creator, team, listeners).
 | `due_from`, `due_to` | `Y-m-d`, both inclusive |
 | `overdue=1` | Open tasks due before now |
 | `label` | One tag (case-insensitive) |
-| `q` | Title contains (`LIKE`, escaped), or `#123` / `123`: that number |
-| `sort`, `dir` | `due` (no date last), `priority`, `title`, `board` (board name), `column`, `number`, `created`, `updated`; `asc` / `desc` |
+| `q` | Title contains (`LIKE`, escaped), or `#123` / `123`: that number; since 3.29 also `<PREFIX>-<n>` (`WEB-42`, any case): task n of the boards of the list with that numbering prefix |
+| `number` | Since 3.29: the task with that number (with `board`: on that board) |
+| `sort`, `dir` | `due` (no date last), `priority`, `title`, `board` (board name), `column`, `number`, `created`, `updated`; since 3.29 `column_type` (open, custom, done, closed as each board resolves its columns; no column last) and `assignee` (the first assignee's name, as the row lists them; unassigned last); `asc` / `desc` |
 | `page`, `per_page` | 1-based page; 10, 25, 50 or 100 (default `multi_board.per_page`) |
 | `view=people` | The workload: per assignee (and *Unassigned*), open, overdue and done tasks, the estimate of the open ones and the time logged; a task with two assignees counts for both; the status filter does not apply |
 
-Archived tasks and archived boards never show. Subtasks are listed like any task.
+Archived tasks and archived boards never show. Subtasks are listed like any task (see
+[Task hierarchy](#task-hierarchy-since-329) for top-level rows). Since 3.29 a row's `parentId` follows the same visibility
+rules as the rows: it is null when the parent is archived, trashed or outside the boards the list reads.
 
 **Export.** `<path>/export.csv` and `<path>/export.xlsx` take the same query (the header buttons carry the current one)
 and write the filtered, sorted set: number, title, board / project, column, status, priority, assignees, start, due,
@@ -2524,6 +2528,67 @@ and one for their names; the filter choices are two more (assignees and column n
 grouped query. An export reads 500 tasks per query. The label filter is the exception: tags are a JSON column no portable
 query searches, so the matching tasks are read in batches and compared in PHP, at most `multi_board.scan_max_rows`
 (the page then says the result may be incomplete).
+
+
+### Task hierarchy (since 3.29)
+
+Beacon spec 326 §1: the list as a tree, for "All tasks of a folder or a space" with an expandable *n sub-tasks* chip.
+`MultiBoardTaskHierarchyInterface` extends `MultiBoardTaskListInterface` (the bundle's `MultiBoardTaskList` implements
+both; a host that implements only the 2.13 port keeps working). Inject it by its interface (autowirable alias). The
+bundle's own page does not use the tree mode; it only gained the two sorts.
+
+```php
+use Nowo\TaskBoardBundle\MultiBoard\MultiBoardTaskFilter;
+use Nowo\TaskBoardBundle\MultiBoard\MultiBoardTaskHierarchyInterface;
+use Nowo\TaskBoardBundle\MultiBoard\MultiBoardViewer;
+
+$viewer = new MultiBoardViewer($userId, ['organisation' => 'acme']);
+$filter = MultiBoardTaskFilter::fromQuery($request->query->all())->withTopLevelOnly();
+
+$page = $tree->page($viewer, $filter, 1, 50);   // top-level rows; $page->total rows, $page->matchCount matches
+foreach ($page->rows as $row) {
+    $row->matches;            // false: a context row (shown dimmed, "does not match")
+    $row->subtaskCount;       // its direct sub-tasks
+    $row->subtaskMatchCount;  // those that match, or lead to a sub-task that does
+    $row->matchingChildIds;   // their ids (at most 100)
+    $row->columnType;         // ColumnType (open, custom, done, closed) or null; also $row->columnColor
+}
+$children = $tree->children($viewer, $row->taskId, $filter);       // one level, at most 500 rows
+$tags     = $tree->labels($viewer, $filter, contains: 'list:', limit: 200);
+```
+
+- **Top level.** With `topLevelOnly`, a row is a task whose parent is not a live task of a board the list reads: a
+  parent the viewer cannot read, archived or in the trash makes its child top level (and `parentId` null), and such a
+  parent is never a context row. A `board` filter narrows the tree to that board: a sub-task whose parent is on another
+  board of the list is top level there (its `parentId` stays). Tasks caught in a parent cycle left by old data (writes
+  refuse cycles) are never top level, so they do not show in the tree.
+- **Context rows.** Every condition of the filter except the board narrows the matches (a done parent with open
+  sub-tasks shows under the default `status=open`). A top-level task with a matching sub-task, at most
+  `min(max_subtask_depth ?? 7, 10)` levels down, comes back with `matches: false`. Deeper matches are not followed: they
+  count in `matchCount` but do not bring their top-level task back, and `partial` does not flag them (a `matchCount`
+  above the matching rows can include them).
+- **Counts.** `total` counts the rows (matching top-level tasks and context parents, which take a place on the page);
+  `matchCount` counts the matching tasks at any level, for the count above the list. Neither counts a task the viewer
+  cannot read. `subtaskCount`, `subtaskMatchCount`, `matchingChildIds` and `children()` count and return only
+  sub-tasks on the boards of the list.
+- **`children($viewer, $parentId, $filter)`** returns the direct sub-tasks that match or lead to a match (every one with
+  `status: all` and no other condition), in the filter's sort, each with its own hierarchy fields, so the tree opens
+  level by level. A parent the viewer cannot read, or that does not exist, gives `[]`. It returns at most 500 rows and
+  follows at most 5000 matching sub-tasks under the parent; the list does not say when either cap cut it (compare its
+  length with the parent's `subtaskMatchCount`).
+- **`labels($viewer, $filter, $contains, $limit)`** returns the distinct tags of the tasks that match the filter (its own
+  `label` ignored) on the readable boards, merged case-insensitively, sorted, at most `$limit` (1 to 1000). Tags are a
+  JSON column: at most `multi_board.scan_max_rows` tasks are read.
+- **Label filter.** With `topLevelOnly` and `label`, the matches come from the bounded scan and at most 1000 of them are
+  followed up the tree; past that, or when the scan stopped, `partial` is true.
+- **Path cap.** One page follows at most 5000 matching sub-tasks up the tree; past that the sub-task match counts may be
+  short and `partial` is true (never silently).
+- **Cost.** A tree page makes a fixed number of queries whatever the scope or the page holds: the two counts, the page,
+  which page rows match, the sub-task counts (grouped, over the foreign-key index of `parent_id`) and one query that
+  follows the ancestors of the matching tasks with self-joins (no recursive CTE). The `assignee` sort ranks at most 1000
+  people by name (the others sort after them). Portable DQL: MySQL 8+, MariaDB, PostgreSQL, SQLite 3.32+.
+- **Access** is the list's (steps 2 to 4 above). Per-task rules (`TASK_ACCESS_CHECK`) are not applied, as in the list.
+- **Export** rows carry `columnType` and `columnColor`; the hierarchy fields keep their defaults there.
 
 ## Member badges and write provenance (since 2.18)
 
