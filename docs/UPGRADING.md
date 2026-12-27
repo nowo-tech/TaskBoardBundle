@@ -306,6 +306,12 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 
 ## To 3.28.0
 
+From **3.27.0**:
+
+```bash
+composer update nowo-tech/task-board-bundle
+```
+
 From **3.27.0**: no BC break; one opt-in table (below).
 
 - A host task repository aliased to `TaskRepositoryInterface` may also implement the new
