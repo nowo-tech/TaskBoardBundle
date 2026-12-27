@@ -7,6 +7,7 @@ namespace Nowo\TaskBoardBundle\Sync\Http;
 use InvalidArgumentException;
 use Nowo\TaskBoardBundle\Exception\ImportLimitExceededException;
 use Nowo\TaskBoardBundle\Import\Support\JsonImportGuard;
+use Nowo\TaskBoardBundle\Sync\Exception\ProviderBadRequestException;
 use Nowo\TaskBoardBundle\Sync\Exception\ProviderErrorCode;
 use Nowo\TaskBoardBundle\Sync\Exception\ProviderException;
 use Nowo\TaskBoardBundle\Sync\Exception\RateLimitedException;
@@ -34,7 +35,8 @@ use function trim;
  * - 429: waits `Retry-After` (else `X-RateLimit-Reset` − now, else 60 s) when that is at most `maxInlineWait`, at most
  *   5 times per call; otherwise {@see RateLimitedException}. `X-RateLimit-Remaining: 0` waits for the reset first;
  * - 5xx and transport errors: 3 retries after 1, 2 and 4 s (plus jitter);
- * - 401 / 403 / 404 / 3xx / other: {@see ProviderException} with a fixed message, never retried.
+ * - 401 / 403 / 404 / 3xx / other: {@see ProviderException} with a fixed message, never retried (since 3.31.0 a 400 is a
+ *   {@see ProviderBadRequestException}, still `invalid_response`).
  *
  * Since 3.2.0 a call that names a budget key (the adapter's connection reference) first takes a request of the token's
  * shared {@see ProviderRateBudget}: an empty budget waits for the next window when that is at most `maxInlineWait`,
@@ -162,6 +164,10 @@ final readonly class ProviderHttpClient
             }
             if (($status < 200 || $status >= 300) && !($redirects && $status >= 300 && $status < 400)) {
                 $response->cancel();
+                // Since 3.31.0: a 400 is its own class (still `invalid_response`), so a v3 "feature off" can be told apart.
+                if ($status === 400) {
+                    throw new ProviderBadRequestException();
+                }
 
                 throw new ProviderException(match ($status) {
                     401 => ProviderErrorCode::AuthFailed, 403 => ProviderErrorCode::Forbidden, 404, 410 => ProviderErrorCode::NotFound, default => ProviderErrorCode::InvalidResponse,

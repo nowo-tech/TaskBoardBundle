@@ -6,6 +6,7 @@ namespace Nowo\TaskBoardBundle\Tests\Unit\Sync;
 
 use DateTimeImmutable;
 use Nowo\TaskBoardBundle\Import\Support\JsonImportGuard;
+use Nowo\TaskBoardBundle\Sync\Exception\ProviderBadRequestException;
 use Nowo\TaskBoardBundle\Sync\Exception\ProviderErrorCode;
 use Nowo\TaskBoardBundle\Sync\Exception\ProviderException;
 use Nowo\TaskBoardBundle\Sync\Exception\RateLimitedException;
@@ -104,6 +105,18 @@ final class ProviderHttpClientTest extends TestCase
         $this->assertCode(ProviderErrorCode::NotFound, [new MockResponse('', ['http_code' => 404])]);
         $this->assertCode(ProviderErrorCode::InvalidResponse, [new MockResponse('', ['http_code' => 302, 'response_headers' => ['location' => 'https://evil.test/']])]);
         $this->assertCode(ProviderErrorCode::InvalidResponse, [new MockResponse('', ['http_code' => 418])]);
+        self::assertSame([], $this->sleeper->waits);
+    }
+
+    public function testABadRequestIsItsOwnClassStillInvalidResponse(): void
+    {
+        try {
+            $this->client([new MockResponse('{"err": "Feature off pk_secret"}', ['http_code' => 400])])->getJson('https://api.test/x', [], ['Authorization' => 'pk_secret']);
+            self::fail('400');
+        } catch (ProviderBadRequestException $exception) {
+            self::assertSame(ProviderErrorCode::InvalidResponse, $exception->errorCode);
+            self::assertStringNotContainsString('pk_secret', $exception->getMessage());
+        }
         self::assertSame([], $this->sleeper->waits);
     }
 
