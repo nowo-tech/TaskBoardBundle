@@ -182,8 +182,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   most 500 rows) and `labels()` returns the tags of the readable boards (for an autocomplete). New row fields
   `subtaskCount`, `subtaskMatchCount`, `matchingChildIds` (at most 100), `columnType` and `columnColor`;
   `MultiBoardTaskPage::$matchCount` (matches at any level); `MultiBoardBoard::$numberPrefix`; `ColumnTypes::ofValues()`.
-  New filter `number` and sorts `column_type` and `assignee` (the bundle's page offers both; the Assignees header
-  sorts). The search `q` also finds `<PREFIX>-<n>` among the boards of the list. A fixed number of queries per page
+  New filter `number` and sorts `column_type` and `assignee` (the bundle's page sorts by assignee from the Assignees
+  header; `column_type` is accepted from the URL). The search `q` also finds `<PREFIX>-<n>` among the boards of the list. A fixed number of queries per page
   (portable DQL, no recursive CTE); no schema change. See [USAGE](USAGE.md#task-hierarchy-since-329).
 
 ### Fixed

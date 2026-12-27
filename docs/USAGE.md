@@ -2560,17 +2560,22 @@ $tags     = $tree->labels($viewer, $filter, contains: 'list:', limit: 200);
 - **Top level.** With `topLevelOnly`, a row is a task whose parent is not a live task of a board the list reads: a
   parent the viewer cannot read, archived or in the trash makes its child top level (and `parentId` null), and such a
   parent is never a context row. A `board` filter narrows the tree to that board: a sub-task whose parent is on another
-  board of the list is top level there (its `parentId` stays).
+  board of the list is top level there (its `parentId` stays). Tasks caught in a parent cycle left by old data (writes
+  refuse cycles) are never top level, so they do not show in the tree.
 - **Context rows.** Every condition of the filter except the board narrows the matches (a done parent with open
   sub-tasks shows under the default `status=open`). A top-level task with a matching sub-task, at most
-  `min(max_subtask_depth ?? 7, 10)` levels down, comes back with `matches: false`. Deeper matches are not followed.
+  `min(max_subtask_depth ?? 7, 10)` levels down, comes back with `matches: false`. Deeper matches are not followed: they
+  count in `matchCount` but do not bring their top-level task back, and `partial` does not flag them (a `matchCount`
+  above the matching rows can include them).
 - **Counts.** `total` counts the rows (matching top-level tasks and context parents, which take a place on the page);
   `matchCount` counts the matching tasks at any level, for the count above the list. Neither counts a task the viewer
   cannot read. `subtaskCount`, `subtaskMatchCount`, `matchingChildIds` and `children()` count and return only
   sub-tasks on the boards of the list.
 - **`children($viewer, $parentId, $filter)`** returns the direct sub-tasks that match or lead to a match (every one with
   `status: all` and no other condition), in the filter's sort, each with its own hierarchy fields, so the tree opens
-  level by level. A parent the viewer cannot read, or that does not exist, gives `[]`.
+  level by level. A parent the viewer cannot read, or that does not exist, gives `[]`. It returns at most 500 rows and
+  follows at most 5000 matching sub-tasks under the parent; the list does not say when either cap cut it (compare its
+  length with the parent's `subtaskMatchCount`).
 - **`labels($viewer, $filter, $contains, $limit)`** returns the distinct tags of the tasks that match the filter (its own
   `label` ignored) on the readable boards, merged case-insensitively, sorted, at most `$limit` (1 to 1000). Tags are a
   JSON column: at most `multi_board.scan_max_rows` tasks are read.
