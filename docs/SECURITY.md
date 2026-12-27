@@ -24,6 +24,7 @@
 - [Task API (2.2)](#task-api-22)
 - [Shared write rules (2.2)](#shared-write-rules-22)
 - [Concurrency: fixed lock order (2.21)](#concurrency-fixed-lock-order-221)
+- [Sync backlog and raw archive (3.31.0)](#sync-backlog-and-raw-archive-3310)
 - [Sync diagnostics (3.28.0)](#sync-diagnostics-3280)
 - [Column transition requirements (3.27.0)](#column-transition-requirements-3270)
 - [Task menus, context menus and focus mode (2.22)](#task-menus-context-menus-and-focus-mode-222)
@@ -317,6 +318,26 @@ Beacon spec 239, block B, FR-013 (audit SF). The multi-row writes of tasks and c
 - **Gap locks (MySQL, InnoDB).** The locking read of a column's tasks walks the `column_id` index (checked with `EXPLAIN`: `ref` on the foreign-key index, ordered by the primary key it carries, no filesort). Under REPEATABLE READ it also takes next-key locks on that index range. A new task created in the same column waits for the write's commit; other columns and boards are not touched. No extra index is needed.
 - **Known limit: a caller's own transaction.** The fixed order holds inside the bundle's writes and the Task API, which locks the columns its `status` fields enter before its tasks. A host that locks task rows in its own transaction and then calls one of these writes takes those rows before the column. Such a host can still cross a concurrent move in that column; the database rolls one of the two back for the caller to retry. Lock the column first (`OrderedRowLockInterface` is internal; take the column's row with `SELECT … FOR UPDATE`), or retry.
 - **Known limit: import and provider sync.** The import batches (`TaskImportOrchestrator` / `ImportedTaskUpdater`) and the provider sync writers (`SyncTaskWriter`, `SyncChecklistWriter`) write in file or remote order, inside their own long transaction, without the fixed order or the read after the lock. Only one run per board goes at a time. A board move or a column change during a run can still deadlock against it, and one of the two is rolled back (the run reports it; nothing is half-written). New tasks, imported rows and synced rows take the column's next position without the column lock.
+
+## Sync backlog and raw archive (3.31.0)
+
+- **Backlog (`sync.backlog.enabled`, off by default).** `task_board_sync_backlog` holds, per connection, remote task ids,
+  ClickUp comment cursors (`<epoch ms>:<comment id>`) and the time fallback's position (a TaskBoard row id) — no text,
+  no person, no token. Rows hang off `connection_id` (`ON DELETE CASCADE`) and are deleted with the unlink. The
+  connection page's **Still pending** section answers only to someone who manages the board's connection. Error codes
+  are the provider error enum values; exceptions are never stored or logged with their message.
+- **Raw archive (`sync.raw_archive.service`, none by default).** Only when the host sets a service: a description or a
+  comment body cut to fit is handed over whole, with the board and connection ids. The payload is remote content
+  (it may hold personal data); the host decides where it is stored and for how long. A failing archive is logged with the
+  exception class only (never the payload). Erasure: unlink and a forgotten person of the connection's directory call
+  `forgetConnection()`; the host must delete everything it keeps for that connection id. This is per directory, not
+  per person, and permanent: the other people's payloads of those connections go too (no author reference is carried
+  yet). The payload may hold signed attachment URLs from the remote text: store it as private as the board.
+- **ClickUp read port.** GET only, on the tenant's own connection, to two fixed base URIs with a validated relative path
+  (no host, scheme, traversal or encoded characters) — not a general HTTP proxy. The token stays in the request header;
+  the "feature off" flag is cached under an HMAC of the connection reference, workspace and kind (`kernel.secret`), never
+  the token. Of a `400` body only a bounded `ECODE` is read (first 4 KiB); the body is never kept or returned. The host
+  must hand it ClickUp references only: credentials ClickUp does not take are refused, any other is sent to ClickUp.
 
 ## Sync diagnostics (3.28.0)
 

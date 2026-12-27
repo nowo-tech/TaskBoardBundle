@@ -15,6 +15,7 @@ use Nowo\TaskBoardBundle\Sync\Provider\StatusHistoryProviderInterface;
 use Nowo\TaskBoardBundle\Sync\Provider\TaskDetailProviderInterface;
 use Nowo\TaskBoardBundle\Sync\Provider\ThreadedCommentProviderInterface;
 use Nowo\TaskBoardBundle\Sync\Testing\InMemoryTaskProvider;
+use Throwable;
 
 /**
  * The in-memory provider with a scripted "time in status" (null = not served for that task) and, when set, scripted
@@ -35,11 +36,14 @@ final class FullTaskProvider extends InMemoryTaskProvider implements StatusHisto
 
     public int $detailCalls = 0;
 
-    /** @var array<string, ProviderException> */
+    /** @var array<string, Throwable> since audit ZQU-L4 any error, not only a provider one */
     public array $detailFailures = [];
 
     /** Threads each task's comments would read, one request each. */
     public int $threads = 0;
+
+    /** Since 3.31.0 (audit ZQU-v-L1): threads each task's comment cap leaves out. */
+    public int $cappedThreads = 0;
 
     public function fetchTaskDetail(ProviderCredential $credential, string $taskId): ?RemoteTask
     {
@@ -51,11 +55,20 @@ final class FullTaskProvider extends InMemoryTaskProvider implements StatusHisto
         return $this->details[$taskId] ?? null;
     }
 
+    /** @var array<string, array<string, string>> since 3.31.0: task id => cursor read from ('' = newest) => the cursor of older comments */
+    public array $commentNext = [];
+
+    /** @var list<string|null> since 3.31.0: the cursor each comment read started from */
+    public array $commentFrom = [];
+
     public function fetchCommentsWithin(ProviderCredential $credential, string $taskId, ReplyBudget $budget): iterable
     {
+        $this->commentFrom[] = $budget->from;
+        $budget->next        = $this->commentNext[$taskId][$budget->from ?? ''] ?? null;
         for ($thread = 0; $thread < $this->threads; ++$thread) {
             $budget->take();
         }
+        $budget->capped += $this->cappedThreads;
 
         return $this->fetchComments($credential, $taskId);
     }

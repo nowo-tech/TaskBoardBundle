@@ -14,6 +14,7 @@ use Nowo\TaskBoardBundle\Service\TaskChangeRecorder;
 use Nowo\TaskBoardBundle\Support\ColumnTypes;
 use Nowo\TaskBoardBundle\Support\Like;
 use Nowo\TaskBoardBundle\Support\Text;
+use Nowo\TaskBoardBundle\Sync\Backlog\SyncBacklogKind;
 use Nowo\TaskBoardBundle\Sync\Content\RemoteContentSanitizer;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncItem;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncPerson;
@@ -83,7 +84,7 @@ final readonly class SyncChecklistWriter
         if ($new !== []) {
             $this->store->itemsByExternalIds($ctx->connection, $new, $lookAlikes);
         }
-        $allowed  = $this->allowedNew($ctx, count(array_diff_key($wanted, $existing, $lookAlikes)));
+        $allowed  = $this->allowedNew($ctx, count(array_diff_key($wanted, $existing, $lookAlikes)), $parentItem);
         $position = 0;
         // Since 2.20.0: an item is a subtask; under a task already at `max_subtask_depth` none is created (warned).
         $tooDeep = $this->treeLimits->maxSubtaskDepth !== null && !$this->treeLimits->allowsChildOf($parent);
@@ -142,11 +143,17 @@ final readonly class SyncChecklistWriter
         $this->entityManager->flush();
     }
 
+    /** Since 3.31.0 (audit ZQU-v-L6): whether this run already created as many checklist subtasks as it may. */
+    public function budgetSpent(SyncRunContext $ctx): bool
+    {
+        return $ctx->stat('checklist.created') >= $this->maxItemsPerRun;
+    }
+
     /**
      * How many of `$new` checklist subtasks may be created now: within `max_items_per_run` for the run, then as the
      * host's limit checker allows (all or none, as for a page of tasks).
      */
-    private function allowedNew(SyncRunContext $ctx, int $new): int
+    private function allowedNew(SyncRunContext $ctx, int $new, TaskSyncItem $parentItem): int
     {
         if ($new === 0) {
             return 0;
@@ -154,6 +161,8 @@ final readonly class SyncChecklistWriter
         $allowed = min($new, max(0, $this->maxItemsPerRun - $ctx->stat('checklist.created')));
         if ($allowed < $new) {
             $ctx->warn('checklist_items_capped');
+            // Since 3.31.0 (ClickUp P1): the rest comes with the backlog, not only when the task changes again.
+            $ctx->defer(SyncBacklogKind::ChecklistItems, $parentItem->getExternalId());
         }
         if ($allowed > 0 && $this->limitChecker->check($ctx->board, $allowed, 0) instanceof LimitRefusal) {
             $ctx->warn('checklist_items_refused');

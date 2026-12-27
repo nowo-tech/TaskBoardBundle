@@ -22,6 +22,8 @@ use Nowo\TaskBoardBundle\Repository\TaskBoardRepositoryInterface;
 use Nowo\TaskBoardBundle\Security\TaskBoardAccessCheckerInterface;
 use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
 use Nowo\TaskBoardBundle\Support\UserLabel;
+use Nowo\TaskBoardBundle\Sync\Backlog\SyncBacklogDrainer;
+use Nowo\TaskBoardBundle\Sync\Backlog\SyncBacklogSummary;
 use Nowo\TaskBoardBundle\Sync\Diagnostics\SyncDiagnostics;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncReport;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncRequest;
@@ -126,6 +128,19 @@ final class TaskBoardConnectionController extends AbstractController
 {
     private const CONTAINER_ID = '/^[A-Za-z0-9_:-]{1,128}$/D';
 
+    /** Since 3.31.0 (ClickUp P1): the completeness status of a key the backlog still has rows for. */
+    private const STILL_PENDING = 'still_pending';
+
+    /** Since 3.31.0 (ClickUp P1): the completeness key of each backlog kind (the kind itself when not listed). */
+    private const BACKLOG_KEYS = [
+        'detail'             => 'task_detail',
+        'attachments_detail' => 'attachments',
+        'replies'            => 'comment_replies',
+        'checklist_items'    => 'checklists',
+        'status_history'     => 'time_in_status',
+        'time_fallback'      => 'time_entries',
+    ];
+
     /**
      * @param array<string, array{path: string, name: string}> $routes
      * @param array<string, string> $templates
@@ -168,6 +183,8 @@ final class TaskBoardConnectionController extends AbstractController
         private readonly ?ImportPlanStore $importPlans = null,
         // Since 3.28.0 (ClickUp P0): the diagnostic run and its Verification panel (`sync.diagnostics.enabled`).
         private readonly ?SyncDiagnostics $diagnostics = null,
+        // Since 3.31.0 (ClickUp P1): the report's "Still pending" section (`sync.backlog.enabled`).
+        private readonly ?SyncBacklogDrainer $backlog = null,
     ) {
     }
 
@@ -756,10 +773,11 @@ final class TaskBoardConnectionController extends AbstractController
      */
     private function linkedView(TaskBoard $board, TaskBoardConnection $connection): array
     {
-        $runs   = $this->store->latestRuns($connection, $this->historyShown);
-        $latest = $runs[0] ?? null;
-        $report = $latest?->getReport();
-        $active = $latest instanceof TaskSyncRun && !$latest->getStatus()->isTerminal() ? $latest : null;
+        $backlog = $this->backlog instanceof SyncBacklogDrainer ? $this->backlog->summary($connection) : [];
+        $runs    = $this->store->latestRuns($connection, $this->historyShown);
+        $latest  = $runs[0] ?? null;
+        $report  = $latest?->getReport();
+        $active  = $latest instanceof TaskSyncRun && !$latest->getStatus()->isTerminal() ? $latest : null;
 
         return [
             'board'            => $board,
@@ -781,7 +799,9 @@ final class TaskBoardConnectionController extends AbstractController
             'pollInterval'     => $this->pollInterval,
             'peopleSummary'    => $this->peopleSummary($board, $connection),
             // Since 1.27.0 (TB-SYNC-3): what the latest run imported, field by field.
-            'completeness' => $this->completeness($connection, $report),
+            'completeness' => $this->completeness($connection, $report, $backlog),
+            // Since 3.31.0 (ClickUp P1): what the backlog still holds, per kind (empty without `sync.backlog.enabled`).
+            'backlog' => $backlog,
             // Since 3.28.0 (ClickUp P0): the Verification panel (null without `sync.diagnostics.enabled`).
             'diagnostics' => $this->diagnostics instanceof SyncDiagnostics ? ['latest' => $this->diagnostics->latest($connection), 'form' => $this->csrfForm('task_board_connection_diagnose')->createView(), 'deleteForm' => $this->csrfForm('task_board_connection_diagnostics_delete')->createView()] : null,
         ];
@@ -791,9 +811,13 @@ final class TaskBoardConnectionController extends AbstractController
      * Since 1.27.0 (TB-SYNC-3): per answer key of the latest run, the tasks that had it and whether it is imported
      * (`imported`), why not (the provider's reason) or `not_imported_yet` (a key the provider does not declare).
      *
+     * Since 3.31.0 (ClickUp P1): a key the backlog still has rows for is `still_pending`, never `imported`.
+     *
+     * @param list<SyncBacklogSummary> $backlog
+     *
      * @return list<array{key: string, tasks: int, status: string}>
      */
-    private function completeness(TaskBoardConnection $connection, ?SyncReport $report): array
+    private function completeness(TaskBoardConnection $connection, ?SyncReport $report, array $backlog = []): array
     {
         $provider = $this->providers->has($connection->getProvider()) ? $this->providers->get($connection->getProvider()) : null;
         $coverage = $provider instanceof FieldCoverageProviderInterface ? $provider->fieldCoverage() : [];
@@ -835,11 +859,29 @@ final class TaskBoardConnectionController extends AbstractController
         if ($report instanceof SyncReport && $report->time->skippedUnmapped > 0) {
             $rows[] = ['key' => 'time_entries_unmapped', 'tasks' => $report->time->skippedUnmapped, 'status' => 'pending_person', 'hours' => round(($stats[TimeEntryPhase::STAT_UNMAPPED_SECONDS] ?? 0) / 3600, 2)];
         }
+        foreach ($backlog as $line) {
+            $key     = self::BACKLOG_KEYS[$line->kind->value] ?? $line->kind->value;
+            $matched = false;
+            foreach ($rows as $index => $row) {
+                if ($row['key'] !== $key) {
+                    continue;
+                }
+                $matched = true;
+                // Audit ZQU-L6: only a row that would read as imported or not imported yet becomes "Still pending"; a
+                // reason (unavailable, not read, pending person…) stays as it is.
+                if (in_array($row['status'], [FieldCoverageProviderInterface::IMPORTED, 'not_imported_yet'], true)) {
+                    $rows[$index]['status'] = self::STILL_PENDING;
+                }
+            }
+            if (!$matched) {
+                $rows[] = ['key' => $key, 'tasks' => $line->count, 'status' => self::STILL_PENDING];
+            }
+        }
         // Not imported yet first, then the reasons, then what is imported; by key inside each.
         $rank = static fn (string $status): int => match ($status) {
-            'not_imported_yet', 'not_read', 'unavailable', 'pending_person' => 0,
-            FieldCoverageProviderInterface::IMPORTED                        => 2,
-            default                                                         => 1,
+            'not_imported_yet', 'not_read', 'unavailable', 'pending_person', self::STILL_PENDING => 0,
+            FieldCoverageProviderInterface::IMPORTED                                             => 2,
+            default                                                                              => 1,
         };
         usort($rows, static fn (array $a, array $b): int => [$rank($a['status']), $a['key']] <=> [$rank($b['status']), $b['key']]);
 

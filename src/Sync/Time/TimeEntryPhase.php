@@ -11,6 +11,11 @@ use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Port\Internal\ImportedTimeEntrySinkInterface;
 use Nowo\TaskBoardBundle\Port\Internal\OwnerlessTimeEntrySinkInterface;
 use Nowo\TaskBoardBundle\Support\Text;
+use Nowo\TaskBoardBundle\Sync\Backlog\SyncBacklog;
+use Nowo\TaskBoardBundle\Sync\Backlog\SyncBacklogKind;
+use Nowo\TaskBoardBundle\Sync\Backlog\SyncBacklogRequest;
+use Nowo\TaskBoardBundle\Sync\Backlog\SyncBacklogRow;
+use Nowo\TaskBoardBundle\Sync\Backlog\SyncBacklogState;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncDirectory;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncItem;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncPerson;
@@ -31,6 +36,7 @@ use Nowo\TaskBoardBundle\Sync\SyncRunContext;
 use Psr\Clock\ClockInterface;
 use SortDirection;
 use Symfony\Component\Clock\NativeClock;
+use Throwable;
 
 use function array_chunk;
 use function array_keys;
@@ -58,6 +64,9 @@ final readonly class TimeEntryPhase
 
     private const MIN_WINDOW_SECONDS = 3600;
 
+    /** Since 3.31.0 (ClickUp P1): the scope key of the fallback's backlog row. */
+    public const FALLBACK_SCOPE = 'tasks';
+
     public function __construct(
         private EntityManagerInterface $entityManager,
         private SyncStore $store,
@@ -72,6 +81,8 @@ final readonly class TimeEntryPhase
         private int $fallbackMaxTasks = 500,
         // Since 1.25 (audit FP-L4): provider calls one slice of the time phase may spend (splits included).
         private int $maxCallsPerRun = 500,
+        // Since 3.31.0 (ClickUp P1, `sync.backlog.enabled`): the fallback's rolling position (a `time_fallback` scope row).
+        private ?SyncBacklog $backlog = null,
     ) {
     }
 
@@ -227,36 +238,91 @@ final readonly class TimeEntryPhase
         $ctx->count('time.entries', count($list));
     }
 
-    /** Member token, on request: the legacy per-task intervals of the board's linked tasks (bounded). */
+    /**
+     * Member token, on request: the legacy per-task intervals of the board's linked tasks (bounded). Since 3.31.0 (ClickUp
+     * P1), with the backlog, the bound is per run: each run goes on from the task after the last one read (a
+     * `time_fallback` scope row), and starts over once every task was read.
+     */
     private function fallback(SyncRunContext $ctx, TaskSyncDirectory $directory, TimeEntryProviderInterface $provider): void
     {
-        $now    = $this->clock->now();
-        $window = new TimeWindow($now->setTimestamp(0), $now, $ctx->connection->getLocation()); // @igor-ignore - DateTimeImmutable
-        /** @var list<TaskSyncItem> $items */
-        $items = $this->entityManager->createQueryBuilder()->select('i')->from(TaskSyncItem::class, 'i')
+        $now     = $this->clock->now();
+        $window  = new TimeWindow($now->setTimestamp(0), $now, $ctx->connection->getLocation()); // @igor-ignore - DateTimeImmutable
+        $rolling = $ctx->backlogOn && $this->backlog instanceof SyncBacklog;
+        $scope   = $rolling ? $this->backlog?->scope($ctx->connection->getId(), SyncBacklogKind::TimeFallback, self::FALLBACK_SCOPE) : null;
+        $after   = $scope instanceof SyncBacklogRow && $scope->state !== SyncBacklogState::Done ? $scope->cursor : null;
+        $query   = $this->entityManager->createQueryBuilder()->select('i')->from(TaskSyncItem::class, 'i')
             ->where('i.connection = :c')->andWhere('i.task IS NOT NULL')->andWhere('i.itemKind = :kind')
             ->setParameter('c', $ctx->connection)->setParameter('kind', TaskSyncItem::KIND_TASK)
-            ->orderBy('i.id', SortDirection::Ascending)->setMaxResults($this->fallbackMaxTasks + 1)->getQuery()->getResult();
-        if (count($items) > $this->fallbackMaxTasks) {
+            ->orderBy('i.id', SortDirection::Ascending)->setMaxResults($this->fallbackMaxTasks + 1);
+        if ($after !== null) {
+            $query->andWhere('i.id > :after')->setParameter('after', $after);
+        }
+        /** @var list<TaskSyncItem> $items */
+        $items = $query->getQuery()->getResult();
+        $more  = count($items) > $this->fallbackMaxTasks;
+        if ($more && !$rolling) {
             $ctx->warn('time_fallback_partial');
         }
-        foreach (array_values($items) as $index => $item) {
-            if ($index >= $this->fallbackMaxTasks) {
-                break;
-            }
-            $intervals = $provider->fetchTaskTimeIntervals($ctx->credential, $item->getExternalId());
-            if ($intervals === null) {
-                $ctx->warn('time_fallback_unavailable');
+        $last     = null;
+        $finished = false;
+        $error    = null;
+        try {
+            foreach (array_values($items) as $index => $item) {
+                if ($index >= $this->fallbackMaxTasks) {
+                    break;
+                }
+                $intervals = $provider->fetchTaskTimeIntervals($ctx->credential, $item->getExternalId());
+                if ($intervals === null) {
+                    $ctx->warn('time_fallback_unavailable');
 
-                return;
+                    return;
+                }
+                $ctx->count('time.fallbackTasks');
+                $entries = [];
+                foreach ($intervals as $entry) {
+                    $entries[] = $entry;
+                }
+                $this->deliver($ctx, $directory, $window, new TimeAccess(TimeAccessMode::Member), $entries, true);
+                $last = $item->getId();
             }
-            $ctx->count('time.fallbackTasks');
-            $entries = [];
-            foreach ($intervals as $entry) {
-                $entries[] = $entry;
+            $finished = true;
+        } catch (Throwable $exception) {
+            $error = $exception;
+
+            throw $exception;
+        } finally {
+            // Audit ZQU-L5: a run cut short (rate limit, error, unavailable) still keeps the tasks it read.
+            if ($rolling && $this->backlog instanceof SyncBacklog && ($finished || $last !== null)) {
+                try {
+                    $this->roll($this->backlog, $ctx, $scope, $finished && !$more ? null : $last, $now);
+                } catch (Throwable $rollError) {
+                    // Audit ZQU-v nit: the error that cut the run short wins; the position is read again next run.
+                    throw $error ?? $rollError;
+                }
             }
-            $this->deliver($ctx, $directory, $window, new TimeAccess(TimeAccessMode::Member), $entries, true);
         }
+    }
+
+    /**
+     * Since 3.31.0 (ClickUp P1): moves the fallback's position (compare-and-set) to the last task read, or marks the cycle
+     * done (`$next` null: every task was read; the next run starts over).
+     */
+    private function roll(SyncBacklog $backlog, SyncRunContext $ctx, ?SyncBacklogRow $scope, ?string $next, DateTimeImmutable $now): void
+    {
+        if ($next === null) {
+            if ($scope instanceof SyncBacklogRow && $scope->state !== SyncBacklogState::Done) {
+                $backlog->complete($scope, $now);
+            }
+
+            return;
+        }
+        if ($scope instanceof SyncBacklogRow && $scope->state !== SyncBacklogState::Done) {
+            $backlog->advance($scope, $next, $now);
+
+            return;
+        }
+        // No row yet, or a done row from the last cycle (a new need: pending again).
+        $backlog->defer($ctx->connection->getId(), [new SyncBacklogRequest(SyncBacklogKind::TimeFallback, '', self::FALLBACK_SCOPE, $next)], $now);
     }
 
     /**

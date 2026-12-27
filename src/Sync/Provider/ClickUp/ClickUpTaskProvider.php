@@ -13,6 +13,7 @@ use Nowo\TaskBoardBundle\Sync\Exception\ProviderErrorCode;
 use Nowo\TaskBoardBundle\Sync\Exception\ProviderException;
 use Nowo\TaskBoardBundle\Sync\Field\SyncFieldType;
 use Nowo\TaskBoardBundle\Sync\Http\ProviderHttpClient;
+use Nowo\TaskBoardBundle\Sync\Provider\BulkStatusHistoryProviderInterface;
 use Nowo\TaskBoardBundle\Sync\Provider\ContainerPage;
 use Nowo\TaskBoardBundle\Sync\Provider\ContainerType;
 use Nowo\TaskBoardBundle\Sync\Provider\CustomFieldListProviderInterface;
@@ -42,7 +43,6 @@ use Nowo\TaskBoardBundle\Sync\Provider\RemoteTaskPage;
 use Nowo\TaskBoardBundle\Sync\Provider\RemoteTimeEntry;
 use Nowo\TaskBoardBundle\Sync\Provider\ReplyBudget;
 use Nowo\TaskBoardBundle\Sync\Provider\SourceProviderInterface;
-use Nowo\TaskBoardBundle\Sync\Provider\StatusHistoryProviderInterface;
 use Nowo\TaskBoardBundle\Sync\Provider\TaskDetailProviderInterface;
 use Nowo\TaskBoardBundle\Sync\Provider\TaskProviderInterface;
 use Nowo\TaskBoardBundle\Sync\Provider\TaskTypeProviderInterface;
@@ -111,7 +111,7 @@ use const JSON_UNESCAPED_UNICODE;
  * {@see ProviderHttpClient}. Tree ids carry their level: "w:<workspace>", "s:<space>", "f:<folder>"; a list is its
  * plain ClickUp id.
  */
-final readonly class ClickUpTaskProvider implements TaskProviderInterface, ThreadedCommentProviderInterface, CustomFieldListProviderInterface, PeopleProviderInterface, TimeEntryProviderInterface, SourceProviderInterface, TaskDetailProviderInterface, StatusHistoryProviderInterface, FieldCoverageProviderInterface, ProviderApiGapsInterface, TaskTypeProviderInterface, WorkspaceScopeProviderInterface
+final readonly class ClickUpTaskProvider implements TaskProviderInterface, ThreadedCommentProviderInterface, CustomFieldListProviderInterface, PeopleProviderInterface, TimeEntryProviderInterface, SourceProviderInterface, TaskDetailProviderInterface, BulkStatusHistoryProviderInterface, FieldCoverageProviderInterface, ProviderApiGapsInterface, TaskTypeProviderInterface, WorkspaceScopeProviderInterface
 {
     public const BASE_URI = 'https://api.clickup.com/api/v2/';
 
@@ -184,6 +184,9 @@ final readonly class ClickUpTaskProvider implements TaskProviderInterface, Threa
     private const MIN_DATE = 946_684_800;
 
     private const MAX_DATE = 4_102_444_800;
+
+    /** Since 3.31.0: the bytes a comment body keeps (before 3.31.0 the same 5000, inline). */
+    public const MAX_COMMENT_BYTES = 5000;
 
     /** Since 1.25: the most checklist items one task gives (all checklists together). */
     private const MAX_CHECKLIST_ITEMS = 1000;
@@ -355,7 +358,9 @@ final readonly class ClickUpTaskProvider implements TaskProviderInterface, Threa
         $path     = sprintf('task/%s/comment', $this->checkId($taskId));
         $comments = [];
         $replies  = [];
-        $query    = [];
+        // Since 3.31.0 (ClickUp P1): a read may resume from the cursor an earlier read stopped at (`start:start_id`).
+        $query = $this->commentCursor($budget->from);
+        $more  = null;
         // Audit EG-L2: raw rows count, at most ceil(max / 25) + 1 pages, and a page that does not move stops.
         $pageCap = intdiv($this->maxComments + self::COMMENT_PAGE_SIZE - 1, self::COMMENT_PAGE_SIZE) + 1;
         for ($pages = 1, $rowsRead = 0; count($comments) < $this->maxComments; ++$pages) {
@@ -374,18 +379,35 @@ final readonly class ClickUpTaskProvider implements TaskProviderInterface, Threa
             $oldest = $rows === [] ? [] : $rows[count($rows) - 1];
             // Older comments: start = the oldest date seen, start_id = its id (the documented paging). Unconfirmed against the live API (owner decision 2026-11-04); validated by Beacon after deploy.
             $next = ['start' => $this->stringOf($oldest['date'] ?? null), 'start_id' => $this->itemId($oldest)];
-            if (count($rows) < self::COMMENT_PAGE_SIZE || $next['start_id'] === '' || $next === $query || $pages >= $pageCap || $rowsRead >= $this->maxComments) {
+            if (count($rows) < self::COMMENT_PAGE_SIZE || $next['start_id'] === '' || $next === $query) {
+                $more = null;
+                break;
+            }
+            // Since 3.31.0 (ClickUp P1): older comments remain: where a later read (the backlog) starts.
+            // A date that is not ClickUp's epoch milliseconds gives no cursor (a later read would start from the newest).
+            $more = ctype_digit($next['start']) ? $next['start'] . ':' . $next['start_id'] : null;
+            if ($pages >= $pageCap || $rowsRead >= $this->maxComments) {
                 break;
             }
             $query = $next;
         }
+        // @igor-ignore - ReplyBudget is built per read, not a shared service.
+        $budget->next = $more;
 
         // The API answers newest first; each thread follows its comment, oldest reply first.
         $threaded = [];
         $left     = $this->maxComments - count($comments);
         foreach (array_reverse($comments) as $comment) {
             $threaded[] = $comment;
-            if ($left <= 0 || !isset($replies[$comment->id]) || !$budget->wants($comment->id, $replies[$comment->id]) || !$budget->take()) {
+            if (!isset($replies[$comment->id]) || !$budget->wants($comment->id, $replies[$comment->id])) {
+                continue;
+            }
+            // Audit ZQU-v-L1: a thread the task's cap (a total) leaves out is said, not deferred.
+            if ($left <= 0) {
+                ++$budget->capped;
+                continue;
+            }
+            if (!$budget->take()) {
                 continue;
             }
             // Audit GW-L6: a request that brings no reply also counts against the task's cap.
@@ -408,6 +430,21 @@ final readonly class ClickUpTaskProvider implements TaskProviderInterface, Threa
         }
 
         return $threaded;
+    }
+
+    /**
+     * Since 3.31.0 (ClickUp P1): the query of a comments cursor (`<start>:<start_id>`, both ClickUp values of the oldest
+     * comment read); anything else reads from the newest.
+     *
+     * @return array<string, string>
+     */
+    private function commentCursor(?string $cursor): array
+    {
+        if ($cursor === null || preg_match('/^(\d{1,20}):([A-Za-z0-9_-]{1,64})$/D', $cursor, $match) !== 1) {
+            return [];
+        }
+
+        return ['start' => $match[1], 'start_id' => $match[2]];
     }
 
     public function existingTaskIds(ProviderCredential $credential, string $listId): iterable
@@ -782,9 +819,8 @@ final readonly class ClickUpTaskProvider implements TaskProviderInterface, Threa
     private function toRemoteTask(array $row): ?RemoteTask
     {
         $markdown    = $this->stringOf($row['markdown_description'] ?? null);
-        $description = $markdown !== ''
-            ? $this->sanitizer->markdown($markdown, $this->maxDescriptionLength)
-            : $this->sanitizer->markdown($this->stringOf($row['text_content'] ?? $row['description'] ?? null), $this->maxDescriptionLength);
+        $raw         = $markdown !== '' ? $markdown : $this->stringOf($row['text_content'] ?? $row['description'] ?? null);
+        $description = $this->sanitizer->markdown($raw, $this->maxDescriptionLength);
         // Titles are one clean line (no controls, no bidi overrides).
         $row['name'] = $this->sanitizer->line($this->stringOf($row['name'] ?? null), 255);
         $task        = $this->mapper->map($row, $description === '' ? null : $description);
@@ -811,6 +847,8 @@ final readonly class ClickUpTaskProvider implements TaskProviderInterface, Threa
             details: $this->details($row),
             presentKeys: $this->presentKeys($row),
             attachmentsKnown: array_key_exists('attachments', $row),
+            // Since 3.31.0 (ClickUp P5): a description over the limit is also kept whole by the optional raw archive.
+            rawDescription: strlen($raw) > $this->maxDescriptionLength ? $raw : null,
         );
     }
 
@@ -829,7 +867,8 @@ final readonly class ClickUpTaskProvider implements TaskProviderInterface, Threa
         if (trim($body) === '' && $this->commentAttachments($segments) === []) {
             $body = $this->stringOf($row['comment_text'] ?? null);
         }
-        $body = $this->sanitizer->markdown($body, 5000);
+        $raw  = $body;
+        $body = $this->sanitizer->markdown($body, self::MAX_COMMENT_BYTES);
         $user = is_array($row['user'] ?? null) ? $row['user'] : [];
         // Since 1.27.0: an assigned comment (action item) and its resolved state; unconfirmed field names
         // (`assignee`, `resolved`, `date_updated`), validated by Beacon after deploy.
@@ -848,6 +887,8 @@ final readonly class ClickUpTaskProvider implements TaskProviderInterface, Threa
             assignee: $assignee,
             resolved: $assignee instanceof RemotePersonRef && is_bool($row['resolved'] ?? null) ? $row['resolved'] : null,
             updatedAt: $this->date($row['date_updated'] ?? null),
+            // Since 3.31.0 (ClickUp P5): a body over the limit is also kept whole by the optional raw archive.
+            rawBody: strlen($raw) > self::MAX_COMMENT_BYTES ? $raw : null,
         );
     }
 
@@ -1418,9 +1459,42 @@ final readonly class ClickUpTaskProvider implements TaskProviderInterface, Threa
     public function fetchStatusHistory(ProviderCredential $credential, string $taskId): ?array
     {
         $data = $this->getOrNull($credential, sprintf('task/%s/time_in_status', $this->checkId($taskId)));
-        if ($data === null) {
-            return null;
+
+        return $data === null ? null : $this->history($data);
+    }
+
+    /**
+     * Since 3.31.0 (ClickUp P1): `GET task/bulk_time_in_status/task_ids?task_ids=…` — the history of up to 100 tasks in one
+     * request, keyed by task id. Unconfirmed against the live API; validated by Beacon after deploy.
+     */
+    public function fetchStatusHistories(ProviderCredential $credential, array $taskIds): array
+    {
+        $ids = [];
+        foreach (array_slice(array_values(array_unique($taskIds)), 0, self::MAX_TASKS) as $taskId) {
+            $ids[] = 'task_ids=' . rawurlencode($this->checkId($taskId));
         }
+        if ($ids === []) {
+            return [];
+        }
+        $histories = [];
+        foreach ($this->get($credential, 'task/bulk_time_in_status/task_ids?' . implode('&', $ids)) as $taskId => $data) {
+            // A numeric id comes back as an int key (PHP arrays).
+            $taskId = (string) $taskId;
+            if (preg_match(self::ID_PATTERN, $taskId) === 1 && is_array($data)) {
+                $histories[$taskId] = $this->history($data);
+            }
+        }
+
+        return $histories;
+    }
+
+    /**
+     * @param array<mixed> $data one task's `current_status` and `status_history`
+     *
+     * @return list<RemoteStatusTime>
+     */
+    private function history(array $data): array
+    {
         $current = $this->statusTime($data['current_status'] ?? null, true);
         $history = [];
         foreach (is_array($data['status_history'] ?? null) ? array_slice($data['status_history'], 0, 100) : [] as $row) {

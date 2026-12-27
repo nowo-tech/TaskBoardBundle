@@ -175,6 +175,61 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **ClickUp read port (ClickUp complete import, hooks beyond tasks).** New public service `ClickUpReadInterface`
+  (`Sync\Provider\ClickUp\Read`, implemented by `ClickUpReader`; registered with `sync.providers.clickup.enabled`):
+  `get(TenantRef $tenant, string $connectionRef, string $version, string $path, array $query = []): ClickUpReadResult`
+  and `pages(…, ?string $cursor = null, int $maxPages = 10): iterable<ClickUpReadResult>` (at most 100 pages; v3 follows
+  `next_cursor` / `cursor`, v2 the `page` number). GET only, on the connection of the tenant (never another tenant's,
+  never the token), through the sync's HTTP client and the token's shared request budget (`clickup:<ref>`). The path is
+  relative to `https://api.clickup.com/api/v2/` or `…/v3/` and checked segment by segment (no absolute URL, host,
+  `.`/`..`, encoded characters, query or fragment); query values are scalars or lists of scalars; credentials ClickUp
+  does not take (`basic`, `key_token`) are refused. A v3 `400` on the first page (no `cursor`) is `unavailable:<kind>`
+  (the feature is off for the workspace) and that workspace and kind is not asked again for a day (PSR-6, keyed by an
+  HMAC of the connection reference, workspace, kind and generation); a `400` with a cursor is `failed:invalid_response`.
+  A first-page `400` caused by a bad id or parameter flags that workspace and kind the same way: validate ids, read
+  `providerCode`, or call `forget()`. `forget(string $connectionRef)` drops a connection's flags (called on link and
+  unlink). `pages()` stops on a page equal
+  to the previous one. `429` waits inline up to the client's limit, else `rate_limited` with the wait. Results:
+  `ClickUpReadResult` (`status` `ClickUpReadStatus`, `data`, `nextCursor`, `kind`, `retryAfterSeconds`, `reason`,
+  `providerCode` — ClickUp's bounded `ECODE` of a `400`, never the body —, `code()`), `ClickUpApiVersion`.
+- **Sync backlog (ClickUp P1, opt-in `sync.backlog`).** With `sync.backlog.enabled`, what a run's budgets leave unread
+  is kept in the new table `task_board_sync_backlog` and every run (incremental included, never a dry run) drains it,
+  oldest first, within `sync.backlog.max_items_per_run` units (a task revisited, or one time-in-status request). The
+  per-run caps become budgets, not totals (Q-CK-4). Live kinds: `detail` (`sync.watchers.max_detail_calls_per_run`),
+  `attachments_detail` (files a list row leaves out), `comments` (older comments past `sync.max_comments_per_task`, from
+  a `start:start_id` cursor), `replies` (`sync.comments.max_reply_calls_per_run`), `checklist_items`
+  (`sync.checklists.max_items_per_run`), `status_history` (`sync.status_history.max_calls_per_run`; with ClickUp, 100
+  tasks per request through `GET task/bulk_time_in_status/task_ids`) and `time_fallback` (the member fallback goes on
+  from the task after the last one read). Registered for later minors, never written yet: `estimates_v3`, `points_v3`,
+  `group_watchers_v3`, `comment_files_v3`, `rich_overflow`, `field_overflow`. A provider error counts an attempt
+  (`max_attempts`, then unavailable for a day); a refusal (`400`, `403`, `404`) is unavailable at once; a rate limit
+  stops the drain (`backlog_rate_limited`), any other error ends it with `backlog_failed` (never the run). The drain
+  heartbeats the run every 10 units and stops at the slice's time budget; a task whose rows all wait for a budget the run
+  already spent is skipped, and one deferred again with the same cursor and remote date counts an attempt
+  (`no_progress`). One deadline covers the whole slice (pages, drain, time phase). Bulk status history settles only the
+  tasks the answer holds (`not_answered` counts an attempt) and narrows a refused chunk down by halves (one task asked
+  alone tells a refused request from refused tasks; at most 2·⌈log2 n⌉ + 4 requests and the deadline, the tasks not
+  reached count an attempt, `narrow_stopped`). `sync.max_comments_per_task` is a total: threads past it are reported
+  (`comments_capped`, stat `comments.replies_capped`), never deferred. Checklist subtasks past the run's budget wait
+  without spending a unit. A queued need written again for the same remote date keeps its
+  attempts and back-off. While rows remain the run warns `backlog_pending` and the connection page
+  shows **Still pending** (per kind: count, unavailable rows, oldest item, estimated minutes at the token's rate), and
+  the completeness rows of those kinds read `still_pending`, never imported. The `PENDING_*` bits are kept. Rows hold
+  remote ids and cursors only, hang off `connection_id` (cascade) and go with the unlink. See
+  [sync](sync.md#backlog-since-3310).
+- **Raw archive port (ClickUp P5, optional).** New `SyncRawArchiveInterface` (`archive(SyncRawArchiveItem)`,
+  `forgetConnection(string $connectionId)`), `NullSyncRawArchive` by default; set `sync.raw_archive.service` to a host
+  service (Beacon: StorageKit context `taskboard_sync_archive`). A task description over the description limit and a
+  comment body over 5000 bytes go whole to it (`SyncRawArchiveKind::TaskDescription` / `CommentBody`; `rich_segments`,
+  `field_value` and `audit_log` reserved, audit logs off — Q-CK-11), at most `sync.raw_archive.max_bytes`; a failure is
+  logged (class only) and counted (`archive.failed`), never breaking the run. Unlink and a forgotten person
+  (`SYNC_PERSON_ANONYMISED`) call `forgetConnection()` for each connection concerned: per directory and permanent (other
+  people's payloads of those connections go too).
+- `ProviderBadRequestException` (a `400`, still `invalid_response`, with the bounded `providerCode`), `BulkStatusHistoryProviderInterface`,
+  `RemoteTask::$rawDescription`, `RemoteComment::$rawBody`, `ReplyBudget::$from` / `$next`.
+
 ## [3.30.0] - 2026-12-27
 
 ### Added

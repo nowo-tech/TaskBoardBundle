@@ -7,6 +7,7 @@ namespace Nowo\TaskBoardBundle\Sync\Http;
 use InvalidArgumentException;
 use Nowo\TaskBoardBundle\Exception\ImportLimitExceededException;
 use Nowo\TaskBoardBundle\Import\Support\JsonImportGuard;
+use Nowo\TaskBoardBundle\Sync\Exception\ProviderBadRequestException;
 use Nowo\TaskBoardBundle\Sync\Exception\ProviderErrorCode;
 use Nowo\TaskBoardBundle\Sync\Exception\ProviderException;
 use Nowo\TaskBoardBundle\Sync\Exception\RateLimitedException;
@@ -22,8 +23,10 @@ use function is_array;
 use function is_string;
 use function max;
 use function min;
+use function preg_match;
 use function random_int;
 use function strlen;
+use function substr;
 use function trim;
 
 /**
@@ -34,7 +37,8 @@ use function trim;
  * - 429: waits `Retry-After` (else `X-RateLimit-Reset` − now, else 60 s) when that is at most `maxInlineWait`, at most
  *   5 times per call; otherwise {@see RateLimitedException}. `X-RateLimit-Remaining: 0` waits for the reset first;
  * - 5xx and transport errors: 3 retries after 1, 2 and 4 s (plus jitter);
- * - 401 / 403 / 404 / 3xx / other: {@see ProviderException} with a fixed message, never retried.
+ * - 401 / 403 / 404 / 3xx / other: {@see ProviderException} with a fixed message, never retried (since 3.31.0 a 400 is a
+ *   {@see ProviderBadRequestException}, still `invalid_response`, carrying the body's bounded `ECODE` only).
  *
  * Since 3.2.0 a call that names a budget key (the adapter's connection reference) first takes a request of the token's
  * shared {@see ProviderRateBudget}: an empty budget waits for the next window when that is at most `maxInlineWait`,
@@ -47,6 +51,9 @@ final readonly class ProviderHttpClient
     private const MAX_RATE_RETRIES = 5;
 
     private const MAX_SERVER_RETRIES = 3;
+
+    /** Since 3.31.0 (audit ZQU-M1): the most bytes of a 400 body read for its error code. */
+    private const ERROR_BODY_BYTES = 4096;
 
     public function __construct(
         private HttpClientInterface $client,
@@ -161,6 +168,10 @@ final readonly class ProviderHttpClient
                 throw new ProviderException(ProviderErrorCode::ServerError);
             }
             if (($status < 200 || $status >= 300) && !($redirects && $status >= 300 && $status < 400)) {
+                // Since 3.31.0: a 400 is its own class (still `invalid_response`), so a v3 "feature off" can be told apart.
+                if ($status === 400) {
+                    throw new ProviderBadRequestException($this->errorCodeOf($response));
+                }
                 $response->cancel();
 
                 throw new ProviderException(match ($status) {
@@ -170,6 +181,28 @@ final readonly class ProviderHttpClient
 
             return [$response, $responseHeaders, $status];
         }
+    }
+
+    /**
+     * Since 3.31.0 (audit ZQU-M1): the provider's error code of a 400 (`"ECODE": "…"`), read from the first
+     * {@see self::ERROR_BODY_BYTES} bytes only; null when there is none. The body is dropped.
+     */
+    private function errorCodeOf(ResponseInterface $response): ?string
+    {
+        $head = '';
+        try {
+            foreach ($this->client->stream($response) as $chunk) {
+                $head .= $chunk->getContent();
+                if (strlen($head) >= self::ERROR_BODY_BYTES) {
+                    break;
+                }
+            }
+        } catch (Throwable) {
+            // No code: the caller decides without it.
+        }
+        $response->cancel();
+
+        return preg_match('/"ECODE"\s*:\s*"([A-Za-z0-9_]{1,64})"/', substr($head, 0, self::ERROR_BODY_BYTES), $match) === 1 ? $match[1] : null;
     }
 
     /**

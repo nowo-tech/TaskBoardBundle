@@ -61,6 +61,11 @@ final readonly class RemoteTask
         public array $presentKeys = [],
         /** Since 1.27.0: false when the answer does not say (ClickUp list rows have no `attachments`): the detail is read. */
         public bool $attachmentsKnown = true,
+        /**
+         * Since 3.31.0 (ClickUp P5): the provider's description as it came, only when it was over the adapter's size limit
+         * and cut (handed to the optional raw archive); null otherwise.
+         */
+        public ?string $rawDescription = null,
     ) {
     }
 

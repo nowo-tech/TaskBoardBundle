@@ -56,6 +56,9 @@
                             {# Since 1.27.0 (TB-SYNC-2): mapped / unmapped people and the People page. #}
                             {{ include(templates.connection_people_summary, {peopleSummary: peopleSummary|default(null)}) }}
 
+                            {# Since 3.31.0 (ClickUp P1): what the sync still has to read (with sync.backlog.enabled). #}
+                            {{ include('@NowoTaskBoardBundle/manage/_connection_backlog.html.twig', {backlog: backlog|default([])}) }}
+
                             {# Since 1.27.0 (TB-SYNC-3): what the latest run imported, field by field. #}
                             {{ include('@NowoTaskBoardBundle/manage/_connection_completeness.html.twig', {completeness: completeness|default([]), provider: provider}) }}
 

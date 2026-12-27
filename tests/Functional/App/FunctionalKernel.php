@@ -313,6 +313,8 @@ final class FunctionalKernel extends Kernel
             $services->set('app.time_sink_ownerless', RecordingOwnerlessTimeSink::class)->public();
             // Since 3.2.0: a plan runner that records (used when a test sets sync.plans.runner).
             $services->set('app.plan_runner', RecordingPlanRunner::class)->public();
+            // Since 3.31.0 (ClickUp P5): the host's raw archive (used when a test sets sync.raw_archive.service).
+            $services->set('app.raw_archive', RecordingRawArchive::class)->public();
             if (($this->taskBoard['__plain_provider'] ?? false) === true) {
                 $services->set('app.plain_provider', PlainTaskProvider::class)->args([new ReferenceConfigurator('app.memory_provider')])->public()->tag('nowo_task_board.task_provider');
             }

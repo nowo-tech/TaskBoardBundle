@@ -40,6 +40,9 @@ use Nowo\TaskBoardBundle\Service\TaskDependencyManager;
 use Nowo\TaskBoardBundle\Service\TaskEventDeferral;
 use Nowo\TaskBoardBundle\Support\Like;
 use Nowo\TaskBoardBundle\Support\Text;
+use Nowo\TaskBoardBundle\Sync\Archive\SyncRawArchiveKind;
+use Nowo\TaskBoardBundle\Sync\Archive\SyncRawArchiver;
+use Nowo\TaskBoardBundle\Sync\Backlog\SyncBacklogKind;
 use Nowo\TaskBoardBundle\Sync\Content\RemoteContentSanitizer;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncConflict;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncMode;
@@ -192,6 +195,8 @@ final readonly class SyncTaskWriter
         private ClockInterface $clock = new NativeClock(),
         // Since 3.3.0 (CU-3): provider fields an import plan landed on native fields.
         private ?SyncNativeFieldWriter $nativeFieldWriter = null,
+        // Since 3.31.0 (ClickUp P5): texts over the size limits go whole to the host's optional raw archive.
+        private ?SyncRawArchiver $archiver = null,
     ) {
     }
 
@@ -390,14 +395,67 @@ final readonly class SyncTaskWriter
                 }
             }
         } finally {
-            $this->closeSession($ctx, $session);
-            $deletes          = $ctx->fileDeletes;
-            $ctx->fileDeletes = [];
-            $this->entityManager->flush();
-            // Audit EG-I3: a replaced or removed file leaves the host's storage once the rows no longer point at it.
-            foreach ($deletes as [$task, $stored]) {
-                $this->storage->delete($task, $stored);
-            }
+            $this->finishWrite($ctx, $session);
+        }
+    }
+
+    /**
+     * Since 3.31.0 (ClickUp P1): the backlog drain's second look at a task already imported — its files, comments (from
+     * {@see SyncRunContext::$commentCursors}), threads, watchers, checklists, details and fields, from `$detail` (the
+     * provider's task detail, just read). The task's own fields are not written again (that is the page's job, with its
+     * conflict rules). False when the task cannot be revisited (gone, a tombstone, read-only or archived here).
+     *
+     * @throws ProviderException as {@see self::writePage()}'s files and comments
+     */
+    public function revisit(SyncRunContext $ctx, TaskSyncItem $item, RemoteTask $detail): bool
+    {
+        $task = $item->getTask();
+        if (!$task instanceof Task || $task->isArchived() || !$this->canEdit($ctx, $task)) {
+            return false;
+        }
+        $assignees = new ImportAssigneeResolver($this->userResolver, $this->assigneeProvider, $ctx->board);
+        $session   = $this->session($ctx);
+        // @igor-ignore - SyncRunContext is built per run, not a shared service.
+        $ctx->revisiting = true;
+        try {
+            $this->afterWrite($ctx, $item, $task, $detail, false, $assignees, $session, true);
+            $item->setPendingRead(TaskSyncItem::PENDING_DETAIL | TaskSyncItem::PENDING_DETAIL_REFUSED, false);
+        } finally {
+            // @igor-ignore - SyncRunContext is built per run, not a shared service.
+            $ctx->revisiting = false;
+            $this->finishWrite($ctx, $session);
+        }
+
+        return true;
+    }
+
+    /**
+     * Since 3.31.0 (audit ZQU-L2): whether this run already spent the budget a backlog row of `$kind` needs (the reply
+     * requests for `replies`, the bytes for `attachments_detail`, since audit ZQU-v-L6 the subtasks for `checklist_items`); a drain does not revisit a task whose
+     * every row waits for a spent budget.
+     */
+    public function budgetSpent(SyncRunContext $ctx, SyncBacklogKind $kind): bool
+    {
+        return match ($kind) {
+            SyncBacklogKind::Replies           => $this->maxReplyCalls - $ctx->stat('comments.reply_calls') <= 0,
+            SyncBacklogKind::AttachmentsDetail => $ctx->filesBlocked || $ctx->bytes >= $ctx->budgetBytes,
+            SyncBacklogKind::ChecklistItems    => $this->checklistWriter?->budgetSpent($ctx) ?? false,
+            default                            => false,
+        };
+    }
+
+    /**
+     * The end of a page or of a revisit: the people session's counters, a flush, then the files the rows no longer point
+     * at leave the host's storage (audit EG-I3).
+     */
+    private function finishWrite(SyncRunContext $ctx, ?PeopleSession $session): void
+    {
+        $this->closeSession($ctx, $session);
+        $deletes          = $ctx->fileDeletes;
+        $ctx->fileDeletes = [];
+        $this->entityManager->flush();
+        foreach ($deletes as [$task, $stored]) {
+            $this->storage->delete($task, $stored);
         }
     }
 
@@ -750,7 +808,7 @@ final readonly class SyncTaskWriter
      * Files, inline images, comments and the fields document of a task this page wrote. A provider error here defers
      * the task to the next run (its remote date is reset) instead of losing its comments or files.
      */
-    private function afterWrite(SyncRunContext $ctx, TaskSyncItem $item, Task $task, RemoteTask $remote, bool $descriptionWritten, ImportAssigneeResolver $assignees, ?PeopleSession $session = null): void
+    private function afterWrite(SyncRunContext $ctx, TaskSyncItem $item, Task $task, RemoteTask $remote, bool $descriptionWritten, ImportAssigneeResolver $assignees, ?PeopleSession $session = null, bool $detailFetched = false): void
     {
         $capabilities      = $ctx->provider->capabilities();
         $remoteDescription = $this->description($remote->task);
@@ -761,10 +819,14 @@ final readonly class SyncTaskWriter
                 $task->setDescription($description);
             }
             $item->setBaseline('description', $this->hash($remoteDescription), $this->hash($task->getDescription()));
+            if ($remote->rawDescription !== null) {
+                $this->archiver?->archive($ctx, SyncRawArchiveKind::TaskDescription, $item->getExternalId(), $remote->rawDescription);
+            }
         }
         try {
-            $detail = $this->detail($ctx, $item, $remote);
-            $this->taskFiles($ctx, $task, $item, $remote, $detail);
+            // Since 3.31.0: a backlog revisit hands over the detail it just read: no second request, nothing deferred again.
+            $detail = $detailFetched ? $remote : $this->detail($ctx, $item, $remote);
+            $this->taskFiles($ctx, $task, $item, $remote, $detail, $detailFetched);
             $repliesRead = $ctx->options->importComments && $capabilities->comments && $this->syncComments($ctx, $task, $item, $remote, $assignees, $session);
             if ($session instanceof PeopleSession && $this->peopleWriter instanceof SyncPeopleWriter && $this->watchers($ctx) && $detail->watchersKnown) {
                 $this->peopleWriter->syncMembers($session, $item, $task, TaskMemberRole::Watcher, $detail->watchers, TaskSyncPerson::KIND_WATCHER, $ctx->actor);
@@ -772,7 +834,7 @@ final readonly class SyncTaskWriter
             if ($this->checklists($ctx) && $detail->checklistsKnown && $this->checklistWriter instanceof SyncChecklistWriter) {
                 $this->checklistWriter->sync($ctx, $session, $item, $task, $detail);
             }
-            $this->detailsWriter?->write($ctx, $item, $task, $remote, $session, $detail !== $remote, $repliesRead);
+            $this->detailsWriter?->write($ctx, $item, $task, $remote, $session, $detailFetched || $detail !== $remote, $repliesRead);
         } catch (ProviderException $exception) {
             $item->setRemoteUpdatedAt(new DateTimeImmutable('@0'));
             $ctx->warn('task_deferred');
@@ -799,7 +861,7 @@ final readonly class SyncTaskWriter
      * Since 1.27.0: the task's files, from the row or (ClickUp list rows have no `attachments`) its detail. A task whose
      * files could not be read is counted (`attachments.unread`) so the report does not claim them.
      */
-    private function taskFiles(SyncRunContext $ctx, Task $task, TaskSyncItem $item, RemoteTask $remote, RemoteTask $detail): void
+    private function taskFiles(SyncRunContext $ctx, Task $task, TaskSyncItem $item, RemoteTask $remote, RemoteTask $detail, bool $detailFetched = false): void
     {
         if (!$ctx->options->importAttachments || !$ctx->provider->capabilities()->attachments) {
             return;
@@ -817,9 +879,13 @@ final readonly class SyncTaskWriter
             // Since 1.28.0 (audit GWf-I1): asked twice, the detail has no key. ClickUp documents it only for tasks with files, so
             // this is a task without files: nothing is left to read, and no stored file is touched.
             $item->setPendingRead(TaskSyncItem::PENDING_ATTACHMENTS, false);
+        } elseif ($detailFetched) {
+            // Since 3.31.0 (ClickUp P1): the backlog read the detail and it has no key — as above, a task without files.
+            $item->setPendingRead(TaskSyncItem::PENDING_ATTACHMENTS, false);
         } elseif (!$this->read($item, $remote, SyncTaskDetailsWriter::META_DETAIL_READ) || $item->hasPendingRead(TaskSyncItem::PENDING_ATTACHMENTS)) {
             $item->setPendingRead(TaskSyncItem::PENDING_ATTACHMENTS, true);
             $ctx->count('attachments.unread');
+            $ctx->defer(SyncBacklogKind::AttachmentsDetail, $item->getExternalId(), remoteMarker: (string) $remote->remoteUpdatedAt->getTimestamp());
         }
     }
 
@@ -1089,10 +1155,12 @@ final readonly class SyncTaskWriter
         $existing = $this->store->commentsOf($item);
         $provider = $ctx->provider;
         // Audit GWd-L3: threads already read for this version spend nothing, so the budget reaches the next tasks.
-        $done     = $this->read($item, $remoteTask, SyncTaskDetailsWriter::META_REPLIES_READ);
-        $left     = max(0, $this->maxReplyCalls - $ctx->stat('comments.reply_calls'));
-        $replies  = $done ? ReplyBudget::alreadyReadExcept($this->storedReplies($existing), $left) : new ReplyBudget($left);
-        $comments = $provider instanceof ThreadedCommentProviderInterface
+        $done    = $this->read($item, $remoteTask, SyncTaskDetailsWriter::META_REPLIES_READ);
+        $left    = max(0, $this->maxReplyCalls - $ctx->stat('comments.reply_calls'));
+        $replies = $done ? ReplyBudget::alreadyReadExcept($this->storedReplies($existing), $left) : new ReplyBudget($left);
+        // Since 3.31.0 (ClickUp P1): a backlog drain resumes the task's older comments where the last read stopped.
+        $replies->from = $ctx->commentCursors[$item->getExternalId()] ?? null;
+        $comments      = $provider instanceof ThreadedCommentProviderInterface
             ? $provider->fetchCommentsWithin($ctx->credential, $item->getExternalId(), $replies)
             : $provider->fetchComments($ctx->credential, $item->getExternalId());
         $files = null;
@@ -1105,6 +1173,10 @@ final readonly class SyncTaskWriter
             if ($known instanceof TaskSyncComment && $known->getBodyHash() === $remoteHash) {
                 $known->describe($remote->parentId, $remote->resolved, $assignee, $remote->updatedAt);
                 continue;
+            }
+            // Since 3.31.0 (ClickUp P5): a new or changed body over the limit also goes whole to the raw archive.
+            if ($remote->rawBody !== null) {
+                $this->archiver?->archive($ctx, SyncRawArchiveKind::CommentBody, $remote->id, $remote->rawBody);
             }
             if ($known instanceof TaskSyncComment) {
                 $known->describe($remote->parentId, $remote->resolved, $assignee, $remote->updatedAt);
@@ -1139,13 +1211,29 @@ final readonly class SyncTaskWriter
         }
         // Audit GW-L6: the replies past the run's budget are said, not lost silently.
         $ctx->count('comments.reply_calls', $replies->used);
+        // Audit ZQU-v-L1: threads past the task's own cap (`max_comments_per_task`, a total) are said, never deferred:
+        // the next read would hit the same cap.
+        if ($replies->capped > 0) {
+            $ctx->count('comments.replies_capped', $replies->capped);
+            $ctx->warn('comments_capped');
+        }
         if ($replies->skipped > 0) {
             $ctx->count('comments.replies_unread', $replies->skipped);
             $ctx->warn('replies_budget');
         }
-        $item->setPendingRead(TaskSyncItem::PENDING_REPLIES, $replies->skipped > 0);
+        // Audit ZQU-L3: a read of older comments (from a cursor) says nothing about the newest threads.
+        if ($replies->from === null || $replies->skipped > 0) {
+            $item->setPendingRead(TaskSyncItem::PENDING_REPLIES, $replies->skipped > 0);
+        }
+        // Since 3.31.0 (ClickUp P1, Q-CK-4): the caps are per-run budgets; what they leave goes to the backlog.
+        if ($replies->skipped > 0) {
+            $ctx->defer(SyncBacklogKind::Replies, $item->getExternalId(), remoteMarker: (string) $remoteTask->remoteUpdatedAt->getTimestamp());
+        }
+        if ($replies->next !== null) {
+            $ctx->defer(SyncBacklogKind::Comments, $item->getExternalId(), $replies->next, (string) $remoteTask->remoteUpdatedAt->getTimestamp());
+        }
 
-        return !$done && $replies->skipped === 0 && $provider instanceof ThreadedCommentProviderInterface;
+        return !$done && $replies->skipped === 0 && $replies->from === null && $provider instanceof ThreadedCommentProviderInterface;
     }
 
     /**
@@ -1414,6 +1502,8 @@ final readonly class SyncTaskWriter
         }
         if (($ctx->stats['detail.calls'] ?? 0) >= $this->maxDetailCalls) {
             $item->setPendingRead(TaskSyncItem::PENDING_DETAIL, true);
+            // Since 3.31.0 (ClickUp P1): read by the backlog, not only when the task changes again.
+            $ctx->defer(SyncBacklogKind::Detail, $item->getExternalId(), remoteMarker: (string) $remote->remoteUpdatedAt->getTimestamp());
 
             return $remote;
         }
