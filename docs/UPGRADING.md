@@ -5,6 +5,7 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 ## Table of contents
 
 - [Unreleased](#unreleased)
+- [To 3.31.0](#to-3310)
   - [ClickUp complete import: backlog, raw archive, read port](#clickup-complete-import-backlog-raw-archive-read-port)
   - [Schema change when you turn the backlog on](#schema-change-when-you-turn-the-backlog-on)
 - [To 3.30.0](#to-3300)
@@ -309,6 +310,14 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
   - [FormKitBundle (admin forms)](#formkitbundle-admin-forms)
 
 ## Unreleased
+
+## To 3.31.0
+
+From **3.30.0**:
+
+```bash
+composer update nowo-tech/task-board-bundle
+```
 
 From **3.30.0**: no BC break; one opt-in table (below). Aiming at the next minor.
 
