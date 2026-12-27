@@ -31,8 +31,11 @@ use const STDERR;
 #[CoversClass(DoctrineMultiBoardTaskQuery::class)]
 final class MultiBoardHierarchyBudgetTest extends MultiBoardTestCase
 {
-    /** The most queries one call of the tree may make, whatever the scope or the page holds (measured: 14, on every engine). */
-    private const BUDGET = 14;
+    /**
+     * The most queries one call of the tree may make, whatever the scope or the page holds (measured: 14 in 3.29.0; 16
+     * since 3.30.0, which adds the cross-board parents' boards, audit ZQP-L3, and the deep-match check, ZQP-L1).
+     */
+    private const BUDGET = 16;
 
     private AppUser $alice;
 
@@ -68,6 +71,7 @@ final class MultiBoardHierarchyBudgetTest extends MultiBoardTestCase
             'flat page, column type' => fn (): mixed => $this->hierarchy()->page($this->viewer(), new MultiBoardTaskFilter(sort: 'column_type'), 1, 25),
             'children'               => fn (): mixed => $this->hierarchy()->children($this->viewer(), $parent, $mine),
             'children, all'          => fn (): mixed => $this->hierarchy()->children($this->viewer(), $parent, new MultiBoardTaskFilter(status: MultiBoardTaskFilter::STATUS_ALL)),
+            'children page'          => fn (): mixed => $this->hierarchy()->childrenPage($this->viewer(), $parent, $mine),
             'labels'                 => fn (): mixed => $this->hierarchy()->labels($this->viewer(), new MultiBoardTaskFilter()),
             'labels, contains'       => fn (): mixed => $this->hierarchy()->labels($this->viewer(), new MultiBoardTaskFilter(), 'back'),
         ];

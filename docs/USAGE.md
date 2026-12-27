@@ -2554,6 +2554,7 @@ foreach ($page->rows as $row) {
     $row->columnType;         // ColumnType (open, custom, done, closed) or null; also $row->columnColor
 }
 $children = $tree->children($viewer, $row->taskId, $filter);       // one level, at most 500 rows
+$level    = $tree->childrenPage($viewer, $row->taskId, $filter);   // 3.30: the same rows, and $level->capped
 $tags     = $tree->labels($viewer, $filter, contains: 'list:', limit: 200);
 ```
 
@@ -2565,8 +2566,9 @@ $tags     = $tree->labels($viewer, $filter, contains: 'list:', limit: 200);
 - **Context rows.** Every condition of the filter except the board narrows the matches (a done parent with open
   sub-tasks shows under the default `status=open`). A top-level task with a matching sub-task, at most
   `min(max_subtask_depth ?? 7, 10)` levels down, comes back with `matches: false`. Deeper matches are not followed: they
-  count in `matchCount` but do not bring their top-level task back, and `partial` does not flag them (a `matchCount`
-  above the matching rows can include them).
+  count in `matchCount` but do not bring their top-level task back. Since 3.30.0 the page then says so: `partial` is
+  true when a matching task lies deeper than that under its top-level task (one query that follows one level more;
+  a task caught in a legacy parent cycle sets it too). Before 3.30.0 `partial` did not flag them.
 - **Counts.** `total` counts the rows (matching top-level tasks and context parents, which take a place on the page);
   `matchCount` counts the matching tasks at any level, for the count above the list. Neither counts a task the viewer
   cannot read. `subtaskCount`, `subtaskMatchCount`, `matchingChildIds` and `children()` count and return only
@@ -2574,8 +2576,10 @@ $tags     = $tree->labels($viewer, $filter, contains: 'list:', limit: 200);
 - **`children($viewer, $parentId, $filter)`** returns the direct sub-tasks that match or lead to a match (every one with
   `status: all` and no other condition), in the filter's sort, each with its own hierarchy fields, so the tree opens
   level by level. A parent the viewer cannot read, or that does not exist, gives `[]`. It returns at most 500 rows and
-  follows at most 5000 matching sub-tasks under the parent; the list does not say when either cap cut it (compare its
-  length with the parent's `subtaskMatchCount`).
+  follows at most 5000 matching sub-tasks under the parent.
+- **`childrenPage($viewer, $parentId, $filter)`** (since 3.30.0) returns `MultiBoardTaskChildren`: the same `rows` as
+  `children()` and `capped`, true when either cap cut the list (more than 500 such sub-tasks, or 5000 matching
+  sub-tasks followed), so a client can say "more sub-tasks than shown" instead of comparing lengths. Same queries.
 - **`labels($viewer, $filter, $contains, $limit)`** returns the distinct tags of the tasks that match the filter (its own
   `label` ignored) on the readable boards, merged case-insensitively, sorted, at most `$limit` (1 to 1000). Tags are a
   JSON column: at most `multi_board.scan_max_rows` tasks are read.
@@ -2587,6 +2591,12 @@ $tags     = $tree->labels($viewer, $filter, contains: 'list:', limit: 200);
   which page rows match, the sub-task counts (grouped, over the foreign-key index of `parent_id`) and one query that
   follows the ancestors of the matching tasks with self-joins (no recursive CTE). The `assignee` sort ranks at most 1000
   people by name (the others sort after them). Portable DQL: MySQL 8+, MariaDB, PostgreSQL, SQLite 3.32+.
+- **Parameters** (since 3.30.0). A tree call first reads which boards of the list hold the parent of a task on another
+  board (one query). The ancestor joins then accept a parent on its child's board or on one of those boards, instead of
+  binding the whole board list once per level: a query binds the board list at most twice, plus the cross-board boards
+  once per level. With 2000 boards at depth 10, a `column_type` page with a label filter went from 30 003 parameters
+  (3.29.0) to 6015, far below SQLite's 32766 (only a scope where nearly every board holds a cross-board parent comes
+  back near the 3.29 count). The rows, counts and visibility rules are the same.
 - **Access** is the list's (steps 2 to 4 above). Per-task rules (`TASK_ACCESS_CHECK`) are not applied, as in the list.
 - **Export** rows carry `columnType` and `columnColor`; the hierarchy fields keep their defaults there.
 

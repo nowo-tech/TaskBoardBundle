@@ -10,8 +10,9 @@ use function min;
 /**
  * Since 3.29.0: what {@see MultiBoardTaskList} resolved in PHP for one call and {@see DoctrineMultiBoardTaskQuery} puts
  * into SQL: the boards the viewer may read (a parent elsewhere is masked), the columns whose type comes from their
- * position, the assignee order of the `assignee` sort, the boards a `<PREFIX>-<n>` search names and the depth the tree
- * queries follow. Built per call, never kept (FrankenPHP worker mode).
+ * position, the assignee order of the `assignee` sort, the boards a `<PREFIX>-<n>` search names, the depth the tree
+ * queries follow and (since 3.30.0, tree calls) the boards that hold a cross-board parent. Built per call, never kept
+ * (FrankenPHP worker mode).
  *
  * @internal
  */
@@ -40,6 +41,8 @@ final readonly class MultiBoardQueryContext
      * @param list<string> $assigneeRank user ids in the order of the `assignee` sort
      * @param list<string> $prefixBoardIds the boards of the query whose prefix the search names
      * @param int|null $prefixNumber the number of a `<PREFIX>-<n>` search
+     * @param list<string>|null $crossBoardIds since 3.30.0: the readable boards that hold the parent of a task of the query
+     *                                         on another board (null: not read, every readable board is checked)
      */
     public function __construct(
         public ?array $readableBoardIds = null,
@@ -50,6 +53,7 @@ final readonly class MultiBoardQueryContext
         public ?int $prefixNumber = null,
         int $depth = self::DEFAULT_DEPTH,
         int $pathMax = self::MAX_PATHS,
+        public ?array $crossBoardIds = null,
     ) {
         $this->depth   = max(1, min($depth, self::MAX_DEPTH));
         $this->pathMax = max(1, $pathMax);
