@@ -110,4 +110,21 @@ final class ConfigurationTest extends TestCase
         self::assertSame(['templates' => ['index' => 'i.html.twig']], Configuration::refuseRemovedOptions(['templates' => ['index' => 'i.html.twig']]));
         self::assertSame(['templates' => 'not an array'], Configuration::refuseRemovedOptions(['templates' => 'not an array']));
     }
+
+    /** Since 3.30.0 (Beacon D-20261226-14): `routes.my_questions.host_path`, null by default, a path or null. */
+    public function testTheHostPathOfMyQuestions(): void
+    {
+        $routes = (new Processor())->processConfiguration(new Configuration(), [['user_class' => User::class]])['routes'];
+        self::assertNull($routes['my_questions']['host_path']);
+        self::assertSame('/tools/task-board/questions', $routes['my_questions']['path']);
+
+        foreach (['/tasks/questions', null] as $path) {
+            $routes = (new Processor())->processConfiguration(new Configuration(), [['user_class' => User::class, 'routes' => ['my_questions' => ['host_path' => $path]]]])['routes'];
+            self::assertSame($path, $routes['my_questions']['host_path']);
+        }
+
+        $this->expectException(InvalidConfigurationException::class);
+        $this->expectExceptionMessage('routes.my_questions.host_path must be a path that starts with "/"');
+        (new Processor())->processConfiguration(new Configuration(), [['user_class' => User::class, 'routes' => ['my_questions' => ['host_path' => 'tasks/questions']]]]);
+    }
 }

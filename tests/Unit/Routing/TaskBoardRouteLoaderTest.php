@@ -113,4 +113,27 @@ final class TaskBoardRouteLoaderTest extends TestCase
 
         self::assertSame('/p/{tenantSlug}/task/{taskId}', $loader->load('.')->get('app_nowo_task_board_task')?->getPath());
     }
+
+    /**
+     * Since 3.30.0 (Beacon D-20261226-14): `routes.my_questions.host_path` moves the host-level route only (with the route
+     * prefix); the tenant copies keep the path built from `path`, and the name never changes.
+     */
+    public function testTheHostPathOfMyQuestionsMovesTheHostLevelRouteOnly(): void
+    {
+        $routes = [
+            'index'        => ['path' => '/tools/task-board', 'name' => 'nowo_task_board_index'],
+            'my_questions' => ['path' => '/tools/task-board/questions', 'name' => 'nowo_task_board_my_questions', 'host_path' => '/tasks/questions'],
+        ];
+        $tenancy = ['enabled' => true, 'tenant_paths' => [['path' => '/organizations/{tenantSlug}/tasks', 'name_prefix' => 'org_']]];
+
+        $collection = (new TaskBoardRouteLoader($routes, '/en', $tenancy, questionsEnabled: true))->load('.');
+        self::assertSame('/en/tasks/questions', $collection->get('nowo_task_board_my_questions')?->getPath());
+        self::assertSame(['GET'], $collection->get('nowo_task_board_my_questions')?->getMethods());
+        self::assertSame('/organizations/{tenantSlug}/tasks/questions', $collection->get('org_nowo_task_board_my_questions')?->getPath());
+        self::assertSame('/en/tools/task-board', $collection->get('nowo_task_board_index')?->getPath());
+
+        // null (the default): the path, as before.
+        $routes['my_questions']['host_path'] = null;
+        self::assertSame('/tools/task-board/questions', (new TaskBoardRouteLoader($routes, '', $tenancy, questionsEnabled: true))->load('.')->get('nowo_task_board_my_questions')?->getPath());
+    }
 }

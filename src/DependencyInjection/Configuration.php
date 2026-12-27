@@ -801,6 +801,15 @@ final class Configuration implements ConfigurationInterface
                     ->children()
                         ->scalarNode('path')->defaultValue('/tools/task-board/questions')->end()
                         ->scalarNode('name')->defaultValue('nowo_task_board_my_questions')->end()
+                        // Since 3.30.0 (Beacon D-20261226-14): the host-level route's own path; tenant copies keep `path`.
+                        ->scalarNode('host_path')
+                            ->defaultNull()
+                            ->info('Since 3.30.0: the path of the host-level my_questions route only (route_prefix still applies), so a host can place it under its own menu without moving the tenant copies, which keep being built from path. null: path.')
+                            ->validate()
+                                ->ifTrue(static fn (mixed $path): bool => $path !== null && (!is_string($path) || !str_starts_with($path, '/')))
+                                ->thenInvalid('routes.my_questions.host_path must be a path that starts with "/" (or null).')
+                            ->end()
+                        ->end()
                     ->end()
                 ->end()
                 // Since 1.23 (the board_connection* routes exist only with sync.enabled).
