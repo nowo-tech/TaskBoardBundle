@@ -116,7 +116,7 @@ Paths after `api.prefix`. *Level* is the least a token needs; the person's acces
 | `GET /v2/task/{id}/comment` | My tasks (its own) | 25 per page, newest first; `start` and `start_id` of the oldest one shown give the next page |
 | `GET /v2/task/{id}/member` | Read | Everyone attached to the task |
 | `GET /v2/space/{id}/tag` | Read | Tags of the open tasks the token reaches |
-| `GET /v2/list/{id}/field` | Read | Since 2.19.0 the board's native fields first (its tenant's, then its own: `short_text`, `number`, `drop_down` with coloured options, `writable: true`), then the fields a provider sync imported (read-only) |
+| `GET /v2/list/{id}/field` | My tasks | Since 3.32.0 the level of `GET /v2/list/{id}` (*Read* before); definitions only, never a task's value. Since 2.19.0 the board's native fields first (its tenant's, then its own: `short_text`, `number`, `drop_down` with coloured options, `writable: true`), then the fields a provider sync imported (read-only) |
 | `GET /v2/team/{team_id}/time_entries` | My tasks | The host's time store answers; `start_date`, `end_date`, `assignee`, `task_id` |
 
 A malformed filter value is 400 `INPUT_002`. Unknown query parameters are ignored on reads. Each list answers in the same number of queries whatever the page holds (8 for a list's tasks, measured at 25 and 100 tasks), the tag filter included.

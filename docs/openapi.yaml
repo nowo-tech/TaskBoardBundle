@@ -239,8 +239,8 @@ paths:
       - {name: list_id, in: path, required: true, schema: {type: string}}
     get:
       operationId: list_fields
-      summary: 'Custom fields a provider sync imported'
-      description: 'Least level: Read. The person''s access and where still apply.'
+      summary: 'The board''s native custom fields, then those a provider sync imported'
+      description: 'Least level: My tasks (since 3.32.0; Read before). Field definitions only, never task values. The person''s access and where still apply.'
       responses:
         '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/Fields'}}}}
         '400': {$ref: '#/components/responses/Error'}

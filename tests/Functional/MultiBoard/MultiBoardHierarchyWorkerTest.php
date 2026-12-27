@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\TaskBoardBundle\Tests\Functional\MultiBoard;
 
 use Nowo\TaskBoardBundle\MultiBoard\DoctrineMultiBoardTaskQuery;
+use Nowo\TaskBoardBundle\MultiBoard\MultiBoardLabelFacetInterface;
 use Nowo\TaskBoardBundle\MultiBoard\MultiBoardQueryContext;
 use Nowo\TaskBoardBundle\MultiBoard\MultiBoardTaskFilter;
 use Nowo\TaskBoardBundle\MultiBoard\MultiBoardTaskList;
@@ -12,6 +13,7 @@ use Nowo\TaskBoardBundle\MultiBoard\MultiBoardTaskRow;
 use Nowo\TaskBoardBundle\MultiBoard\MultiBoardViewer;
 use PHPUnit\Framework\Attributes\CoversClass;
 
+use function array_combine;
 use function array_map;
 use function gc_collect_cycles;
 use function getenv;
@@ -69,6 +71,7 @@ final class MultiBoardHierarchyWorkerTest extends MultiBoardTestCase
             $viewers[$name] = new MultiBoardViewer((string) $user->getId());
         }
         $tree = $this->hierarchy();
+        self::assertInstanceOf(MultiBoardLabelFacetInterface::class, $tree);
 
         $baseline = 0;
         for ($i = 0; $i < self::ITERATIONS; ++$i) {
@@ -81,6 +84,11 @@ final class MultiBoardHierarchyWorkerTest extends MultiBoardTestCase
                 self::assertSame([$name . '-child'], array_map(static fn (MultiBoardTaskRow $row): string => $row->title, $children), 'iteration ' . $i . ': ' . $name);
                 self::assertSame([], $tree->children($viewer, $parents[$other], new MultiBoardTaskFilter()), 'iteration ' . $i . ': ' . $name);
                 self::assertSame(['tag-' . $name], $tree->labels($viewer, new MultiBoardTaskFilter()), 'iteration ' . $i . ': ' . $name);
+                // Since 3.32.0: the label facet and the flat page's sub-task counts keep nothing between calls either.
+                $facet = $tree->labelFacet($viewer, new MultiBoardTaskFilter());
+                self::assertSame([['tag-' . $name], false, 2], [$facet->labels, $facet->partial, $facet->scanned], 'iteration ' . $i . ': ' . $name);
+                $flat = $tree->page($viewer, new MultiBoardTaskFilter(sort: 'title'), 1, 10);
+                self::assertSame([$name . '-child' => 0, $name . '-parent' => 1], array_combine(array_map(static fn (MultiBoardTaskRow $row): string => $row->title, $flat->rows), array_map(static fn (MultiBoardTaskRow $row): int => $row->subtaskCount, $flat->rows)), 'iteration ' . $i . ': ' . $name);
             }
             $this->scope()->asked    = [];
             $this->logger()->records = [];

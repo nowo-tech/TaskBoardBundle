@@ -26,7 +26,7 @@ use function str_contains;
 final class ApiReadMatrixTest extends ApiTestCase
 {
     /** Endpoints that ask more than the level's own reads. */
-    private const READ_EVERYTHING = ['tags', 'fields', 'members own'];
+    private const READ_EVERYTHING = ['tags', 'members own'];
 
     /** Endpoints of a team: they answer with what remains, never 404 for a case of where. */
     private const TEAM_LEVEL = ['team spaces', 'team tasks', 'time'];
