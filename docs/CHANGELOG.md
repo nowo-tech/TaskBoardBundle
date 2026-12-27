@@ -172,6 +172,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Sync diagnostics, `redacted` mode.** Every key of a custom field other than those that describe it (`id`, `name`,
+  `type`, `type_config`…) now goes through the value allow-list, including `value_richtext`, which kept its first 40
+  characters. A custom field value is kept only as its `type` allows: a date as epoch milliseconds or ISO 8601, a
+  number, currency, rating or progress as a number, a drop-down or labels as option ids, a checkbox as a boolean; any
+  other type (phone, e-mail, URL, text…) is `<value>`, so a 13-digit phone number is no longer kept as a date. Without
+  a type a string is `<value>`. A role or type under a person is kept only as one lower-case word.
+
 ## [3.28.0] - 2026-12-27
 
 ### Added

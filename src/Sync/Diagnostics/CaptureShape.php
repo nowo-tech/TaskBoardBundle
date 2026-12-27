@@ -82,14 +82,38 @@ final class CaptureShape
     /** Since 3.28.0 (audit ZQD L1): values kept under a person: how the API describes it, never who it is. */
     private const PERSON_SAFE_KEY = '/^(role|role_key|type|kind|mode|source|color|colour)$/i';
 
-    /** Since 3.28.0 (audit ZQD L1): a role or type under a person: one word, never a name with a space. */
-    private const PERSON_ENUM = '/^[A-Za-z0-9_-]{1,32}$/D';
+    /**
+     * Since 3.28.0 (audit ZQD L1): a role or type under a person: one word, never a name with a space; since 3.28.1
+     * (audit ZQD-v) lower case only, so a CamelCase name does not survive either.
+     */
+    private const PERSON_ENUM = '/^[a-z0-9_-]{1,32}$/D';
 
     /** Since 3.28.0 (audit ZQD L1): a token pasted into a text (a ClickUp personal token, a bearer header). */
     private const TOKEN_TEXT = ['/\bpk_\d+_[A-Z0-9]{16,}/i', '/\bBearer\s+\S+/i'];
 
-    /** Since 3.28.0 (audit ZQD L1): a custom field's value kept as it is: a date as epoch milliseconds or ISO 8601. */
+    /**
+     * Since 3.28.0 (audit ZQD L1): a date custom field's value kept as it is: epoch milliseconds or ISO 8601. Since
+     * 3.28.1 (audit ZQD-v NL2) only for a field whose `type` is a date: a phone number of 13 digits is not a date.
+     */
     private const FIELD_DATE = '/^(\d{13}|\d{4}-\d{2}-\d{2}([T ][0-9:.]+(Z|[+-]\d{2}:?\d{2})?)?)$/D';
+
+    /**
+     * Since 3.28.1 (audit ZQD-v NL1): the keys of a custom field (an item of `custom_fields`) that describe it, redacted
+     * like any other key; every other key (`value`, `value_richtext`, …) holds its value and goes through the allow-list.
+     */
+    private const FIELD_DESCRIPTIVE_KEYS = ['id', 'name', 'type', 'type_config', 'date_created', 'hide_from_guests', 'required', 'orderindex'];
+
+    /** Since 3.28.1 (audit ZQD-v NL2): custom field types whose value is a date (epoch milliseconds or ISO 8601). */
+    private const FIELD_TYPES_DATE = ['date'];
+
+    /** Since 3.28.1 (audit ZQD-v NL2): custom field types whose value is a number (or an object of numbers). */
+    private const FIELD_TYPES_NUMBER = ['number', 'currency', 'emoji', 'rating', 'automatic_progress', 'manual_progress', 'progress'];
+
+    /** Since 3.28.1 (audit ZQD-v NL2): custom field types whose value is an option (index or id) or a list of option ids. */
+    private const FIELD_TYPES_OPTION = ['drop_down', 'labels'];
+
+    /** Since 3.28.1 (audit ZQD-v NL2): custom field types whose value is a boolean. */
+    private const FIELD_TYPES_BOOL = ['checkbox'];
 
     /** Since 3.28.0 (audit ZQD L1): a drop-down or label option id (a UUID). */
     private const OPTION_ID = '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/Di';
@@ -322,10 +346,14 @@ final class CaptureShape
                 return $out;
             }
             // A custom field (an item of `custom_fields`): its value only as the allow-list keeps it (audit ZQD L1).
+            // Since 3.28.1 (audit ZQD-v NL1/NL2): every key but the descriptive ones, kept by what the field's type allows.
             $field = $key !== null && strtolower($key) === 'custom_fields';
+            $type  = $field && is_string($value['type'] ?? null) ? strtolower($value['type']) : null;
             foreach (array_slice($value, 0, self::MAX_KEYS, true) as $name => $item) {
                 $name                      = (string) $name;
-                $out[self::keyName($name)] = $field && $name === 'value' ? self::fieldValue($item) : self::redactValue($item, $name, $depth + 1, $person);
+                $out[self::keyName($name)] = $field && !in_array(strtolower($name), self::FIELD_DESCRIPTIVE_KEYS, true)
+                    ? self::fieldValue($item, $type)
+                    : self::redactValue($item, $name, $depth + 1, $person);
             }
 
             return $out;
@@ -366,22 +394,62 @@ final class CaptureShape
     }
 
     /**
-     * Since 3.28.0 (audit ZQD L1): a custom field's value in `redacted` mode — a number, a boolean, a date (epoch
-     * milliseconds or ISO 8601) or a drop-down / label option id (as `<id>`) says how the API answers; anything else (a
-     * phone, an address, a location, a text, a person) is `<value>`.
+     * Since 3.28.0 (audit ZQD L1): a custom field's value in `redacted` mode. Since 3.28.1 (audit ZQD-v NL2) by the
+     * field's `type`: a date keeps epoch milliseconds or ISO 8601; a number, currency, rating (emoji) or progress keeps a
+     * number; a drop-down keeps its option index and an option id as `<id>`, labels a list of `<id>`; a checkbox keeps a
+     * boolean. Any other type (phone, e-mail, URL, text, location, users, attachment, tasks, formula…) is `<value>`.
+     * Without a type: a number or a boolean stays, a string is `<value>`. Null and the empty string stay everywhere.
      */
-    private static function fieldValue(mixed $value): mixed
+    private static function fieldValue(mixed $value, ?string $type): mixed
     {
-        if ($value === null || is_bool($value) || is_int($value) || is_float($value)) {
+        if ($value === null || $value === '') {
+            return $value;
+        }
+        if ($type === null) {
+            return is_bool($value) || is_int($value) || is_float($value) ? $value : '<value>';
+        }
+        if (in_array($type, self::FIELD_TYPES_DATE, true)) {
+            return is_int($value) || (is_string($value) && preg_match(self::FIELD_DATE, $value) === 1) ? $value : '<value>';
+        }
+        if (in_array($type, self::FIELD_TYPES_NUMBER, true)) {
+            return self::fieldNumber($value);
+        }
+        if (in_array($type, self::FIELD_TYPES_OPTION, true)) {
+            return self::fieldOption($value);
+        }
+        if (in_array($type, self::FIELD_TYPES_BOOL, true)) {
+            return is_bool($value) || $value === 'true' || $value === 'false' ? $value : '<value>';
+        }
+
+        return '<value>';
+    }
+
+    /** A number, a numeric string, or an object of them one level deep (a progress: `{percent_complete: 50}`). */
+    private static function fieldNumber(mixed $value): mixed
+    {
+        if (is_int($value) || is_float($value) || (is_string($value) && is_numeric($value))) {
+            return $value;
+        }
+        if (is_array($value) && $value !== [] && !array_is_list($value)) {
+            $out = [];
+            foreach (array_slice($value, 0, self::MAX_KEYS, true) as $name => $item) {
+                $out[self::keyName((string) $name)] = is_int($item) || is_float($item) || (is_string($item) && is_numeric($item)) ? $item : '<value>';
+            }
+
+            return $out;
+        }
+
+        return '<value>';
+    }
+
+    /** An option index (a drop-down's `orderindex`), an option id (`<id>`) or a list of option ids (labels). */
+    private static function fieldOption(mixed $value): mixed
+    {
+        if (is_int($value)) {
             return $value;
         }
         if (is_string($value)) {
-            return match (true) {
-                $value === ''                              => '',
-                preg_match(self::FIELD_DATE, $value) === 1 => $value,
-                preg_match(self::OPTION_ID, $value) === 1  => '<id>',
-                default                                    => '<value>',
-            };
+            return preg_match(self::OPTION_ID, $value) === 1 ? '<id>' : '<value>';
         }
         if (is_array($value) && array_is_list($value) && $value !== [] && count(array_filter($value, static fn (mixed $item): bool => is_string($item) && preg_match(self::OPTION_ID, $item) === 1)) === count($value)) {
             return array_map(static fn (): string => '<id>', array_slice($value, 0, self::MAX_REDACTED_ITEMS));
