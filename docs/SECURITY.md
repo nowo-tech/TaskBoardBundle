@@ -336,8 +336,12 @@ Opt-in (`sync.diagnostics.enabled`, off by default; off, there is no table mappi
   `<url@host>`, secret-like keys (token, secret, password, authorization, cookie, signature, credential, api key,
   sharing, inbound) `<redacted>` in both modes; every value under a person (user, userid, creator, assignee…,
   watchers, members…, and the items of such lists, ids included) and every `username` / `email` / `initials` /
-  name-like key is `<person>`, except its role, type and colour; a custom field's `value` stays only as a number, a
-  boolean, a date or an option id (`<id>`), anything else (phone, location, text…) is `<value>`; a token pasted into a
+  name-like key is `<person>`, except its role and type (one lower-case word) and colour; every key of a custom field
+  but the ones that describe it (`id`, `name`, `type`, `type_config`…) — `value`, `value_richtext` and any other —
+  stays only as its `type` allows (since 3.28.1): a date field as epoch milliseconds or ISO 8601, a number, currency,
+  rating or progress field as a number, a drop-down as its option index or `<id>`, labels as `<id>`, a checkbox as a
+  boolean; any other type (phone, e-mail, URL, location, text…) is `<value>`, and without a type a string is
+  `<value>` while a number or boolean stays; a token pasted into a
   text (`pk_…`, `Bearer …`) is `<redacted>`; other text is cut to 40 characters, lists to 3 items.
 - **Bounds.** At most `samples_per_kind` (1–20) answers per kind, each payload at most 64 KiB as JSON (paths cut, the
   redacted copy dropped first, marked `truncated`); depth 12, 200 keys per object. A connection keeps only its latest

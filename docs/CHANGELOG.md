@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+- [[3.28.1] - 2026-12-27](#3281---2026-12-27)
 - [[3.28.0] - 2026-12-27](#3280---2026-12-27)
 - [[3.27.0] - 2026-12-25](#3270---2026-12-25)
 - [[3.26.1] - 2026-12-25](#3261---2026-12-25)
@@ -195,6 +196,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`MultiBoardTaskFilter` copies are named.** `withoutBoard()` / `withoutAssignee()` and the internal copies pass every
   field by name, so the new fields (`topLevelOnly`, `number`) are never dropped; the new fields come last in the
   constructor. Internal: `DoctrineMultiBoardTaskQuery::columnNames()` became `columns()`.
+
+## [3.28.1] - 2026-12-27
+
+### Fixed
+
+- **Sync diagnostics, `redacted` mode.** Every key of a custom field other than those that describe it (`id`, `name`,
+  `type`, `type_config`…) now goes through the value allow-list, including `value_richtext`, which kept its first 40
+  characters. A custom field value is kept only as its `type` allows: a date as epoch milliseconds or ISO 8601, a
+  number, currency, rating or progress as a number, a drop-down or labels as option ids, a checkbox as a boolean; any
+  other type (phone, e-mail, URL, text…) is `<value>`, so a 13-digit phone number is no longer kept as a date. Without
+  a type a string is `<value>`. A role or type under a person is kept only as one lower-case word.
 
 ## [3.28.0] - 2026-12-27
 
@@ -5342,7 +5354,7 @@ First stable release of **TaskBoard Bundle**.
 - Doctrine ORM ^2.15 || ^3.0
 - `nowo-tech/time-track-bundle` ^1.0 (required in 1.0.x; optional from 1.1.0)
 
-[Unreleased]: https://github.com/nowo-tech/TaskBoardBundle/compare/v3.28.0...HEAD
+[Unreleased]: https://github.com/nowo-tech/TaskBoardBundle/compare/v3.28.1...HEAD
 [1.9.0]: https://github.com/nowo-tech/TaskBoardBundle/compare/v1.8.4...v1.9.0
 [1.8.4]: https://github.com/nowo-tech/TaskBoardBundle/compare/v1.8.3...v1.8.4
 [1.8.3]: https://github.com/nowo-tech/TaskBoardBundle/compare/v1.8.2...v1.8.3

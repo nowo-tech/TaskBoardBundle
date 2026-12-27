@@ -6,6 +6,7 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 
 - [Unreleased](#unreleased)
   - [Task hierarchy in the multi-board list](#task-hierarchy-in-the-multi-board-list)
+- [To 3.28.1](#to-3281)
 - [To 3.28.0](#to-3280)
   - [Sync diagnostics (ClickUp P0)](#sync-diagnostics-clickup-p0)
   - [Schema change when you turn diagnostics on](#schema-change-when-you-turn-diagnostics-on)
@@ -335,6 +336,14 @@ MariaDB, PostgreSQL and SQLite):
 
 ```sql
 CREATE INDEX task_board_tasks_parent_idx ON task_board_tasks (parent_id);
+```
+
+## To 3.28.1
+
+From **3.28.0**:
+
+```bash
+composer update nowo-tech/task-board-bundle
 ```
 
 ## To 3.28.0

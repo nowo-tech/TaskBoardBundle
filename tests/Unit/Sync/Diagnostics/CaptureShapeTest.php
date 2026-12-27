@@ -134,30 +134,116 @@ final class CaptureShapeTest extends TestCase
     {
         // Audit ZQD L1 (PoC): a phone and a location's formatted_address were kept. One field per answer: a redacted
         // list keeps its first MAX_REDACTED_ITEMS items only.
+        // Since 3.28.1 (audit ZQD-v NL2) a value is kept by what its field's type allows: `case => [type, value, expected]`.
         $fields = [
-            'phone'     => ['+34 600 123 456', '<value>'],
-            'location'  => [['formatted_address' => 'Calle Mayor 1, Madrid', 'location' => ['lat' => 40.4, 'lng' => -3.7]], '<value>'],
-            'number'    => [12.5, 12.5],
-            'date'      => ['1767225600000', '1767225600000'],
-            'iso_date'  => ['2026-12-26T10:00:00Z', '2026-12-26T10:00:00Z'],
-            'drop_down' => [2, 2],
-            'labels'    => [['0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b', '1f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b'], ['<id>', '<id>']],
-            'option'    => ['0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b', '<id>'],
-            'text'      => ['Customer said call me', '<value>'],
-            'checkbox'  => [true, true],
-            'free_list' => [['not an option'], '<value>'],
+            'phone'     => ['phone', '+34 600 123 456', '<value>'],
+            'location'  => ['location', ['formatted_address' => 'Calle Mayor 1, Madrid', 'location' => ['lat' => 40.4, 'lng' => -3.7]], '<value>'],
+            'number'    => ['number', 12.5, 12.5],
+            'date'      => ['date', '1767225600000', '1767225600000'],
+            'iso_date'  => ['date', '2026-12-26T10:00:00Z', '2026-12-26T10:00:00Z'],
+            'drop_down' => ['drop_down', 2, 2],
+            'labels'    => ['labels', ['0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b', '1f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b'], ['<id>', '<id>']],
+            'option'    => ['drop_down', '0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b', '<id>'],
+            'text'      => ['text', 'Customer said call me', '<value>'],
+            'checkbox'  => ['checkbox', true, true],
+            'free_list' => ['labels', ['not an option'], '<value>'],
         ];
-        foreach ($fields as $type => [$value, $expected]) {
+        foreach ($fields as $case => [$type, $value, $expected]) {
             $copy = CaptureShape::redact(['custom_fields' => [['id' => 'f1', 'type' => $type, 'value' => $value]]]);
             self::assertIsArray($copy['custom_fields']);
             self::assertIsArray($copy['custom_fields'][0]);
-            self::assertSame($expected, $copy['custom_fields'][0]['value'], $type);
+            self::assertSame($expected, $copy['custom_fields'][0]['value'], $case);
             self::assertSame($type, $copy['custom_fields'][0]['type']);
             $json = (string) json_encode($copy);
             foreach (['123 456', 'Calle', 'Madrid', '40.4', 'Customer', '0f1e2d3c'] as $leak) {
-                self::assertStringNotContainsString($leak, $json, $type . ': ' . $leak);
+                self::assertStringNotContainsString($leak, $json, $case . ': ' . $leak);
             }
         }
+    }
+
+    public function testEveryValueKeyOfACustomFieldGoesThroughTheAllowList(): void
+    {
+        // Audit ZQD-v NL1: a text area also answers `value_richtext`, which kept its first 40 characters.
+        $copy = CaptureShape::redact(['custom_fields' => [[
+            'id'               => 'f1',
+            'name'             => 'Notes',
+            'type'             => 'text',
+            'type_config'      => [],
+            'date_created'     => '1767225600000',
+            'hide_from_guests' => false,
+            'required'         => false,
+            'value'            => 'Call Ana on her mobile',
+            'value_richtext'   => '{"ops":[{"insert":"Call Ana on her mobile"}]}',
+            'value_extra'      => 'Ana',
+        ]]]);
+        self::assertIsArray($copy['custom_fields']);
+        $field = $copy['custom_fields'][0];
+        self::assertIsArray($field);
+        self::assertSame('<value>', $field['value']);
+        self::assertSame('<value>', $field['value_richtext']);
+        self::assertSame('<value>', $field['value_extra']);
+        self::assertSame('<id>', $field['id']);
+        self::assertSame('Notes', $field['name']);
+        self::assertSame('text', $field['type']);
+        self::assertSame([], $field['type_config']);
+        self::assertSame('1767225600000', $field['date_created']);
+        self::assertFalse($field['hide_from_guests']);
+        self::assertStringNotContainsString('Ana', (string) json_encode($copy));
+    }
+
+    public function testACustomFieldValueIsKeptOnlyAsItsTypeAllows(): void
+    {
+        // Audit ZQD-v NL2: a phone of 13 digits matched the epoch-milliseconds date rule and was kept as it is.
+        $cases = [
+            'phone 13 digits'       => ['phone', '3460012345678', '<value>'],
+            'phone as int'          => ['phone', 3460012345678, '<value>'],
+            'email'                 => ['email', 'ana@example.com', '<value>'],
+            'url'                   => ['url', 'https://example.com/ana', '<value>'],
+            'short_text'            => ['short_text', '12', '<value>'],
+            'users'                 => [' Users ', [123], '<value>'],
+            'date as int'           => ['date', 1767225600000, 1767225600000],
+            'date with text'        => ['date', 'tomorrow', '<value>'],
+            'date as list'          => ['date', ['1767225600000'], '<value>'],
+            'currency string'       => ['currency', '12.50', '12.50'],
+            'emoji rating'          => ['emoji', 4, 4],
+            'number with text'      => ['number', 'twelve', '<value>'],
+            'number as list'        => ['number', [1, 2], '<value>'],
+            'progress'              => ['manual_progress', ['current' => '5', 'percent_completed' => 0.5, 'label' => 'Ana'], ['current' => '5', 'percent_completed' => 0.5, 'label' => '<value>']],
+            'progress empty object' => ['automatic_progress', [], '<value>'],
+            'drop_down text'        => ['drop_down', 'Ana', '<value>'],
+            'drop_down float'       => ['drop_down', 1.5, '<value>'],
+            'checkbox string'       => ['checkbox', 'true', 'true'],
+            'checkbox text'         => ['checkbox', 'yes Ana', '<value>'],
+            'null stays'            => ['phone', null, null],
+            'empty stays'           => ['phone', '', ''],
+            'no type string'        => [null, '3460012345678', '<value>'],
+            'no type int'           => [null, 7, 7],
+            'no type float'         => [null, 7.5, 7.5],
+            'no type bool'          => [null, false, false],
+            'no type list'          => [null, ['Ana'], '<value>'],
+            'type not a string'     => [3, '3460012345678', '<value>'],
+        ];
+        foreach ($cases as $case => [$type, $value, $expected]) {
+            $item = ['id' => 'f1', 'value' => $value];
+            if ($type !== null) {
+                $item['type'] = $type;
+            }
+            $copy = CaptureShape::redact(['custom_fields' => [$item]]);
+            self::assertIsArray($copy['custom_fields']);
+            self::assertIsArray($copy['custom_fields'][0]);
+            self::assertSame($expected, $copy['custom_fields'][0]['value'], $case);
+            self::assertStringNotContainsString('3460012345678', (string) json_encode($copy), $case);
+        }
+    }
+
+    public function testAPersonKeepsARoleOrTypeOnlyInLowerCase(): void
+    {
+        $copy = CaptureShape::redact(['user' => ['role_key' => 'AnaGarcia', 'type' => 'member', 'role' => 2, 'color' => '#ff0000']]);
+        self::assertIsArray($copy['user']);
+        self::assertSame('<person>', $copy['user']['role_key']);
+        self::assertSame('member', $copy['user']['type']);
+        self::assertSame(2, $copy['user']['role']);
+        self::assertSame('#ff0000', $copy['user']['color']);
     }
 
     public function testATokenPastedIntoATextIsRedacted(): void

@@ -2071,7 +2071,7 @@ final class Configuration implements ConfigurationInterface
                     ->addDefaultsIfNotSet()
                     ->children()
                         ->booleanNode('enabled')->defaultFalse()->info('false = no table mapping, route or button; nowo:task-board:sync --diagnose exits 4.')->end()
-                        ->enumNode('mode')->values(['shape', 'redacted'])->defaultValue('shape')->info('shape = key paths and value types only (no value, no text); redacted = also a copy with every id, e-mail, URL, secret, pasted token, person (ids, names, initials…) and custom field value outside numbers, dates and option ids replaced, and any other text cut to 40 characters.')->end()
+                        ->enumNode('mode')->values(['shape', 'redacted'])->defaultValue('shape')->info('shape = key paths and value types only (no value, no text); redacted = also a copy with every id, e-mail, URL, secret, pasted token, person (ids, names, initials…) and custom field value its field type does not allow (a number, a date, an option id, a boolean) replaced, and any other text cut to 40 characters.')->end()
                         ->integerNode('samples_per_kind')->defaultValue(5)->min(1)->max(20)->info('Answers kept per kind (tasks, comments, replies, time entries…) and tasks looked at in detail.')->end()
                         ->integerNode('ttl_days')->defaultValue(7)->min(1)->max(30)->info('Days a diagnostic run\'s samples are kept (removed by the next sync or diagnostic run after that). A connection keeps only its latest run; a manager may delete it at any time.')->end()
                     ->end()
