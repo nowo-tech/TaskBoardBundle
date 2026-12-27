@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+- [[3.28.0] - 2026-12-27](#3280---2026-12-27)
 - [[3.27.0] - 2026-12-25](#3270---2026-12-25)
 - [[3.26.1] - 2026-12-25](#3261---2026-12-25)
 - [[3.26.0] - 2026-12-25](#3260---2026-12-25)
@@ -171,13 +172,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.28.0] - 2026-12-27
+
 ### Added
 
 - **Sync diagnostics (ClickUp P0, opt-in `sync.diagnostics`).** A manager may start a diagnostic run of a linked board
   from the connection page or with `nowo:task-board:sync --diagnose`: a few read-only provider calls under the board's
   sync lock (containers, the first page of tasks, details, comments and replies, status history, people, the last 7
-  days of tracked time, custom fields), nothing imported. Each answer is kept as a shape (key paths and types; mode
-  `redacted` also keeps cut values, never ids, tokens, secrets, e-mails or what describes a person), at most
+  days of tracked time, custom fields), nothing imported; the lock's heartbeat is kept between the calls. Each answer
+  is kept as a shape (key paths of lower snake case keys, and types; mode `redacted` also keeps values cut to 40
+  characters, never ids, tokens (also pasted into a text), secrets, e-mails, people (their ids included) or custom
+  field values other than numbers, dates and option ids), at most
   `samples_per_kind` per kind and 64 KiB each, for `ttl_days`; a connection keeps only its latest run. The new
   "Verification" panel shows the checks V1–V13 (seen, absent, not sampled), a JSON download and "Delete samples".
   New table `task_board_sync_captures` (only when enabled), routes `board_connection_diagnose`,
@@ -5313,7 +5318,7 @@ First stable release of **TaskBoard Bundle**.
 - Doctrine ORM ^2.15 || ^3.0
 - `nowo-tech/time-track-bundle` ^1.0 (required in 1.0.x; optional from 1.1.0)
 
-[Unreleased]: https://github.com/nowo-tech/TaskBoardBundle/compare/v3.27.0...HEAD
+[Unreleased]: https://github.com/nowo-tech/TaskBoardBundle/compare/v3.28.0...HEAD
 [1.9.0]: https://github.com/nowo-tech/TaskBoardBundle/compare/v1.8.4...v1.9.0
 [1.8.4]: https://github.com/nowo-tech/TaskBoardBundle/compare/v1.8.3...v1.8.4
 [1.8.3]: https://github.com/nowo-tech/TaskBoardBundle/compare/v1.8.2...v1.8.3

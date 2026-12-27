@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\TaskBoardBundle\Tests\Functional\Sync;
 
+use Nowo\TaskBoardBundle\Controller\TaskBoardConnectionController;
 use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Sync\Diagnostics\SyncDiagnostics;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskBoardConnection;
@@ -17,6 +18,10 @@ use Nowo\TaskBoardBundle\Sync\Provider\RemoteContainer;
 use Nowo\TaskBoardBundle\Sync\Testing\InMemoryTaskProvider;
 use Nowo\TaskBoardBundle\Tests\Functional\App\PredictableCsrfTokenManager;
 use Nowo\TaskBoardBundle\Tests\Functional\App\TestCredentialResolver;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
+use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
+use Symfony\Component\Security\Core\Authentication\Token\UsernamePasswordToken;
 
 use function array_slice;
 use function count;
@@ -310,5 +315,31 @@ final class ConnectionControllerTest extends SyncFunctionalTestCase
         $this->client->request('GET', self::BASE . $other->getId() . '/connection/progress/' . $report->runId);
         self::assertResponseStatusCodeSame(404);
         self::assertInstanceOf(TaskBoardConnection::class, $this->connectionOf($board));
+    }
+
+    /**
+     * Since 3.28.0 (ClickUp P0): a host that routes the diagnostic actions itself while `sync.diagnostics` is off gets a
+     * 404 from the actions (the bundle's loader adds no route then).
+     */
+    public function testTheDiagnosticActionsAreNotFoundWhenDiagnosticsAreOff(): void
+    {
+        $board      = $this->board();
+        $controller = self::getContainer()->get(TaskBoardConnectionController::class);
+        self::assertInstanceOf(TaskBoardConnectionController::class, $controller);
+        $tokens = self::getContainer()->get('security.token_storage');
+        self::assertInstanceOf(TokenStorageInterface::class, $tokens);
+        $tokens->setToken(new UsernamePasswordToken($this->owner, 'main', $this->owner->getRoles()));
+        try {
+            foreach (['diagnose', 'deleteDiagnostics'] as $action) {
+                try {
+                    $controller->{$action}($board->getId(), new Request());
+                    self::fail($action . ' must be not found.');
+                } catch (NotFoundHttpException $exception) {
+                    self::assertSame('Not found.', $exception->getMessage(), $action);
+                }
+            }
+        } finally {
+            $tokens->setToken(null);
+        }
     }
 }

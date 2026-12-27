@@ -9,7 +9,10 @@ use Nowo\TaskBoardBundle\Sync\Diagnostics\DiagnosticChecks;
 use Nowo\TaskBoardBundle\Sync\Diagnostics\SyncCapture;
 use PHPUnit\Framework\TestCase;
 
+use function array_column;
 use function array_fill;
+use function array_keys;
+use function implode;
 use function json_encode;
 use function str_repeat;
 
@@ -84,17 +87,17 @@ final class CaptureShapeTest extends TestCase
         ];
         $copy = CaptureShape::redact($answer);
         $json = (string) json_encode($copy);
-        foreach (['Ada', 'Lovelace', 'AL"', 'Grace', 'grace@', 'Linus', 'Barbara', '123456', 'profilePictures'] as $leak) {
+        foreach (['Ada', 'Lovelace', 'AL"', 'Grace', 'grace@', 'Linus', 'Barbara', '123456', 'profilePictures', '"7"', ':7,', ':8,', ':9,'] as $leak) {
             self::assertStringNotContainsString($leak, $json, $leak);
         }
         self::assertIsArray($copy['creator']);
         self::assertSame('<person>', $copy['creator']['username']);
+        self::assertSame('<person>', $copy['creator']['id'], 'a person\'s id is the person');
         self::assertSame('#7b68ee', $copy['creator']['color'], 'a colour says how the API answers');
-        self::assertSame('<person>', $copy['creator']['profilePicture']);
-        self::assertSame('<id>', $copy['creator']['id']);
+        self::assertSame('<person>', $copy['creator']['{key}'], 'profilePicture: not a lower snake case key');
         self::assertIsArray($copy['members']);
         self::assertSame(3, $copy['members'][0]['role']);
-        self::assertSame('<person>', $copy['members'][0]['user']['role_key']);
+        self::assertSame('member', $copy['members'][0]['user']['role_key']);
         self::assertSame('<person>', $copy['author']['display_name']);
         self::assertSame('Task name', $copy['name'], 'text outside a person is cut, not removed');
         self::assertIsArray($copy['by_user']);
@@ -103,6 +106,77 @@ final class CaptureShapeTest extends TestCase
         $paths = CaptureShape::shape($answer);
         self::assertArrayHasKey('by_user.{key}.time', $paths);
         self::assertStringNotContainsString('123456', (string) json_encode($paths));
+    }
+
+    public function testTheRedactedCopyKeepsNoPersonListItemNorUserid(): void
+    {
+        // Audit ZQD L1 (PoC): `assignees: [81234567]` and `reactions[].userid` were kept.
+        $copy = CaptureShape::redact([
+            'assignees' => [81234567, '81234568'],
+            'watchers'  => [81234569],
+            'reactions' => [['reaction' => 'thumbsup', 'userid' => 81234570, 'date' => '1700000000000']],
+            'comment'   => [['assignee' => 81234571, 'assigned_by' => ['id' => 81234572]]],
+        ]);
+        $json = (string) json_encode($copy);
+        foreach (['8123456', '8123457'] as $leak) {
+            self::assertStringNotContainsString($leak, $json, $leak);
+        }
+        self::assertSame(['<person>', '<person>'], $copy['assignees']);
+        self::assertSame(['<person>'], $copy['watchers']);
+        self::assertIsArray($copy['reactions']);
+        self::assertSame('<person>', $copy['reactions'][0]['userid']);
+        self::assertSame('thumbsup', $copy['reactions'][0]['reaction']);
+        self::assertIsArray($copy['comment']);
+        self::assertSame('<person>', $copy['comment'][0]['assignee']);
+    }
+
+    public function testTheRedactedCopyKeepsACustomFieldValueOnlyFromTheAllowList(): void
+    {
+        // Audit ZQD L1 (PoC): a phone and a location's formatted_address were kept. One field per answer: a redacted
+        // list keeps its first MAX_REDACTED_ITEMS items only.
+        $fields = [
+            'phone'     => ['+34 600 123 456', '<value>'],
+            'location'  => [['formatted_address' => 'Calle Mayor 1, Madrid', 'location' => ['lat' => 40.4, 'lng' => -3.7]], '<value>'],
+            'number'    => [12.5, 12.5],
+            'date'      => ['1767225600000', '1767225600000'],
+            'iso_date'  => ['2026-12-26T10:00:00Z', '2026-12-26T10:00:00Z'],
+            'drop_down' => [2, 2],
+            'labels'    => [['0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b', '1f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b'], ['<id>', '<id>']],
+            'option'    => ['0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b', '<id>'],
+            'text'      => ['Customer said call me', '<value>'],
+            'checkbox'  => [true, true],
+            'free_list' => [['not an option'], '<value>'],
+        ];
+        foreach ($fields as $type => [$value, $expected]) {
+            $copy = CaptureShape::redact(['custom_fields' => [['id' => 'f1', 'type' => $type, 'value' => $value]]]);
+            self::assertIsArray($copy['custom_fields']);
+            self::assertIsArray($copy['custom_fields'][0]);
+            self::assertSame($expected, $copy['custom_fields'][0]['value'], $type);
+            self::assertSame($type, $copy['custom_fields'][0]['type']);
+            $json = (string) json_encode($copy);
+            foreach (['123 456', 'Calle', 'Madrid', '40.4', 'Customer', '0f1e2d3c'] as $leak) {
+                self::assertStringNotContainsString($leak, $json, $type . ': ' . $leak);
+            }
+        }
+    }
+
+    public function testATokenPastedIntoATextIsRedacted(): void
+    {
+        $copy = CaptureShape::redact(['comment_text' => 'pk_12345678_ABCDEFGHIJKLMNOPQRSTUVWX here', 'description' => 'curl -H "Authorisation: Bearer abc.def.ghi" x', 'other' => 'no token']);
+        $json = (string) json_encode($copy);
+        foreach (['pk_12345678', 'ABCDEFGHIJ', 'abc.def'] as $leak) {
+            self::assertStringNotContainsString($leak, $json, $leak);
+        }
+        self::assertSame('<redacted> here', $copy['comment_text']);
+        self::assertSame('no token', $copy['other']);
+    }
+
+    public function testTheShapeKeepsOnlyLowerSnakeCaseKeys(): void
+    {
+        // Audit ZQD N1: any other key (camel case, a name, an e-mail, an id) is {key}.
+        $paths = CaptureShape::shape(['date_closed' => 1, 'dateClosed' => 2, 'Ada Lovelace' => 3, 'ada@example.com' => 4, '_private' => 5, 'a.b' => 6, 'x1' => 7]);
+        self::assertSame(['$', 'date_closed', 'x1', '{key}'], array_keys($paths));
+        self::assertSame(['int'], $paths['{key}']);
     }
 
     public function testKindsAndEndpointTemplates(): void
@@ -141,6 +215,32 @@ final class CaptureShapeTest extends TestCase
         self::assertArrayNotHasKey('sample', $sample['payload']);
         self::assertLessThanOrEqual(SyncCapture::MAX_BYTES, SyncCapture::size($sample['payload']));
         self::assertNotSame([], $sample['payload']['paths']);
+    }
+
+    public function testDeepAnswersLongListsNullsAndTextEmailsAreBounded(): void
+    {
+        // 14 levels of nesting: the shape and the copy stop at MAX_DEPTH (12).
+        $deep = ['leaf' => 'x'];
+        for ($i = 0; $i < 13; ++$i) {
+            $deep = ['level' => $deep];
+        }
+        $paths = CaptureShape::shape($deep);
+        self::assertArrayNotHasKey(str_repeat('level.', 13) . 'leaf', $paths);
+        self::assertSame(['object'], $paths[implode('.', array_fill(0, 12, 'level'))]);
+        $copy = CaptureShape::redact($deep);
+        $at   = $copy;
+        for ($i = 0; $i < 12; ++$i) {
+            self::assertIsArray($at);
+            $at = $at['level'];
+        }
+        self::assertSame('<deeper>', $at);
+
+        self::assertSame(['null'], CaptureShape::shape(['due_date' => null])['due_date']);
+
+        // A list longer than MAX_REDACTED_ITEMS (3) says how many it left out; an e-mail inside a text is <email>.
+        $copy = CaptureShape::redact(['tags' => ['a', 'b', 'c', 'd', 'e'], 'note' => 'write to ada@example.com today']);
+        self::assertSame(['a', 'b', 'c', '<2 more>'], $copy['tags']);
+        self::assertSame('<email>', $copy['note']);
     }
 
     public function testTheChecksSaySeenAbsentOrNotSampled(): void

@@ -306,6 +306,12 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 
 ## To 3.28.0
 
+From **3.27.0**:
+
+```bash
+composer update nowo-tech/task-board-bundle
+```
+
 From **3.27.0**: no BC break; one opt-in table (below).
 
 - A host task repository aliased to `TaskRepositoryInterface` may also implement the new
@@ -318,7 +324,9 @@ New opt-in `sync.diagnostics` (`enabled: false`, `mode: shape|redacted`, `sample
 nothing changes: no table, no route, no panel. On, a manager may start a **diagnostic run** from the connection page
 ("Verification" → "Diagnostic run") or with `nowo:task-board:sync <boardId> --diagnose [--format=json]`: a few
 read-only provider calls under the board's sync lock, nothing imported, whose answers are kept as shapes (key paths and
-types; `redacted` also keeps values with text cut and ids, tokens, secrets, e-mails and people removed) for
+types, lower snake case keys only; `redacted` also keeps values with text cut to 40 characters and ids, tokens
+(also pasted into a text), secrets, e-mails, people and custom field values other than numbers, dates and option ids
+removed; known limit: other text keeps its first 40 characters, so use `shape` where that is not wanted) for
 `ttl_days`; a connection keeps only its latest run. The panel shows the checks V1–V13, a JSON download
 (`…/connection/diagnostics.json`) and "Delete samples". New routes `routes.board_connection_diagnose`,
 `routes.board_connection_diagnostics` and `routes.board_connection_diagnostics_delete`; a host that lists its routes
@@ -338,7 +346,7 @@ Only with `sync.enabled` and `sync.diagnostics.enabled`. A new table; nothing el
 
 ```sql
 -- MySQL / MariaDB
-CREATE TABLE task_board_sync_captures (id VARCHAR(36) NOT NULL, run_id VARCHAR(36) NOT NULL, kind VARCHAR(32) NOT NULL, position SMALLINT NOT NULL, endpoint VARCHAR(191) NOT NULL, mode VARCHAR(16) NOT NULL, payload JSON NOT NULL, truncated TINYINT NOT NULL, created_at DATETIME NOT NULL, connection_id VARCHAR(36) NOT NULL, INDEX idx_task_board_sync_captures_created (created_at), UNIQUE INDEX uniq_task_board_sync_captures_sample (connection_id, run_id, kind, position), INDEX IDX_29976485DD03F01 (connection_id), PRIMARY KEY (id)) DEFAULT CHARACTER SET utf8;
+CREATE TABLE task_board_sync_captures (id VARCHAR(36) NOT NULL, run_id VARCHAR(36) NOT NULL, kind VARCHAR(32) NOT NULL, position SMALLINT NOT NULL, endpoint VARCHAR(191) NOT NULL, mode VARCHAR(16) NOT NULL, payload JSON NOT NULL, truncated TINYINT NOT NULL, created_at DATETIME NOT NULL, connection_id VARCHAR(36) NOT NULL, INDEX idx_task_board_sync_captures_created (created_at), UNIQUE INDEX uniq_task_board_sync_captures_sample (connection_id, run_id, kind, position), INDEX IDX_29976485DD03F01 (connection_id), PRIMARY KEY (id)) DEFAULT CHARACTER SET utf8mb4;
 ALTER TABLE task_board_sync_captures ADD CONSTRAINT FK_29976485DD03F01 FOREIGN KEY (connection_id) REFERENCES task_board_connections (id) ON DELETE CASCADE;
 -- PostgreSQL
 CREATE TABLE task_board_sync_captures (id VARCHAR(36) NOT NULL, run_id VARCHAR(36) NOT NULL, kind VARCHAR(32) NOT NULL, position SMALLINT NOT NULL, endpoint VARCHAR(191) NOT NULL, mode VARCHAR(16) NOT NULL, payload JSON NOT NULL, truncated BOOLEAN NOT NULL, created_at TIMESTAMP(0) WITHOUT TIME ZONE NOT NULL, connection_id VARCHAR(36) NOT NULL, PRIMARY KEY (id));
