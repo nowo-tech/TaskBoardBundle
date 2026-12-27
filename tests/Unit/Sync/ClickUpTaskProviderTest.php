@@ -371,11 +371,11 @@ final class ClickUpTaskProviderTest extends TestCase
         $capped = $this->provider(['task/T/comment?' => new MockResponse((string) json_encode(['comments' => [['id' => 'c1', 'comment_text' => 'A', 'reply_count' => 3], ['id' => 'c0', 'comment_text' => 'B']]]))], maxComments: 2);
         self::assertCount(2, [...$capped->fetchComments($credential, 'T')]);
         self::assertCount(1, $this->requests);
-        // Audit ZQU-L3: within a budget, the thread the cap leaves out is said (skipped), so the sync defers it.
+        // Audit ZQU-v-L1: within a budget, the thread the cap (a total) leaves out is said (capped), never deferred.
         $budget = new ReplyBudget(10);
         $capped = $this->provider(['task/T/comment?' => new MockResponse((string) json_encode(['comments' => [['id' => 'c1', 'comment_text' => 'A', 'reply_count' => 3], ['id' => 'c0', 'comment_text' => 'B']]]))], maxComments: 2);
         self::assertCount(2, [...$capped->fetchCommentsWithin($credential, 'T', $budget)]);
-        self::assertSame([0, 1], [$budget->used, $budget->skipped]);
+        self::assertSame([0, 0, 1], [$budget->used, $budget->skipped, $budget->capped]);
         $one = $this->provider([
             'task/T/comment?'  => new MockResponse((string) json_encode(['comments' => [['id' => 'c1', 'comment_text' => 'A', 'reply_count' => 3]]])),
             'comment/c1/reply' => new MockResponse((string) json_encode(['comments' => [['id' => 'r1', 'comment_text' => 'x'], ['id' => 'r2', 'comment_text' => 'y']]])),

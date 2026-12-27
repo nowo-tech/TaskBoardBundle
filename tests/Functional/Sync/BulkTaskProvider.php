@@ -17,6 +17,7 @@ use function array_flip;
 use function array_intersect;
 use function array_intersect_key;
 use function count;
+use function sleep;
 
 /**
  * Since 3.31.0 (ClickUp P1): the in-memory provider with ClickUp's bulk "time in status" (100 tasks per request) and a
@@ -40,6 +41,9 @@ final class BulkTaskProvider extends InMemoryTaskProvider implements BulkStatusH
     /** @var array<int, ProviderException> the error of the n-th bulk request (1-based) */
     public array $failOnCall = [];
 
+    /** @var array<int, int> seconds the n-th bulk request (1-based) takes before it answers */
+    public array $slowCalls = [];
+
     /** Answer every history it has, asked for or not. */
     public bool $answerAll = false;
 
@@ -58,6 +62,9 @@ final class BulkTaskProvider extends InMemoryTaskProvider implements BulkStatusH
     public function fetchStatusHistories(ProviderCredential $credential, array $taskIds): array
     {
         $this->bulkCalls[] = $taskIds;
+        if (isset($this->slowCalls[count($this->bulkCalls)])) {
+            sleep($this->slowCalls[count($this->bulkCalls)]);
+        }
         if (isset($this->failOnCall[count($this->bulkCalls)])) {
             throw $this->failOnCall[count($this->bulkCalls)];
         }

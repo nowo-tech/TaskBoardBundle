@@ -187,7 +187,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   does not take (`basic`, `key_token`) are refused. A v3 `400` on the first page (no `cursor`) is `unavailable:<kind>`
   (the feature is off for the workspace) and that workspace and kind is not asked again for a day (PSR-6, keyed by an
   HMAC of the connection reference, workspace, kind and generation); a `400` with a cursor is `failed:invalid_response`.
-  `forget(string $connectionRef)` drops a connection's flags (called on link and unlink). `pages()` stops on a page equal
+  A first-page `400` caused by a bad id or parameter flags that workspace and kind the same way: validate ids, read
+  `providerCode`, or call `forget()`. `forget(string $connectionRef)` drops a connection's flags (called on link and
+  unlink). `pages()` stops on a page equal
   to the previous one. `429` waits inline up to the client's limit, else `rate_limited` with the wait. Results:
   `ClickUpReadResult` (`status` `ClickUpReadStatus`, `data`, `nextCursor`, `kind`, `retryAfterSeconds`, `reason`,
   `providerCode` — ClickUp's bounded `ECODE` of a `400`, never the body —, `code()`), `ClickUpApiVersion`.
@@ -204,8 +206,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`max_attempts`, then unavailable for a day); a refusal (`400`, `403`, `404`) is unavailable at once; a rate limit
   stops the drain (`backlog_rate_limited`), any other error ends it with `backlog_failed` (never the run). The drain
   heartbeats the run every 10 units and stops at the slice's time budget; a task whose rows all wait for a budget the run
-  already spent is skipped. Bulk status history settles only the tasks the answer holds (`not_answered` counts an
-  attempt) and narrows a refused chunk down by halves. A queued need written again for the same remote date keeps its
+  already spent is skipped, and one deferred again with the same cursor and remote date counts an attempt
+  (`no_progress`). One deadline covers the whole slice (pages, drain, time phase). Bulk status history settles only the
+  tasks the answer holds (`not_answered` counts an attempt) and narrows a refused chunk down by halves (one task asked
+  alone tells a refused request from refused tasks; at most 2·⌈log2 n⌉ + 4 requests and the deadline, the tasks not
+  reached count an attempt, `narrow_stopped`). `sync.max_comments_per_task` is a total: threads past it are reported
+  (`comments_capped`, stat `comments.replies_capped`), never deferred. Checklist subtasks past the run's budget wait
+  without spending a unit. A queued need written again for the same remote date keeps its
   attempts and back-off. While rows remain the run warns `backlog_pending` and the connection page
   shows **Still pending** (per kind: count, unavailable rows, oldest item, estimated minutes at the token's rate), and
   the completeness rows of those kinds read `still_pending`, never imported. The `PENDING_*` bits are kept. Rows hold

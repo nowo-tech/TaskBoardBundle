@@ -28,7 +28,9 @@ use Nowo\TaskBoardBundle\ValueObject\TenantRef;
  *   else the first segment; each its own); the same connection, workspace and kind is not asked again for a day
  *   (cached in the rate-limit pool under an HMAC of the connection reference, never the token). A 400 with a cursor is
  *   {@see ClickUpReadStatus::Failed} `invalid_response`. ClickUp's `ECODE` of a 400 (bounded, never the body) is
- *   {@see ClickUpReadResult::$providerCode}. {@see self::forget()} drops the flags of a connection (unlink, relink).
+ *   {@see ClickUpReadResult::$providerCode}. A first-page 400 caused by a bad id or parameter flags that workspace and
+ *   kind for a day just the same: validate ids before reading, look at the provider code, or call {@see self::forget()},
+ *   which drops the flags of a connection (unlink, relink).
  * - **429.** Waits `Retry-After`, else `X-RateLimit-Reset`, else 60 s when that is short (`sync.http.max_inline_wait`),
  *   else {@see ClickUpReadStatus::RateLimited} with the seconds to wait.
  *

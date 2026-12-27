@@ -42,6 +42,9 @@ final class FullTaskProvider extends InMemoryTaskProvider implements StatusHisto
     /** Threads each task's comments would read, one request each. */
     public int $threads = 0;
 
+    /** Since 3.31.0 (audit ZQU-v-L1): threads each task's comment cap leaves out. */
+    public int $cappedThreads = 0;
+
     public function fetchTaskDetail(ProviderCredential $credential, string $taskId): ?RemoteTask
     {
         ++$this->detailCalls;
@@ -65,6 +68,7 @@ final class FullTaskProvider extends InMemoryTaskProvider implements StatusHisto
         for ($thread = 0; $thread < $this->threads; ++$thread) {
             $budget->take();
         }
+        $budget->capped += $this->cappedThreads;
 
         return $this->fetchComments($credential, $taskId);
     }

@@ -1323,16 +1323,22 @@ registered (enum `SyncBacklogKind`, labels in the 7 locales) for the next minors
   `backlog_failed` (its class is logged): the drain never fails the run.
 - **Bulk status history.** Tasks that left the board are settled before the request. Only the tasks the answer holds are
   done; one it leaves out counts an attempt (`not_answered`), and an answer with none of the tasks asked is an invalid
-  response (nothing done). A `400` / `404` on a chunk is narrowed down by halves: both halves refused means the feature
-  is off (the whole chunk, the connection marked); otherwise the failing half is split again until the task that fails.
-  A chunk is one unit whatever it costs.
+  response (nothing done). A `400` / `404` on a chunk is narrowed down by halves; when both halves are refused one task
+  is asked alone: refused too, the feature is off (the whole chunk, the connection marked); read, both halves are
+  narrowed down. A failing half is split again until the task that fails. Narrowing makes at most 2·⌈log2 n⌉ + 4
+  requests and stops at the slice's deadline; the tasks it did not reach count an attempt (`narrow_stopped`). A chunk is
+  one unit whatever it costs.
 - **Time and heartbeat.** The drain heartbeats the run (its lock and progress) every 10 units and stops at the slice's
-  `SyncOptions::$timeBudgetSeconds`; the rows left stay pending for the next run. A task whose every row waits for a
-  budget this run already spent (reply requests, file bytes) is not revisited and spends no unit.
+  `SyncOptions::$timeBudgetSeconds` — one deadline for the whole slice, computed once and shared by the task pages, the
+  drain and the time phase; the rows left stay pending for the next run. A task whose every row waits for a budget this
+  run already spent (reply requests, file bytes, checklist subtasks) is not revisited and spends no unit. A row read
+  again and deferred with the same cursor and remote date made no progress: it counts an attempt (`no_progress`), so
+  `max_attempts` ends it.
 - **Replies and older comments.** A revisit that reads older comments from a cursor does not settle the task's
-  `replies` row and does not mark its threads read. A thread the task's comment cap leaves out counts as unread
-  (`comments.replies_unread`) and queues a `replies` row. A task with more replies in its newest comments than the cap
-  keeps that row pending.
+  `replies` row and does not mark its threads read. `sync.max_comments_per_task` is a total per task (comments and
+  replies): a thread it leaves out is reported (`comments_capped`, stat `comments.replies_capped`) and never deferred,
+  since the next read would hit the same cap. Threads left out by the run's reply budget count as unread
+  (`comments.replies_unread`) and queue a `replies` row.
 - **Report.** While rows remain the run warns `backlog_pending` (with the count) and the connection page shows **Still
   pending** (`manage/_connection_backlog.html.twig`, variable `backlog`: per kind, how many rows, how many are
   unavailable, the oldest item and the minutes the drain needs at the token's request rate). In the completeness table
@@ -1393,7 +1399,9 @@ public function pages(TenantRef $tenant, string $connectionRef, string $version,
   from an HMAC of the reference, workspace, kind and the connection's generation). A `400` with a cursor is
   `failed:invalid_response`. ClickUp's `ECODE` of a `400` (bounded to `[A-Za-z0-9_]{1,64}`, read from the first 4 KiB,
   never the body) is `ClickUpReadResult::$providerCode`; no ECODE is known to mean "off" for sure, so none is trusted
-  yet. `forget(string $connectionRef)` drops every flag of the connection; the bundle calls it when a board links or
+  yet. A first-page `400` caused by a bad id or parameter (not a feature that is off) flags that workspace and kind for
+  24 h just the same: hosts should validate ids before reading, look at `providerCode`, or call `forget()` after a
+  mistake. `forget(string $connectionRef)` drops every flag of the connection; the bundle calls it when a board links or
   unlinks a ClickUp connection, and a host calls it when the stored token changes. Any other error is `failed:<code>`.
 - `pages()` follows v3's `next_cursor` (or `cursor`) and v2's `page` (until `last_page` or a list shorter than 100); a
   cursor that does not move ends it, as does a page whose answer equals the previous one (not yielded), an error

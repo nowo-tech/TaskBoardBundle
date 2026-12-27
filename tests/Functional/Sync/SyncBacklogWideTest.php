@@ -14,13 +14,18 @@ use Nowo\TaskBoardBundle\Sync\Backlog\SyncBacklog;
 use Nowo\TaskBoardBundle\Sync\Backlog\SyncBacklogDrainer;
 use Nowo\TaskBoardBundle\Sync\Backlog\SyncBacklogKind;
 use Nowo\TaskBoardBundle\Sync\Backlog\SyncBacklogRequest;
+use Nowo\TaskBoardBundle\Sync\Dto\SyncError;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncStatus;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncItem;
 use Nowo\TaskBoardBundle\Sync\Provider\RemoteTask;
 use RuntimeException;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 
+use function array_filter;
+use function array_map;
 use function array_replace_recursive;
+use function array_unique;
+use function array_values;
 
 /**
  * Since 3.31.0 (ClickUp P1): the drain with room for many units — threads and older comments resumed, rows of tasks that
@@ -196,6 +201,53 @@ final class SyncBacklogWideTest extends SyncFunctionalTestCase
         $this->sync($board, $provider);
         self::assertSame([null], $provider->commentFrom, 'read from the newest comments');
         self::assertSame([], $this->pendingKinds($board));
+    }
+
+    public function testThreadsPastTheTaskCapAreReportedNotDeferred(): void
+    {
+        // Audit ZQU-v-L1: `max_comments_per_task` is a total; the threads it leaves out would be left out again.
+        $board                   = $this->board();
+        $provider                = $this->full();
+        $provider->cappedThreads = 2;
+        $provider->putTask(self::LIST, $this->row('t1', 1));
+        $provider->details['t1'] = $this->row('t1', 1);
+
+        $report = $this->sync($board, $provider);
+
+        self::assertSame([2, 0], [$report->stat('comments.replies_capped'), $report->stat('comments.replies_unread')]);
+        self::assertContains('comments_capped', array_map(static fn (SyncError $warning): string => $warning->code, $report->warnings));
+        self::assertSame([], $this->pendingKinds($board), 'nothing deferred');
+        self::assertFalse($this->item($board, 't1')->hasPendingRead(TaskSyncItem::PENDING_REPLIES));
+    }
+
+    public function testARowDeferredAgainUnchangedCountsNoProgress(): void
+    {
+        // Audit ZQU-v-L1 safety net: read again and deferred with the same cursor and remote date, the row ends.
+        $board    = $this->board();
+        $provider = $this->full();
+        $task     = new RemoteTask(
+            task: new ImportedTaskDto(title: 'Task t1', externalId: 't1', status: 'To do', priority: TaskPriority::Normal, hasPriority: false),
+            remoteUpdatedAt: new DateTimeImmutable('@1790000001'),
+            watchersKnown: true,
+            checklistsKnown: true,
+            presentKeys: ['comments'],
+        );
+        $provider->putTask(self::LIST, $task);
+        $provider->details['t1'] = $task;
+        $this->sync($board, $provider);
+        $backlog = self::getContainer()->get(SyncBacklog::class);
+        self::assertInstanceOf(SyncBacklog::class, $backlog);
+        $backlog->defer($this->connection($board)->getId(), [new SyncBacklogRequest(SyncBacklogKind::Comments, 't1', '', 'c:25', '1790000001')], new DateTimeImmutable());
+        $provider->commentNext['t1']['c:25'] = 'c:25';
+
+        $this->sync($board, $provider);
+        self::assertSame([[1, 'pending', SyncBacklogDrainer::NO_PROGRESS]], $this->states($board));
+        for ($run = 2; $run <= 5; ++$run) {
+            $this->em->getConnection()->executeStatement('UPDATE task_board_sync_backlog SET next_attempt_at = NULL');
+            $this->sync($board, $provider);
+        }
+        self::assertSame([[5, 'unavailable', SyncBacklogDrainer::NO_PROGRESS]], $this->states($board), 'max_attempts ends it');
+        self::assertSame(['c:25'], array_values(array_unique(array_filter($provider->commentFrom))), 'always the same cursor');
     }
 
     /**

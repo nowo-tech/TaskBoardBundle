@@ -8,6 +8,8 @@ use DateInterval;
 use DateTimeImmutable;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncError;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncStatus;
+use Nowo\TaskBoardBundle\Sync\Exception\ProviderErrorCode;
+use Nowo\TaskBoardBundle\Sync\Exception\ProviderException;
 use Nowo\TaskBoardBundle\Sync\Provider\RemoteTimeEntry;
 use Nowo\TaskBoardBundle\Sync\Provider\TimeAccess;
 use Nowo\TaskBoardBundle\Sync\Provider\TimeAccessMode;
@@ -86,6 +88,35 @@ final class SyncBacklogTimeFallbackTest extends SyncPeopleFunctionalTestCase
         $again = $this->sync($board, timeEntries: true, timeFallbackPerTask: true);
         self::assertSame(2, $again->time->fallbackTasks, 'the second and the third, not the first again');
         self::assertSame(['done', true], $this->scope());
+    }
+
+    public function testAFailedPositionWriteDoesNotHideTheErrorThatCutTheRunShort(): void
+    {
+        // Audit ZQU-v nit: the run is cut short by a provider error, then the position cannot be written either.
+        $board = $this->boardWithColumns('To do', 'Done');
+        $this->provider->withWorkspace(self::WORKSPACE, [self::member('9001')], new TimeAccess(TimeAccessMode::Member, '9001'));
+        $this->provider->withTimeEntries([]);
+        $this->put($this->row('t1', 'One', 1), $this->row('t2', 'Two', 2), $this->row('t3', 'Three', 3));
+        $this->sync($board);
+        $db = $this->em->getConnection();
+        RecordingTimeSink::reset();
+        RecordingTimeSink::$before = static function (int $call) use ($db): void {
+            if ($call === 2) {
+                $db->executeStatement('ALTER TABLE task_board_sync_backlog RENAME TO task_board_sync_backlog_gone');
+
+                throw new ProviderException(ProviderErrorCode::Timeout);
+            }
+        };
+
+        try {
+            $report = $this->sync($board, timeEntries: true, timeFallbackPerTask: true);
+        } finally {
+            RecordingTimeSink::reset();
+            $db->executeStatement('ALTER TABLE task_board_sync_backlog_gone RENAME TO task_board_sync_backlog');
+        }
+
+        self::assertSame(SyncStatus::Failed, $report->status);
+        self::assertSame(['timeout'], array_map(static fn (SyncError $e): string => $e->code, $report->errors), 'the provider error, not the table');
     }
 
     /**

@@ -15,6 +15,12 @@ final class ReplyBudget
     public int $skipped = 0;
 
     /**
+     * Since 3.31.0 (audit ZQU-v-L1): threads left unread because the task's own cap (`max_comments_per_task`, a total
+     * per task) was reached; never deferred (a later read hits the same cap).
+     */
+    public int $capped = 0;
+
+    /**
      * Since 3.31.0 (ClickUp P1): where the comments of the task are read from (an adapter's cursor of older comments,
      * given back by {@see self::$next} on an earlier read); null = the newest.
      */

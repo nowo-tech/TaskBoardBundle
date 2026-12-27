@@ -143,6 +143,12 @@ final readonly class SyncChecklistWriter
         $this->entityManager->flush();
     }
 
+    /** Since 3.31.0 (audit ZQU-v-L6): whether this run already created as many checklist subtasks as it may. */
+    public function budgetSpent(SyncRunContext $ctx): bool
+    {
+        return $ctx->stat('checklist.created') >= $this->maxItemsPerRun;
+    }
+
     /**
      * How many of `$new` checklist subtasks may be created now: within `max_items_per_run` for the run, then as the
      * host's limit checker allows (all or none, as for a page of tasks).

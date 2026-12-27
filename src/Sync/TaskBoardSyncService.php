@@ -470,6 +470,8 @@ final readonly class TaskBoardSyncService
      */
     private function execute(SyncRunContext $ctx): SyncStatus
     {
+        // Audit ZQU-v-L4: one deadline for the whole slice (task pages, backlog drain, time phase).
+        $deadline = $ctx->options->timeBudgetSeconds !== null ? $this->clock->now()->getTimestamp() + $ctx->options->timeBudgetSeconds : null;
         try {
             if ($ctx->phase === SyncPhase::Tasks && $ctx->pagesDone === 0) {
                 $this->refreshPeople($ctx);
@@ -478,7 +480,6 @@ final readonly class TaskBoardSyncService
             if ($ctx->phase === SyncPhase::Tasks) {
                 $slicePages = 0;
                 $sliceSeen  = $ctx->tasksSeen;
-                $deadline   = $ctx->options->timeBudgetSeconds !== null ? $this->clock->now()->getTimestamp() + $ctx->options->timeBudgetSeconds : null;
                 // Audit EG-L2 (contract §4): a slice reads at most ceil(max_tasks_per_run / 100) + 1 pages, and the
                 // run (all its slices: the page count is kept in the cursor) at most its page cap.
                 $pageCap = intdiv($this->maxTasksPerRun + self::PAGE_SIZE - 1, self::PAGE_SIZE) + 1;
@@ -546,12 +547,11 @@ final readonly class TaskBoardSyncService
                     $ctx,
                     fn () => $this->reload($ctx),
                     fn () => $this->progress($ctx),
-                    $ctx->options->timeBudgetSeconds !== null ? $this->clock->now()->getTimestamp() + $ctx->options->timeBudgetSeconds : null,
+                    $deadline,
                 );
                 $ctx->phase = SyncPhase::TimeEntries;
             }
             if ($ctx->phase === SyncPhase::TimeEntries && !$ctx->options->dryRun && $this->timePhase instanceof TimeEntryPhase && $this->timePhase->supports($ctx)) {
-                $deadline = $ctx->options->timeBudgetSeconds !== null ? $this->clock->now()->getTimestamp() + $ctx->options->timeBudgetSeconds : null;
                 if (!$this->timePhase->run($ctx, $deadline)) {
                     return $this->store->isCancelRequested($ctx->runId) ? SyncStatus::Cancelled : SyncStatus::Paused;
                 }

@@ -36,6 +36,7 @@ use Nowo\TaskBoardBundle\Sync\SyncRunContext;
 use Psr\Clock\ClockInterface;
 use SortDirection;
 use Symfony\Component\Clock\NativeClock;
+use Throwable;
 
 use function array_chunk;
 use function array_keys;
@@ -264,6 +265,7 @@ final readonly class TimeEntryPhase
         }
         $last     = null;
         $finished = false;
+        $error    = null;
         try {
             foreach (array_values($items) as $index => $item) {
                 if ($index >= $this->fallbackMaxTasks) {
@@ -284,10 +286,19 @@ final readonly class TimeEntryPhase
                 $last = $item->getId();
             }
             $finished = true;
+        } catch (Throwable $exception) {
+            $error = $exception;
+
+            throw $exception;
         } finally {
             // Audit ZQU-L5: a run cut short (rate limit, error, unavailable) still keeps the tasks it read.
             if ($rolling && $this->backlog instanceof SyncBacklog && ($finished || $last !== null)) {
-                $this->roll($this->backlog, $ctx, $scope, $finished && !$more ? null : $last, $now);
+                try {
+                    $this->roll($this->backlog, $ctx, $scope, $finished && !$more ? null : $last, $now);
+                } catch (Throwable $rollError) {
+                    // Audit ZQU-v nit: the error that cut the run short wins; the position is read again next run.
+                    throw $error ?? $rollError;
+                }
             }
         }
     }

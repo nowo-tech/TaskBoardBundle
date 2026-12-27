@@ -402,9 +402,9 @@ final readonly class ClickUpTaskProvider implements TaskProviderInterface, Threa
             if (!isset($replies[$comment->id]) || !$budget->wants($comment->id, $replies[$comment->id])) {
                 continue;
             }
-            // Audit ZQU-L3: a thread the task's cap leaves out is said (skipped, so the sync defers the replies).
+            // Audit ZQU-v-L1: a thread the task's cap (a total) leaves out is said, not deferred.
             if ($left <= 0) {
-                ++$budget->skipped;
+                ++$budget->capped;
                 continue;
             }
             if (!$budget->take()) {

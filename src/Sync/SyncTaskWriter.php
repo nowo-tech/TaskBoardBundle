@@ -431,7 +431,7 @@ final readonly class SyncTaskWriter
 
     /**
      * Since 3.31.0 (audit ZQU-L2): whether this run already spent the budget a backlog row of `$kind` needs (the reply
-     * requests for `replies`, the bytes for `attachments_detail`); a drain does not revisit a task whose
+     * requests for `replies`, the bytes for `attachments_detail`, since audit ZQU-v-L6 the subtasks for `checklist_items`); a drain does not revisit a task whose
      * every row waits for a spent budget.
      */
     public function budgetSpent(SyncRunContext $ctx, SyncBacklogKind $kind): bool
@@ -439,6 +439,7 @@ final readonly class SyncTaskWriter
         return match ($kind) {
             SyncBacklogKind::Replies           => $this->maxReplyCalls - $ctx->stat('comments.reply_calls') <= 0,
             SyncBacklogKind::AttachmentsDetail => $ctx->filesBlocked || $ctx->bytes >= $ctx->budgetBytes,
+            SyncBacklogKind::ChecklistItems    => $this->checklistWriter?->budgetSpent($ctx) ?? false,
             default                            => false,
         };
     }
@@ -1210,6 +1211,12 @@ final readonly class SyncTaskWriter
         }
         // Audit GW-L6: the replies past the run's budget are said, not lost silently.
         $ctx->count('comments.reply_calls', $replies->used);
+        // Audit ZQU-v-L1: threads past the task's own cap (`max_comments_per_task`, a total) are said, never deferred:
+        // the next read would hit the same cap.
+        if ($replies->capped > 0) {
+            $ctx->count('comments.replies_capped', $replies->capped);
+            $ctx->warn('comments_capped');
+        }
         if ($replies->skipped > 0) {
             $ctx->count('comments.replies_unread', $replies->skipped);
             $ctx->warn('replies_budget');

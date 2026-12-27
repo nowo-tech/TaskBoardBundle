@@ -28,6 +28,7 @@ use Symfony\Component\Clock\NativeClock;
 use Throwable;
 
 use function array_chunk;
+use function array_diff;
 use function array_filter;
 use function array_keys;
 use function array_map;
@@ -35,6 +36,7 @@ use function array_values;
 use function ceil;
 use function count;
 use function in_array;
+use function log;
 use function max;
 use function usort;
 
@@ -61,6 +63,12 @@ final readonly class SyncBacklogDrainer
 
     /** Since audit ZQU-M2: the error code of a task the bulk answer left out. */
     public const NOT_ANSWERED = 'not_answered';
+
+    /** Since audit ZQU-v-L1: a row read again that the run deferred with the same cursor and remote date. */
+    public const NO_PROGRESS = 'no_progress';
+
+    /** Since audit ZQU-v-L3: a task a narrowed-down chunk did not reach (request cap or deadline). */
+    public const NARROW_STOPPED = 'narrow_stopped';
 
     /** Revisits between two entity manager clears. */
     private const CLEAR_EVERY = 20;
@@ -260,7 +268,9 @@ final readonly class SyncBacklogDrainer
     }
 
     /**
-     * The rows read: each one is done, unless the run deferred the same need again (then its cursor moves).
+     * The rows read: each one is done, unless the run deferred the same need again (then its cursor moves). Audit
+     * ZQU-v-L1: deferred again with the same cursor and remote date, the read made no progress: one more attempt
+     * (`no_progress`), so `max_attempts` ends a row that would come back for ever.
      *
      * @param list<SyncBacklogRow> $rows
      */
@@ -271,6 +281,10 @@ final readonly class SyncBacklogDrainer
             $again = $ctx->deferred[$row->key()] ?? null;
             if ($again instanceof SyncBacklogRequest) {
                 unset($ctx->deferred[$row->key()]);
+                if ($again->cursor === $row->cursor && $again->remoteMarker === $row->remoteMarker) {
+                    $this->backlog->fail($row, self::NO_PROGRESS, $now, $this->maxAttempts, $this->retrySeconds);
+                    continue;
+                }
                 $this->backlog->advance($row, $again->cursor, $now);
                 continue;
             }
@@ -285,8 +299,10 @@ final readonly class SyncBacklogDrainer
      *
      * Audit ZQU-M2: tasks that left the board are settled before the request; only the tasks the answer holds are done,
      * one it leaves out counts a failed attempt, and an answer with none of them is an invalid response (nothing done). A
-     * 400 / 404 on a chunk is narrowed down by halves: both halves refused means the feature is off (the whole chunk),
-     * else the halves that fail are split again until the task that fails.
+     * 400 / 404 on a chunk is narrowed down by halves, then the halves that fail split again until the task that fails.
+     * Audit ZQU-v-L2: both halves refused, one task is asked alone: refused too, the feature is off (the whole chunk);
+     * read, both halves are narrowed down. Audit ZQU-v-L3: narrowing makes at most 2·⌈log2 n⌉ + 4 requests and stops at
+     * the deadline; the tasks it did not reach count an attempt (`narrow_stopped`).
      *
      * @throws RateLimitedException
      */
@@ -322,7 +338,7 @@ final readonly class SyncBacklogDrainer
             }
             $ids = array_map(strval(...), array_keys($live));
             try {
-                [$histories, $failures] = $this->histories($ctx, $provider, $ids);
+                [$histories, $failures, $stopped] = $this->histories($ctx, $provider, $ids, $drain);
             } catch (RateLimitedException $exception) {
                 throw $exception;
             } catch (ProviderException $exception) {
@@ -347,7 +363,7 @@ final readonly class SyncBacklogDrainer
                     $ctx->count('details.updated');
                 }
             }
-            if ($answered === [] && $failures === []) {
+            if ($answered === [] && $failures === [] && $stopped === []) {
                 // None of the tasks asked for: not an answer to this request.
                 $this->failAll(array_values($live), ProviderErrorCode::InvalidResponse->value, false);
                 $this->store->entityManager()->flush();
@@ -361,6 +377,8 @@ final readonly class SyncBacklogDrainer
                 $failure = $failures[(string) $taskId] ?? null;
                 if ($failure instanceof ProviderException) {
                     $this->backlog->fail($row, $failure->errorCode->value, $now, $this->maxAttempts, $this->retrySeconds, $this->refused($failure));
+                } elseif (in_array((string) $taskId, $stopped, true)) {
+                    $this->backlog->fail($row, self::NARROW_STOPPED, $now, $this->maxAttempts, $this->retrySeconds);
                 } elseif (!in_array($row, $answered, true)) {
                     // Left out of the answer: one more attempt.
                     $this->backlog->fail($row, self::NOT_ANSWERED, $now, $this->maxAttempts, $this->retrySeconds);
@@ -370,33 +388,35 @@ final readonly class SyncBacklogDrainer
     }
 
     /**
-     * One chunk's histories, and the tasks a narrowed-down 400 / 404 refused.
+     * One chunk's histories, the tasks a narrowed-down 400 / 404 refused, and those narrowing did not reach.
      *
      * @param list<string> $ids
      *
      * @throws ProviderException when the whole chunk is refused
      *
-     * @return array{0: array<array-key, list<RemoteStatusTime>>, 1: array<string, ProviderException>}
+     * @return array{0: array<array-key, list<RemoteStatusTime>>, 1: array<string, ProviderException>, 2: list<string>}
      */
-    private function histories(SyncRunContext $ctx, StatusHistoryProviderInterface $provider, array $ids): array
+    private function histories(SyncRunContext $ctx, StatusHistoryProviderInterface $provider, array $ids, SyncBacklogDrain $drain): array
     {
         if (!$provider instanceof BulkStatusHistoryProviderInterface) {
-            return [[$ids[0] => $provider->fetchStatusHistory($ctx->credential, $ids[0]) ?? []], []];
+            return [[$ids[0] => $provider->fetchStatusHistory($ctx->credential, $ids[0]) ?? []], [], []];
         }
         try {
-            return [$provider->fetchStatusHistories($ctx->credential, $ids), []];
+            return [$provider->fetchStatusHistories($ctx->credential, $ids), [], []];
         } catch (ProviderException $exception) {
             if (count($ids) < 2 || !$this->narrowable($exception)) {
                 throw $exception;
             }
         }
-        $histories = [];
+        $narrowing = new SyncBacklogNarrowing(2 * (int) ceil(log(count($ids), 2)) + 4, $drain->deadline);
         /** @var list<array{0: list<string>, 1: ProviderException}> $refused */
         $refused = [];
         $halves  = array_chunk($ids, max(1, (int) ceil(count($ids) / 2)));
         foreach ($halves as $half) {
             try {
-                $histories += $provider->fetchStatusHistories($ctx->credential, $half);
+                $narrowing->histories += $this->ask($ctx, $provider, $half, $narrowing);
+            } catch (SyncBacklogNarrowingStopped) {
+                $narrowing->stopped = [...$narrowing->stopped, ...$half];
             } catch (ProviderException $exception) {
                 if (!$this->narrowable($exception)) {
                     throw $exception;
@@ -405,43 +425,71 @@ final readonly class SyncBacklogDrainer
             }
         }
         if (count($refused) === count($halves)) {
-            // Both halves refused too: the provider refuses the request itself (the feature is off), not a task.
-            throw $refused[0][1];
+            // Both halves refused: one task alone tells a refused request (the feature is off) from refused tasks.
+            if (count($halves[0]) === 1) {
+                throw $refused[0][1];
+            }
+            $probe = $ids[0];
+            try {
+                $narrowing->histories += $this->ask($ctx, $provider, [$probe], $narrowing);
+            } catch (SyncBacklogNarrowingStopped) {
+                return [$narrowing->histories, [], $ids];
+            } catch (ProviderException $exception) {
+                throw $this->narrowable($exception) ? $refused[0][1] : $exception;
+            }
+            $refused[0][0] = array_values(array_diff($refused[0][0], [$probe]));
         }
-        $failures = [];
         foreach ($refused as [$half, $exception]) {
-            $failures += $this->narrow($ctx, $provider, $half, $exception, $histories);
+            $this->narrow($ctx, $provider, $half, $exception, $narrowing);
         }
 
-        return [$histories, $failures];
+        return [$narrowing->histories, $narrowing->failures, $narrowing->stopped];
     }
 
     /**
-     * Splits a refused part until the tasks that fail; the histories of the others go to `$histories`.
+     * Splits a refused part until the tasks that fail, within the narrowing's requests and deadline.
      *
      * @param list<string> $ids
-     * @param array<array-key, list<RemoteStatusTime>> $histories
-     *
-     * @return array<string, ProviderException>
      */
-    private function narrow(SyncRunContext $ctx, BulkStatusHistoryProviderInterface $provider, array $ids, ProviderException $refusal, array &$histories): array
+    private function narrow(SyncRunContext $ctx, BulkStatusHistoryProviderInterface $provider, array $ids, ProviderException $refusal, SyncBacklogNarrowing $narrowing): void
     {
         if (count($ids) === 1) {
-            return [$ids[0] => $refusal];
+            $narrowing->failures[$ids[0]] = $refusal;
+
+            return;
         }
-        $failures = [];
         foreach (array_chunk($ids, max(1, (int) ceil(count($ids) / 2))) as $half) {
             try {
-                $histories += $provider->fetchStatusHistories($ctx->credential, $half);
+                $narrowing->histories += $this->ask($ctx, $provider, $half, $narrowing);
+            } catch (SyncBacklogNarrowingStopped) {
+                $narrowing->stopped = [...$narrowing->stopped, ...$half];
             } catch (ProviderException $exception) {
                 if (!$this->narrowable($exception)) {
                     throw $exception;
                 }
-                $failures += $this->narrow($ctx, $provider, $half, $exception, $histories);
+                $this->narrow($ctx, $provider, $half, $exception, $narrowing);
             }
         }
+    }
 
-        return $failures;
+    /**
+     * One bulk request of a narrowing, if its requests and the deadline allow.
+     *
+     * @param list<string> $ids
+     *
+     * @throws SyncBacklogNarrowingStopped
+     * @throws ProviderException
+     *
+     * @return array<array-key, list<RemoteStatusTime>>
+     */
+    private function ask(SyncRunContext $ctx, BulkStatusHistoryProviderInterface $provider, array $ids, SyncBacklogNarrowing $narrowing): array
+    {
+        if ($narrowing->requestsLeft <= 0 || ($narrowing->deadline !== null && $this->clock->now()->getTimestamp() >= $narrowing->deadline)) {
+            throw new SyncBacklogNarrowingStopped();
+        }
+        $narrowing->take();
+
+        return $provider->fetchStatusHistories($ctx->credential, $ids);
     }
 
     /** A 400 / 404 on a bulk request may come from one task of it (a bad or deleted id). */
