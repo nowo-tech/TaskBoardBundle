@@ -174,6 +174,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Client API: `descriptionSource` in the task detail (Beacon Desktop spec 318 FR-005, Q-DS-1..6).** Every answer that
+  carries a TaskDetail (`GET tasks/{id}`, `PATCH tasks/{id}`, the move, member and checklist writes, `POST tasks`) has
+  the key `descriptionSource`: the stored Markdown exactly as saved (`""` without a description), only when the call
+  has the write level (`task-board:write`) and `canEditTask()` allows it (the rule of `permissions.canEdit`), else
+  `null`. A stored text longer than a `PATCH` accepts (`TaskClientInput::DESCRIPTION_MAX`, only possible for text
+  saved by another channel) is `null` too. No normalisation or reference resolution; the detail's `revision` still
+  guards the edit (a stale `If-Match` is `409 conflict`). `GET me` announces it (`features.descriptionSource: true`).
+  Never on cards or lists; `description` (tokens/1) is unchanged. Why the raw source is acceptable for editors:
+  [SECURITY](SECURITY.md#client-api-descriptionsource-since-3300).
+- **Multi-board tree: `childrenPage()` (audit ZQP-L2).** `MultiBoardTaskHierarchyInterface::childrenPage()` returns
+  `MultiBoardTaskChildren` (`rows`, `capped`): `children()` with a flag that says when the 500-row or the 5000-path cap
+  cut the sub-tasks. `children()` is unchanged (it returns `childrenPage()->rows`).
+- **`routes.my_questions.host_path` (Beacon D-20261226-14).** The path of the host-level *My open questions* route only
+  (the route prefix still applies); tenant copies keep the path built from `routes.my_questions.path`. Default `null`:
+  nothing moves.
+
+### Fixed
+
+- **Multi-board tree: a match too deep sets `partial` (audit ZQP-L1).** A matching task more than
+  `min(max_subtask_depth ?? 7, 10)` levels under its top-level task cannot bring that task back; the page now says so
+  with `partial: true` (it was counted in `matchCount` silently). A task caught in a legacy parent cycle sets it too.
+- **Multi-board tree on SQLite with many boards (audit ZQP-L3).** The tree queries no longer bind the board list once
+  per ancestor level: an ancestor is on the boards of the list when it is on its child's board or on one of the boards
+  that hold a cross-board parent (read once per tree call, one extra query). 2000 boards at depth 10 stay well under
+  SQLite's 32766 parameters, so `multi_board.max_boards` no longer needs to stay at 1500 there. Same rows, counts and
+  visibility rules (an unreadable, archived or trashed parent is never followed or named).
+
 ## [3.29.0] - 2026-12-27
 
 ### Added
