@@ -2584,7 +2584,11 @@ $tags     = $tree->labels($viewer, $filter, contains: 'list:', limit: 200);
   `label` ignored) on the readable boards, merged case-insensitively, sorted, at most `$limit` (1 to 1000). Tags are a
   JSON column: at most `multi_board.scan_max_rows` tasks are read.
 - **Label filter.** With `topLevelOnly` and `label`, the matches come from the bounded scan and at most 1000 of them are
-  followed up the tree; past that, or when the scan stopped, `partial` is true.
+  followed up the tree; past that, or when the scan stopped, `partial` is true. On MySQL 8 with a scope of many boards
+  this is the slow case: each tree query holds the board list and the matched ids on the same table, and the server
+  spends seconds planning it (about 4 s per query at 2000 boards and 900 matches, measured on MySQL 8.4 and 9.7; tens
+  of milliseconds with 50 boards; MariaDB, PostgreSQL and SQLite are not affected). Keep `max_boards` near its default
+  there, or prefer the other filters.
 - **Path cap.** One page follows at most 5000 matching sub-tasks up the tree; past that the sub-task match counts may be
   short and `partial` is true (never silently).
 - **Cost.** A tree page makes a fixed number of queries whatever the scope or the page holds: the two counts, the page,

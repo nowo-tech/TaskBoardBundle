@@ -236,12 +236,18 @@ final readonly class DoctrineMultiBoardTaskQuery
      * `depth`-th live ancestor still has a live parent on the boards of the query), so the tree cannot bring that top back
      * (one query, at most one row). A task caught in a legacy parent cycle counts as deep too.
      *
+     * With `$matchIds` (the label scan of this call, already narrowed to live tasks of these boards) the tasks are taken
+     * by id alone: the answer is a boolean, nothing of them is returned, and MySQL 8 spends seconds planning a query that
+     * holds both a long board list and a long id list on the same table.
+     *
      * @param list<string> $boardIds
      * @param list<string>|null $matchIds
      */
     public function hasDeepMatch(array $boardIds, MultiBoardTaskFilter $filter, DateTimeImmutable $now, MultiBoardQueryContext $context, ?array $matchIds = null): bool
     {
-        $qb = $this->matching($boardIds, $filter, $now, $context, $matchIds, 'd');
+        $qb = $matchIds === null
+            ? $this->matching($boardIds, $filter, $now, $context, null, 'd')
+            : $this->entityManager->createQueryBuilder()->from(Task::class, 'd')->where('d.id IN (:hierarchyMatches)')->setParameter('hierarchyMatches', $matchIds);
         $this->ancestors($qb, 'd', 'da', $context->depth + 1, $boardIds, $context);
 
         return $qb->select('d.id AS id')
