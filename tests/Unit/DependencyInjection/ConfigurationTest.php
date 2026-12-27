@@ -123,8 +123,15 @@ final class ConfigurationTest extends TestCase
             self::assertSame($path, $routes['my_questions']['host_path']);
         }
 
-        $this->expectException(InvalidConfigurationException::class);
-        $this->expectExceptionMessage('routes.my_questions.host_path must be a path that starts with "/"');
-        (new Processor())->processConfiguration(new Configuration(), [['user_class' => User::class, 'routes' => ['my_questions' => ['host_path' => 'tasks/questions']]]]);
+        foreach (['tasks/questions', '/tasks//questions', '/tasks/', '/tasks/{id}', '/tasks?x=1', '/tasks#a', '/my tasks', '/tasks/../admin', '/tasks/./q', '/..', '', 42] as $bad) {
+            try {
+                (new Processor())->processConfiguration(new Configuration(), [['user_class' => User::class, 'routes' => ['my_questions' => ['host_path' => $bad]]]]);
+                self::fail('Accepted host_path ' . var_export($bad, true));
+            } catch (InvalidConfigurationException $e) {
+                self::assertStringContainsString('routes.my_questions.host_path must be a path such as /tasks/questions', $e->getMessage());
+            }
+        }
+        $routes = (new Processor())->processConfiguration(new Configuration(), [['user_class' => User::class, 'routes' => ['my_questions' => ['host_path' => '/tasks/my-questions.v2']]]])['routes'];
+        self::assertSame('/tasks/my-questions.v2', $routes['my_questions']['host_path']);
     }
 }

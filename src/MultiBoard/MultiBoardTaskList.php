@@ -191,11 +191,14 @@ final readonly class MultiBoardTaskList implements MultiBoardTaskHierarchyInterf
         [$filter, $ids, $assigneeIds] = $this->narrow($filter, $boards);
         $now                          = $this->now();
         $columns                      = $this->columns($boards);
-        $context                      = $this->context($boards, $ids, $filter, $columns, $filter->sort === 'assignee' ? $this->people($assigneeIds) : [], true);
-        [$matchIds]                   = $filter->label !== null ? $this->labelMatches($ids, $filter, $now, $context) : [null];
+        $people                       = $filter->sort === 'assignee' ? $this->people($assigneeIds) : [];
+        $context                      = $this->context($boards, $ids, $filter, $columns, $people);
+        [$matchIds, , $scanPartial]   = $filter->label !== null ? $this->labelMatches($ids, $filter, $now, $context) : [null, 0, false];
         if ($matchIds === []) {
-            return new MultiBoardTaskChildren();
+            return new MultiBoardTaskChildren(capped: $scanPartial);
         }
+        // The cross-board boards are read only once there is something to follow (audit ZQV-I3).
+        $context = $this->context($boards, $ids, $filter, $columns, $people, true);
 
         // One query: the matching tasks below the parent with their ancestors. A parent the viewer may not read is never
         // a live ancestor (the joins follow the readable boards only), so it has no chain: [] with the same queries as a
@@ -209,10 +212,10 @@ final readonly class MultiBoardTaskList implements MultiBoardTaskHierarchyInterf
 
         $raw = $this->query->rowsOf($ids, $childIds, $filter, $now, $context, self::MAX_CHILDREN);
 
-        // Since 3.30.0 (audit ZQP-L2): a cap that cut the list is said, never silent.
+        // Since 3.30.0 (audits ZQP-L2, ZQV-L2): a cap that cut the list, or a label scan that stopped, is said, never silent.
         return new MultiBoardTaskChildren(
             $this->toRows($raw, $boards, $now, $columns, $this->hierarchy($raw, $ids, $filter, $now, $context, $matchIds, $tree)),
-            count($childIds) > self::MAX_CHILDREN || count($chains) >= $context->pathMax,
+            count($childIds) > self::MAX_CHILDREN || count($chains) >= $context->pathMax || $scanPartial,
         );
     }
 

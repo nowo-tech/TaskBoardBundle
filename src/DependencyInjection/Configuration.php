@@ -806,8 +806,9 @@ final class Configuration implements ConfigurationInterface
                             ->defaultNull()
                             ->info('Since 3.30.0: the path of the host-level my_questions route only (route_prefix still applies), so a host can place it under its own menu without moving the tenant copies, which keep being built from path. null: path.')
                             ->validate()
-                                ->ifTrue(static fn (mixed $path): bool => $path !== null && (!is_string($path) || !str_starts_with($path, '/')))
-                                ->thenInvalid('routes.my_questions.host_path must be a path that starts with "/" (or null).')
+                                // The route_prefix pattern, plus no `.` / `..` segment (audit ZQV-I2).
+                                ->ifTrue(static fn (mixed $path): bool => $path !== null && (!is_string($path) || preg_match('#^(/[A-Za-z0-9._-]+)+$#D', $path) !== 1 || preg_match('#/\.\.?(/|$)#D', $path) === 1))
+                                ->thenInvalid('routes.my_questions.host_path must be a path such as /tasks/questions (segments of letters, digits, ".", "_" or "-"; no trailing slash, no "." or ".." segment) or null.')
                             ->end()
                         ->end()
                     ->end()

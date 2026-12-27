@@ -320,8 +320,10 @@ configuration change is required.
   the interface itself adds the method (it may return `new MultiBoardTaskChildren($this->children(...))`). The tree
   page's `partial` is now also true when a match lies deeper than the tree follows (a client that showed `partial` as
   "counts may be short" needs no change). Tree calls make one more query (the boards that hold a cross-board parent)
-  and one more for the deep-match check, and bind far fewer parameters: the "keep `multi_board.max_boards` at most 1500
-  on SQLite" advice of 3.29.0 is lifted.
+  and one more for the deep-match check, and bind far fewer parameters when few boards hold a cross-board parent. The
+  "keep `multi_board.max_boards` at most 1500 on SQLite" advice of 3.29.0 still holds when many boards of a scope hold
+  cross-board parents (the cross-board list is bound once per level: about 33 000 parameters at 2000 boards and depth
+  10); otherwise 2000 fits.
 - **`routes.my_questions.host_path`** (new, default `null`): set it to move the host-level *My open questions* route
   only; tenant copies keep `routes.my_questions.path`. The route name stays, so links follow; if the old path was
   published, redirect it (301) in the host.

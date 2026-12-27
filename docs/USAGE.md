@@ -2579,7 +2579,8 @@ $tags     = $tree->labels($viewer, $filter, contains: 'list:', limit: 200);
   follows at most 5000 matching sub-tasks under the parent.
 - **`childrenPage($viewer, $parentId, $filter)`** (since 3.30.0) returns `MultiBoardTaskChildren`: the same `rows` as
   `children()` and `capped`, true when either cap cut the list (more than 500 such sub-tasks, or 5000 matching
-  sub-tasks followed), so a client can say "more sub-tasks than shown" instead of comparing lengths. Same queries.
+  sub-tasks followed) or, with a `label` filter, when the label scan stopped (`scan_max_rows` read, or more than 1000
+  label matches), so a client can say "more sub-tasks than shown" instead of comparing lengths. Same queries.
 - **`labels($viewer, $filter, $contains, $limit)`** returns the distinct tags of the tasks that match the filter (its own
   `label` ignored) on the readable boards, merged case-insensitively, sorted, at most `$limit` (1 to 1000). Tags are a
   JSON column: at most `multi_board.scan_max_rows` tasks are read.
@@ -2599,8 +2600,9 @@ $tags     = $tree->labels($viewer, $filter, contains: 'list:', limit: 200);
   board (one query). The ancestor joins then accept a parent on its child's board or on one of those boards, instead of
   binding the whole board list once per level: a query binds the board list at most twice, plus the cross-board boards
   once per level. With 2000 boards at depth 10, a `column_type` page with a label filter went from 30 003 parameters
-  (3.29.0) to 6015, far below SQLite's 32766 (only a scope where nearly every board holds a cross-board parent comes
-  back near the 3.29 count). The rows, counts and visibility rules are the same.
+  (3.29.0) to 6015, far below SQLite's 32766. A scope where nearly every board holds a cross-board parent binds about
+  33 000 at 2000 boards and depth 10, above SQLite's limit: on SQLite keep `max_boards` at most 1500 when many boards
+  hold cross-board parents. The rows, counts and visibility rules are the same.
 - **Access** is the list's (steps 2 to 4 above). Per-task rules (`TASK_ACCESS_CHECK`) are not applied, as in the list.
 - **Export** rows carry `columnType` and `columnColor`; the hierarchy fields keep their defaults there.
 

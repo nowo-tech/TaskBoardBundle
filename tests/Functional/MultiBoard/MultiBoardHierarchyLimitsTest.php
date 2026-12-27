@@ -135,6 +135,25 @@ final class MultiBoardHierarchyLimitsTest extends MultiBoardTestCase
         self::assertSame([[], false], [$label->rows, $label->capped]);
     }
 
+    public function testChildrenPageSaysWhenTheLabelScanStopped(): void
+    {
+        $epic = $this->make($this->web, 'Epic');
+        $this->make($this->web, 'Child one', ['parent' => $epic, 'tags' => ['ui']]);
+        $this->make($this->web, 'Child two', ['parent' => $epic, 'tags' => ['ui']]);
+
+        $full = $this->list()->childrenPage($this->viewer, $epic->getId(), new MultiBoardTaskFilter(label: 'ui'));
+        self::assertSame([['Child one', 'Child two'], false], [$this->sorted($this->titlesOf($full->rows)), $full->capped]);
+
+        // The scan reads one task of three: what it found is shown, and capped says the list may be short.
+        $short = $this->list(scanMaxRows: 1)->childrenPage($this->viewer, $epic->getId(), new MultiBoardTaskFilter(label: 'ui'));
+        self::assertTrue($short->capped);
+        self::assertLessThanOrEqual(1, count($short->rows));
+
+        // No match in what was read: still no rows, but capped, since the scan stopped.
+        $none = $this->list(scanMaxRows: 1)->childrenPage($this->viewer, $epic->getId(), new MultiBoardTaskFilter(label: 'none-such'));
+        self::assertSame([[], true], [$none->rows, $none->capped]);
+    }
+
     public function testChildrenPageIsCappedPastFiveHundredSubTasks(): void
     {
         $epic = $this->make($this->web, 'Epic');
@@ -239,7 +258,7 @@ final class MultiBoardHierarchyLimitsTest extends MultiBoardTestCase
         return $result;
     }
 
-    private function list(int $depth = MultiBoardQueryContext::DEFAULT_DEPTH, int $maxPaths = MultiBoardQueryContext::MAX_PATHS, int $maxBoards = 500): MultiBoardTaskList
+    private function list(int $depth = MultiBoardQueryContext::DEFAULT_DEPTH, int $maxPaths = MultiBoardQueryContext::MAX_PATHS, int $maxBoards = 500, int $scanMaxRows = 10000): MultiBoardTaskList
     {
         $container = self::getContainer();
         $checker   = $container->get(TaskBoardResourceAccessChecker::class);
@@ -247,7 +266,7 @@ final class MultiBoardHierarchyLimitsTest extends MultiBoardTestCase
         self::assertInstanceOf(TaskBoardResourceAccessChecker::class, $checker);
         self::assertInstanceOf(DoctrineMultiBoardTaskQuery::class, $query);
 
-        return new MultiBoardTaskList($this->scope(), $checker, $query, $this->em, AppUser::class, maxBoards: $maxBoards, maxSubtaskDepth: $depth, maxPaths: $maxPaths);
+        return new MultiBoardTaskList($this->scope(), $checker, $query, $this->em, AppUser::class, maxBoards: $maxBoards, scanMaxRows: $scanMaxRows, maxSubtaskDepth: $depth, maxPaths: $maxPaths);
     }
 
     private function mine(): MultiBoardTaskFilter

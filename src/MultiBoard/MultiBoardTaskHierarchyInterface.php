@@ -42,7 +42,8 @@ interface MultiBoardTaskHierarchyInterface extends MultiBoardTaskListInterface
     /**
      * Since 3.30.0 (audit ZQP-L2): {@see self::children()} with `capped`, true when the list may be missing sub-tasks
      * (more than {@see self::MAX_CHILDREN} of them, or more than `MultiBoardQueryContext::MAX_PATHS` matching sub-tasks
-     * followed below the parent). The same queries as `children()`.
+     * followed below the parent), or, with a `label` filter, when the label scan stopped (`scan_max_rows` read, or more
+     * than 1000 label matches; audit ZQV-L2). The same queries as `children()`.
      */
     public function childrenPage(MultiBoardViewer $viewer, string $parentId, MultiBoardTaskFilter $filter): MultiBoardTaskChildren;
 
