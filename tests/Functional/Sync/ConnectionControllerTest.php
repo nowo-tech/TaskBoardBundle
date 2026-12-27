@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Nowo\TaskBoardBundle\Tests\Functional\Sync;
 
+use Nowo\TaskBoardBundle\Controller\TaskBoardConnectionController;
 use Nowo\TaskBoardBundle\Entity\Task;
+use Nowo\TaskBoardBundle\Sync\Diagnostics\SyncDiagnostics;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskBoardConnection;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncRun;
 use Nowo\TaskBoardBundle\Sync\Exception\ProviderErrorCode;
@@ -16,6 +18,10 @@ use Nowo\TaskBoardBundle\Sync\Provider\RemoteContainer;
 use Nowo\TaskBoardBundle\Sync\Testing\InMemoryTaskProvider;
 use Nowo\TaskBoardBundle\Tests\Functional\App\PredictableCsrfTokenManager;
 use Nowo\TaskBoardBundle\Tests\Functional\App\TestCredentialResolver;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
+use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
+use Symfony\Component\Security\Core\Authentication\Token\UsernamePasswordToken;
 
 use function array_slice;
 use function count;
@@ -44,6 +50,15 @@ final class ConnectionControllerTest extends SyncFunctionalTestCase
         $this->login($this->owner);
         $this->client->request('GET', self::BASE . $board->getId());
         self::assertSelectorExists('[data-testid="nowo-task-sync-connect-link"]');
+
+        // Since 3.28.0 (ClickUp P0): without sync.diagnostics.enabled there is no diagnostic route and no panel.
+        $this->client->request('POST', self::BASE . $board->getId() . '/connection/diagnose', ['_token' => PredictableCsrfTokenManager::value('task_board_connection_diagnose')]);
+        self::assertResponseStatusCodeSame(404);
+        $this->client->request('GET', self::BASE . $board->getId() . '/connection/diagnostics.json');
+        self::assertResponseStatusCodeSame(404);
+        $this->client->request('POST', self::BASE . $board->getId() . '/connection/diagnostics/delete', ['_token' => PredictableCsrfTokenManager::value('task_board_connection_diagnostics_delete')]);
+        self::assertResponseStatusCodeSame(404);
+        self::assertFalse(self::getContainer()->has(SyncDiagnostics::class));
     }
 
     /**
@@ -300,5 +315,31 @@ final class ConnectionControllerTest extends SyncFunctionalTestCase
         $this->client->request('GET', self::BASE . $other->getId() . '/connection/progress/' . $report->runId);
         self::assertResponseStatusCodeSame(404);
         self::assertInstanceOf(TaskBoardConnection::class, $this->connectionOf($board));
+    }
+
+    /**
+     * Since 3.28.0 (ClickUp P0): a host that routes the diagnostic actions itself while `sync.diagnostics` is off gets a
+     * 404 from the actions (the bundle's loader adds no route then).
+     */
+    public function testTheDiagnosticActionsAreNotFoundWhenDiagnosticsAreOff(): void
+    {
+        $board      = $this->board();
+        $controller = self::getContainer()->get(TaskBoardConnectionController::class);
+        self::assertInstanceOf(TaskBoardConnectionController::class, $controller);
+        $tokens = self::getContainer()->get('security.token_storage');
+        self::assertInstanceOf(TokenStorageInterface::class, $tokens);
+        $tokens->setToken(new UsernamePasswordToken($this->owner, 'main', $this->owner->getRoles()));
+        try {
+            foreach (['diagnose', 'deleteDiagnostics'] as $action) {
+                try {
+                    $controller->{$action}($board->getId(), new Request());
+                    self::fail($action . ' must be not found.');
+                } catch (NotFoundHttpException $exception) {
+                    self::assertSame('Not found.', $exception->getMessage(), $action);
+                }
+            }
+        } finally {
+            $tokens->setToken(null);
+        }
     }
 }

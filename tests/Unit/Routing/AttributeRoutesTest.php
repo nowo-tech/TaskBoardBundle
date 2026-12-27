@@ -47,6 +47,7 @@ final class AttributeRoutesTest extends TestCase
             importPlansEnabled: true,
             customFieldsEnabled: true,
             trashEnabled: true,
+            diagnosticsEnabled: true,
         );
 
         $declared = [];

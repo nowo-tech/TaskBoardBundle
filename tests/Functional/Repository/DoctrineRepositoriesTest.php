@@ -178,6 +178,18 @@ final class DoctrineRepositoriesTest extends KernelTestCase
         self::assertSame(['First'], $this->titles($tasks->findTrackableForUser((string) $this->bob->getId(), 'fir', 10, 0)));
         self::assertSame([], $tasks->findTrackableForUser((string) $this->bob->getId(), 'nothing', 10, 0));
         self::assertSame(['First'], $this->titles($tasks->findTrackableForUser((string) $this->bob->getId(), null, 0, -1)));
+
+        // Since 3.28.0 (audit ZQC-v2 nit): the task as stored — the same object refreshed while managed, else a new copy.
+        self::assertInstanceOf(Task::class, $detail);
+        $detail->setTitle('Never saved');
+        self::assertSame($detail, $tasks->reload($detail));
+        self::assertSame('First', $detail->getTitle());
+        $this->em->detach($detail);
+        $detail->setTitle('Never saved');
+        $copy = $tasks->reload($detail);
+        self::assertInstanceOf(Task::class, $copy);
+        self::assertNotSame($detail, $copy);
+        self::assertSame('First', $copy->getTitle());
     }
 
     public function testCommentsColumnSetsAndTeams(): void

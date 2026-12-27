@@ -26,6 +26,8 @@ $groups = [
     'trash'      => ['dir' => $root . '/src/Trash/Entity', 'namespace' => 'Nowo\\TaskBoardBundle\\Trash\\Entity'],
     // Since 3.17.0 (task_questions.reminders.enabled).
     'question-reminder' => ['dir' => $root . '/src/Question/Reminder/Entity', 'namespace' => 'Nowo\\TaskBoardBundle\\Question\\Reminder\\Entity'],
+    // Unreleased (ClickUp P0): the diagnostic samples, mapped only with sync.diagnostics.enabled.
+    'sync-diagnostics' => ['dir' => $root . '/src/Sync/Diagnostics/Entity', 'namespace' => 'Nowo\\TaskBoardBundle\\Sync\\Diagnostics\\Entity'],
 ];
 
 /** @return list<object> */

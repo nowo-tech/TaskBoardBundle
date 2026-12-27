@@ -15,7 +15,7 @@ final readonly class ConnectionChoice
      *                               picker labels it)
      * @param list<string> $workspaceIds since 3.1.0: the provider workspaces the connection was authorised for
      *                                   (empty = unknown, e.g. a personal token)
-     * @param DateTimeImmutable|null $connectedAt unreleased: when the connection was made (the import plan's Connect
+     * @param DateTimeImmutable|null $connectedAt since 3.26.0: when the connection was made (the import plan's Connect
      *                                            step shows it; null = not shown)
      */
     public function __construct(

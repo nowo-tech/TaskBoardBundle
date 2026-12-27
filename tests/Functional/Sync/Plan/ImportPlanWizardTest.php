@@ -242,7 +242,10 @@ final class ImportPlanWizardTest extends ImportPlanTestCase
             self::assertResponseStatusCodeSame($status);
             if ($status === 422) {
                 self::assertStringContainsString('Up to 20 levels can be open at once', $crawler->filter('[data-testid="nowo-task-plan-tree-errors"]')->text());
-                self::assertNotNull($crawler->filter('[data-testid="nowo-task-plan-tree"]')->attr('aria-describedby'));
+                // Audit ZQA nit: the tree names the error that says why, by its id.
+                $describedBy = (string) $crawler->filter('[data-testid="nowo-task-plan-tree"]')->attr('aria-describedby');
+                self::assertSame('task_board_import_plan_containers_error1', $describedBy);
+                self::assertStringContainsString('Up to 20 levels can be open at once', $crawler->filter('[data-testid="nowo-task-plan-tree-errors"] [id="' . $describedBy . '"]')->text());
             }
 
             return explode(',', (string) $crawler->filter('input[name="task_board_import_plan[opened]"]')->attr('value'));

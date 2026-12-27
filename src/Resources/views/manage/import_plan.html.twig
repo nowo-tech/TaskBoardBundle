@@ -7,7 +7,7 @@
     people, preview, progress, …). Each step is a block (nowo_task_board_import_plan_<step>). Override with
     templates.import_plan.
 
-    Unreleased: the wizard shell — a readable width (tables may go wider, paragraphs at most 70ch), the stepper of the
+    Since 3.26.0: the wizard shell — a readable width (tables may go wider, paragraphs at most 70ch), the stepper of the
     page shown (stepItems, stepCompact: _import_plan_steps.html.twig; Boards is its own step), real legends and the
     sticky step footer (_import_plan_actions.html.twig: Back left, the primary right). The page passes
     `nowo_ui_chrome: 'compact'` so a host layout may fold its own header on these pages. Every option says what it
@@ -50,7 +50,7 @@
                                 {% do form.connection.setRendered() %}
                                 {{ form_start(form) }}{{ form_end(form) }}
                             {% else %}
-                                {#- Unreleased (C6): the connections first, as cards (account, provider, date). -#}
+                                {#- Since 3.26.0 (C6): the connections first, as cards (account, provider, date). -#}
                                 {{ form_start(form, {attr: {class: 'nowo-task-plan__form'}}) }}
                                     {{ form_widget(form.version) }}
                                     {{ include(nowo_ui_partial('option_cards', _b), {field: form.connection, columns: 2, bundle: _b, options_meta: connectionMeta|default({}), attr: {class: 'nowo-task-plan__section', 'data-testid': 'nowo-task-plan-connections'}}, false) }}
@@ -84,7 +84,7 @@
                             {{ form_start(form, {attr: {class: 'nowo-task-plan__form'}}) }}
                                 {{ form_widget(form.version) }}
                                 {% if form.workspace.vars.choices|length == 1 %}
-                                    {#- Unreleased (C7): the only workspace, chosen already; Change goes back to the connection. -#}
+                                    {#- Since 3.26.0 (C7): the only workspace, chosen already; Change goes back to the connection. -#}
                                     <fieldset class="nowo-task-plan__section">
                                         <legend class="nowo-task-plan__legend">{{ 'task_board.import_plan.workspace.legend'|trans({}, _b) }}</legend>
                                         <p class="nowo-task-plan__readonly" data-testid="nowo-task-plan-workspace-only">
@@ -104,7 +104,7 @@
                     {% block nowo_task_board_import_plan_tree %}
                         <p>{{ 'task_board.import_plan.tree.intro'|trans({}, _b) }}</p>
                         {% if form %}
-                            {#- Unreleased (A): the server's count of the ticked nodes; the script keeps it current. -#}
+                            {#- Since 3.26.0 (A): the server's count of the ticked nodes; the script keeps it current. -#}
                             {% set _counts = {space: 0, folder: 0, list: 0} %}
                             {% for _level in tree %}{% for _node in _level %}{% set _n = 'c_' ~ _node.id|replace({':': '_'}) %}{% if _node.type.value in ['space', 'folder', 'list'] and form.containers[_n] is defined and form.containers[_n].vars.checked %}{% set _counts = _counts|merge({(_node.type.value): _counts[_node.type.value] + 1}) %}{% endif %}{% endfor %}{% endfor %}
                             {% set _parts = [] %}
@@ -138,7 +138,7 @@
                                     <p class="visually-hidden" role="status" data-nowo-task-board-plan-tree-target="status"></p>
                                     {% do form.containers.setRendered() %}
                                 </fieldset>
-                                {#- Unreleased (A): the layouts as cards, each saying what results. -#}
+                                {#- Since 3.26.0 (A): the layouts as cards, each saying what results. -#}
                                 {% set _layoutMeta = {} %}
                                 {% for _value, _stem in constant('Nowo\\TaskBoardBundle\\Form\\ImportPlanStepFormType::LAYOUTS') %}
                                     {% set _layoutMeta = _layoutMeta|merge({(_value): {description: ('task_board.import_plan.layout.' ~ _stem ~ '_help')|trans({}, _b)}}) %}
@@ -152,7 +152,7 @@
                                     </div>
                                 </fieldset>
                                 {% if form.deleteUnusedColumns is defined %}
-                                    {#- Unreleased (A): deletes columns — apart, in the warning style. -#}
+                                    {#- Since 3.26.0 (A): deletes columns — apart, in the warning style. -#}
                                     <fieldset class="nowo-task-plan__section nowo-task-plan__danger" data-testid="nowo-task-plan-danger">
                                         <legend class="nowo-task-plan__legend">{{ 'task_board.import_plan.option.danger_legend'|trans({}, _b) }}</legend>
                                         {{ form_row(form.deleteUnusedColumns) }}
@@ -170,14 +170,14 @@
                             {{ form_start(form, {attr: {class: 'nowo-task-plan__form'}}) }}
                                 {{ form_widget(form.version) }}
                                 {% if form.listsAsTags is defined %}
-                                    {#- Unreleased (Q-IU-6): the lists of a folder or space become tags on its board. -#}
+                                    {#- Since 3.26.0 (Q-IU-6): the lists of a folder or space become tags on its board. -#}
                                     <fieldset class="nowo-task-plan__section" data-testid="nowo-task-plan-lists-as-tags">
                                         <legend class="nowo-task-plan__legend">{{ 'task_board.import_plan.boards.lists_legend'|trans({}, _b) }}</legend>
                                         {{ form_row(form.listsAsTags) }}
                                     </fieldset>
                                 {% endif %}
                                 {% if plan.layout.value == 'single' and items|length == 1 %}
-                                    {#- Unreleased (11, C9): one board — a plain form (fill a new board or an existing one), not a table. -#}
+                                    {#- Since 3.26.0 (11, C9): one board — a plain form (fill a new board or an existing one), not a table. -#}
                                     {% set item = items|first %}
                                     <fieldset class="nowo-task-plan__section nowo-task-plan__single" data-testid="nowo-task-plan-board-single">
                                         <legend class="nowo-task-plan__legend">{{ 'task_board.import_plan.boards.single_legend'|trans({}, _b) }}</legend>
@@ -218,7 +218,7 @@
                 {% elseif step.value == 'statuses' %}
                     {% block nowo_task_board_import_plan_statuses %}
                         <p>{{ 'task_board.import_plan.statuses.intro'|trans({}, _b) }}</p>
-                        {#- Unreleased (owner FR): what each column choice does. -#}
+                        {#- Since 3.26.0 (owner FR): what each column choice does. -#}
                         <dl class="nowo-task-plan__legend-list" data-testid="nowo-task-plan-status-legend">
                             <dt>{{ 'task_board.import_plan.statuses.create'|trans({}, _b) }}</dt><dd>{{ 'task_board.import_plan.statuses.create_help'|trans({}, _b) }}</dd>
                             <dt>{{ 'task_board.import_plan.statuses.column'|trans({}, _b) }}</dt><dd>{{ 'task_board.import_plan.statuses.existing_help'|trans({}, _b) }}</dd>
@@ -267,7 +267,7 @@
                                 {{ include('@NowoTaskBoardBundle/manage/_import_plan_form.html.twig', {form: form}) }}
                             {% else %}
                                 {#- Since 3.3.0 (CU-3): one row per ClickUp field — synced, not imported, or a native (editable) field. -#}
-                                {#- Unreleased (owner FR): what each choice does. -#}
+                                {#- Since 3.26.0 (owner FR): what each choice does. -#}
                                 <dl class="nowo-task-plan__legend-list" data-testid="nowo-task-plan-field-legend">
                                     <dt>{{ 'task_board.import_plan.fields.synced'|trans({}, _b) }}</dt><dd>{{ 'task_board.import_plan.fields.synced_help'|trans({}, _b) }}</dd>
                                     <dt>{{ 'task_board.import_plan.fields.native_create'|trans({'%name%': '…'}, _b) }}</dt><dd>{{ 'task_board.import_plan.fields.native_create_help'|trans({}, _b) }}</dd>
@@ -292,7 +292,7 @@
                                                     {% set _name = 'f_' ~ field.id %}
                                                     <tr data-testid="nowo-task-plan-field-row">
                                                         <th scope="row" id="nowo-task-plan-field-{{ field.id }}">{{ field.name }}</th>
-                                                        <td>{#- Unreleased (Q-C-8): the type's name, else the provider's own. -#}{% set _typeKey = 'task_board.import_plan.fields.type.' ~ field.type %}{% set _typeLabel = _typeKey|trans({}, _b) %}<span data-testid="nowo-task-plan-field-type">{{ _typeLabel != _typeKey ? _typeLabel : field.remoteType }}</span>{% if field.nativeType is null %} <span class="{{ nowo_ui_class('badge_neutral', _b) }} nowo-task-badge">{{ 'task_board.import_plan.fields.synced_only'|trans({}, _b) }}</span>{% endif %}</td>
+                                                        <td>{#- Since 3.26.0 (Q-C-8): the type's name, else the provider's own. -#}{% set _typeKey = 'task_board.import_plan.fields.type.' ~ field.type %}{% set _typeLabel = _typeKey|trans({}, _b) %}<span data-testid="nowo-task-plan-field-type">{{ _typeLabel != _typeKey ? _typeLabel : field.remoteType }}</span>{% if field.nativeType is null %} <span class="{{ nowo_ui_class('badge_neutral', _b) }} nowo-task-badge">{{ 'task_board.import_plan.fields.synced_only'|trans({}, _b) }}</span>{% endif %}</td>
                                                         <td>{{ field.sources }}</td>
                                                         <td>{% if form[_name] is defined %}{{ form_widget(form[_name], {attr: {'aria-labelledby': 'nowo-task-plan-field-' ~ field.id, 'data-testid': 'nowo-task-plan-field-choice'}}) }}{{ form_errors(form[_name]) }}{% endif %}</td>
                                                     </tr>

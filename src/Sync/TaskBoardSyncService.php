@@ -21,6 +21,7 @@ use Nowo\TaskBoardBundle\Port\Internal\ProviderCredentialResolverInterface;
 use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
 use Nowo\TaskBoardBundle\Service\BoardColumnManager;
 use Nowo\TaskBoardBundle\Support\Text;
+use Nowo\TaskBoardBundle\Sync\Diagnostics\SyncDiagnostics;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncCursor;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncError;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncMode;
@@ -127,6 +128,8 @@ final readonly class TaskBoardSyncService
         // Since 3.11.1 (audit ZGN-L2): the dispatcher of the task change events (TASK_REMOTE_ARCHIVED / RESTORED), so
         // they reach the host-commit relay with `events.after_host_commit` (null: `$eventDispatcher`, as before).
         private ?EventDispatcherInterface $taskEvents = null,
+        // Since 3.28.0 (ClickUp P0): with `sync.diagnostics`, each run also removes the samples past their `ttl_days`.
+        private ?SyncDiagnostics $diagnostics = null,
     ) {
     }
 
@@ -312,10 +315,10 @@ final readonly class TaskBoardSyncService
             timeFrom: $options->timeFrom,
             timeFallbackPerTask: $options->timeFallbackPerTask,
             watchers: $options->watchers,
-            // Unreleased (Q-C-2): an import plan's "no checklists" holds for the board's later runs too.
+            // Since 3.26.0 (Q-C-2): an import plan's "no checklists" holds for the board's later runs too.
             checklists: $options->checklists && $connection->option(TaskBoardConnection::OPTION_CHECKLISTS, true),
             createOnly: $options->createOnly,
-            // Unreleased (Q-IU-6): an import plan's per-sync choice wins over the global `sync.list_as_tag`.
+            // Since 3.26.0 (Q-IU-6): an import plan's per-sync choice wins over the global `sync.list_as_tag`.
             listAsTag: $connection->listAsTag() ?? $options->listAsTag,
         ));
     }
@@ -578,6 +581,7 @@ final readonly class TaskBoardSyncService
             $run?->setTimeMode($ctx->timeMode);
             $this->entityManager->flush();
             $this->store->prune($ctx->connection, $this->historyKeep);
+            $this->diagnostics?->purgeExpired();
         } catch (Throwable $exception) {
             $this->logger->error('TaskBoard sync history not saved', $this->logContext($ctx) + $this->failure($exception));
         }

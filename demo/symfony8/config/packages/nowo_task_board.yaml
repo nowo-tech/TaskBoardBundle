@@ -26,6 +26,9 @@ nowo_task_board:
         # Since 3.2.0: the guided import from ClickUp (Import from ClickUp on the board index).
         plans:
             enabled: true
+        # Since 3.28.0 (ClickUp P0): "Diagnostic run" and the Verification panel on the connection page.
+        diagnostics:
+            enabled: true
         providers:
             clickup:
                 enabled: false

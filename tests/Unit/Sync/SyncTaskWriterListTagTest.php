@@ -4,64 +4,37 @@ declare(strict_types=1);
 
 namespace Nowo\TaskBoardBundle\Tests\Unit\Sync;
 
-use DateTimeImmutable;
-use Nowo\TaskBoardBundle\Import\Dto\ImportedTaskDto;
-use Nowo\TaskBoardBundle\Sync\Provider\RemoteTask;
-use Nowo\TaskBoardBundle\Sync\SyncTaskWriter;
+use Nowo\TaskBoardBundle\Sync\ListTagBaseline;
 use PHPUnit\Framework\TestCase;
-use ReflectionClass;
-use ReflectionMethod;
-
-use function hash;
-use function json_encode;
-
-use const JSON_PRESERVE_ZERO_FRACTION;
-use const JSON_UNESCAPED_SLASHES;
-use const JSON_UNESCAPED_UNICODE;
 
 /**
  * Audit ZPY-v2 N1: whether a tags baseline predates the list tag no longer depends on where the list tag sits among the
- * row's tags — it is compared by value.
+ * row's tags — it is compared by value. Since 3.28.0 (audit ZQA nit) through {@see ListTagBaseline}, no reflection.
  */
 final class SyncTaskWriterListTagTest extends TestCase
 {
     public function testTheListTagIsComparedByValueWhereverItSits(): void
     {
-        $own    = ['ux', 'api'];
-        $remote = new RemoteTask(new ImportedTaskDto('Task', tags: $own), new DateTimeImmutable('2026-12-25'));
-        $old    = [self::hash(['api', 'ux']), 'local'];
+        $own = ['ux', 'api'];
+        $old = [ListTagBaseline::hash(['api', 'ux']), 'local'];
 
-        self::assertTrue($this->legacy($old, ['ux', 'api', 'list:Ideas'], $remote, 'list:Ideas'), 'last');
-        self::assertTrue($this->legacy($old, ['list:Ideas', 'ux', 'api'], $remote, 'list:Ideas'), 'first');
-        self::assertTrue($this->legacy(null, ['ux', 'list:Ideas', 'api'], $remote, 'list:Ideas'), 'no baseline, in the middle');
+        self::assertTrue(ListTagBaseline::predates($old, ['ux', 'api', 'list:Ideas'], $own, 'list:Ideas'), 'last');
+        self::assertTrue(ListTagBaseline::predates($old, ['list:Ideas', 'ux', 'api'], $own, 'list:Ideas'), 'first');
+        self::assertTrue(ListTagBaseline::predates(null, ['ux', 'list:Ideas', 'api'], $own, 'list:Ideas'), 'no baseline, in the middle');
 
-        self::assertFalse($this->legacy($old, ['ux', 'api'], $remote, null), 'the run tags no lists');
-        self::assertFalse($this->legacy($old, ['ux', 'api'], $remote, 'list:Ideas'), 'the row has no list tag');
-        self::assertFalse($this->legacy([self::hash(['other']), 'local'], ['list:Ideas', 'ux', 'api'], $remote, 'list:Ideas'), 'a newer baseline');
+        self::assertFalse(ListTagBaseline::predates($old, ['ux', 'api'], $own, null), 'the run tags no lists');
+        self::assertFalse(ListTagBaseline::predates($old, ['ux', 'api'], $own, 'list:Ideas'), 'the row has no list tag');
+        self::assertFalse(ListTagBaseline::predates([ListTagBaseline::hash(['other']), 'local'], ['list:Ideas', 'ux', 'api'], $own, 'list:Ideas'), 'a newer baseline');
+        self::assertFalse(ListTagBaseline::predates($old, ['list:Ideas'], [], 'list:Ideas'), 'no provider tags: a stored baseline is newer');
 
         // A provider tag equal to the list tag is never an old baseline, whatever the order.
-        $same = new RemoteTask(new ImportedTaskDto('Task', tags: ['ux', 'list:Ideas']), new DateTimeImmutable('2026-12-25'));
-        self::assertFalse($this->legacy(null, ['ux', 'list:Ideas', 'list:Ideas'], $same, 'list:Ideas'));
-        self::assertFalse($this->legacy(null, ['list:Ideas', 'list:Ideas', 'ux'], $same, 'list:Ideas'));
+        self::assertFalse(ListTagBaseline::predates(null, ['ux', 'list:Ideas', 'list:Ideas'], ['ux', 'list:Ideas'], 'list:Ideas'));
+        self::assertFalse(ListTagBaseline::predates(null, ['list:Ideas', 'list:Ideas', 'ux'], ['ux', ' list:Ideas '], 'list:Ideas'));
     }
 
-    /**
-     * @param array{0: string, 1: string}|null $baseline
-     * @param list<string> $rowTags
-     */
-    private function legacy(?array $baseline, array $rowTags, RemoteTask $remote, ?string $listTag): bool
+    public function testTheTagsAreNormalisedAsTheBaselineHashesThem(): void
     {
-        $writer = (new ReflectionClass(SyncTaskWriter::class))->newInstanceWithoutConstructor();
-        $method = new ReflectionMethod(SyncTaskWriter::class, 'legacyTagsBaseline');
-
-        return (bool) $method->invoke($writer, $baseline, $remote->task->withTags($rowTags), $remote, $listTag);
-    }
-
-    /**
-     * @param list<string> $tags
-     */
-    private static function hash(array $tags): string
-    {
-        return hash('sha256', (string) json_encode($tags, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION));
+        self::assertSame(['api', 'ux'], ListTagBaseline::normalized([' ux', 'api', '', 'ux ', '  ']));
+        self::assertSame(ListTagBaseline::hash(['api', 'ux']), ListTagBaseline::hash(ListTagBaseline::normalized(['ux', 'api'])));
     }
 }

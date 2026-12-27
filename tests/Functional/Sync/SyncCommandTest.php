@@ -85,6 +85,19 @@ final class SyncCommandTest extends SyncFunctionalTestCase
         self::assertStringContainsString('[WARNING]', $tester->getDisplay());
     }
 
+    public function testDiagnoseIsRefusedWhenDiagnosticsAreOff(): void
+    {
+        // Since 3.28.0 (ClickUp P0): without sync.diagnostics.enabled, `--diagnose` reads nothing and exits 4.
+        $board = $this->board();
+        $this->put($this->remote('c1', 'One', 1));
+        $this->sync($board);
+        $this->provider->calls = [];
+        $tester                = $this->tester();
+        self::assertSame(TaskBoardSyncCommand::EXIT_REFUSED, $tester->execute(['boardId' => $board->getId(), '--diagnose' => true]));
+        self::assertStringContainsString('--diagnose needs sync.diagnostics.enabled.', $tester->getDisplay());
+        self::assertSame([], $this->provider->calls);
+    }
+
     private function tester(): CommandTester
     {
         $kernel = self::$kernel;

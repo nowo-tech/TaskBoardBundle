@@ -217,6 +217,23 @@ final class TransitionWritableTest extends FunctionalTestCase
         $this->client->followRedirect();
         self::assertStringContainsString('The task changed meanwhile', (string) $this->client->getResponse()->getContent());
 
+        // Since 3.28.0 (audit ZQC-v2 nit): from the task panel (fetch) the same refusal answers the panel of the task as
+        // stored — not the values of the save that was rolled back.
+        $form                                      = $this->client->request('GET', self::BASE . '/task/' . $task->getId())->filter('form[name="task_form"]')->form();
+        $form['task_form[title]']                  = 'Renamed in the panel';
+        $form['task_form[columnId]']               = $this->column('Review')->getId();
+        $form[$field]                              = 'B';
+        ScriptedTransitionRequirements::$meanwhile = static function (ColumnTransition $transition) use ($fields, $owner, $causeId, $task): void {
+            ScriptedTransitionRequirements::$meanwhile = null;
+            $fields->setField($task, $causeId, 'C', $owner);
+        };
+        $this->client->submit($form, [], ['HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest']);
+        self::assertResponseIsSuccessful();
+        $panel = (string) $this->client->getResponse()->getContent();
+        self::assertStringNotContainsString('Renamed in the panel', $panel);
+        self::assertStringContainsString('placeholder="Title">Fix</textarea>', $panel);
+        self::assertSame('Fix', $this->reload($task)->getTitle());
+
         // The value as shown: not sent again, the stored one counts.
         $form                        = $this->client->request('GET', self::BASE . '/task/' . $task->getId())->filter('form[name="task_form"]')->form();
         $form['task_form[columnId]'] = $this->column('Review')->getId();

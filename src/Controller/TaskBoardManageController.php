@@ -110,6 +110,7 @@ use Nowo\TaskBoardBundle\Question\TaskQuestionView;
 use Nowo\TaskBoardBundle\Repository\ArchiveAwareTaskRepositoryInterface;
 use Nowo\TaskBoardBundle\Repository\BoardIndexSummaries;
 use Nowo\TaskBoardBundle\Repository\BoundedTaskRepositoryInterface;
+use Nowo\TaskBoardBundle\Repository\ReloadableTaskRepositoryInterface;
 use Nowo\TaskBoardBundle\Repository\TaskBoardRepositoryInterface;
 use Nowo\TaskBoardBundle\Repository\TaskCalendarRepositoryInterface;
 use Nowo\TaskBoardBundle\Repository\TaskCommentRepositoryInterface;
@@ -1972,6 +1973,7 @@ final class TaskBoardManageController extends AbstractController
             /** @var TaskFormData $data */
             $data = $taskForm->getData();
             $this->keepTheColumnUnlessChanged($taskForm, $request, $data, $task);
+            $saved = false;
             try {
                 // Since 2.31.0 (REQ-RUNTIME-003 rule 4): a custom field changed meanwhile refuses the save before anything is written.
                 $this->customFieldForm?->assertUnchanged($taskForm, $task);
@@ -1991,6 +1993,7 @@ final class TaskBoardManageController extends AbstractController
                 }
                 $this->logWrite('task_update', ['task_id' => $taskId]);
                 $this->addFlash('success', 'task_board.flash.task_updated');
+                $saved = true;
             } catch (ColumnTransitionRefusedException $refused) {
                 // Since 2.16.0 (spec 234): the host's column transition policy refused the column; nothing is saved.
                 $this->logRefused('task_transition_policy');
@@ -2008,6 +2011,11 @@ final class TaskBoardManageController extends AbstractController
                 // since 2.31.0 (REQ-RUNTIME-003 rule 4) also a save of a form whose task someone else saved meanwhile. Nothing is saved; the page shows the task as it is now.
                 $this->logRefused('task_changed_meanwhile');
                 $this->addFlash('error', 'task_board.flash.task_changed_meanwhile');
+            }
+            // Since 3.28.0 (audit ZQC-v2 nit): after a refused save the panel shows the task as stored, not the values of
+            // the write that was rolled back.
+            if (!$saved) {
+                $task = $this->storedTask($task);
             }
 
             return $this->afterTaskWrite($request, $task, $user);
@@ -4252,6 +4260,15 @@ final class TaskBoardManageController extends AbstractController
         }
 
         throw new NotFoundHttpException('Column not found.');
+    }
+
+    /**
+     * Since 3.28.0 (audit ZQC-v2 nit): the task as stored after a refused write (the loaded copy when the repository
+     * cannot read it again, or the row is gone).
+     */
+    private function storedTask(Task $task): Task
+    {
+        return ($this->taskRepository instanceof ReloadableTaskRepositoryInterface ? $this->taskRepository->reload($task) : null) ?? $task;
     }
 
     /**

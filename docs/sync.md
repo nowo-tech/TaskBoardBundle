@@ -647,7 +647,7 @@ source). Options: comments, attachments, checklists, tracked time (only when `sy
 token imports only its own time and the preview says so, Q-CU-15), and deleting the empty unused columns after the
 first import. Recurrence stays read-only text (Q-CU-11).
 
-**Lists become tags (unreleased, Q-IU-6).** A per-folder or single-board plan with a folder or space source asks on
+**Lists become tags (since 3.26.0, Q-IU-6).** A per-folder or single-board plan with a folder or space source asks on
 the Boards step whether each task gets the tag `list:<list name>` (64 characters at most; default on). The answer is
 stored on the board's connection (`options.listAsTag`) and wins over `sync.list_as_tag` for that sync, on every later
 run too; the tag is kept on updates. Per-list plans and list sources keep `sync.list_as_tag`. The plan's *Checklists*

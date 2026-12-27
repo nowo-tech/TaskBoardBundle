@@ -69,7 +69,7 @@
         {% set _modeMeta = {} %}
         {% for _value, _stem in {update: 'update', add_new: 'add_new'} %}{% set _modeMeta = _modeMeta|merge({(_value): {description: ('task_board.import_plan.mode.' ~ _stem ~ '_help')|trans({}, _b), attr: _value == 'update' ? {class: 'nowo-task-plan__option--warning'} : {}}}) %}{% endfor %}
         {{ include(nowo_ui_partial('option_cards', _b), {field: form.mode, columns: 2, bundle: _b, options_meta: _modeMeta, attr: {class: 'nowo-task-plan__section'}}, false) }}
-        {#- Unreleased: the sticky step footer — Back on the left, Start (opens the confirm dialog) on the right. -#}
+        {#- Since 3.26.0: the sticky step footer — Back on the left, Start (opens the confirm dialog) on the right. -#}
         {% set _start %}
             <button type="button" class="{{ nowo_ui_class('btn_primary', _b) }}" data-nowo-ui-dialog-open="nowo-task-plan-start" aria-describedby="nowo-task-plan-start-help" data-testid="nowo-task-plan-start"{% if preview.refusal or preview.hasWarning('workspace_busy') %} disabled aria-disabled="true"{% endif %}>
                 {{ include('@NowoTaskBoardBundle/manage/_icon.html.twig', {name: 'download'}) }}{{ 'task_board.import_plan.preview.start'|trans({}, _b) }}
