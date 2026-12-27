@@ -12,6 +12,7 @@ use PHPUnit\Framework\TestCase;
 use function array_column;
 use function array_fill;
 use function array_keys;
+use function implode;
 use function json_encode;
 use function str_repeat;
 
@@ -214,6 +215,32 @@ final class CaptureShapeTest extends TestCase
         self::assertArrayNotHasKey('sample', $sample['payload']);
         self::assertLessThanOrEqual(SyncCapture::MAX_BYTES, SyncCapture::size($sample['payload']));
         self::assertNotSame([], $sample['payload']['paths']);
+    }
+
+    public function testDeepAnswersLongListsNullsAndTextEmailsAreBounded(): void
+    {
+        // 14 levels of nesting: the shape and the copy stop at MAX_DEPTH (12).
+        $deep = ['leaf' => 'x'];
+        for ($i = 0; $i < 13; ++$i) {
+            $deep = ['level' => $deep];
+        }
+        $paths = CaptureShape::shape($deep);
+        self::assertArrayNotHasKey(str_repeat('level.', 13) . 'leaf', $paths);
+        self::assertSame(['object'], $paths[implode('.', array_fill(0, 12, 'level'))]);
+        $copy = CaptureShape::redact($deep);
+        $at   = $copy;
+        for ($i = 0; $i < 12; ++$i) {
+            self::assertIsArray($at);
+            $at = $at['level'];
+        }
+        self::assertSame('<deeper>', $at);
+
+        self::assertSame(['null'], CaptureShape::shape(['due_date' => null])['due_date']);
+
+        // A list longer than MAX_REDACTED_ITEMS (3) says how many it left out; an e-mail inside a text is <email>.
+        $copy = CaptureShape::redact(['tags' => ['a', 'b', 'c', 'd', 'e'], 'note' => 'write to ada@example.com today']);
+        self::assertSame(['a', 'b', 'c', '<2 more>'], $copy['tags']);
+        self::assertSame('<email>', $copy['note']);
     }
 
     public function testTheChecksSaySeenAbsentOrNotSampled(): void
