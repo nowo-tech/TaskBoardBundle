@@ -172,6 +172,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Task hierarchy in the multi-board list (Beacon spec 326 §1).** New port `MultiBoardTaskHierarchyInterface`
+  (extends `MultiBoardTaskListInterface`; the bundle's `MultiBoardTaskList` implements it): `page()` with
+  `MultiBoardTaskFilter::$topLevelOnly` (`withTopLevelOnly()`) lists top-level tasks and brings the parent of a matching
+  sub-task as a context row (`MultiBoardTaskRow::$matches = false`), `children()` opens the tree one level at a time (at
+  most 500 rows) and `labels()` returns the tags of the readable boards (for an autocomplete). New row fields
+  `subtaskCount`, `subtaskMatchCount`, `matchingChildIds` (at most 100), `columnType` and `columnColor`;
+  `MultiBoardTaskPage::$matchCount` (matches at any level); `MultiBoardBoard::$numberPrefix`; `ColumnTypes::ofValues()`.
+  New filter `number` and sorts `column_type` and `assignee` (the bundle's page offers both; the Assignees header
+  sorts). The search `q` also finds `<PREFIX>-<n>` among the boards of the list. A fixed number of queries per page
+  (portable DQL, no recursive CTE); no schema change. See [USAGE](USAGE.md#task-hierarchy-since-329).
+
+### Fixed
+
+- **Multi-board rows: `parentId`.** `parentId` now follows the same visibility rules as the rows of the list: it is null
+  when the parent is archived, trashed or outside the boards the list reads.
+
+### Changed
+
+- **`MultiBoardTaskFilter` copies are named.** `withoutBoard()` / `withoutAssignee()` and the internal copies pass every
+  field by name, so the new fields (`topLevelOnly`, `number`) are never dropped; the new fields come last in the
+  constructor. Internal: `DoctrineMultiBoardTaskQuery::columnNames()` became `columns()`.
+
 ## [3.28.0] - 2026-12-27
 
 ### Added

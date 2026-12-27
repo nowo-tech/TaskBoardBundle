@@ -1109,6 +1109,10 @@ All off by default, under `nowo_task_board.multi_board`. Usage, access rules and
 | `export.max_rows` | `5000` | The most rows of one export (max 100000) |
 | `web_ui.templates.tasks` | `@NowoTaskBoardBundle/manage/tasks.html.twig` | The page |
 
+Since 3.29 the task tree (`MultiBoardTaskHierarchyInterface`, see [USAGE](USAGE.md#task-hierarchy-since-329)) has no
+option of its own: it follows `min(max_subtask_depth ?? 7, 10)` levels of sub-tasks and reads at most `scan_max_rows`
+tasks for `labels()` and a label filter.
+
 Protect `path` like the other manage routes in `security.yaml`. Runtime requirements: `nowo-tech/controller-kit-bundle`
 (static CSV helpers; its bundle need not be registered) and `ext-zlib` (XLSX).
 

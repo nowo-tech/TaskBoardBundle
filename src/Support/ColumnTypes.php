@@ -70,6 +70,38 @@ final class ColumnTypes
     }
 
     /**
+     * Since 3.29.0: the types of one board's columns from plain values (no entity), by the rules of {@see self::of()}: a
+     * stored type wins; on a board with a stored type the others are `custom`; on a board without one, the last column by
+     * position is `closed` (a single column too), the first `open`, the rest `custom`. Pure: the multi-board list reads
+     * the columns of many boards in one query and resolves them here.
+     *
+     * @param list<array{id: string, position: int, type: ColumnType|null}> $columns the columns of ONE board, any order
+     *
+     * @return array<string, ColumnType> column id => type
+     */
+    public static function ofValues(array $columns): array
+    {
+        // Stable: two columns at one position keep the order they were given in.
+        usort($columns, static fn (array $a, array $b): int => $a['position'] <=> $b['position']);
+        $typed = false;
+        foreach ($columns as $column) {
+            $typed = $typed || $column['type'] instanceof ColumnType;
+        }
+        $last  = array_key_last($columns);
+        $types = [];
+        foreach ($columns as $index => $column) {
+            $types[$column['id']] = $column['type'] ?? match (true) {
+                $typed           => ColumnType::Custom,
+                $index === $last => ColumnType::Closed,
+                $index === 0     => ColumnType::Open,
+                default          => ColumnType::Custom,
+            };
+        }
+
+        return $types;
+    }
+
+    /**
      * Whether a task in this column is done. A board of one untyped column: its only column (the last), as before 2.19.0.
      *
      * @param list<BoardColumn>|null $columns

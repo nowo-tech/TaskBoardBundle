@@ -5,6 +5,7 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 ## Table of contents
 
 - [Unreleased](#unreleased)
+  - [Task hierarchy in the multi-board list](#task-hierarchy-in-the-multi-board-list)
 - [To 3.28.0](#to-3280)
   - [Sync diagnostics (ClickUp P0)](#sync-diagnostics-clickup-p0)
   - [Schema change when you turn diagnostics on](#schema-change-when-you-turn-diagnostics-on)
@@ -303,6 +304,38 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
   - [FormKitBundle (admin forms)](#formkitbundle-admin-forms)
 
 ## Unreleased
+
+Aiming at **3.29.0**. No BC break, no schema change.
+
+### Task hierarchy in the multi-board list
+
+Beacon spec 326 §1. New port `MultiBoardTaskHierarchyInterface` (extends `MultiBoardTaskListInterface`, autowirable,
+implemented by the bundle's `MultiBoardTaskList`): `page()` with `MultiBoardTaskFilter::withTopLevelOnly()`,
+`children()` and `labels()`. Usage and limits: [USAGE](USAGE.md#task-hierarchy-since-329).
+
+- **Values.** New trailing, optional constructor arguments: `MultiBoardTaskFilter` (`topLevelOnly`, `number`),
+  `MultiBoardTaskRow` (`subtaskCount`, `subtaskMatchCount`, `matches`, `matchingChildIds`, `columnType`,
+  `columnColor`), `MultiBoardTaskPage` (`matchCount`, `total` when omitted) and `MultiBoardBoard` (`numberPrefix`).
+  Code that builds them positionally keeps working. `MultiBoardTaskFilter::SORTS` gains `column_type` and `assignee`,
+  and `fromQuery()` reads `number` (never `topLevelOnly`, which the host sets).
+- **`parentId`.** `MultiBoardTaskRow::$parentId` now follows the same visibility rules as the rows of the list: it is
+  null when the parent is archived, trashed or outside the boards the list reads. With `topLevelOnly` such a task is a
+  top-level row.
+- **Search.** `q=<PREFIX>-<n>` (for example `WEB-42`) also finds task n of the boards of the list whose numbering prefix
+  is `WEB`, as `#42` finds number 42.
+- **Page.** The bundle's list keeps its flat rows; its Assignees header now sorts (`sort=assignee`), and
+  `sort=column_type` is accepted from the URL.
+- **Depth.** The tree follows `min(max_subtask_depth ?? 7, 10)` levels; no new option.
+- **Internal** (`@internal`): `DoctrineMultiBoardTaskQuery::columnNames()` became `columns()`; the row queries take an
+  optional `MultiBoardQueryContext`.
+
+**Schema.** No change: Doctrine's mapping already indexes the `parent_id` foreign key of `task_board_tasks`, which the
+sub-task counts use. A hand-written schema without any index on that column needs one (the same statement on MySQL,
+MariaDB, PostgreSQL and SQLite):
+
+```sql
+CREATE INDEX task_board_tasks_parent_idx ON task_board_tasks (parent_id);
+```
 
 ## To 3.28.0
 
