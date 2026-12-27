@@ -157,6 +157,8 @@ final readonly class TaskClientReader
                 'activity'     => false,
                 // 3.7.0: whether `POST logout` revokes the token on the server (else the client only forgets it).
                 'serverLogout' => $this->serverLogout,
+                // 3.30.0: the task detail carries `descriptionSource` (the raw Markdown for a caller who may edit it).
+                'descriptionSource' => true,
             ],
             'limits' => ['pageSize' => 100, 'columnPageSize' => self::COLUMN_PAGE, 'changes' => self::CHANGES_LIMIT, 'myTasksScan' => TaskClientQueries::MY_TASKS_SCAN],
             'enums'  => [

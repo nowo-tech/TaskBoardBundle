@@ -307,6 +307,27 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 
 ## Unreleased
 
+Aiming at **3.30.0** (from **3.29.0**: `composer update nowo-tech/task-board-bundle`). No schema change; no
+configuration change is required.
+
+- **Client API: `descriptionSource`.** Every TaskDetail gains the key `descriptionSource` (`string|null`): the stored
+  Markdown for a call with `task-board:write` whose person may edit the task, else `null`; `GET me` has
+  `features.descriptionSource: true`. Additive: `description` (tokens/1) and the lists are unchanged. A host whose
+  `TASK_ACCESS_CHECK` listener marks tasks read-only already withholds it. See
+  [CLIENT-API](CLIENT-API.md#descriptionsource-since-3300) and [SECURITY](SECURITY.md#client-api-descriptionsource-since-3300).
+- **Multi-board tree.** `MultiBoardTaskHierarchyInterface` (3.29.0) gains `childrenPage()`, which returns
+  `MultiBoardTaskChildren` (`rows`, `capped`). The bundle's `MultiBoardTaskList` implements it; a host that implements
+  the interface itself adds the method (it may return `new MultiBoardTaskChildren($this->children(...))`). The tree
+  page's `partial` is now also true when a match lies deeper than the tree follows (a client that showed `partial` as
+  "counts may be short" needs no change). Tree calls make one more query (the boards that hold a cross-board parent)
+  and one more for the deep-match check, and bind far fewer parameters when few boards hold a cross-board parent. The
+  "keep `multi_board.max_boards` at most 1500 on SQLite" advice of 3.29.0 still holds when many boards of a scope hold
+  cross-board parents (the cross-board list is bound once per level: about 33 000 parameters at 2000 boards and depth
+  10); otherwise 2000 fits.
+- **`routes.my_questions.host_path`** (new, default `null`): set it to move the host-level *My open questions* route
+  only; tenant copies keep `routes.my_questions.path`. The route name stays, so links follow; if the old path was
+  published, redirect it (301) in the host.
+
 ## To 3.29.0
 
 From **3.28.1**:

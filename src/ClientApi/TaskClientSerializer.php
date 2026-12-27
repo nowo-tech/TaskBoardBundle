@@ -34,6 +34,7 @@ use function array_map;
 use function array_values;
 use function explode;
 use function intdiv;
+use function mb_strlen;
 use function mb_strtoupper;
 use function mb_substr;
 use function preg_match;
@@ -266,18 +267,35 @@ final readonly class TaskClientSerializer
         ];
 
         return $card + [
-            'description'  => $this->text->of($task->getDescription(), $reader),
-            'parent'       => $parent instanceof Task ? $this->otherTask($call, $parent) : null,
-            'members'      => $members,
-            'checklists'   => array_values($checklist),
-            'links'        => array_map(fn (TaskLink $link): array => $this->link($link, $reader), self::ordered($task->getLinks()->toArray())),
-            'dependencies' => $this->dependencies($task, $dependencies, $call),
-            'questions'    => ['open' => $openQuestions[$task->getId()] ?? 0, 'waitingForMe' => isset($waiting[$task->getId()])],
-            'createdBy'    => $this->user($page->profileOf($task->getCreator())),
-            'updatedBy'    => $this->user($page->profileOf($task->getUpdatedBy())),
-            'channel'      => $task->getChannel()?->value,
-            'createdAt'    => self::date($task->getCreatedAt()),
+            'description' => $this->text->of($task->getDescription(), $reader),
+            // Since 3.30.0 (Beacon Desktop spec 318 FR-005): the stored Markdown as saved, byte for byte ("" without a
+            // description), only for a caller who may edit the task (the `canEdit` rule); null for every other reader.
+            // Raw source may hold references this reader cannot resolve: editors already see it in the web editor and a
+            // round trip must keep them (SECURITY.md). Never on cards or lists; the detail's `revision` guards the PATCH.
+            'descriptionSource' => $writes && $canEdit ? self::source($task->getDescription()) : null,
+            'parent'            => $parent instanceof Task ? $this->otherTask($call, $parent) : null,
+            'members'           => $members,
+            'checklists'        => array_values($checklist),
+            'links'             => array_map(fn (TaskLink $link): array => $this->link($link, $reader), self::ordered($task->getLinks()->toArray())),
+            'dependencies'      => $this->dependencies($task, $dependencies, $call),
+            'questions'         => ['open' => $openQuestions[$task->getId()] ?? 0, 'waitingForMe' => isset($waiting[$task->getId()])],
+            'createdBy'         => $this->user($page->profileOf($task->getCreator())),
+            'updatedBy'         => $this->user($page->profileOf($task->getUpdatedBy())),
+            'channel'           => $task->getChannel()?->value,
+            'createdAt'         => self::date($task->getCreatedAt()),
         ];
+    }
+
+    /**
+     * Since 3.30.0: the stored description for `descriptionSource`, never changed: `""` without one, null when it is longer
+     * than a `PATCH` accepts (`TaskClientInput::DESCRIPTION_MAX`, only possible for text saved by another channel), so the
+     * client never gets a source it could not save back and falls back to tokens/1.
+     */
+    private static function source(?string $description): ?string
+    {
+        $description ??= '';
+
+        return mb_strlen($description) > TaskClientInput::DESCRIPTION_MAX ? null : $description;
     }
 
     /**

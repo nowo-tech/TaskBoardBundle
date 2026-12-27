@@ -134,7 +134,7 @@ final readonly class MultiBoardTaskList implements MultiBoardTaskHierarchyInterf
         $now                          = $this->now();
         $assignees                    = $this->people($assigneeIds);
         $columns                      = $this->columns($boards);
-        $context                      = $this->context($boards, $ids, $filter, $columns, $assignees);
+        $context                      = $this->context($boards, $ids, $filter, $columns, $assignees, $filter->topLevelOnly);
 
         if ($filter->topLevelOnly) {
             return $this->treePage($boards, $ids, $filter, $context, $columns, $assignees, $page, $perPage, $now);
@@ -175,35 +175,48 @@ final readonly class MultiBoardTaskList implements MultiBoardTaskHierarchyInterf
 
     public function children(MultiBoardViewer $viewer, string $parentId, MultiBoardTaskFilter $filter): array
     {
+        return $this->childrenPage($viewer, $parentId, $filter)->rows;
+    }
+
+    public function childrenPage(MultiBoardViewer $viewer, string $parentId, MultiBoardTaskFilter $filter): MultiBoardTaskChildren
+    {
         if ($parentId === '' || mb_strlen($parentId) > self::MAX_TASK_ID_LENGTH) {
-            return [];
+            return new MultiBoardTaskChildren();
         }
         $boards = $this->resolve($viewer);
         if ($boards === []) {
-            return [];
+            return new MultiBoardTaskChildren();
         }
 
         [$filter, $ids, $assigneeIds] = $this->narrow($filter, $boards);
         $now                          = $this->now();
         $columns                      = $this->columns($boards);
-        $context                      = $this->context($boards, $ids, $filter, $columns, $filter->sort === 'assignee' ? $this->people($assigneeIds) : []);
-        [$matchIds]                   = $filter->label !== null ? $this->labelMatches($ids, $filter, $now, $context) : [null];
+        $people                       = $filter->sort === 'assignee' ? $this->people($assigneeIds) : [];
+        $context                      = $this->context($boards, $ids, $filter, $columns, $people);
+        [$matchIds, , $scanPartial]   = $filter->label !== null ? $this->labelMatches($ids, $filter, $now, $context) : [null, 0, false];
         if ($matchIds === []) {
-            return [];
+            return new MultiBoardTaskChildren(capped: $scanPartial);
         }
+        // The cross-board boards are read only once there is something to follow (audit ZQV-I3).
+        $context = $this->context($boards, $ids, $filter, $columns, $people, true);
 
         // One query: the matching tasks below the parent with their ancestors. A parent the viewer may not read is never
         // a live ancestor (the joins follow the readable boards only), so it has no chain: [] with the same queries as a
         // parent that does not exist.
-        $tree     = $this->tree($this->query->paths($ids, $filter, $now, $context, [$parentId], $matchIds));
+        $chains   = $this->query->paths($ids, $filter, $now, $context, [$parentId], $matchIds);
+        $tree     = $this->tree($chains);
         $childIds = array_map(strval(...), array_keys($tree[$parentId] ?? []));
         if ($childIds === []) {
-            return [];
+            return new MultiBoardTaskChildren();
         }
 
         $raw = $this->query->rowsOf($ids, $childIds, $filter, $now, $context, self::MAX_CHILDREN);
 
-        return $this->toRows($raw, $boards, $now, $columns, $this->hierarchy($raw, $ids, $filter, $now, $context, $matchIds, $tree));
+        // Since 3.30.0 (audits ZQP-L2, ZQV-L2): a cap that cut the list, or a label scan that stopped, is said, never silent.
+        return new MultiBoardTaskChildren(
+            $this->toRows($raw, $boards, $now, $columns, $this->hierarchy($raw, $ids, $filter, $now, $context, $matchIds, $tree)),
+            count($childIds) > self::MAX_CHILDREN || count($chains) >= $context->pathMax || $scanPartial,
+        );
     }
 
     public function labels(MultiBoardViewer $viewer, MultiBoardTaskFilter $filter, ?string $contains = null, int $limit = self::DEFAULT_LABELS): array
@@ -260,14 +273,16 @@ final readonly class MultiBoardTaskList implements MultiBoardTaskHierarchyInterf
             $matchCount = $this->query->count($ids, $filter, $now, $context);
         }
 
+        // Since 3.30.0 (audit ZQP-L1): a match deeper than the tree follows cannot bring its top-level task back: partial.
+        $deep  = $matchCount > 0 && $matchIds !== [] && $this->query->hasDeepMatch($ids, $filter, $now, $context, $matchIds);
         $total = $matchIds === [] ? 0 : $this->query->countTopLevel($ids, $filter, $now, $context, $matchIds);
         $page  = min($page, max(1, (int) ceil($total / $perPage)));
         $raw   = $total === 0 ? [] : $this->query->topLevelRows($ids, $filter, $now, $context, $matchIds, ($page - 1) * $perPage, $perPage);
         $tree  = $raw === [] ? null : $this->hierarchy($raw, $ids, $filter, $now, $context, $matchIds);
         $rows  = $tree === null ? [] : $this->toRows($raw, $boards, $now, $columns, $tree);
 
-        // A short count is never silent: the label cap, a stopped scan, or the path cap.
-        return new MultiBoardTaskPage($rows, $total, $page, $perPage, array_values($boards), $assignees, $columns['names'], $partial || ($tree['capped'] ?? false), $matchCount);
+        // A short count is never silent: the label cap, a stopped scan, the path cap, or (3.30.0) a match too deep.
+        return new MultiBoardTaskPage($rows, $total, $page, $perPage, array_values($boards), $assignees, $columns['names'], $partial || $deep || ($tree['capped'] ?? false), $matchCount);
     }
 
     /**
@@ -741,8 +756,9 @@ final readonly class MultiBoardTaskList implements MultiBoardTaskHierarchyInterf
      * @param array{names: list<string>, types: array<string, ColumnType>, colors: array<string, string|null>, open: list<string>, closed: list<string>}|null $columns
      * @param list<MultiBoardPerson> $assignees in the order of the `assignee` sort
      */
-    private function context(array $boards, array $ids, MultiBoardTaskFilter $filter, ?array $columns = null, array $assignees = []): MultiBoardQueryContext
+    private function context(array $boards, array $ids, MultiBoardTaskFilter $filter, ?array $columns = null, array $assignees = [], bool $tree = false): MultiBoardQueryContext
     {
+        $readable     = array_map(strval(...), array_keys($boards));
         $prefixBoards = [];
         $prefixNumber = null;
         if ($filter->search !== null && preg_match(self::PREFIX_SEARCH, $filter->search, $match) === 1) {
@@ -756,7 +772,7 @@ final readonly class MultiBoardTaskList implements MultiBoardTaskHierarchyInterf
         }
 
         return new MultiBoardQueryContext(
-            readableBoardIds: array_map(strval(...), array_keys($boards)),
+            readableBoardIds: $readable,
             openColumnIds: $columns['open'] ?? [],
             closedColumnIds: $columns['closed'] ?? [],
             assigneeRank: $filter->sort === 'assignee' ? array_map(static fn (MultiBoardPerson $person): string => $person->id, $assignees) : [],
@@ -764,6 +780,8 @@ final readonly class MultiBoardTaskList implements MultiBoardTaskHierarchyInterf
             prefixNumber: $prefixNumber,
             depth: $this->maxSubtaskDepth ?? MultiBoardQueryContext::DEFAULT_DEPTH,
             pathMax: $this->maxPaths,
+            // Since 3.30.0 (audit ZQP-L3): a tree call reads once which boards hold a cross-board parent.
+            crossBoardIds: $tree ? $this->query->crossBoardParents($ids, $readable) : null,
         );
     }
 

@@ -22,6 +22,7 @@ the routes by `ClientApiOpenApiTest`.
 - [Realtime and changes](#realtime-and-changes)
 - [Budgets](#budgets)
 - [Text: tokens/1](#text-tokens1)
+- [descriptionSource (since 3.30.0)](#descriptionsource-since-3300)
 - [Permission filtering per reader (R2)](#permission-filtering-per-reader-r2)
 - [webUrl](#weburl)
 - [Writes, revisions and idempotency](#writes-revisions-and-idempotency)
@@ -128,12 +129,12 @@ scope.
 
 | Method and path | Notes |
 |---|---|
-| `GET me` | `{apiVersion: 1, user, scopes, context, contexts, features, limits, enums}`; `features.templates` and `activity` are false; `features.serverLogout` (3.7.0) says whether `POST logout` revokes the token on the server; since 3.10.0 `features.realtime` (a realtime port) and `features.files` (a file URL resolver) say whether those routes answer |
+| `GET me` | `{apiVersion: 1, user, scopes, context, contexts, features, limits, enums}`; `features.templates` and `activity` are false; `features.serverLogout` (3.7.0) says whether `POST logout` revokes the token on the server; since 3.10.0 `features.realtime` (a realtime port) and `features.files` (a file URL resolver) say whether those routes answer; since 3.30.0 `features.descriptionSource` (always `true`) says the task detail carries [`descriptionSource`](#descriptionsource-since-3300) |
 | `GET my-tasks?bucket=&today=&cursor=&limit=` | The caller's open tasks (open or custom column, not completed, not archived) as **assignee** in the context's boards; `bucket` = `overdue`, `today`, `upcoming` (the next 14 days), `no_date`, `review` (as **reviewer**), `all` (default). `today` = the client's local date, within a day of the server's UTC date (else `400 invalid_date`). Sorted by due date, priority, id. The first page also returns `counts {overdue, today, upcoming, review}`. At most 2000 open assignments are read per request. |
 | `GET boards?cursor=&limit=&q=` | The context's boards the person may view, by name; `group` = the board's folder, else the host's space of its tenant (`{type: folder\|space, id, label}`). No counts in the list (audit ZCS-L2). |
 | `GET boards/{id}` | The board with `counts {open, capped}` (open tasks the reader may open; at most 2000 are read, `capped` says when there were more), the people the caller may assign there (100 at most) and the tags in use (50 at most). |
 | `GET boards/{id}/tasks?column=&sort=&cursor=&limit=&assignee=me&priority=&tag=&q=&due=&parent=` | With `column`: that column's top-level cards in board order (30 by default). Without: the list view, `sort` = `position` (default), `due`, `priority`, `updated`, `number`, `votes` (since 3.22.0: most votes first, ties by id; boards with votes off count none; `order_by` is an alias of `sort`, both given must agree). `due` = `overdue`, `today`, `week`, `none` (UTC days); `q` = the Task API's search (`search.max_matches`, else `400 search_too_broad`); `parent=<id>` lists one task's subtasks. |
-| `GET tasks/{id}` | The task's detail with `ETag: "<revision>"`. `GET tasks/123?board=<id>` (or `#123`) looks it up by number. |
+| `GET tasks/{id}` | The task's detail with `ETag: "<revision>"`. `GET tasks/123?board=<id>` (or `#123`) looks it up by number. Since 3.30.0 it carries [`descriptionSource`](#descriptionsource-since-3300) (a string for an editor, else `null`). |
 | `GET tasks/{id}/subtasks?cursor=&limit=` | One level, board order. |
 | `GET tasks/{id}/comments?before=&limit=` | Newest first (20 by default); bodies as tokens/1. |
 | `GET tasks/{id}/questions?state=` | With `task_questions.enabled` (else `404`): the Task API's question shape, `context` as tokens/1, `waitingForMe`. Since 3.11.1 every person in it is named by public id: `recipients[].id` and `answer(s)[].subject_id` are `user:<public id>` (`null` for an external recipient or a subject the bundle cannot map to a person), `asked_by.id`, `answered_by.id` and `withdrawn.by.id` are public ids (or `null`); never the host's internal id. |
@@ -263,6 +264,28 @@ Limits (audit ZCS-M1, ZCS-I4): a text is read up to 64 KB, cut on a character bo
 `truncated: true`); emphasis (`bold`, `italic`, `strike`) is read on lines of at most 4 KB, over the first 16 KB of a
 text and for at most 256 spans, each at most 2000 characters — beyond that the text is plain `text` tokens. The
 conversion is linear: one pass over each line, only a span's inside read again.
+
+## descriptionSource (since 3.30.0)
+
+Beacon Desktop spec 318 FR-005 (Q-DS-1..6): an editor needs the text as saved to edit it without losing what tokens/1
+cannot rebuild (embeds, HTML blocks, unusual lists, references it cannot resolve).
+
+- **Where.** Every TaskDetail: `GET tasks/{id}` and every write that answers `{task}` (`POST tasks`, `PATCH tasks/{id}`,
+  `POST tasks/{id}/move`, `PUT` / `DELETE tasks/{id}/members/{userId}`, `POST` / `PATCH` checklist items, whose answer
+  is the parent's detail). The key is always there. Never on a card or in a list (`my-tasks`, `boards/{id}/tasks`,
+  `subtasks`, `changes`).
+- **Value.** A string only when the call has the write level (`task-board:write`) **and** `canEditTask()` allows the
+  task (the rule of `permissions.canEdit`, so the host's `TASK_ACCESS_CHECK` listener can make it read-only); else
+  `null`, so a read-only client gets nothing more than tokens/1. The string is the stored description byte for byte:
+  no normalisation, no reference or file resolution, `""` without a description. A stored text longer than a `PATCH`
+  accepts (`TaskClientInput::DESCRIPTION_MAX`, 100 000 characters; only text saved by another channel) is `null`.
+- **Edits.** No source revision: send the detail's `revision` as `If-Match` with `PATCH tasks/{id} {description}`; an
+  edit based on a stale source is `409 conflict {currentRevision}`, nothing written.
+- **Headers.** Like every client API answer: `Cache-Control: no-store, private` (on the `GET`, the `PATCH` and every
+  other answer carrying a detail). A replay of an `Idempotency-Key` returns the stored answer (same token, 24 hours).
+- **Client.** Use it only when `me.features.descriptionSource` is true and the value is a string; display still comes
+  from `description` (tokens/1). Keep it in memory for the open editor only. Why this is acceptable:
+  [SECURITY](SECURITY.md#client-api-descriptionsource-since-3300).
 
 ## Permission filtering per reader (R2)
 

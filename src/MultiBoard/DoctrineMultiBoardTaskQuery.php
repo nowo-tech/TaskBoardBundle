@@ -24,9 +24,11 @@ use Nowo\TaskBoardBundle\ValueObject\TaskBoardUserRef;
 use SortDirection;
 
 use function array_chunk;
+use function array_intersect;
 use function array_keys;
 use function array_map;
 use function array_slice;
+use function array_values;
 use function count;
 use function ctype_digit;
 use function implode;
@@ -230,6 +232,61 @@ final readonly class DoctrineMultiBoardTaskQuery
     }
 
     /**
+     * Since 3.30.0 (audit ZQP-L1): whether a matching task lies deeper than `depth` levels under the top of its chain (its
+     * `depth`-th live ancestor still has a live parent on the boards of the query), so the tree cannot bring that top back
+     * (one query, at most one row). A task caught in a legacy parent cycle counts as deep too.
+     *
+     * With `$matchIds` (the label scan of this call, already narrowed to live tasks of these boards) the tasks are taken
+     * by id alone: the answer is a boolean, nothing of them is returned, and MySQL 8 spends seconds planning a query that
+     * holds both a long board list and a long id list on the same table.
+     *
+     * @param list<string> $boardIds
+     * @param list<string>|null $matchIds
+     */
+    public function hasDeepMatch(array $boardIds, MultiBoardTaskFilter $filter, DateTimeImmutable $now, MultiBoardQueryContext $context, ?array $matchIds = null): bool
+    {
+        $qb = $matchIds === null
+            ? $this->matching($boardIds, $filter, $now, $context, null, 'd')
+            : $this->entityManager->createQueryBuilder()->from(Task::class, 'd')->where('d.id IN (:hierarchyMatches)')->setParameter('hierarchyMatches', $matchIds);
+        $this->ancestors($qb, 'd', 'da', $context->depth + 1, $boardIds, $context);
+
+        return $qb->select('d.id AS id')
+            ->andWhere('da' . ($context->depth + 1) . '.id IS NOT NULL')
+            ->setMaxResults(1)
+            ->getQuery()
+            ->getArrayResult() !== [];
+    }
+
+    /**
+     * Since 3.30.0 (audit ZQP-L3): the boards among `$readableBoardIds` that hold the parent of a task of `$boardIds` on
+     * another board (one query; every task counted, live or not, so the list is a superset of what the tree meets). The
+     * tree queries then check an ancestor's board against the child's board or this list, which is short in practice,
+     * instead of binding the whole board list once per ancestor level.
+     *
+     * @param list<string> $boardIds
+     * @param list<string> $readableBoardIds
+     *
+     * @return list<string>
+     */
+    public function crossBoardParents(array $boardIds, array $readableBoardIds): array
+    {
+        /** @var list<array{boardId: mixed}> $rows */
+        $rows = $this->entityManager->createQueryBuilder()
+            ->select('DISTINCT IDENTITY(p.board) AS boardId')
+            ->from(Task::class, 't')
+            ->innerJoin('t.parent', 'p')
+            ->where('IDENTITY(t.board) IN (:boards)')
+            ->andWhere('IDENTITY(p.board) IN (:readableBoards)')
+            ->andWhere('p.board <> t.board')
+            ->setParameter('boards', $boardIds)
+            ->setParameter('readableBoards', $readableBoardIds)
+            ->getQuery()
+            ->getArrayResult();
+
+        return array_map(static fn (array $row): string => (string) $row['boardId'], $rows);
+    }
+
+    /**
      * Since 3.29.0: the matching tasks below `$rowIds` with their live ancestors, nearest first: each chain is
      * `[task id, parent id, grandparent id, ...]`, `depth` ancestors long (null past the first one that is not live). At
      * most `pathMax` chains, by task id (one query).
@@ -243,7 +300,7 @@ final readonly class DoctrineMultiBoardTaskQuery
     public function paths(array $boardIds, MultiBoardTaskFilter $filter, DateTimeImmutable $now, MultiBoardQueryContext $context, array $rowIds, ?array $matchIds = null): array
     {
         $qb = $this->matching($boardIds, $filter, $now, $context, $matchIds, 't');
-        $this->ancestors($qb, 't', 'pa', $context->depth);
+        $this->ancestors($qb, 't', 'pa', $context->depth, $boardIds, $context);
         $select = ['t.id AS taskId'];
         $below  = [];
         for ($level = 1; $level <= $context->depth; ++$level) {
@@ -472,7 +529,8 @@ final readonly class DoctrineMultiBoardTaskQuery
 
     /**
      * Since 3.29.0: the select list, the sort and the page of a task query (shared by every row query). `parentId` is the
-     * parent's id only when the parent is a live task of a board the viewer may read (`readableBoardIds`).
+     * parent's id only when the parent is a live task of a board the viewer may read (`readableBoardIds`; since 3.30.0 its
+     * child's board or one of `crossBoardIds`).
      *
      * @param list<string> $boardIds
      *
@@ -500,8 +558,9 @@ final readonly class DoctrineMultiBoardTaskQuery
             "CASE WHEN t.priority = 'urgent' THEN 3 WHEN t.priority = 'high' THEN 2 WHEN t.priority = 'normal' THEN 1 ELSE 0 END AS HIDDEN priorityRank",
         )
             // Since 3.29.0: a parent the viewer may not read (or no longer live) is never named.
-            ->leftJoin('t.parent', 'rp', 'WITH', $this->liveIn('rp', 'readableBoards'))
-            ->setParameter('readableBoards', $context->readableBoardIds ?? $boardIds)
+            ->leftJoin('t.parent', 'rp', 'WITH', $this->liveUnder('rp', 't', 'readableBoards'))
+            // Since 3.30.0 a readable parent is on its child's board or on one of the cross-board parents' boards.
+            ->setParameter('readableBoards', $context->crossBoardIds ?? $context->readableBoardIds ?? $boardIds)
             ->setFirstResult($offset)
             ->setMaxResults($limit);
 
@@ -586,13 +645,13 @@ final readonly class DoctrineMultiBoardTaskQuery
     private function topLevel(array $boardIds, MultiBoardTaskFilter $filter, DateTimeImmutable $now, MultiBoardQueryContext $context, ?array $matchIds): QueryBuilder
     {
         $qb = $this->scope($boardIds, $now)
-            ->leftJoin('t.parent', 'tp', 'WITH', $this->liveIn('tp', 'boards'))
+            ->leftJoin('t.parent', 'tp', 'WITH', $this->liveUnder('tp', 't', 'crossBoards'))
             // The same rows as `tp.id IS NULL` alone; the OR keeps PostgreSQL from planning an anti-join it estimates at
             // one row (which re-ran the subquery below once per row: seconds on 10k tasks).
             ->andWhere('t.parent IS NULL OR tp.id IS NULL');
 
         $sub = $this->matching($boardIds, $filter, $now, $context, $matchIds, 'm');
-        $this->ancestors($sub, 'm', 'ma', $context->depth);
+        $this->ancestors($sub, 'm', 'ma', $context->depth, $boardIds, $context);
         $top = 'CASE WHEN ma1.id IS NULL THEN m.id';
         for ($level = 2; $level <= $context->depth; ++$level) {
             $top .= ' WHEN ma' . $level . '.id IS NULL THEN ma' . ($level - 1) . '.id';
@@ -625,21 +684,44 @@ final readonly class DoctrineMultiBoardTaskQuery
 
     /**
      * Since 3.29.0: left-joins `$depth` ancestors of `$from` (`<prefix>1` the parent, `<prefix>2` the grandparent, ...),
-     * each only while it is live on the boards of the query (`:boards`): past the first one that is not, all are null.
+     * each only while it is live on the boards of the query: past the first one that is not, all are null. Since 3.30.0
+     * the board list is not bound once per level ({@see self::liveUnder()}).
+     *
+     * @param list<string> $boardIds
      */
-    private function ancestors(QueryBuilder $qb, string $from, string $prefix, int $depth): void
+    private function ancestors(QueryBuilder $qb, string $from, string $prefix, int $depth, array $boardIds, ?MultiBoardQueryContext $context): void
     {
         $child = $from;
         for ($level = 1; $level <= $depth; ++$level) {
-            $qb->leftJoin($child . '.parent', $prefix . $level, 'WITH', $this->liveIn($prefix . $level, 'boards'));
+            $qb->leftJoin($child . '.parent', $prefix . $level, 'WITH', $this->liveUnder($prefix . $level, $child, 'crossBoards'));
             $child = $prefix . $level;
         }
+        $qb->setParameter('crossBoards', self::crossBoards($boardIds, $context));
     }
 
-    /** Since 3.29.0: "the task of `$alias` is live on the boards of the parameter `$boards`" (a join condition). */
-    private function liveIn(string $alias, string $boards): string
+    /**
+     * Since 3.30.0 (audit ZQP-L3): "the parent `$alias` of the task `$child` is live on the boards of the query" as a join
+     * condition, `$child` being a task of those boards. Its board is the child's, or one of the boards of the parameter
+     * `$cross`: the boards of the query that hold a parent of a task on another board (computed once per call, see
+     * {@see self::crossBoardParents()}), so the board list itself is not bound again for each ancestor level.
+     */
+    private function liveUnder(string $alias, string $child, string $cross): string
     {
-        return 'IDENTITY(' . $alias . '.board) IN (:' . $boards . ') AND ' . $alias . '.archivedAt IS NULL AND ' . TrashedRows::live($this->entityManager, $alias);
+        return '(IDENTITY(' . $alias . '.board) = IDENTITY(' . $child . '.board) OR IDENTITY(' . $alias . '.board) IN (:' . $cross . ')) AND '
+            . $alias . '.archivedAt IS NULL AND ' . TrashedRows::live($this->entityManager, $alias);
+    }
+
+    /**
+     * Since 3.30.0: the boards of the query a parent may be on besides its child's: the context's cross-board parents among
+     * them, or (without them) every board of the query, which is the same answer with more parameters.
+     *
+     * @param list<string> $boardIds
+     *
+     * @return list<string>
+     */
+    private static function crossBoards(array $boardIds, ?MultiBoardQueryContext $context): array
+    {
+        return $context?->crossBoardIds === null ? $boardIds : array_values(array_intersect($context->crossBoardIds, $boardIds));
     }
 
     /**
