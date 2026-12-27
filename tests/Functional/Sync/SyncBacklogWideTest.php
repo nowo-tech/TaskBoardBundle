@@ -133,6 +133,7 @@ final class SyncBacklogWideTest extends SyncFunctionalTestCase
             ++$beats;
         });
 
+        self::assertSame(SyncStatus::Paused, $this->sync($board, $provider, timeBudgetSeconds: 0)->status, 'drain pending');
         $stopped = $this->sync($board, $provider, timeBudgetSeconds: 0);
         self::assertSame(0, $stopped->stat(SyncBacklogDrainer::STAT_DRAINED), 'the budget is spent: nothing drained');
         self::assertSame(12, $stopped->stat(SyncBacklogDrainer::STAT_REMAINING));
@@ -218,6 +219,23 @@ final class SyncBacklogWideTest extends SyncFunctionalTestCase
         self::assertContains('comments_capped', array_map(static fn (SyncError $warning): string => $warning->code, $report->warnings));
         self::assertSame([], $this->pendingKinds($board), 'nothing deferred');
         self::assertFalse($this->item($board, 't1')->hasPendingRead(TaskSyncItem::PENDING_REPLIES));
+    }
+
+    public function testARepliesRowThatMovedIsNotNoProgress(): void
+    {
+        // Audit ZQU-v2-L1: a replies row (no cursor) read again within the reply budget and deferred again moved.
+        $board             = $this->board();
+        $provider          = $this->full();
+        $provider->threads = 5;
+        $provider->putTask(self::LIST, $this->row('t1', 1));
+        $provider->details['t1'] = $this->row('t1', 1);
+        $this->sync($board, $provider);
+        self::assertSame(['replies'], $this->pendingKinds($board));
+
+        $again = $this->sync($board, $provider);
+        self::assertSame(1, $again->stat('backlog.revisited'), 'the drain revisited t1');
+        self::assertSame(3, $again->stat('comments.reply_calls'), 'the revisit read threads');
+        self::assertSame([[0, 'pending', null]], $this->states($board), 'moved: no attempt counted');
     }
 
     public function testARowDeferredAgainUnchangedCountsNoProgress(): void

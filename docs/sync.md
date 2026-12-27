@@ -1323,17 +1323,21 @@ registered (enum `SyncBacklogKind`, labels in the 7 locales) for the next minors
   `backlog_failed` (its class is logged): the drain never fails the run.
 - **Bulk status history.** Tasks that left the board are settled before the request. Only the tasks the answer holds are
   done; one it leaves out counts an attempt (`not_answered`), and an answer with none of the tasks asked is an invalid
-  response (nothing done). A `400` / `404` on a chunk is narrowed down by halves; when both halves are refused one task
-  is asked alone: refused too, the feature is off (the whole chunk, the connection marked); read, both halves are
-  narrowed down. A failing half is split again until the task that fails. Narrowing makes at most 2·⌈log2 n⌉ + 4
+  response (nothing done). A `400` / `404` on a chunk is narrowed down by halves; when both halves are refused the first
+  task of each half is asked alone (since 3.31.1): both refused, the feature is off (the whole chunk, the connection
+  marked); otherwise a refused probe is that task and the rest of its half is asked again, and a half whose probe was
+  read is narrowed down. A failing half is split again until the task that fails. Narrowing makes at most 2·⌈log2 n⌉ + 4
   requests and stops at the slice's deadline; the tasks it did not reach count an attempt (`narrow_stopped`). A chunk is
   one unit whatever it costs.
 - **Time and heartbeat.** The drain heartbeats the run (its lock and progress) every 10 units and stops at the slice's
   `SyncOptions::$timeBudgetSeconds` — one deadline for the whole slice, computed once and shared by the task pages, the
-  drain and the time phase; the rows left stay pending for the next run. A task whose every row waits for a budget this
+  drain and the time phase; the rows left stay pending for the next run. Since 3.31.1, when that time is already spent
+  before the drain and rows are due, the slice pauses with `drainPending` in the run cursor: the next slice drains
+  first, with its own time, without scanning for deletions again. A task whose every row waits for a budget this
   run already spent (reply requests, file bytes, checklist subtasks) is not revisited and spends no unit. A row read
   again and deferred with the same cursor and remote date made no progress: it counts an attempt (`no_progress`), so
-  `max_attempts` ends it.
+  `max_attempts` ends it. A row without a cursor (`replies`, `checklist_items`…) counts it only when the revisit moved
+  nothing (no reply request, no subtask created, no file bytes) — since 3.31.1.
 - **Replies and older comments.** A revisit that reads older comments from a cursor does not settle the task's
   `replies` row and does not mark its threads read. `sync.max_comments_per_task` is a total per task (comments and
   replies): a thread it leaves out is reported (`comments_capped`, stat `comments.replies_capped`) and never deferred,
