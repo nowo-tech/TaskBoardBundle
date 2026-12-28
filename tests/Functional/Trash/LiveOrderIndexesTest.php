@@ -23,6 +23,8 @@ final class LiveOrderIndexesTest extends FunctionalTestCase
 
     private const COLUMN = 'task_board_tasks_column_live_order_idx';
 
+    private const COLUMN_PG = 'task_board_tasks_column_live_order_pg_idx';
+
     public function testWithTheTrashTheIndexesHoldTheTrashColumn(): void
     {
         self::$taskBoardConfig = ['trash' => ['enabled' => true]];
@@ -34,6 +36,8 @@ final class LiveOrderIndexesTest extends FunctionalTestCase
         self::assertSame(['column_id', 'archived_at', 'trashed_at', 'position', 'created_at', 'id'], $indexes[self::COLUMN]);
         self::assertSame(['trash_batch_id'], $indexes['task_board_tasks_trash_batch_idx']);
         $this->assertOlderIndexesStay($indexes);
+        self::assertSame(['column_id', 'position', 'created_at', 'id'], $indexes[self::COLUMN_PG]);
+        self::assertSame('archived_at IS NULL AND trashed_at IS NULL', $this->em->getClassMetadata(Task::class)->table['indexes'][self::COLUMN_PG]['options']['where'] ?? null);
     }
 
     public function testWithoutTheTrashTheSameNamesLeaveTheTrashColumnOut(): void
@@ -43,6 +47,9 @@ final class LiveOrderIndexesTest extends FunctionalTestCase
         self::assertSame(['column_id', 'archived_at', 'position', 'created_at', 'id'], $indexes[self::COLUMN]);
         self::assertArrayNotHasKey('task_board_tasks_trash_batch_idx', $indexes);
         $this->assertOlderIndexesStay($indexes);
+        // Q3: the partial index of a column's next cards (PostgreSQL showed a Sort without it), without the trash column.
+        self::assertSame(['column_id', 'position', 'created_at', 'id'], $indexes[self::COLUMN_PG]);
+        self::assertSame('archived_at IS NULL', $this->em->getClassMetadata(Task::class)->table['indexes'][self::COLUMN_PG]['options']['where'] ?? null);
         // The mapping says the same, and the board table (no live-order index) is left as it was.
         self::assertSame(['board_id', 'archived_at', 'position', 'created_at', 'id'], $this->em->getClassMetadata(Task::class)->table['indexes'][self::BOARD]['columns'] ?? null);
         self::assertArrayNotHasKey(self::BOARD, $this->em->getClassMetadata(TaskBoard::class)->table['indexes'] ?? []);

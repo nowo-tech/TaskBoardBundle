@@ -13,6 +13,11 @@
             <index name="task_board_tasks_trash_batch_idx" columns="trash_batch_id"/>
             <index name="task_board_tasks_board_live_order_idx" columns="board_id,archived_at,trashed_at,position,created_at,id"/>
             <index name="task_board_tasks_column_live_order_idx" columns="column_id,archived_at,trashed_at,position,created_at,id"/>
+            <index name="task_board_tasks_column_live_order_pg_idx" columns="column_id,position,created_at,id">
+                <options>
+                    <option name="where">archived_at IS NULL AND trashed_at IS NULL</option>
+                </options>
+            </index>
         </indexes>
         <lifecycle-callbacks>
             <lifecycle-callback type="preRemove" method="detachTimeEntries"/>

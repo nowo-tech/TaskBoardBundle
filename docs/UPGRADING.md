@@ -315,8 +315,10 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 
 ### 3.34.0 (planned): board cards and member e-mail privacy
 
-**Schema.** Generate and run a migration for the two new indexes on `task_board_tasks`
-(`doctrine:migrations:diff`): `task_board_tasks_board_live_order_idx` and `task_board_tasks_column_live_order_idx`.
+**Schema.** Generate and run a migration for the three new indexes on `task_board_tasks`
+(`doctrine:migrations:diff`): `task_board_tasks_board_live_order_idx`, `task_board_tasks_column_live_order_idx` and
+`task_board_tasks_column_live_order_pg_idx` (partial, `WHERE archived_at IS NULL [AND trashed_at IS NULL]`, on
+PostgreSQL / SQLite; a plain index on MySQL / MariaDB).
 `task_board_tasks_board_idx` and `task_board_tasks_board_archived_idx` stay in 3.x and are dropped in 4.0 (they are
 prefixes of the new board index). No new required configuration.
 
@@ -373,7 +375,7 @@ has not been flushed is not reflected. `TaskView` gains a trailing `descriptionL
 
 **Beacon adoption (3.34.0).**
 
-1. Migration for the two indexes; deploy the rebuilt assets.
+1. Migration for the three indexes; deploy the rebuilt assets.
 2. `deploy-prod.sh`: run `bin/console nowo:task-board:redact-member-emails` once after the migrations (idempotent;
    `--dry-run` previews; after an interruption rerun with `--after=<last cursor printed>`).
 3. `BeaconTaskApiMembers`: pass each member's e-mail only for the viewer (the bundle masks it already; this fixes the

@@ -248,5 +248,8 @@ final readonly class TaskBoardMetadataListener
                 $metadata->table['indexes'][$name]['columns'] = array_values(array_diff($metadata->table['indexes'][$name]['columns'], ['trashed_at']));
             }
         }
+        if (isset($metadata->table['indexes']['task_board_tasks_column_live_order_pg_idx']['options']['where'])) {
+            $metadata->table['indexes']['task_board_tasks_column_live_order_pg_idx']['options']['where'] = 'archived_at IS NULL';
+        }
     }
 }

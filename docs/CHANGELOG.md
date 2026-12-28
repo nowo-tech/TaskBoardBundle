@@ -220,7 +220,9 @@ TB-COLUMN-DIALOG), not yet tagged.
   `id="nowo-task-card-<id>"`.
 - Indexes `task_board_tasks_board_live_order_idx (board_id, archived_at, trashed_at, position, created_at, id)` and
   `task_board_tasks_column_live_order_idx (column_id, archived_at, trashed_at, position, created_at, id)`; with
-  `trash.enabled: false` the same names without `trashed_at`.
+  `trash.enabled: false` the same names without `trashed_at`. And (Q3: PostgreSQL 16 EXPLAIN showed a Sort for a column's
+  next cards) `task_board_tasks_column_live_order_pg_idx (column_id, position, created_at, id) WHERE archived_at IS NULL
+  AND trashed_at IS NULL`, a partial index on PostgreSQL / SQLite; DBAL creates it without the WHERE on MySQL / MariaDB.
 - `TaskCriteria::withoutDescription()` and `TaskView::$descriptionLoaded` (trailing constructor argument, default `true`).
 - Privacy: `UserLabel::display()` (display name, full name, a username without "@", else `#id`), `options()`,
   `unique()`, `choiceLabel()`; Twig filter `nowo_task_board_safe_label` (masks a name stored as an e-mail before 3.34 as
@@ -264,6 +266,8 @@ TB-COLUMN-DIALOG), not yet tagged.
 
 ### Fixed (3.34)
 
+- A move whose position is past the end of the column is clamped before it is written (a drop "at the end" sends
+  `PHP_INT_MAX`, out of range for the integer column on PostgreSQL / MySQL / MariaDB when a sibling's save flushed it).
 - Cards a column adds after the page load can be dragged (drag listeners attach per card target).
 
 TB-HEADER-FORM and TB-COLUMN-DIALOG (Beacon 2026-12-28). Every new option defaults to the 3.32 output.
