@@ -361,6 +361,7 @@ class TaskBoardConnection
             // @igor-ignore - Doctrine entity field: a row of one request, not a shared service.
             $this->options[self::OPTION_HISTORY_UNAVAILABLE] = true;
         } else {
+            // @igor-ignore - Doctrine entity field (per-row data owned by the unit of work), not service state.
             unset($this->options[self::OPTION_HISTORY_UNAVAILABLE]);
         }
 
@@ -388,6 +389,7 @@ class TaskBoardConnection
 
     public function clearCreatedColumns(): self
     {
+        // @igor-ignore - Doctrine entity field (per-row data owned by the unit of work), not service state.
         unset($this->options[self::OPTION_CREATED_COLUMNS]);
 
         return $this;
@@ -404,6 +406,7 @@ class TaskBoardConnection
     public function setSourceDescription(?string $description): self
     {
         if ($description === null) {
+            // @igor-ignore - Doctrine entity field (per-row data owned by the unit of work), not service state.
             unset($this->options[self::OPTION_SOURCE_DESCRIPTION]);
         } else {
             // @igor-ignore - Doctrine entity field: a row of one request, not a shared service.

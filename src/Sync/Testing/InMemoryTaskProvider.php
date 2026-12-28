@@ -274,6 +274,7 @@ class InMemoryTaskProvider implements TaskProviderInterface, PeopleProviderInter
 
     public function removeTask(string $listId, string $externalId): self
     {
+        // @igor-ignore - Test double: it records calls on purpose. No bundle code uses it; only tests and the demo do.
         unset($this->tasks[$listId][$externalId]);
 
         return $this;
@@ -591,11 +592,13 @@ class InMemoryTaskProvider implements TaskProviderInterface, PeopleProviderInter
         $this->calls[] = $call;
         $failure       = $this->failOn[$call] ?? null;
         if ($failure !== null) {
+            // @igor-ignore - Test double: it records calls on purpose. No bundle code uses it; only tests and the demo do.
             unset($this->failOn[$call]);
 
             throw $failure;
         }
         if ($this->failures !== []) {
+            // @igor-ignore - Test double: it records calls on purpose. No bundle code uses it; only tests and the demo do.
             $failure = array_shift($this->failures);
             if ($failure !== null) {
                 throw $failure;
