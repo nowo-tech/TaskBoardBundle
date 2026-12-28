@@ -8,7 +8,8 @@
     data-column-name (the column, for a position such as "3/14 · In progress"); the estimate reads "24 h", not "1440m".
     Since 2.22.0, with taskMenuContext (board page): the task menu (_task_menu.html.twig), and the card is focusable and the
     scope of its context menu (taskContextMenu). Since 3.34.0, with board.cards.menu shared, only its toggle
-    (_task_menu_toggle.html.twig), and the move URL is the board's data-nowo-task-board-move-url-template (no data-move-url).
+    (_task_menu_toggle.html.twig), and the move URL is the board's data-nowo-task-board-move-url-template (no data-move-url,
+    unless the host's task_move route refuses `__TASK__` as its taskId).
     Since 3.16.0 (TB-SYNC-CREATOR, sync.creator.on_cards): cardCreators (task id => remote creator who is no member here,
     read once by the board page) adds "<name> · <provider>" under the tags.
 #}
@@ -23,6 +24,8 @@
     data-nowo-task-board-target="task"
     id="nowo-task-card-{{ task.id }}"
     data-task-id="{{ task.id }}"
+    {#- Audit ZRO-L3: the card's own move URL when the task_move route refuses the board's `__TASK__` template. -#}
+    {% if moveUrlRefused ?? nowo_task_board_task_path_template_refused('task_move') %}data-move-url="{{ path(nowo_task_board_route('task_move'), {taskId: task.id}) }}"{% endif %}
     {% if ((openQuestions|default({}))[task.id] ?? 0) > 0 %}data-waiting="1"{% endif %}
     data-title="{{ task.title }}"
     data-nowo-task-title="{{ task.title }}"

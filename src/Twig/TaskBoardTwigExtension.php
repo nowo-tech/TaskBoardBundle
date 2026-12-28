@@ -52,6 +52,7 @@ use Nowo\UiKitBundle\View\Column;
 use Nowo\UiKitBundle\View\Label;
 use Nowo\UiKitBundle\View\PageHeader;
 use Nowo\UiKitBundle\View\Table;
+use Symfony\Component\Routing\Exception\InvalidParameterException;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
 use Symfony\Component\Security\Core\User\UserInterface;
@@ -110,6 +111,9 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
 
     /** Since 2.20.0: the most levels of the subtask tree a page nests (UiKit's tree partial renders them by recursion). */
     public const SUBTASK_TREE_LEVELS = 64;
+
+    /** Since 3.34.0: the task id placeholder of the URL templates a page prints once (the client puts the card's id in). */
+    public const TASK_PLACEHOLDER = '__TASK__';
 
     /**
      * @param array<string, array{path?: string, name?: string}> $routes Configured `routes` tree (logical key => path/name)
@@ -511,6 +515,9 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
     {
         return [
             new TwigFunction('nowo_task_board_route', $this->routeName(...)),
+            // Since 3.34.0 (audit ZRO-L3).
+            new TwigFunction('nowo_task_board_task_path_template', $this->taskPathTemplate(...)),
+            new TwigFunction('nowo_task_board_task_path_template_refused', $this->taskPathTemplateRefused(...)),
             new TwigFunction('nowo_task_board_link_label', $this->linkResolver->label(...)),
             new TwigFunction('nowo_task_board_link_url', $this->linkResolver->url(...)),
             new TwigFunction('nowo_task_board_link_badge', $this->linkBadge(...)),
@@ -955,6 +962,26 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
         $name = $this->routes[$key]['name'] ?? null;
 
         return is_string($name) && $name !== '' ? $name : 'nowo_task_board_' . $key;
+    }
+
+    /**
+     * Since 3.34.0 (audit ZRO-L3): the path of a task route with {@see self::TASK_PLACEHOLDER} as its `taskId` (the board's
+     * one move URL, `data-nowo-task-board-move-url-template`), or null when the route's `taskId` requirement refuses the
+     * placeholder: the cards then carry their own `data-move-url`. Stateless (asked once per page by the templates).
+     */
+    public function taskPathTemplate(string $key): ?string
+    {
+        try {
+            return $this->urls?->generate($this->routeName($key), ['taskId' => self::TASK_PLACEHOLDER]);
+        } catch (InvalidParameterException) {
+            return null;
+        }
+    }
+
+    /** Since 3.34.0 (audit ZRO-L3): whether a task route refuses the placeholder as its `taskId`. */
+    public function taskPathTemplateRefused(string $key): bool
+    {
+        return $this->urls instanceof UrlGeneratorInterface && $this->taskPathTemplate($key) === null;
     }
 
     public function getFilters(): array

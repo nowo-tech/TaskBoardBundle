@@ -7,6 +7,8 @@
 {%- set taskMenuContext = nowo_task_board_menu_context(board) -%}
 {%- set taskContextMenu = nowo_task_board_context_menus() ?? false -%}
 {%- set taskMenuFormReady = taskMenuContext is not null -%}
+{#- Audit ZRO-L3: asked once for the batch (the cards' own move URL when task_move refuses `__TASK__`). -#}
+{%- set moveUrlRefused = nowo_task_board_task_path_template_refused('task_move') -%}
 {%- for task in tasks %}
 {{ include('@NowoTaskBoardBundle/manage/_task_card.html.twig', {task: task}) }}
 {%- endfor %}

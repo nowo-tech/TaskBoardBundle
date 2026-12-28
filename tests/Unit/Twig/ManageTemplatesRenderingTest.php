@@ -1317,6 +1317,32 @@ final class ManageTemplatesRenderingTest extends TestCase
     }
 
     /**
+     * Since 3.34.0: the board prints one move URL template and the cards none; audit ZRO-L3: a host whose task_move route
+     * has a `taskId` requirement that refuses `__TASK__` gets no template and a data-move-url on every card instead.
+     */
+    public function testTheMoveUrlIsTheBoardsTemplateUnlessTheRouteRefusesThePlaceholder(): void
+    {
+        $twig = $this->twig();
+        $ext  = $twig->getExtension(TaskBoardTwigExtension::class);
+        self::assertSame('/tools/task-board/task/__TASK__/move', $ext->taskPathTemplate('task_move'));
+        self::assertFalse($ext->taskPathTemplateRefused('task_move'));
+        self::assertStringNotContainsString('data-move-url', $twig->render('@NowoTaskBoardBundle/manage/_task_card.html.twig', ['task' => $this->task]));
+
+        $twig = $this->twig(taskMoveRequirement: '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}');
+        $ext  = $twig->getExtension(TaskBoardTwigExtension::class);
+        self::assertNull($ext->taskPathTemplate('task_move'));
+        self::assertTrue($ext->taskPathTemplateRefused('task_move'));
+        // A page that already asked passes the answer down (no per-card check).
+        self::assertStringNotContainsString('data-move-url', $twig->render('@NowoTaskBoardBundle/manage/_task_card.html.twig', ['task' => $this->task, 'moveUrlRefused' => false]));
+        self::assertStringContainsString('data-move-url="/tools/task-board/task/' . $this->task->getId() . '/move"', $twig->render('@NowoTaskBoardBundle/manage/_task_card.html.twig', ['task' => $this->task]));
+
+        // Without a URL generator there is no template (and nothing is refused).
+        $bare = new TaskBoardTwigExtension();
+        self::assertNull($bare->taskPathTemplate('task_move'));
+        self::assertFalse($bare->taskPathTemplateRefused('task_move'));
+    }
+
+    /**
      * Since 3.34.0 (board.cards.menu: shared): the card toggle names the entries the user may use, and the page template
      * leaves the write entries (and their flags) out when the page printed no menu form, exactly as the inline menu.
      *
@@ -1547,12 +1573,15 @@ final class ManageTemplatesRenderingTest extends TestCase
     /**
      * @param array<string, mixed> $extra named arguments of the Twig extension (e.g. `boardFitViewport: true`)
      */
-    private function twig(?TaskObjectLinkResolver $linkResolver = null, ?string $filtersCollapse = null, string $filtersFormClass = '', array $extra = []): Environment
+    private function twig(?TaskObjectLinkResolver $linkResolver = null, ?string $filtersCollapse = null, string $filtersFormClass = '', array $extra = [], ?string $taskMoveRequirement = null): Environment
     {
         $config = (new Processor())->processConfiguration(new Configuration(), [['user_class' => TestUser::class]]);
         /** @var array<string, array{path: string, name: string}> $routes */
         $routes     = $config['routes'];
         $collection = (new TaskBoardRouteLoader($routes, ''))->load('.', 'nowo_task_board');
+        if ($taskMoveRequirement !== null) {
+            $collection->get('nowo_task_board_task_move')?->setRequirement('taskId', $taskMoveRequirement);
+        }
 
         $filesystem = new FilesystemLoader([self::VENDOR . '/symfony/twig-bridge/Resources/views/Form']);
         $filesystem->addPath(self::VIEWS, 'NowoTaskBoardBundle');

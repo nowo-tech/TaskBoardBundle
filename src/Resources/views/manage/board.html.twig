@@ -137,8 +137,10 @@
             data-nowo-task-board-reorder-csrf-token-value="{{ csrf_token('task_board_column_reorder') }}"
             {% endif %}
             data-nowo-task-board-move-csrf-token-value="{{ csrf_token('task_board_task_move') }}"
-            {#- Since 3.34.0: one move URL for every card (`__TASK__` = the card's data-task-id), instead of data-move-url per card. #}
-            data-nowo-task-board-move-url-template="{{ path(nowo_task_board_route('task_move'), {taskId: '__TASK__'}) }}"
+            {#- Since 3.34.0: one move URL for every card (`__TASK__` = the card's data-task-id), instead of data-move-url per card; none when the host's task_move route refuses the placeholder (a taskId requirement, audit ZRO-L3): the cards then carry data-move-url. #}
+            {% set _moveTemplate = nowo_task_board_task_path_template('task_move') %}
+            {% set moveUrlRefused = _moveTemplate is null and nowo_task_board_task_path_template_refused('task_move') %}
+            {% if _moveTemplate is not null %}data-nowo-task-board-move-url-template="{{ _moveTemplate }}"{% endif %}
         >
             {% block nowo_task_board_columns %}
                 {% for column in board.columns %}
