@@ -7,6 +7,7 @@ import { expect, test, type CDPSession, type Locator, type Page } from '@playwri
  *
  * - right-click on a card opens the card's kebab items at the pointer; a submenu item writes through the menu route;
  * - Shift+F10 on a focused card and on a column header opens the same items; Escape gives the focus back;
+ * - since 3.34.0 (board.cards.menu: shared) the card's kebab is built from the page's one template on first focus;
  * - a long press (touch, Chromium's CDP touch events) opens them on a phone;
  * - the focus toggle hides the demo header and Escape leaves;
  * - the calendar never widens the page at phone width and its toolbar wraps inside it.
@@ -80,8 +81,13 @@ test('the kebab is reachable with Tab, and Shift+F10 on a focused card opens the
   test.skip(isPhone(page), 'keyboard');
   await openBoard(page);
   const card = page.locator('.nowo-task-card--menu').first();
+  // Since 3.34.0 (board.cards.menu: shared, the demo's auto): the card prints only its toggle, a link to the task page,
+  // until task-board.js builds the menu from the page's one template (here: on focus).
+  await expect(page.locator('template#nowo-task-menu-items')).toHaveCount(1);
+  await expect(card.locator('[data-nowo-task-menu-lazy] > a.nowo-task-menu__toggle')).toHaveCount(1);
   await card.focus();
   await expect(card).toBeFocused();
+  await expect(card.locator('[data-nowo-task-menu-lazy]')).toHaveCount(0);
 
   await page.keyboard.press('Shift+F10');
   await expect(menu(page)).toBeVisible();
@@ -98,6 +104,12 @@ test('the kebab is reachable with Tab, and Shift+F10 on a focused card opens the
   await expect(kebab).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(card.locator('[data-testid="nowo-task-menu-panel"]')).toBeVisible();
+  // The built menu carries this card's id; Escape closes it and gives the focus back to its toggle.
+  const id = (await card.getAttribute('data-task-id')) ?? '';
+  await expect(card.locator('[data-nowo-task-menu="open"]')).toHaveAttribute('href', new RegExp(`/task/${id}$`));
+  await page.keyboard.press('Escape');
+  await expect(card.locator('[data-testid="nowo-task-menu-panel"]')).toBeHidden();
+  await expect(kebab).toBeFocused();
 });
 
 test('a column header: Shift+F10 opens Rename / Add task / Hide, and Hide folds the column until it is shown again', async ({ page }) => {
