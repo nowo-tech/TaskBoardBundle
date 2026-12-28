@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\TaskBoardBundle\Tests\Functional\Trash;
 
 use Nowo\SearchKitBundle\Model\SearchGroup;
+use Nowo\SearchKitBundle\Model\SearchItem;
 use Nowo\SearchKitBundle\Model\SearchQuery;
 use Nowo\SearchKitBundle\Provider\Entity\EntitySearchDefinition;
 use Nowo\SearchKitBundle\Provider\Entity\EntitySearchProvider;
@@ -61,10 +62,10 @@ final class TrashSearchTest extends HeaderSearchTestCase
 
         $tasks = (new EntitySearchProvider($this->definition(TaskSearchDefinition::class)))->search($query);
         self::assertInstanceOf(SearchGroup::class, $tasks);
-        self::assertSame(['Kept roadmap'], array_map(static fn ($item): string => $item->title, $tasks->items));
+        self::assertSame(['Kept roadmap'], array_map(static fn (SearchItem $item): string => $item->title, $tasks->items));
         $boards = (new EntitySearchProvider($this->definition(BoardSearchDefinition::class)))->search($query);
         self::assertInstanceOf(SearchGroup::class, $boards);
-        self::assertSame(['Roadmap live'], array_map(static fn ($item): string => $item->title, $boards->items));
+        self::assertSame(['Roadmap live'], array_map(static fn (SearchItem $item): string => $item->title, $boards->items));
     }
 
     /**
