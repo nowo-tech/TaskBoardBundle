@@ -29,7 +29,7 @@ final class AddTaskLayoutTest extends FunctionalTestCase
         self::assertSame('Column', trim($crawler->filter('label[for="' . $id . '"]')->text()));
         self::assertStringNotContainsString('Column ID', (string) $this->client->getResponse()->getContent());
 
-        $expected = ['es' => 'Columna', 'de' => 'Spalte', 'fr' => 'Colonne', 'it' => 'Colonna', 'nl' => 'Kolom', 'pt' => 'Coluna'];
+        $expected   = ['es' => 'Columna', 'de' => 'Spalte', 'fr' => 'Colonne', 'it' => 'Colonna', 'nl' => 'Kolom', 'pt' => 'Coluna'];
         $translator = self::getContainer()->get('translator');
         foreach ($expected as $locale => $text) {
             self::assertSame($text, $translator->trans('task_board.form.task.column', [], 'NowoTaskBoardBundle', $locale));

@@ -25,6 +25,9 @@ describe('clamped column names (3.33.0)', () => {
         const empty = name('', 60, 40);
         syncClampTitle(empty);
         expect(empty.hasAttribute('title')).toBe(false);
+        Object.defineProperty(empty, 'textContent', { configurable: true, get: () => null });
+        syncClampTitle(empty);
+        expect(empty.hasAttribute('title')).toBe(false);
     });
 
     it('watches every clamped name and re-checks it when its box changes', () => {

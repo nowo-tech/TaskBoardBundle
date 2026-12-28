@@ -69,7 +69,7 @@ final class BoardChromeOptionsTest extends FunctionalTestCase
     {
         $this->login($this->owner);
         $crawler = $this->page($this->board());
-        $names = $crawler->filter('.nowo-task-board__column-name');
+        $names   = $crawler->filter('.nowo-task-board__column-name');
         self::assertCount(3, $names);
         self::assertSame(3, $crawler->filter('.nowo-task-board__column-name[data-nowo-task-clamp-title]')->count());
         self::assertNull($names->first()->attr('title'), 'the tooltip is set by the script only while the name is cut');

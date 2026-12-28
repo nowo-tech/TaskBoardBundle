@@ -1200,9 +1200,9 @@ final class TaskBoardManageController extends AbstractController
         $first = TaskConstraints::quickAddLines($data->title)[0] ?? '';
 
         return $this->redirectToRoute($this->routes['task_new']['name'], array_filter([
-            'boardId'                               => $board->getId(),
-            'column'                                => $data->columnId,
-            TaskTemplatePickerType::FIELD_TITLE     => $first === '' ? null : mb_substr($first, 0, TaskFormType::TITLE_MAX),
+            'boardId'                           => $board->getId(),
+            'column'                            => $data->columnId,
+            TaskTemplatePickerType::FIELD_TITLE => $first === '' ? null : mb_substr($first, 0, TaskFormType::TITLE_MAX),
         ], static fn (?string $value): bool => $value !== null && $value !== ''), Response::HTTP_SEE_OTHER);
     }
 

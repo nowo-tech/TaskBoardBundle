@@ -101,9 +101,9 @@ final class TaskFormType extends AbstractType
         if (!$compact) {
             if ((bool) $options['rich_description']) {
                 $this->addWithDefaults($builder, 'description', TiptapEditorType::class, [
-                    'label'              => 'task_board.form.task.description',
-                    'required'           => false,
-                    'config'             => TaskBoardExtension::TIPTAP_TASK_PROFILE,
+                    'label'    => 'task_board.form.task.description',
+                    'required' => false,
+                    'config'   => TaskBoardExtension::TIPTAP_TASK_PROFILE,
                     // Since 3.33.0 (TB-HEADER-FORM): `description_rows` rows of 1.5em (null: 220px, as before).
                     'min_height'         => self::descriptionMinHeight($options['description_rows']),
                     'placeholder'        => 'task_board.task.description_placeholder',
