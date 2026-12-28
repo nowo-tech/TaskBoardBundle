@@ -95,9 +95,8 @@
     {{ form_end(taskForm) }}
 {% endset %}
 {% set _footer %}
-        <button type="button" class="{{ nowo_ui_class('btn_secondary', 'NowoTaskBoardBundle') }}" data-nowo-ui-dialog-close>
-            {{ 'task_board.action.cancel'|trans({}, 'NowoTaskBoardBundle') }}
-        </button>
+        {#- Since 3.33.0 (TB-HEADER-FORM): on the page without JavaScript, Cancel is a link back (dialog/_cancel.html.twig). -#}
+        {{ include('@NowoTaskBoardBundle/manage/dialog/_cancel.html.twig') }}
         <button type="submit" form="nowo-task-board-add-task-form" class="{{ nowo_ui_class('btn_primary', 'NowoTaskBoardBundle') }}">
             {{ include('@NowoTaskBoardBundle/manage/_icon.html.twig', {name: 'plus'}) }}{{ 'task_board.action.add_task'|trans({}, 'NowoTaskBoardBundle') }}
         </button>

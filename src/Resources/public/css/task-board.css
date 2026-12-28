@@ -1913,18 +1913,34 @@ dialog.nowo-task-dialog--native::backdrop {
 }
 
 /* Since 2.0.0 the kit's `dialog` draws the shell, sizes it and scrolls its body: this only lays out the bundle's content. */
-.nowo-task-dialog--native .nowo-task-dialog__body {
+/* Since 3.33.0 (TB-HEADER-FORM): the page of a dialog without JavaScript (dialog/page.html.twig) lays it out the same way. */
+:is(.nowo-task-dialog--native, .nowo-task-dialog-page) .nowo-task-dialog__body {
     display: grid;
     align-content: start;
-    gap: 1rem;
+    gap: var(--nowo-task-dialog-gap, 1rem);
     margin: 0;
 }
 
-.nowo-task-dialog--native .nowo-task-dialog__actions {
+:is(.nowo-task-dialog--native, .nowo-task-dialog-page) .nowo-task-dialog__actions {
     display: flex;
     flex-wrap: wrap;
     justify-content: flex-end;
-    gap: 0.5rem;
+    gap: var(--nowo-task-dialog-actions-gap, 0.5rem);
+}
+
+/* Since 3.33.0 (TB-HEADER-FORM): Back, the form and its footer, which ends the form (right-aligned, Cancel then the primary). */
+.nowo-task-dialog-page {
+    display: grid;
+    gap: var(--nowo-task-dialog-page-gap, 1.25rem);
+}
+
+.nowo-task-dialog-page__back {
+    margin: 0;
+}
+
+.nowo-task-dialog-page > .nowo-task-dialog__footer {
+    align-items: center;
+    border-block-start: var(--nowo-task-dialog-page-footer-border, 0);
 }
 
 /* Since 1.26 (dialog rule v2): the footer, outside the scrolling body — Cancel, then the one primary, last. */
@@ -2331,7 +2347,7 @@ dialog.nowo-task-dialog--native::backdrop {
     text-transform: uppercase;
 }
 
-.nowo-task-dialog--native .nowo-task-dialog__actions--split {
+:is(.nowo-task-dialog--native, .nowo-task-dialog-page) .nowo-task-dialog__actions--split {
     justify-content: space-between;
 }
 
@@ -3102,7 +3118,7 @@ details.nowo-task-section > summary {
  * Since 1.16.1 — phone tap targets of at least 32px (column edit, a tag's remove button, the dialog footer buttons);
  * the people dialog's Close and Add member share the footer like the other dialogs.
  */
-.nowo-task-dialog--native .nowo-task-dialog__actions .nowo-ui-btn {
+:is(.nowo-task-dialog--native, .nowo-task-dialog-page) .nowo-task-dialog__actions .nowo-ui-btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
