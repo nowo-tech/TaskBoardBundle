@@ -39,6 +39,10 @@
 {% endblock %}
 
 {% block nowo_ui_content %}
+    {#- Since 3.33.0 (TB-HEADER-FORM): an empty block for a host that extends this page (e.g. with templates.page_header
+        false) to place the board's manage actions, nowo_task_board_manage_actions(board) (their dialogs are included below
+        whenever the list is not empty). -#}
+    {% block nowo_task_board_manage_actions %}{% endblock %}
     {# Since 2.22.0: UiKit 2.55's focus mode toggle (nothing while the host has focus mode off). #}
     {% block nowo_task_board_focus_mode %}{{ include('@NowoTaskBoardBundle/manage/_focus_mode_toggle.html.twig') }}{% endblock %}
     {# Since 2.22.0: the rows' menus (Menu\TaskMenuBuilder) and the one form their write entries submit. #}

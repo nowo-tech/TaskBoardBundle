@@ -1,0 +1,9 @@
+{% extends '@NowoTaskBoardBundle/manage/board.html.twig' %}
+{# Since 3.33.0 (TB-HEADER-FORM): a host board page that places the manage actions itself (templates.page_header false). #}
+{% block nowo_task_board_manage_actions %}
+    <div data-testid="host-manage-actions">
+        {% for action in nowo_task_board_manage_actions(board) %}
+            <a href="{{ action.href }}" {{ nowo_ui_html_attrs(action.attributes) }} data-icon="{{ action.icon }}" data-variant="{{ action.variant|default('') }}">{{ action.label|nowo_ui_trans }}</a>
+        {% endfor %}
+    </div>
+{% endblock %}
