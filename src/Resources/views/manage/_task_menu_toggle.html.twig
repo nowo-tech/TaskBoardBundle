@@ -1,0 +1,17 @@
+{#
+    Since 3.34.0 (board.cards.menu: shared): the toggle («⋮») of a board card's task menu, without the menu. The page prints
+    the entries once (`<template id="nowo-task-menu-items">`, _task_menu_shared.html.twig) and task-board.js
+    (task-menu-shared.ts) puts the menu built from it in place of this root on the first pointer, key, focus or context
+    menu of the card. Until then (and without JavaScript) the toggle is a link to the task page, which has every action.
+    data-nowo-task-menu-flags lists the entries the user may use (Menu\TaskMenuBuilder): e edit, am assign me, um unassign
+    me, ao assign others, s status / priority / due date, tg tags, q ask a question, ti timer, c duplicate and move,
+    ar archive, d delete; the write entries (am, um, ao, s, ti, ar, d) only when the page printed the menu form, as in the
+    inline menu. Every write is checked again by the task_menu route.
+
+    Variables: menu (Menu\TaskMenu), task (the card's task: id, title, column, priority), taskMenuFormReady (bool).
+#}
+{%- set _b = 'NowoTaskBoardBundle' -%}
+{%- set _w = taskMenuFormReady|default(false) -%}
+{%- set _s = _w and (menu.statuses is not empty or menu.priorities is not empty or menu.dueChoices is not empty) -%}
+{%- set _flags = {e: menu.edit, am: _w and menu.assignMe, um: _w and menu.unassignMe, ao: _w and menu.assignOthers, s: _s, tg: menu.tags, q: menu.askQuestion, ti: _w and menu.timer, c: menu.copy, ar: _w and menu.archive, d: _w and menu.delete}|filter(v => v)|keys -%}
+<div class="{{ nowo_ui_class('menu', _b) }} nowo-ui-menu--end nowo-task-menu" data-testid="nowo-task-menu" data-nowo-task-menu-lazy="{{ task.id }}" data-nowo-task-menu-flags="{{ _flags|join(',') }}"{% if _s %} data-column="{{ task.column ? task.column.id : '' }}" data-priority="{{ task.priority.value }}"{% endif %}><a class="{{ nowo_ui_class('menu_toggle', _b) }} nowo-task-menu__toggle" href="{{ path(nowo_task_board_route('task'), {taskId: task.id}) }}" aria-label="{{ 'task_board.menu.label'|trans({'%task%': task.title}, _b) }}" title="{{ 'task_board.menu.column'|trans({}, _b) }}"><span class="nowo-ui-menu__label">⋮</span></a></div>

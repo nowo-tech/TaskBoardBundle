@@ -4,9 +4,20 @@
     (task-menu-shared.ts) puts a copy of these lists there before the menu or its context menu opens, with the task's id in
     each `action` (`__TASK__` here) and without the task's own column and priority. The writes are checked on the server
     as any menu entry. Variables: board.
+    Since 3.34.0 (board.cards.menu: shared): with menuItems, also `<template id="nowo-task-menu-items">`, the whole menu of
+    a board card printed once (UiKit's `menu` partial, every entry of _task_menu.html.twig): each card prints only its
+    toggle (_task_menu_toggle.html.twig) and task-board.js builds its menu from this copy on the first pointer, key, focus
+    or context menu, with the task's id for `__TASK__` (links, `action` values, the copied URL), its title for `__TITLE__`
+    and only the entries whose data-nowo-task-menu-flag is in the card's data-nowo-task-menu-flags (a list of alternatives
+    separated by spaces: any one keeps the entry). Optional: sharedLists (default true; false leaves the Status / Priority /
+    Due date lists out, as on a page without the menu form), menuItems (default false), menuContext (Menu\TaskMenuContext:
+    the page-wide switches; Duplicate / Move, Start timer and Delete are printed only when some card may
+    offer them, e.g. Duplicate and Move need move.enabled, whose routes exist only then), taskMenuFormReady (the write
+    entries, as in the inline menu), taskContextMenu.
 #}
 {%- set _b = 'NowoTaskBoardBundle' -%}
 {%- set _item = nowo_ui_class('menu_item', _b) -%}
+{%- if sharedLists ?? true %}
 <template id="nowo-task-menu-shared" data-testid="nowo-task-menu-shared">
 <li class="nowo-task-menu__group"><details class="nowo-task-menu__sub" data-nowo-task-menu="status"><summary class="{{ _item }}">{{ 'task_board.menu.status'|trans({}, _b) }}</summary><ul class="nowo-ui-menu__panel nowo-task-menu__subpanel">
     {%- for column in board.columns %}<li><button type="submit" form="nowo-task-menu-form" name="action" value="__TASK__|status:{{ column.id }}" data-nowo-column="{{ column.id }}" class="{{ _item }}">{{ column.name }}</button></li>{% endfor %}
@@ -18,3 +29,52 @@
     {%- for choice, key in {today: 'task_board.menu.due_today', tomorrow: 'task_board.menu.due_tomorrow', next_week: 'task_board.menu.due_next_week', none: 'task_board.menu.due_none'} %}<li><button type="submit" form="nowo-task-menu-form" name="action" value="__TASK__|due:{{ choice }}" class="{{ _item }}">{{ key|trans({}, _b) }}</button></li>{% endfor %}
 </ul></details></li>
 </template>
+{%- endif %}
+{%- if menuItems ?? false %}
+{%- set _writes = taskMenuFormReady ?? false -%}
+{%- set _ctx = menuContext -%}
+{%- set _task_url = path(nowo_task_board_route('task'), {taskId: '__TASK__'}) -%}
+{%- set _content -%}
+<ul class="nowo-ui-menu__panel nowo-task-menu__panel" data-testid="nowo-task-menu-panel">
+    <li><a class="{{ _item }}" href="{{ _task_url }}" data-nowo-task-menu="open">{{ 'task_board.menu.open'|trans({}, _b) }}</a></li>
+    <li data-nowo-task-menu-flag="e"><a class="{{ _item }}" href="{{ _task_url }}#nowo-task-edit-form" data-nowo-task-menu="edit">{{ 'task_board.menu.edit'|trans({}, _b) }}</a></li>
+    {%- if _writes %}
+    <li class="nowo-task-menu__group" data-nowo-task-menu-flag="am um ao"><details class="nowo-task-menu__sub" data-nowo-task-menu="assign"><summary class="{{ _item }}">{{ 'task_board.menu.assign'|trans({}, _b) }}</summary><ul class="nowo-ui-menu__panel nowo-task-menu__subpanel">
+        <li data-nowo-task-menu-flag="am"><button type="submit" form="nowo-task-menu-form" name="action" value="__TASK__|assign_me" class="{{ _item }}">{{ 'task_board.menu.assign_me'|trans({}, _b) }}</button></li>
+        <li data-nowo-task-menu-flag="um"><button type="submit" form="nowo-task-menu-form" name="action" value="__TASK__|unassign_me" class="{{ _item }}">{{ 'task_board.menu.unassign_me'|trans({}, _b) }}</button></li>
+        <li data-nowo-task-menu-flag="ao"><a class="{{ _item }}" href="{{ _task_url }}#nowo-task-members">{{ 'task_board.menu.assign_others'|trans({}, _b) }}</a></li>
+    </ul></details></li>
+    <li hidden data-nowo-task-menu-shared="__TASK__" data-column="" data-priority="" data-nowo-task-menu-flag="s"></li>
+    {%- endif %}
+    <li data-nowo-task-menu-flag="tg"><a class="{{ _item }}" href="{{ _task_url }}#nowo-task-edit-form" data-nowo-task-menu="tags">{{ 'task_board.menu.tags'|trans({}, _b) }}</a></li>
+    <li data-nowo-task-menu-flag="q"><a class="{{ _item }}" href="{{ path(nowo_task_board_route('task'), {taskId: '__TASK__', ask: 1}) }}#nowo-task-question-ask" data-nowo-task-menu="ask-question">{{ 'task_board.menu.ask_question'|trans({}, _b) }}</a></li>
+    {%- if _writes and _ctx.timerEnabled %}
+    <li data-nowo-task-menu-flag="ti"><button type="submit" form="nowo-task-menu-form" name="action" value="__TASK__|timer" class="{{ _item }}" data-nowo-task-menu="timer">{{ 'task_board.menu.timer'|trans({}, _b) }}</button></li>
+    {%- endif %}
+    <li class="nowo-task-menu__separator" role="separator"></li>
+    <li><button type="button" class="{{ _item }}" data-nowo-task-menu="copy-link" data-nowo-ui-clipboard data-nowo-ui-clipboard-text="{{ url(nowo_task_board_route('task'), {taskId: '__TASK__'}) }}" data-nowo-ui-clipboard-label="{{ 'task_board.menu.copy_link'|trans({}, _b) }}" data-nowo-ui-clipboard-done-label="{{ 'task_board.menu.link_copied'|trans({}, _b) }}">{{ 'task_board.menu.copy_link'|trans({}, _b) }}</button></li>
+    {%- if _ctx.copyEnabled and _ctx.canEditBoard %}
+    <li data-nowo-task-menu-flag="c"><a class="{{ _item }}" href="{{ path(nowo_task_board_route('task_duplicate'), {taskId: '__TASK__'}) }}" data-nowo-task-menu="duplicate">{{ 'task_board.menu.duplicate'|trans({}, _b) }}</a></li>
+    <li data-nowo-task-menu-flag="c"><a class="{{ _item }}" href="{{ path(nowo_task_board_route('task_move_board'), {taskId: '__TASK__'}) }}" data-nowo-task-menu="move">{{ 'task_board.menu.move'|trans({}, _b) }}</a></li>
+    {%- endif %}
+    {%- if _writes %}
+    <li class="nowo-task-menu__separator" role="separator" data-nowo-task-menu-flag="ar d"></li>
+    <li data-nowo-task-menu-flag="ar"><button type="submit" form="nowo-task-menu-form" name="action" value="__TASK__|archive" class="{{ _item }}" data-nowo-task-menu="archive">{{ 'task_board.menu.archive'|trans({}, _b) }}</button></li>
+    {%- if _ctx.canManageBoard %}
+    <li data-nowo-task-menu-flag="d"><button type="submit" form="nowo-task-menu-form" name="action" value="__TASK__|delete" class="{{ _item }} nowo-ui-menu__item--danger" data-nowo-task-menu="delete" data-confirm="{{ 'task_board.menu.delete_confirm'|trans({'%task%': '__TITLE__'}, _b) }}">{{ 'task_board.menu.delete'|trans({}, _b) }}</button></li>
+    {%- endif %}
+    {%- endif %}
+</ul>
+{%- endset -%}
+<template id="nowo-task-menu-items" data-testid="nowo-task-menu-items">
+{{- include(nowo_ui_partial('menu', _b), {
+    content: _content,
+    label: '⋮',
+    toggle_attr: {class: 'nowo-task-menu__toggle', 'aria-label': 'task_board.menu.label'|trans({'%task%': '__TITLE__'}, _b), title: 'task_board.menu.column'|trans({}, _b)},
+    popover: false,
+    context_menu: taskContextMenu ?? false,
+    attr: {class: 'nowo-task-menu', 'data-testid': 'nowo-task-menu'},
+    bundle: _b,
+}, with_context: false) -}}
+</template>
+{%- endif %}

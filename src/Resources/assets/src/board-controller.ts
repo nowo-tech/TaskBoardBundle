@@ -1,6 +1,7 @@
 import { Controller } from '@hotwired/stimulus';
 import { BoardPan, ColumnResize, FitViewport } from './board-layout';
 import { openTransitionDialog } from './transition-dialog';
+import { moveUrlOf } from './move-url';
 
 /**
  * Kanban board: drag tasks between columns, reorder columns, POST changes to the server.
@@ -200,7 +201,7 @@ export default class BoardController extends Controller<HTMLElement> {
         }
 
         const columnId = column.dataset.columnId ?? '';
-        const moveUrl = this.draggedTask.dataset.moveUrl ?? '';
+        const moveUrl = moveUrlOf(this.draggedTask, this.element as HTMLElement);
         if (columnId === '' || moveUrl === '') {
             return;
         }
