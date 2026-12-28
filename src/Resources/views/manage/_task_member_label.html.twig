@@ -5,12 +5,12 @@
         {{ user.displayName }}
     {% elseif user.fullName is defined and user.fullName %}
         {{ user.fullName }}
-    {% elseif user.email is defined and user.email %}
-        {{ user.email }}
-    {% elseif user.username is defined and user.username %}
-        {{ user.username }}
-    {% elseif user.id is defined %}
-        #{{ user.id }}
+    {#- Since 3.34.0 (owner decision 2026-12-28): a co-member's e-mail is shown only to that member, and no username or
+        #id is printed: without a name, the viewer reads their own e-mail and everyone else "Unnamed member". -#}
+    {% elseif user is not null and nowo_task_board_own_email(user) is not null %}
+        {{ nowo_task_board_own_email(user) }}
+    {% elseif user is not null %}
+        {{ 'task_board.task.unnamed_member'|trans({}, 'NowoTaskBoardBundle') }}
     {% else %}
         {{ 'task_board.task.unknown_member'|trans({}, 'NowoTaskBoardBundle') }}
     {% endif %}

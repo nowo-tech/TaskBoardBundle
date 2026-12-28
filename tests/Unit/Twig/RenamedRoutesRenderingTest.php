@@ -17,6 +17,7 @@ use Nowo\TaskBoardBundle\Service\TaskManager;
 use Nowo\TaskBoardBundle\Tests\Stub\TestUser;
 use Nowo\TaskBoardBundle\Twig\TaskBoardTwigExtension;
 use Nowo\TaskBoardBundle\Twig\TaskHostSectionsTwigExtension;
+use Nowo\TaskBoardBundle\Twig\TaskMemberPrivacyTwigExtension;
 use Nowo\TaskBoardBundle\Twig\TaskMenuTwigExtension;
 use Nowo\TaskBoardBundle\Ui\TaskBoardPages;
 use Nowo\UiKitBundle\HeaderSlot\HeaderActionsRegistry;
@@ -180,6 +181,8 @@ final class RenamedRoutesRenderingTest extends TestCase
             FormRenderer::class => static fn (): FormRenderer => new FormRenderer($engine),
         ]));
         $twig->addExtension(new FormExtension());
+        // Since 3.34.0: the member privacy filter and function of the member label.
+        $twig->addExtension(new TaskMemberPrivacyTwigExtension());
         $twig->addExtension(new TaskBoardTwigExtension($routes, pages: new TaskBoardPages('layout.html.twig'), urls: new UrlGenerator($collection, new RequestContext())));
         $twig->addExtension(new ThemeExtension(new Theme()));
         // Since 3.20.0: UiKit 2.84's header actions slot (no provider here).

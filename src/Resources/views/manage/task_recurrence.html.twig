@@ -45,7 +45,7 @@
         <aside class="{{ nowo_ui_class('card', 'NowoTaskBoardBundle') }} nowo-task-repeat__aside" data-testid="nowo-task-repeat-aside">
             <div class="{{ nowo_ui_class('card_body', 'NowoTaskBoardBundle') }}">
                 <p data-testid="nowo-task-repeat-sentence">{{ include('@NowoTaskBoardBundle/manage/_task_repeat_sentence.html.twig', {series: series}, with_context: false) }}</p>
-                <p class="{{ nowo_ui_class('muted', 'NowoTaskBoardBundle') }}" data-testid="nowo-task-repeat-status">{{ ('task_board.recurrence.status.' ~ series.status)|trans({}, 'NowoTaskBoardBundle') }}{% if series.reason %} · {{ ('task_board.recurrence.reason.' ~ series.reason)|trans({}, 'NowoTaskBoardBundle') }}{% endif %}{% if series.authorName %} · {{ 'task_board.recurrence.author'|trans({'%name%': series.authorName}, 'NowoTaskBoardBundle') }}{% endif %}</p>
+                <p class="{{ nowo_ui_class('muted', 'NowoTaskBoardBundle') }}" data-testid="nowo-task-repeat-status">{{ ('task_board.recurrence.status.' ~ series.status)|trans({}, 'NowoTaskBoardBundle') }}{% if series.reason %} · {{ ('task_board.recurrence.reason.' ~ series.reason)|trans({}, 'NowoTaskBoardBundle') }}{% endif %}{% if series.authorName %} · {{ 'task_board.recurrence.author'|trans({'%name%': series.authorName|nowo_task_board_safe_label}, 'NowoTaskBoardBundle') }}{% endif %}</p>
                 {% if series.active %}
                     <ul class="nowo-task-repeat__dates" data-testid="nowo-task-repeat-upcoming">
                         {% for date, form in actionForms.skip %}
