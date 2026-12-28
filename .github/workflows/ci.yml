@@ -844,6 +844,7 @@ jobs:
         run: composer phpstan
 
       - name: Tests at the floor
-        # The whole suite (unit + functional) at the lowest dependencies already took 19m59s on main (2.32.0): 30 minutes.
-        timeout-minutes: 30
+        # The whole suite (unit + functional) at the lowest dependencies took 19m59s on main (2.32.0) and reached
+        # 98% at 30 minutes on slow runners from 3.31.0: 45 minutes.
+        timeout-minutes: 45
         run: composer test
