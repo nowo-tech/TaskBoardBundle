@@ -684,9 +684,7 @@ final class TaskBoardManageController extends AbstractController
         ] + ($votes['view'] ?? []);
 
         if ($request->headers->get(TaskBoardPages::CARDS_FRAGMENT_HEADER) === '1') {
-            $response = $this->render('@NowoTaskBoardBundle/manage/_board_column_cards.html.twig', $vars);
-            $response->headers->set('X-Nowo-Task-Board-Next', $batch['next'] ?? '');
-            $response->headers->set('X-Nowo-Task-Board-Total', (string) $batch['total']);
+            $response = $this->render('@NowoTaskBoardBundle/manage/_board_column_cards.html.twig', $vars, new Response(headers: ['X-Nowo-Task-Board-Next' => $batch['next'] ?? '', 'X-Nowo-Task-Board-Total' => (string) $batch['total']]));
         } else {
             $from     = $after instanceof BoardCardCursor ? null : 1;
             $response = $this->render($this->templates['board_column_cards'], $vars + [
@@ -694,6 +692,13 @@ final class TaskBoardManageController extends AbstractController
                 'first' => $from !== null,
             ]);
         }
+
+        return $this->columnCardsUnstorable($response);
+    }
+
+    /** Since 3.34.0: a column's cards depend on the viewer and on the fragment header: `private, no-store`, `Vary`. */
+    private function columnCardsUnstorable(Response $response): Response
+    {
         $response->setPrivate();
         $response->headers->addCacheControlDirective('no-store');
         $response->headers->set(AbstractSessionListener::NO_AUTO_CACHE_CONTROL_HEADER, 'true');

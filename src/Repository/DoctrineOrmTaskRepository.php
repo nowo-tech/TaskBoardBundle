@@ -532,15 +532,17 @@ final readonly class DoctrineOrmTaskRepository implements TaskRepositoryInterfac
             ->andWhere('t.column = :column')
             ->setParameter('column', $column->getId())
             ->setMaxResults(max(1, $limit));
-        if ($after instanceof BoardCardCursor) {
-            // Keyset, no OFFSET: (position, createdAt, id) after the cursor's.
-            $qb->andWhere('t.position > :afterPosition OR (t.position = :afterPosition AND t.createdAt > :afterCreated) OR (t.position = :afterPosition AND t.createdAt = :afterCreated AND t.id > :afterId)')
-                ->setParameter('afterPosition', $after->position)
-                ->setParameter('afterCreated', $after->createdAt, 'datetime_immutable')
-                ->setParameter('afterId', $after->id);
-        }
 
-        return $this->cardsOf($board, $qb);
+        return $this->cardsOf($board, $after instanceof BoardCardCursor ? $this->afterCursor($qb, $after) : $qb);
+    }
+
+    /** Keyset, no OFFSET: the cards whose (position, createdAt, id) come after the cursor's. */
+    private function afterCursor(QueryBuilder $qb, BoardCardCursor $after): QueryBuilder
+    {
+        return $qb->andWhere('t.position > :afterPosition OR (t.position = :afterPosition AND t.createdAt > :afterCreated) OR (t.position = :afterPosition AND t.createdAt = :afterCreated AND t.id > :afterId)')
+            ->setParameter('afterPosition', $after->position)
+            ->setParameter('afterCreated', $after->createdAt, 'datetime_immutable')
+            ->setParameter('afterId', $after->id);
     }
 
     public function countCardsByColumn(TaskBoard $board, BoardCardScope $scope): array

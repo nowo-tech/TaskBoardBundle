@@ -78,7 +78,7 @@ final readonly class DoctrineMemberCardDirectory implements MemberCardDirectoryI
             ->getArrayResult();
         $cards = [];
         foreach ($rows as $row) {
-            $id = $row['id'];
+            $id    = $row['id'];
             $label = '';
             foreach (self::LABEL_FIELDS as $field) {
                 $value = $row[$field] ?? null;

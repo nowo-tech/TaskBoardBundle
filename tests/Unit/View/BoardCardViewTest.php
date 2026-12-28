@@ -9,8 +9,8 @@ use Nowo\TaskBoardBundle\Avatar\TaskMemberAvatarResolverInterface;
 use Nowo\TaskBoardBundle\Avatar\TaskMemberAvatars;
 use Nowo\TaskBoardBundle\DependencyInjection\Compiler\BoardCardTemplateOverridesPass;
 use Nowo\TaskBoardBundle\Dto\BoardCardCursor;
-use Nowo\TaskBoardBundle\Entity\Team;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
+use Nowo\TaskBoardBundle\Entity\Team;
 use Nowo\TaskBoardBundle\Enum\TaskMemberRole;
 use Nowo\TaskBoardBundle\Enum\TaskPriority;
 use Nowo\TaskBoardBundle\Member\MemberCard;
@@ -26,9 +26,9 @@ use stdClass;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 
 use function base64_encode;
+use function restore_error_handler;
 use function rtrim;
 use function set_error_handler;
-use function restore_error_handler;
 use function str_repeat;
 use function strtr;
 

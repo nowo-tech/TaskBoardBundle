@@ -62,10 +62,10 @@ final class DddHostBoardCardsTest extends KernelTestCase
         self::assertInstanceOf(TaskBoard::class, $board);
         $cards = $repository->findBoardCards($board, BoardCardScope::all(), 10);
 
-        self::assertSame(['Mine', 'Nobody'], array_map(static fn ($card): string => $card->title, $cards));
+        self::assertSame(['Mine', 'Nobody'], array_map(static fn (\Nowo\TaskBoardBundle\View\BoardCardView $card): string => $card->title, $cards));
         self::assertSame('u-ana', $cards[0]->creatorId);
         self::assertNull($cards[1]->creatorId);
-        $memberIds = array_map(static fn ($member): string => $member->userId, $cards[0]->getMembers());
+        $memberIds = array_map(static fn (\Nowo\TaskBoardBundle\View\BoardCardMemberView $member): string => $member->userId, $cards[0]->getMembers());
         sort($memberIds);
         self::assertSame(['U-ANA', 'u-bruno'], $memberIds);
 
