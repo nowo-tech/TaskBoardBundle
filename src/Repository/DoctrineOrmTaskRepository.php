@@ -681,8 +681,7 @@ final readonly class DoctrineOrmTaskRepository implements TaskRepositoryInterfac
                 ->from(TaskMember::class, 'm')
                 ->where('m.task IN (:ids)')
                 ->setParameter('ids', $chunk)
-                ->orderBy('m.createdAt', SortDirection::Ascending)
-                ->addOrderBy('m.id', SortDirection::Ascending)
+                // No ORDER BY: the members in the order the database gives them, as the entity path's collection.
                 ->getQuery()
                 ->getArrayResult();
             foreach ($rows as $row) {

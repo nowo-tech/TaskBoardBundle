@@ -64,11 +64,6 @@ final readonly class BoardCardsLoader
         return $this->progressive && !$sortByVotes;
     }
 
-    public function batchSize(): int
-    {
-        return $this->batchSize;
-    }
-
     public function max(): int
     {
         return $this->max;

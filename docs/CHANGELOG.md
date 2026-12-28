@@ -178,6 +178,94 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+TB-BOARD-ALL-TASKS, the board-card performance amendment and the member e-mail privacy decision (Beacon 2026-12-28),
+planned as **3.34.0**. The headings marked *(3.34)* belong to it; the others below are 3.33.0 (TB-HEADER-FORM,
+TB-COLUMN-DIALOG), not yet tagged.
+
+### Added (3.34)
+
+- `board.cards` options: `query` (`auto` | `legacy`, default `auto`), `max` (default 5000, 1-20000), `model` (`auto` |
+  `view` | `entity`, default `auto`), `menu` (`auto` | `inline` | `shared`, default `auto`), `progressive` (default
+  `false`), `first_batch` (50), `batch_size` (100), `prefetch` (`visible` | `eager`). Top-level `member_card_directory`
+  (service id, default `null`).
+- The board page shows **every top-level card** up to `board.cards.max` (it was bounded by `board.max_tasks`, 500). The
+  list, Gantt and task pages keep `board.max_tasks`. Past `cards.max` the notice reads "Showing N of M cards".
+- Read-model cards (`board.cards.model: view`, what `auto` resolves to unless a card template is overridden): the board
+  reads the cards as scalar rows (`View\BoardCardView`, `View\BoardCardMemberView`), the people of their first three
+  members through `Member\MemberCardDirectoryInterface` (`Member\MemberCard`: id, display name, avatar URL; never an
+  e-mail or credential column; default `Member\DoctrineMemberCardDirectory`), and the subtask counters with one recursive
+  CTE (`Repository\SubtaskCountsInterface`, `Repository\DoctrineSubtaskCounts`). No `Task`, `TaskMember` or user entity
+  is hydrated, and the description is not read. The card HTML is the same as the entity path (golden test).
+- `Repository\BoardCardRepositoryInterface` (`findBoardCards`, `findFirstCardsPerColumn`, `findColumnCards`,
+  `countCardsByColumn`), implemented by `DoctrineOrmTaskRepository`; `Service\BoardCardsLoader`; DTOs `BoardCards`,
+  `BoardCardScope`, `BoardCardCursor` (opaque keyset token: position, created at, id).
+- Route `nowo_task_board_board_column_cards` (`/tools/task-board/board/{boardId}/column/{columnId}/cards?after=…`): the
+  next cards of a column, a page without JavaScript (`templates.board_column_cards`), the fragment
+  `manage/_board_column_cards.html.twig` with `X-Nowo-Task-Board-Cards: 1` (headers `X-Nowo-Task-Board-Next`,
+  `X-Nowo-Task-Board-Total`). Always `private, no-store`.
+- With `board.cards.progressive: true`, the board's script loads each column's next cards in batches
+  (`nowo-task-board-column-cards`). With `prefetch: visible` it loads when the column's end nears the viewport (or the
+  end of the column's own scroller with `board.fit_viewport`); with `eager` it loads right away, at most 2 requests at a
+  time per board and at low fetch priority; a collapsed column waits until it is expanded. Cards already on the page are
+  skipped, a failed batch shows "Try again", requests are aborted when the page leaves, auto-loading stops after
+  `board.cards.max`, and `aria-busy` is set on the list while loading. "Show N more" is a real link without JavaScript.
+- Events `nowo-task-board-column-cards:loaded` {columnId, loaded, total, complete},
+  `nowo-task-board-column-cards:failed` {columnId}, and `nowo-task-board:cards-complete` on the board once every
+  progressive column is complete (`data-nowo-task-board-cards-complete="true"`).
+- `board.cards.menu: shared`: the board page prints the task menu entries once in `<template id="nowo-task-menu-items">`
+  and each card only its toggle (`manage/_task_menu_toggle.html.twig`, `data-nowo-task-menu-flags`); task-board.js
+  builds the card's menu on the first pointer, focus, key (Enter, Space, ArrowDown, Shift+F10, ContextMenu), click,
+  right-click or long press, then reuses it. A 50-card board page goes from 244.9 KB to 124.0 KB.
+- `data-nowo-task-board-move-url-template` on the board element (`__TASK__` = the card's `data-task-id`); cards carry
+  `id="nowo-task-card-<id>"`.
+- Indexes `task_board_tasks_board_live_order_idx (board_id, archived_at, trashed_at, position, created_at, id)` and
+  `task_board_tasks_column_live_order_idx (column_id, archived_at, trashed_at, position, created_at, id)`; with
+  `trash.enabled: false` the same names without `trashed_at`.
+- `TaskCriteria::withoutDescription()` and `TaskView::$descriptionLoaded` (trailing constructor argument, default `true`).
+- Privacy: `UserLabel::display()` (display name, full name, a username without "@", else `#id`), `options()`,
+  `unique()`, `choiceLabel()`; Twig filter `nowo_task_board_safe_label` (masks a name stored as an e-mail before 3.34 as
+  the user's current name, else "Unnamed member") and function `nowo_task_board_own_email()`.
+- Console command `nowo:task-board:redact-member-emails [--dry-run] [--batch=500] [--after=<target>@<id>]`: rewrites
+  stored e-mail names at rest (activity, comments, answers, time entries incl. `voided_by_name`, …). Idempotent and
+  resumable; no locking read before a write.
+- CSS: `.nowo-task-column__more`, `.nowo-task-column__load-error` (tokens `--nowo-task-column-more-margin`, `-padding`,
+  `-color`, `-font-size`, `-hover-bg`) and an optional `--nowo-task-card-content-visibility` (default `visible`).
+- Translations (7 locales): `task_board.board.column_more`, `column_loading`, `column_load_failed`, `column_load_retry`,
+  `cards_capped`, `column_cards_title`, `column_cards_next`, `task_board.task.unnamed_member`.
+- Dev: a PHPStan rule forbids `UserLabel::of()` in the Entity, Twig, Api, ClientApi, View, Form and Controller layers.
+
+### Changed (3.34)
+
+- **Privacy (owner decision 2026-12-28): a member's e-mail is shown only to that member.** Every label shown to someone
+  else uses `UserLabel::display()`: pickers, calendar filter, multi-board and workload labels, creator filter,
+  copy/move dialogs, sync People views, @mention candidates, header search initials, activity member values and every
+  stored author/creator/answerer/time name. Pickers show the name only; people with the same name read "Ana",
+  "Ana (#2)". `member_label` shows the display name, the full name, the viewer's own e-mail (to that viewer only), else
+  "Unnamed member". The one exception: the remote provider person's e-mail on the sync People mapping page, for board
+  managers.
+- Task API: `email` is set only on the viewer's own profile and `null` for everyone else (team members, creator,
+  assignees, watchers, task members, comment users); the key is kept.
+- `TaskBoardQueryInterface::findTasks()` and `findTasksByIds()` read scalar rows: no task or board entity is hydrated
+  and the board description is not read. The `TaskView` output is unchanged.
+- Creating a task from the board (quick add or Add task) redirects to `…#nowo-task-card-<id>`; in progressive mode the
+  columns load until that card is on the page, then scroll it into view.
+- A drop on the board posts `placement=end` (plus `position` for older servers): the card goes to the real end of the
+  column, also when the column has not finished loading. Cards no longer print `data-move-url` (a host card that prints
+  it is still honoured).
+- `TaskAccessCheckEvent`, `TaskBoardResourceAccessChecker`, `TaskCommentPolicy`, `TaskVoteView`, `TaskMenuBuilder`,
+  `TaskMenu`, `TaskMenuContext`, `TaskRecurrenceView` and the Twig `taskNumber` / `repeats` accept a `BoardCardView`
+  as well as a `Task`. With a view, `TaskAccessCheckEvent::getTaskSnapshot()` has `externalId` `null`.
+- @mentions still match an "@e-mail" typed in the text (API clients); the stored mention label is the name.
+
+### Deprecated (3.34)
+
+- `BoardCardView::getDescription()` always returns `null` and triggers a deprecation (cards never read the
+  description); read the task instead.
+
+### Fixed (3.34)
+
+- Cards a column adds after the page load can be dragged (drag listeners attach per card target).
+
 TB-HEADER-FORM and TB-COLUMN-DIALOG (Beacon 2026-12-28). Every new option defaults to the 3.32 output.
 
 ### Added

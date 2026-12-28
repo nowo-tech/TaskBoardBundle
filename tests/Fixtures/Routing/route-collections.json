@@ -405,6 +405,24 @@
                 "condition": ""
             },
             {
+                "name": "nowo_task_board_board_column_cards",
+                "path": "/tools/task-board/board/{boardId}/column/{columnId}/cards",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::columnCards"
+                },
+                "requirements": [],
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
                 "name": "nowo_task_board_column_reorder",
                 "path": "/tools/task-board/board/{boardId}/columns/reorder",
                 "host": "",
@@ -1720,6 +1738,24 @@
                 "condition": ""
             },
             {
+                "name": "nowo_task_board_board_column_cards",
+                "path": "/acme/tools/task-board/board/{boardId}/column/{columnId}/cards",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::columnCards"
+                },
+                "requirements": [],
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
                 "name": "nowo_task_board_column_reorder",
                 "path": "/acme/tools/task-board/board/{boardId}/columns/reorder",
                 "host": "",
@@ -2676,6 +2712,26 @@
                 ],
                 "defaults": {
                     "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::editColumnDialog"
+                },
+                "requirements": {
+                    "tenantSlug": "p\\-[A-Za-z0-9_-]+"
+                },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "app_project_nowo_task_board_board_column_cards",
+                "path": "/projects/{tenantSlug}/tasks/board/{boardId}/column/{columnId}/cards",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::columnCards"
                 },
                 "requirements": {
                     "tenantSlug": "p\\-[A-Za-z0-9_-]+"
@@ -3696,6 +3752,26 @@
                 ],
                 "defaults": {
                     "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::editColumnDialog"
+                },
+                "requirements": {
+                    "tenantSlug": "[a-z]+"
+                },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "app_team_nowo_task_board_board_column_cards",
+                "path": "/teams/{tenantSlug}/board/{boardId}/column/{columnId}/cards",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::columnCards"
                 },
                 "requirements": {
                     "tenantSlug": "[a-z]+"
@@ -6727,6 +6803,24 @@
                 "condition": ""
             },
             {
+                "name": "nowo_task_board_board_column_cards",
+                "path": "/tools/task-board/board/{boardId}/column/{columnId}/cards",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::columnCards"
+                },
+                "requirements": [],
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
                 "name": "nowo_task_board_column_reorder",
                 "path": "/tools/task-board/board/{boardId}/columns/reorder",
                 "host": "",
@@ -9660,6 +9754,24 @@
                 "condition": ""
             },
             {
+                "name": "nowo_task_board_board_column_cards",
+                "path": "/acme/tools/task-board/board/{boardId}/column/{columnId}/cards",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::columnCards"
+                },
+                "requirements": [],
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
                 "name": "nowo_task_board_column_reorder",
                 "path": "/acme/tools/task-board/board/{boardId}/columns/reorder",
                 "host": "",
@@ -10734,6 +10846,26 @@
                 ],
                 "defaults": {
                     "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::editColumnDialog"
+                },
+                "requirements": {
+                    "tenantSlug": "p\\-[A-Za-z0-9_-]+"
+                },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "app_project_nowo_task_board_board_column_cards",
+                "path": "/projects/{tenantSlug}/tasks/tools/task-board/board/{boardId}/column/{columnId}/cards",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::columnCards"
                 },
                 "requirements": {
                     "tenantSlug": "p\\-[A-Za-z0-9_-]+"
@@ -11870,6 +12002,26 @@
                 "condition": ""
             },
             {
+                "name": "app_team_nowo_task_board_board_column_cards",
+                "path": "/teams/{tenantSlug}/tools/task-board/board/{boardId}/column/{columnId}/cards",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::columnCards"
+                },
+                "requirements": {
+                    "tenantSlug": "[a-z]+"
+                },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
                 "name": "app_team_nowo_task_board_column_reorder",
                 "path": "/teams/{tenantSlug}/tools/task-board/board/{boardId}/columns/reorder",
                 "host": "",
@@ -12973,6 +13125,24 @@
                 "condition": ""
             },
             {
+                "name": "nowo_task_board_board_column_cards",
+                "path": "/tools/task-board/board/{boardId}/column/{columnId}/cards",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::columnCards"
+                },
+                "requirements": [],
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
                 "name": "nowo_task_board_column_reorder",
                 "path": "/tools/task-board/board/{boardId}/columns/reorder",
                 "host": "",
@@ -13892,6 +14062,24 @@
                 ],
                 "defaults": {
                     "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::editColumnDialog"
+                },
+                "requirements": [],
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "nowo_task_board_board_column_cards",
+                "path": "/tools/task-board/board/{boardId}/column/{columnId}/cards",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::columnCards"
                 },
                 "requirements": [],
                 "options": {
@@ -14858,6 +15046,24 @@
                 ],
                 "defaults": {
                     "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::editColumnDialog"
+                },
+                "requirements": [],
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "nowo_task_board_board_column_cards",
+                "path": "/tools/task-board/board/{boardId}/column/{columnId}/cards",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::columnCards"
                 },
                 "requirements": [],
                 "options": {
@@ -15916,6 +16122,26 @@
                 ],
                 "defaults": {
                     "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::editColumnDialog"
+                },
+                "requirements": {
+                    "tenantSlug": "p\\-[A-Za-z0-9_-]+"
+                },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "app_project_nowo_task_board_board_column_cards",
+                "path": "/projects/{tenantSlug}/tasks/board/{boardId}/column/{columnId}/cards",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::columnCards"
                 },
                 "requirements": {
                     "tenantSlug": "p\\-[A-Za-z0-9_-]+"
@@ -17039,6 +17265,26 @@
                 ],
                 "defaults": {
                     "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::editColumnDialog"
+                },
+                "requirements": {
+                    "tenantSlug": "[a-z]+"
+                },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "app_team_nowo_task_board_board_column_cards",
+                "path": "/teams/{tenantSlug}/board/{boardId}/column/{columnId}/cards",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::columnCards"
                 },
                 "requirements": {
                     "tenantSlug": "[a-z]+"

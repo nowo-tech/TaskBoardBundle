@@ -313,6 +313,86 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 
 ## Unreleased
 
+### 3.34.0 (planned): board cards and member e-mail privacy
+
+**Schema.** Generate and run a migration for the two new indexes on `task_board_tasks`
+(`doctrine:migrations:diff`): `task_board_tasks_board_live_order_idx` and `task_board_tasks_column_live_order_idx`.
+`task_board_tasks_board_idx` and `task_board_tasks_board_archived_idx` stay in 3.x and are dropped in 4.0 (they are
+prefixes of the new board index). No new required configuration.
+
+**Board cards.**
+
+- The board page loads every top-level card up to `board.cards.max` (5000), no longer `board.max_tasks` (list, Gantt
+  and task pages keep it). `board.cards.query: legacy` restores the 3.33 board.
+- `board.cards.model: auto` reads the cards as views (`BoardCardView`) unless the host overrides
+  `manage/board`, `_board_column`, `_task_card`, `_task_member_avatar`, `_task_member_label` or `_task_menu`
+  (in `templates/bundles/NowoTaskBoardBundle` or a Twig path of the `NowoTaskBoardBundle` namespace), sets
+  `templates.board`, or turns on `sync.creator.on_cards`; then it keeps entities. A template override that reads
+  entity-only methods on `task` (description, comments, documents, `getMembers()` collection methods, `getCreator()`)
+  must either keep `model: entity` or switch to the view getters. In view mode `task.description` is `null` (with a
+  deprecation) and an unnamed member reads "Unnamed member" even to themselves (a `MemberCard` carries no e-mail).
+- A host that decorates `TaskRepositoryInterface` with its own repository that does not implement
+  `BoardCardRepositoryInterface` keeps the entity board (legacy path) automatically. To get read-model cards, implement
+  that interface (or delegate to `DoctrineOrmTaskRepository`).
+- `TaskAccessCheckEvent::getTask()` can be a `BoardCardView` on the board page: listeners that only read
+  `getBoardId()`, `getTenantKey()`, `getSubject()`, `getTaskId()` and `getAction()` need no change; with a view,
+  `getTaskSnapshot()->externalId` is `null`.
+- `member_card_directory`: a service id of a `MemberCardDirectoryInterface` when the host's people are not the
+  `user_class` entity (it must never read credential columns).
+- `board.cards.menu: auto` prints the menu once per page (`shared`) unless the host overrides `_task_menu` or
+  `_task_card`. Scripts or tests that read card menu entries from the server HTML must build the menu first (hover,
+  focus or right-click the card) or set `board.cards.menu: inline`. `shared` calls the task, task_move, task_duplicate
+  and task_move_board routes with `taskId: '__TASK__'`: hosts that remap them with a `taskId` requirement (digits or
+  UUID) must use `inline`. An overridden card that wants `shared` includes `_task_menu_toggle.html.twig` when
+  `nowo_task_board_ui.board_cards.menu == 'shared'`. Readers of `data-move-url` use the board's
+  `data-nowo-task-board-move-url-template`.
+- A host test that asserts the exact redirect after creating a task from the board now sees `#nowo-task-card-<id>`.
+  A host's own move client may send `placement=end`.
+- A host that overrides `_board_column.html.twig` and wants progressive loading keeps the controller attributes, the
+  targets (`list`, `more`, `status`, `error`), the `-more-label-value` / `-loading-label-value` values and
+  `id="nowo-task-card-<id>"` on cards.
+- Rebuild or republish the bundle assets (`task-board.js`, `task-board.css`).
+
+**Task query port.** `findTasks()` / `findTasksByIds()` return what the database holds: a change to a loaded task that
+has not been flushed is not reflected. `TaskView` gains a trailing `descriptionLoaded` argument (hosts that build
+`TaskView` need no change). `TaskCriteria::withoutDescription()` is for callers that never show the description.
+
+**Privacy (behaviour change).** Labels, pickers, activity and the API no longer show another member's e-mail.
+
+- A member without a display or full name reads "Unnamed member" in the UI and `#<id>` in stored activity and
+  snapshots; pickers no longer append "(email)"; header search initials of an unnamed member are "?". Tests or host
+  code that compared labels or snapshots to e-mails compare to the name.
+- Task API `email` is `null` except on the viewer's own profile (the key stays).
+- `TaskTimeEntrySnapshotPurger::forgetUserName()` receives the stored name (`UserLabel::display($user)`, computed
+  before the account is deleted), no longer the e-mail.
+- Host code that used `UserLabel::of()` or `option()` for output uses `UserLabel::display()`; `option()` is now the
+  name only. `of()` is for matching only.
+- Names stored as e-mails before 3.34 are masked on render (`nowo_task_board_safe_label`); run
+  `bin/console nowo:task-board:redact-member-emails` once to rewrite them at rest.
+- Exception (owner Q8): the remote provider person's e-mail stays on the sync People mapping page for board managers.
+
+**Beacon adoption (3.34.0).**
+
+1. Migration for the two indexes; deploy the rebuilt assets.
+2. `deploy-prod.sh`: run `bin/console nowo:task-board:redact-member-emails` once after the migrations (idempotent;
+   `--dry-run` previews; after an interruption rerun with `--after=<last cursor printed>`).
+3. `BeaconTaskApiMembers`: pass each member's e-mail only for the viewer (the bundle masks it already; this fixes the
+   source). `GeneralBoardShareForm` co-member labels: display name only, " (#n)" for duplicates.
+   `TaskApiTokenNotifier` `%actor%`: display name.
+4. `TopLevelBoardTaskRepository` (decorates `DoctrineOrmTaskRepository`, no `BoardCardRepositoryInterface`) keeps the
+   board on the legacy path, so Beacon's stopgap behaves as today. On adoption delete the decorator, `BoardPage`,
+   `BoardSubtaskCounts`, `BoardCardProgress` and its extension, the `_task_card` wrapper and their `services.yaml`
+   entry; then `board.cards.progressive: true` is available (Beacon's `first_batch` maps to
+   `board.cards.first_batch`). Optionally `BeaconMemberCards` as `member_card_directory`.
+5. `DuePassedAutomations::overdue()`: add `->withoutDescription()`, and stop its `do … while` loop when
+   `count($page) < TaskCriteria::MAX_LIMIT` (saves an empty `findTasks()` plus `countTasks()` per run).
+6. Optional: `board.cards.progressive: true` (and `prefetch`); long columns can opt in to
+   `--nowo-task-card-content-visibility: auto` where no non-top-layer card UI would be clipped. Update any test that
+   pins the create redirect. Measure the board HTML before and after (`curl … | wc -c`) and check the drawer still
+   opens from `data-task-panel-url` and the right-click / Shift+F10 / long-press menus show the same entries.
+
+### 3.33.0
+
 No schema change and no new required configuration; UiKit stays `^2.86`. Every new option (`web_ui.add_task.*`,
 `board.add_column_display`, `board.description_lines`, `board.description_placement`) defaults to the 3.32 output. What
 changes for everyone:

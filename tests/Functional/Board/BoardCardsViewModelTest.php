@@ -34,7 +34,6 @@ use function is_string;
 use function json_encode;
 use function preg_match;
 use function preg_replace_callback;
-use function sleep;
 use function sort;
 use function sprintf;
 use function str_contains;
@@ -207,9 +206,6 @@ final class BoardCardsViewModelTest extends FunctionalTestCase
         $rootA = $this->task($board, 'Root A', position: 0);
         $rootA->setPriority(TaskPriority::High)->setTags(['ops', 'q4'])->setDueAt(new DateTimeImmutable('2030-01-15'))->setEstimatedMinutes(90)->setColor('#3366ff');
         $rootA->addMember(new TaskMember($rootA, $this->owner, TaskMemberRole::Assignee));
-        $this->em->flush();
-        // Members in the order they were added on both paths (created_at has a precision of one second).
-        sleep(1);
         $rootA->addMember(new TaskMember($rootA, $bob, TaskMemberRole::Watcher));
         $sub1 = $this->task($board, 'Sub 1', parent: $rootA, position: 1);
         $sub1->markCompleted();

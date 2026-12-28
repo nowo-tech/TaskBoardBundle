@@ -17,7 +17,6 @@ use Nowo\TaskBoardBundle\ValueObject\TaskBoardUserRef;
 use function array_map;
 use function in_array;
 use function is_object;
-use function is_scalar;
 use function is_string;
 use function trim;
 
@@ -69,7 +68,7 @@ final readonly class DoctrineMemberCardDirectory implements MemberCardDirectoryI
                 $select[] = 'u.' . $field . ' AS ' . $field;
             }
         }
-        /** @var list<array<string, mixed>> $rows */
+        /** @var list<array<string, mixed>&array{id: int|string}> $rows the id column is never null */
         $rows = $this->entityManager->createQueryBuilder()
             ->select($select)
             ->from($class, 'u')
@@ -79,10 +78,7 @@ final readonly class DoctrineMemberCardDirectory implements MemberCardDirectoryI
             ->getArrayResult();
         $cards = [];
         foreach ($rows as $row) {
-            $id = $row['id'] ?? null;
-            if (!is_scalar($id)) {
-                continue;
-            }
+            $id = $row['id'];
             $label = '';
             foreach (self::LABEL_FIELDS as $field) {
                 $value = $row[$field] ?? null;
@@ -97,11 +93,18 @@ final readonly class DoctrineMemberCardDirectory implements MemberCardDirectoryI
             return $cards;
         }
 
-        $objects = [];
+        $found = [];
         foreach ($this->entityManager->createQueryBuilder()->select('u')->from($class, 'u')->where('u.' . $idField . ' IN (:ids)')->setParameter('ids', $ids)->getQuery()->getResult() as $user) {
             $id = is_object($user) ? ActorId::of($user) : null;
             if ($id !== null) {
-                $objects[$id] = $user;
+                $found[$id] = $user;
+            }
+        }
+        // The resolver sees the people in the cards' order (as the entity path primes them), not the database's.
+        $objects = [];
+        foreach ($ids as $id) {
+            if (isset($found[$id])) {
+                $objects[$id] = $found[$id];
             }
         }
 
