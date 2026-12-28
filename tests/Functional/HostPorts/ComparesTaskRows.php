@@ -88,7 +88,10 @@ trait ComparesTaskRows
         // Not a vacuous comparison: the fixtures hold every kind of value.
         Assert::assertSame([$creatorId, null, $creatorId], array_map(static fn (array $view): mixed => $view['creatorId'], array_values($expected)));
         Assert::assertSame(["Body\nwith ünïcode", null, ''], array_map(static fn (array $view): mixed => $view['description'], array_values($expected)));
-        Assert::assertSame([['alpha', 'zeta'], [], ['beta', 'alpha']], array_map(static fn (array $view): mixed => $view['tags'], array_values($expected)));
+        // The JSON object's values in its stored order (MySQL's JSON type keeps its keys sorted: alpha, beta).
+        $tags = array_map(static fn (array $view): mixed => $view['tags'], array_values($expected));
+        Assert::assertSame([['alpha', 'zeta'], []], [$tags[0], $tags[1]]);
+        Assert::assertContains($tags[2], [['beta', 'alpha'], ['alpha', 'beta']]);
 
         $byIds = $query->findTasksByIds($ids);
         Assert::assertSame(array_map(self::flat(...), $byIds), array_values($expected));

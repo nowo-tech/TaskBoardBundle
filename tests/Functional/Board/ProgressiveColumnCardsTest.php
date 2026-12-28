@@ -185,7 +185,7 @@ final class ProgressiveColumnCardsTest extends FunctionalTestCase
             'position'  => 5,
             '_token'    => PredictableCsrfTokenManager::value('task_board_task_move'),
         ]);
-        self::assertTrue($this->client->getResponse()->isSuccessful() || $this->client->getResponse()->isRedirection());
+        self::assertTrue($this->client->getResponse()->isSuccessful() || $this->client->getResponse()->isRedirection(), substr((string) $this->client->getResponse()->getContent(), 0, 3000));
 
         $this->em->clear();
         $order = $this->em->getRepository(Task::class)->findBy(['column' => $this->column($this->board, 0)], ['position' => 'ASC']);

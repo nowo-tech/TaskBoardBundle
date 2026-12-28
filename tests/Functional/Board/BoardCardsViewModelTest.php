@@ -190,8 +190,8 @@ final class BoardCardsViewModelTest extends FunctionalTestCase
     }
 
     /**
-     * Board "Roadmap": Root A (2 members, 3 subtasks at depth 1 and 2, 2 done, a high priority, tags, due date, estimate,
-     * colour), Cross child (its parent is on another board), Orphan of archived / of trashed, Root D (completed), an
+     * Board "Roadmap": Root A (1 member, 3 subtasks at depth 1 and 2, 2 done, a high priority, tags, due date, estimate,
+     * colour), Cross child (1 member; its parent is on another board), Orphan of archived / of trashed, Root D (completed), an
      * archived task (no card) and a subtask without a column.
      */
     private function fixture(): TaskBoard
@@ -206,14 +206,15 @@ final class BoardCardsViewModelTest extends FunctionalTestCase
         $rootA = $this->task($board, 'Root A', position: 0);
         $rootA->setPriority(TaskPriority::High)->setTags(['ops', 'q4'])->setDueAt(new DateTimeImmutable('2030-01-15'))->setEstimatedMinutes(90)->setColor('#3366ff');
         $rootA->addMember(new TaskMember($rootA, $this->owner, TaskMemberRole::Assignee));
-        $rootA->addMember(new TaskMember($rootA, $bob, TaskMemberRole::Watcher));
         $sub1 = $this->task($board, 'Sub 1', parent: $rootA, position: 1);
         $sub1->markCompleted();
         $deep = $this->task($board, 'Deep', parent: $sub1, position: 2);
         $deep->markCompleted();
         $this->task($board, 'Sub 2', parent: $rootA, position: 3);
         $foreign = $this->task($other, 'Foreign parent');
-        $this->task($board, 'Cross child', 1, parent: $foreign, position: 4);
+        // One member per card: the order of a card's members is the database's on both paths (not specified).
+        $crossChild = $this->task($board, 'Cross child', 1, parent: $foreign, position: 4);
+        $crossChild->addMember(new TaskMember($crossChild, $bob, TaskMemberRole::Watcher));
         $archivedParent = $this->task($board, 'Archived parent', 1, position: 5);
         $archivedParent->archive();
         $this->task($board, 'Orphan of archived', 1, parent: $archivedParent, position: 6);
