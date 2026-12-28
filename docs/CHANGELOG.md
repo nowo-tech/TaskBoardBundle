@@ -269,6 +269,8 @@ planned as **3.34.0**.
 - A move whose position is past the end of the column is clamped before it is written (a drop "at the end" sends
   `PHP_INT_MAX`, out of range for the integer column on PostgreSQL / MySQL / MariaDB when a sibling's save flushed it).
 - Cards a column adds after the page load can be dragged (drag listeners attach per card target).
+- Symfony 8.1+: the write-channel listener passes the replaced controller's attributes as a flat list
+  (`getAttributes('*')`), no longer the deprecated array grouped by class; 7.4 / 8.0 keep the grouped array.
 
 ## [3.33.0] - 2026-12-28
 

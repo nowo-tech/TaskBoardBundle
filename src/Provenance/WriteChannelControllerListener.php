@@ -7,6 +7,7 @@ namespace Nowo\TaskBoardBundle\Provenance;
 use Nowo\TaskBoardBundle\Provenance\Attribute\AsWriteChannel;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 use Symfony\Component\HttpKernel\Event\ControllerArgumentsEvent;
+use Symfony\Component\HttpKernel\Kernel;
 use Symfony\Component\HttpKernel\KernelEvents;
 
 /**
@@ -44,7 +45,19 @@ final readonly class WriteChannelControllerListener implements EventSubscriberIn
         $event->setController(
             // @igor-ignore - The closure runs once, for this request's controller call; nothing keeps it after the response.
             static fn (mixed ...$arguments): mixed => $scope->run($channel, static fn (): mixed => $controller(...$arguments)),
-            $event->getAttributes(),
+            self::attributesOf($event),
         );
+    }
+
+    /**
+     * The attributes of the replaced controller, kept for the wrapper (#[IsGranted] and the like run after this
+     * listener): a flat list since Symfony 8.1 (`getAttributes('*')`; the grouped array is deprecated there), the
+     * array grouped by class on 7.4 / 8.0.
+     *
+     * @return list<object>
+     */
+    private static function attributesOf(ControllerArgumentsEvent $event): array
+    {
+        return Kernel::VERSION_ID >= 80100 ? $event->getAttributes('*') : $event->getAttributes();
     }
 }

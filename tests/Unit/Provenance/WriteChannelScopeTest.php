@@ -19,6 +19,8 @@ use Symfony\Component\HttpKernel\Event\ControllerArgumentsEvent;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
 use Symfony\Component\HttpKernel\KernelEvents;
 
+use const E_USER_DEPRECATED;
+
 /**
  * Since 3.7.0 (Beacon spec 235, FR-004): the channel an entry point declares — call-scoped, nested, popped on failure,
  * cleared between the requests of a worker — and how the bundle's services read it after the host's provider.
@@ -92,7 +94,19 @@ final class WriteChannelScopeTest extends TestCase
             $callable = [$controller, $action];
             self::assertIsCallable($callable);
             $event = $this->event($callable, ['a', 'b']);
-            $listener->onControllerArguments($event);
+            // Since 3.34.0: no "attributes grouped by class name" deprecation on Symfony 8.1+.
+            $deprecations = [];
+            set_error_handler(static function (int $level, string $message) use (&$deprecations): bool {
+                $deprecations[] = $message;
+
+                return true;
+            }, E_USER_DEPRECATED);
+            try {
+                $listener->onControllerArguments($event);
+            } finally {
+                restore_error_handler();
+            }
+            self::assertSame([], $deprecations);
             self::assertNotSame($callable, $event->getController());
             self::assertSame([$expected, 'a', 'b'], ($event->getController())(...$event->getArguments()));
             self::assertNotSame([], $event->getAttributes(AsWriteChannel::class), 'the attributes are kept');
