@@ -28,8 +28,7 @@
     {% if task.column %}data-column-name="{{ task.column.name }}" data-nowo-task-column="{{ task.column.name }}"{% endif %}
     data-task-panel-url="{{ path(nowo_task_board_route('task_panel'), {taskId: task.id}|merge(panelTargetPath|default(null) ? {_target_path: panelTargetPath} : {})) }}"
 >
-    {#- Since 3.34.0 (board.cards.menu: shared): only the toggle; the page's one template holds the entries. -#}
-    {% if _menu and (nowo_task_board_ui.board_cards.menu ?? null) == 'shared' %}{{ include('@NowoTaskBoardBundle/manage/_task_menu_toggle.html.twig', {menu: _menu, task: task, taskMenuFormReady: taskMenuFormReady ?? false}, with_context: false) }}{% elseif _menu %}{{ include('@NowoTaskBoardBundle/manage/_task_menu.html.twig', {menu: _menu, taskMenuFormReady: taskMenuFormReady ?? false, taskContextMenu: taskContextMenu ?? false}, with_context: false) }}{% endif %}
+    {% if _menu and (nowo_task_board_ui.board_cards.menu ?? null) == 'shared' %}{# Since 3.34.0 (board.cards.menu: shared): only the toggle; the page's one template holds the entries. #}{{ include('@NowoTaskBoardBundle/manage/_task_menu_toggle.html.twig', {menu: _menu, task: task, taskMenuFormReady: taskMenuFormReady ?? false}, with_context: false) }}{% elseif _menu %}{{ include('@NowoTaskBoardBundle/manage/_task_menu.html.twig', {menu: _menu, taskMenuFormReady: taskMenuFormReady ?? false, taskContextMenu: taskContextMenu ?? false}, with_context: false) }}{% endif %}
     {% if nowo_task_board_number(task) %}<span class="nowo-task-number">{{ nowo_task_board_number(task) }}</span>{% endif %}<a href="{{ path(nowo_task_board_route('task'), {taskId: task.id}) }}" class="nowo-task-board__task-title nowo-task-card__title">{{ task.title }}</a>
     {{ include('@NowoTaskBoardBundle/manage/_task_tags.html.twig', {tags: task.tags, wrapper_class: 'nowo-task-card__tags'}) }}
     {% set _creator = (cardCreators ?? {})[task.id] ?? null %}
