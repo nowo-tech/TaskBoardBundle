@@ -58,6 +58,9 @@ final readonly class WriteChannelControllerListener implements EventSubscriberIn
      */
     private static function attributesOf(ControllerArgumentsEvent $event): array
     {
-        return Kernel::VERSION_ID >= 80100 ? $event->getAttributes('*') : $event->getAttributes();
+        /** @var list<object> $attributes the grouped array on 7.4 / 8.0, which their setController() takes */
+        $attributes = Kernel::VERSION_ID >= 80100 ? $event->getAttributes('*') : $event->getAttributes();
+
+        return $attributes;
     }
 }

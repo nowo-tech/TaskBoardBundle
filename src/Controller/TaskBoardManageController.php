@@ -1324,21 +1324,6 @@ final class TaskBoardManageController extends AbstractController
     }
 
     /**
-     * Since 3.33.0 (TB-HEADER-FORM): 303 to the Add task page of the quick add's column, with its first line as the title
-     * (`?taskTitle=`); nothing was written.
-     */
-    private function quickAddToFullForm(TaskBoard $board, TaskFormData $data): RedirectResponse
-    {
-        $first = TaskConstraints::quickAddLines($data->title)[0] ?? '';
-
-        return $this->redirectToRoute($this->routes['task_new']['name'], array_filter([
-            'boardId'                           => $board->getId(),
-            'column'                            => $data->columnId,
-            TaskTemplatePickerType::FIELD_TITLE => $first === '' ? null : mb_substr($first, 0, TaskFormType::TITLE_MAX),
-        ], static fn (?string $value): bool => $value !== null && $value !== ''), Response::HTTP_SEE_OTHER);
-    }
-
-    /**
      * Since 3.27.0: the reason and the custom field values of the add task form (the fields `$required` only).
      *
      * @param FormInterface<TaskFormData> $form
