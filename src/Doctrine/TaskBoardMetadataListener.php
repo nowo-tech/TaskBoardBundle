@@ -45,7 +45,9 @@ use Nowo\TaskBoardBundle\User\TaskBoardUsers;
 use Nowo\TaskBoardBundle\ValueObject\TaskBoardUserRef;
 use Psr\Log\LoggerInterface;
 
+use function array_diff;
 use function array_replace_recursive;
+use function array_values;
 use function ltrim;
 use function sha1;
 use function substr;
@@ -227,7 +229,8 @@ final readonly class TaskBoardMetadataListener
 
     /**
      * Since 3.15.0: drops `trashedAt` / `trashBatchId` and the index on the batch id from the mapping (no column in the
-     * schema, never read or written; the entity keeps its null defaults).
+     * schema, never read or written; the entity keeps its null defaults). Since 3.34.0 also `trashed_at` from the two
+     * live-order indexes, which keep their names.
      *
      * @param ClassMetadata<object> $metadata
      */
@@ -239,5 +242,11 @@ final readonly class TaskBoardMetadataListener
             }
         }
         unset($metadata->table['indexes']['task_board_tasks_trash_batch_idx']);
+        // Since 3.34.0: the live-order indexes keep their names, without the trash column.
+        foreach (['task_board_tasks_board_live_order_idx', 'task_board_tasks_column_live_order_idx'] as $name) {
+            if (isset($metadata->table['indexes'][$name]['columns'])) {
+                $metadata->table['indexes'][$name]['columns'] = array_values(array_diff($metadata->table['indexes'][$name]['columns'], ['trashed_at']));
+            }
+        }
     }
 }
