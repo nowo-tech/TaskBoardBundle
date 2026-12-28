@@ -106,7 +106,7 @@ task_board.form.board.description: Description
 task_board.form.task.title: "Titre"
 task_board.form.task.description: Description
 task_board.form.task.priority: "Priorité"
-task_board.form.task.column: "ID de la colonne"
+task_board.form.task.column: "Colonne"
 task_board.form.task.estimate: "Estimation"
 task_board.form.task.due: "Échéance"
 task_board.form.task.tags: "Étiquettes"

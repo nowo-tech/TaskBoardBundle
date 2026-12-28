@@ -106,7 +106,7 @@ task_board.form.board.description: "Beschrijving"
 task_board.form.task.title: "Titel"
 task_board.form.task.description: "Beschrijving"
 task_board.form.task.priority: "Prioriteit"
-task_board.form.task.column: "Kolom-ID"
+task_board.form.task.column: "Kolom"
 task_board.form.task.estimate: "Schatting"
 task_board.form.task.due: "Vervaldatum"
 task_board.form.task.tags: Tags

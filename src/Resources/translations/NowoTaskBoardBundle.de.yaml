@@ -106,7 +106,7 @@ task_board.form.board.description: "Beschreibung"
 task_board.form.task.title: "Titel"
 task_board.form.task.description: "Beschreibung"
 task_board.form.task.priority: "Priorität"
-task_board.form.task.column: "Spalten-ID"
+task_board.form.task.column: "Spalte"
 task_board.form.task.estimate: "Schätzung"
 task_board.form.task.due: "Fälligkeitsdatum"
 task_board.form.task.tags: Tags
