@@ -39,7 +39,7 @@
 
 .nowo-task-board.is-viewport-fit .nowo-task-board__task-list {
     flex: 0 1 auto;
-    min-height: 3rem;
+    min-height: var(--nowo-task-column-list-min-height, 3rem);
     overflow-y: auto;
 }
 
@@ -94,14 +94,16 @@
     background: var(--nowo-task-accent-soft, var(--nowo-ui-info-bg));
 }
 
+/* Since 3.33.0 (TB-HEADER-FORM): the header and the title read tokens whose defaults are the 3.32 values. */
 .nowo-task-board__column-title {
     display: flex;
     align-items: flex-start;
     gap: 0.5rem;
-    font-size: 0.875rem;
+    font-size: var(--nowo-task-column-title-size, 0.875rem);
     font-weight: 600;
+    line-height: var(--nowo-task-column-title-line-height, inherit);
     text-transform: uppercase;
-    letter-spacing: 0.04em;
+    letter-spacing: var(--nowo-task-column-title-letter-spacing, 0.04em);
     color: var(--nowo-task-muted, var(--nowo-ui-muted));
     margin: 0;
     min-width: 0;
@@ -167,8 +169,8 @@
     position: relative;
     display: flex;
     align-items: center;
-    gap: 0.35rem;
-    margin-bottom: 0.75rem;
+    gap: var(--nowo-task-column-header-gap, 0.35rem);
+    margin-bottom: var(--nowo-task-column-header-margin, 0.75rem);
     cursor: grab;
     user-select: none;
 }
@@ -262,6 +264,42 @@
     padding: 0;
 }
 
+/*
+ * Since 3.33.0 (TB-HEADER-FORM): board.add_column_display icon_text — a column-wide dashed slot with the icon and the
+ * visible text, which is the button's accessible name. At least 44px tall; the focus ring stays (UiKit's button ring).
+ */
+.nowo-task-board__add-column[data-nowo-task-board-add-column='icon_text'] {
+    flex: 0 0 var(--nowo-task-add-column-width, 13rem);
+    inline-size: var(--nowo-task-add-column-width, 13rem);
+    padding-top: 0;
+}
+
+.nowo-task-board__add-column-btn.nowo-task-board__add-column-btn--slot {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    box-sizing: border-box;
+    inline-size: 100%;
+    block-size: auto;
+    min-block-size: max(2.75rem, var(--nowo-task-add-column-min-height, 3.25rem));
+    padding: 0.5rem 0.75rem;
+    border: var(--nowo-task-add-column-border, 1px dashed var(--nowo-task-border, var(--nowo-ui-border)));
+    border-radius: var(--nowo-task-add-column-radius, var(--nowo-task-radius, var(--nowo-ui-radius)));
+    background: transparent;
+    font-weight: 500;
+    white-space: normal;
+}
+
+.nowo-task-board__add-column-btn--slot:focus-visible {
+    outline: 2px solid var(--nowo-task-accent, var(--nowo-ui-primary));
+    outline-offset: 2px;
+}
+
+.nowo-task-board__add-column-label {
+    overflow-wrap: anywhere;
+}
+
 .nowo-task-board__add-task-btn {
     margin-top: 0.75rem;
 }
@@ -282,7 +320,12 @@ body.modal-open {
     list-style: none;
     padding: 0;
     margin: 0;
-    min-height: 3rem;
+    min-height: var(--nowo-task-column-list-min-height, 3rem);
+}
+
+/* Since 3.33.0 (TB-HEADER-FORM): the list of an empty column (followed by its "No tasks" line) has its own height. */
+.nowo-task-board__task-list:has(+ .nowo-task-column__empty) {
+    min-height: var(--nowo-task-column-empty-list-min-height, var(--nowo-task-column-list-min-height, 3rem));
 }
 
 .nowo-task-board__task {
@@ -1039,8 +1082,12 @@ a.nowo-task-detail__priority-tag:hover {
 }
 
 .nowo-task-column__empty {
-    margin: 0 0 0.5rem;
-    padding: 0.5rem;
+    margin: var(--nowo-task-column-empty-margin, 0.5rem 0);
+    padding: var(--nowo-task-column-empty-padding, 0.5rem);
+    border: var(--nowo-task-column-empty-border, 0);
+    border-radius: var(--nowo-task-column-empty-radius, var(--nowo-task-radius-sm, var(--nowo-ui-radius)));
+    color: var(--nowo-task-muted, var(--nowo-ui-muted));
+    font-size: var(--nowo-task-column-empty-font-size, 0.8125rem);
     text-align: center;
 }
 
@@ -1733,13 +1780,6 @@ details.nowo-task-section[open] > summary,
 
 .nowo-task-avatar + .nowo-task-avatar {
     margin-inline-start: -0.4rem;
-}
-
-.nowo-task-column__empty {
-    margin: 0.5rem 0;
-    color: var(--nowo-task-muted, var(--nowo-ui-muted));
-    font-size: 0.8125rem;
-    text-align: center;
 }
 
 .nowo-task-inline-add--task {
@@ -3739,6 +3779,8 @@ a.nowo-task-nav__step:focus-visible {
 
 .nowo-task-board-description {
     margin-top: 0.25rem;
+    /* Since 3.33.0 (TB-HEADER-FORM). */
+    max-width: var(--nowo-task-board-description-max-width, none);
 }
 
 

@@ -27,9 +27,10 @@
     {% if nowo_task_board_ui.page_header %}{% block nowo_task_board_toolbar %}
     {#- Since 3.17.0 (TB-MODAL-ONLY): Import opens the import dialog of this page (the link stays the no-JavaScript path). -#}
     {% set _importUrl = path(nowo_task_board_route('board_import'), {boardId: board.id}) %}
+    {#- Since 3.33.0 (TB-HEADER-FORM): board.description_placement content moves a text description out of the header too. -#}
     {{ nowo_ui_page_header(nowo_task_board_header({
         title: nowo_task_board_label(board),
-        intro: board.descriptionFormat == 'markdown' ? null : board.description,
+        intro: board.descriptionFormat == 'markdown' or (nowo_task_board_ui.board_description_placement|default('header')) == 'content' ? null : board.description,
         crumb: {href: path(nowo_task_board_route('index'), {}), label: 'task_board.index.title'|trans({}, 'NowoTaskBoardBundle')},
         actions: ((canEditBoard ?? true) ? [
             {href: _importUrl, icon: 'upload', label: 'task_board.import.action'|trans({}, 'NowoTaskBoardBundle'), attributes: nowo_ui_remote_form_opener(constant('Nowo\\TaskBoardBundle\\Ui\\TaskBoardPages::IMPORT_DIALOG'), 'task_board.import.title'|trans({}, 'NowoTaskBoardBundle'), false, _importUrl)|merge({'aria-haspopup': 'dialog', 'data-testid': 'nowo-task-board-import'})},
@@ -48,10 +49,15 @@
 {% endblock %}
 
 {% block nowo_ui_content %}
+    {#- Since 3.33.0 (TB-HEADER-FORM): an empty block for a host that extends this page (e.g. with templates.page_header
+        false) to place the board's manage actions, nowo_task_board_manage_actions(board) (their dialogs are included below
+        whenever the list is not empty). -#}
+    {% block nowo_task_board_manage_actions %}{% endblock %}
     {% import '@NowoTaskBoardBundle/manage/_dialog_openers.html.twig' as dialogOpeners %}
     {# Since 2.22.0: UiKit 2.55's focus mode toggle (nothing while the host has focus mode off). #}
     {% block nowo_task_board_focus_mode %}{{ include('@NowoTaskBoardBundle/manage/_focus_mode_toggle.html.twig') }}{% endblock %}
-    {% if board.description and board.descriptionFormat == 'markdown' %}
+    {#- Since 3.33.0 (TB-HEADER-FORM): board.description_placement content shows both formats here (with page_header off too). -#}
+    {% if board.description and (board.descriptionFormat == 'markdown' or (nowo_task_board_ui.board_description_placement|default('header')) == 'content') %}
         {{ include('@NowoTaskBoardBundle/manage/_board_description.html.twig', {board: board}) }}
     {% endif %}
 
@@ -139,6 +145,21 @@
             {% endblock %}
 
             {% if _manageColumns %}
+            {#- Since 3.33.0 (TB-HEADER-FORM): board.add_column_display — icon (the round button, named by aria-label) or
+                icon_text (a column-wide slot whose visible text is its accessible name: no aria-label, no title). -#}
+            {% if (nowo_task_board_ui.board_add_column_display|default('icon')) == 'icon_text' %}
+            <div class="nowo-task-board__add-column" data-nowo-task-board-add-column="icon_text">
+                <button
+                    type="button"
+                    class="{{ nowo_ui_class('btn_secondary', 'NowoTaskBoardBundle') }} nowo-task-board__add-column-btn nowo-task-board__add-column-btn--slot"
+                    data-testid="nowo-task-board-add-column"
+                    {{ dialogOpeners.add_column(board.id) }}
+                >
+                    <span aria-hidden="true">{{ include('@NowoTaskBoardBundle/manage/_icon.html.twig', {name: 'plus'}) }}</span>
+                    <span class="nowo-task-board__add-column-label">{{ 'task_board.board.add_column'|trans({}, 'NowoTaskBoardBundle') }}</span>
+                </button>
+            </div>
+            {% else %}
             <div class="nowo-task-board__add-column">
                 <button
                     type="button"
@@ -150,6 +171,7 @@
                     {{ include('@NowoTaskBoardBundle/manage/_icon.html.twig', {name: 'plus'}) }}
                 </button>
             </div>
+            {% endif %}
             {% endif %}
         </div>
 
