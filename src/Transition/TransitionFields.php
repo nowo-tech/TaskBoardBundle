@@ -21,7 +21,6 @@ use function array_values;
 use function count;
 use function in_array;
 use function is_string;
-use function str_contains;
 
 /**
  * Since 3.27.0 (Beacon minor B): the fields a column transition requires, as the bundle uses them. It asks the host's
@@ -187,7 +186,7 @@ final readonly class TransitionFields
         if ($reason !== null) {
             $mentioned = [];
             foreach ($this->mentions->candidates($task) as $candidate) {
-                if (str_contains($reason, '@' . $candidate->label)) {
+                if ($candidate->isWrittenIn($reason)) {
                     $mentioned[] = $candidate->id;
                 }
             }

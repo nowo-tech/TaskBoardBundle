@@ -88,7 +88,7 @@ class TaskComment
     ) {
         $this->id         = Uuid::generate()->toString();
         $this->createdAt  = $createdAt ?? new DateTimeImmutable();
-        $this->authorName = $author === null ? null : Text::cut(UserLabel::of($author), Task::USER_NAME_MAX);
+        $this->authorName = $author === null ? null : Text::cut(UserLabel::display($author), Task::USER_NAME_MAX);
         $this->updatedBy  = $author;
         $this->channel    = $provenance?->channel->value;
         $this->actorLabel = WriteProvenance::normalizeLabel($provenance?->actorLabel);
@@ -104,7 +104,7 @@ class TaskComment
         // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
         $this->author = $author;
         // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
-        $this->authorName = Text::cut(UserLabel::of($author), Task::USER_NAME_MAX);
+        $this->authorName = Text::cut(UserLabel::display($author), Task::USER_NAME_MAX);
 
         return $this;
     }

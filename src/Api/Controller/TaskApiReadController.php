@@ -13,6 +13,7 @@ use Nowo\TaskBoardBundle\Api\TaskApiRevision;
 use Nowo\TaskBoardBundle\Api\Value\TaskApiTaskFilter;
 use Nowo\TaskBoardBundle\Api\Value\TaskApiTimeEntry;
 use Nowo\TaskBoardBundle\Api\Value\TaskApiTimeQuery;
+use Nowo\TaskBoardBundle\Api\Value\TaskApiUser;
 use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
 use Nowo\TaskBoardBundle\Entity\TaskBoardFolder;
@@ -150,15 +151,17 @@ final readonly class TaskApiReadController
         $startId = is_string($query['start_id'] ?? null) ? $query['start_id'] : null;
         $page    = $this->operations->comments(TaskApiRequestListener::principalOf($request), $taskId, $start, $startId);
 
-        return new JsonResponse(['comments' => array_map(fn (TaskComment $comment): array => $this->serializer->comment($comment, $page->authors[$comment->getId()] ?? null, $page->updaters[$comment->getId()] ?? null), $page->comments)]);
+        return new JsonResponse(['comments' => array_map(fn (TaskComment $comment): array => $this->serializer->comment($comment, $page->authors[$comment->getId()] ?? null, $page->updaters[$comment->getId()] ?? null, $page->viewerId), $page->comments)]);
     }
 
     #[Route('/v2/task/{taskId}/member', name: 'nowo_task_board_api_task_members', methods: ['GET'])]
     public function members(Request $request, string $taskId): JsonResponse
     {
-        $members = $this->operations->members(TaskApiRequestListener::principalOf($request), $taskId);
+        $principal = TaskApiRequestListener::principalOf($request);
+        $members   = $this->operations->members($principal, $taskId);
+        $viewerId  = $this->operations->viewerId($principal);
 
-        return new JsonResponse(['members' => array_map($this->serializer->user(...), $members)]);
+        return new JsonResponse(['members' => array_map(fn (TaskApiUser $user): ?array => $this->serializer->user($user, $viewerId), $members)]);
     }
 
     #[Route('/v2/space/{spaceId}/tag', name: 'nowo_task_board_api_space_tags', methods: ['GET'])]

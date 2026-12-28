@@ -88,7 +88,8 @@ final class SyncCreatorOnCardsTest extends PeopleFunctionalTestCase
         // The filter's options: the host creators and the remote people, names only (never an e-mail), sorted.
         $choices = $views->creatorChoices($tasks);
         self::assertSame('User 2 (ClickUp)', $choices['person:' . $people['unmatched']->getId()]);
-        self::assertSame((string) $this->owner, $choices['user:' . $this->owner->getId()]);
+        // Since 3.34.0: UserLabel::display() (the owner has no name), never the e-mail.
+        self::assertSame('#' . $this->owner->getId(), $choices['user:' . $this->owner->getId()]);
         self::assertArrayNotHasKey('person:' . $people['member']->getId(), $choices, 'a creator who is a member is the user');
         foreach ($choices as $label) {
             self::assertStringNotContainsString('remote.example', $label);

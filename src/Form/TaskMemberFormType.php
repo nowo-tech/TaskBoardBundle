@@ -34,8 +34,9 @@ final class TaskMemberFormType extends AbstractType
     {
         $userOptions = [
             'class' => $options['user_class'],
-            // Since 1.16.1 the person's name (e-mail after it), unless the host names a property or a callable.
-            'choice_label' => $options['user_choice_label'] ?? UserLabel::option(...),
+            // Since 1.16.1 the person's name, unless the host names a property or a callable. Since 3.34.0 no e-mail: two
+            // people with the same name read "Ana", "Ana (#2)" (Q7).
+            'choice_label' => $options['user_choice_label'] ?? UserLabel::choiceLabel(),
             'label'        => 'task_board.form.member.user',
             'constraints'  => [new NotBlank()],
         ];

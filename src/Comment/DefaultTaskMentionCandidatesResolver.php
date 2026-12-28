@@ -46,7 +46,7 @@ final readonly class DefaultTaskMentionCandidatesResolver implements TaskMention
         foreach ($users as $user) {
             $id = method_exists($user, 'getId') ? $user->getId() : null;
             if (is_scalar($id) && !isset($candidates[(string) $id])) {
-                $candidates[(string) $id] = new MentionCandidate((string) $id, UserLabel::of($user), $user);
+                $candidates[(string) $id] = new MentionCandidate((string) $id, UserLabel::display($user), $user);
             }
         }
 

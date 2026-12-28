@@ -462,7 +462,7 @@ final readonly class TaskQuestionManager
             // Checked again on the row as locked: the options are immutable, the Other switch too.
             $this->checkedAnswer($question, new TaskQuestionAnswerInput($optionIds, $other));
             $superseded = $question->getCurrentAnswer();
-            $answer     = new TaskQuestionAnswer($question, $optionIds, $other, $subject, $user, $user === null ? $name : UserLabel::of($user), $via, $this->clock->now());
+            $answer     = new TaskQuestionAnswer($question, $optionIds, $other, $subject, $user, $user === null ? $name : UserLabel::display($user), $via, $this->clock->now());
             $question->answer($answer);
             $this->recorder->recordAs($task, $user, $name, TaskChangeType::QuestionAnswered, $superseded instanceof TaskQuestionAnswer ? self::summary($superseded) : null, self::summary($answer), $this->context($question));
 

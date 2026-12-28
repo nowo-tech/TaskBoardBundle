@@ -91,7 +91,7 @@
                                                         {{ include('@NowoUiKitBundle/partials/_avatar.html.twig', {name: _person.name, initials: _person.name|slice(0, 1)|upper, decorative: true, size: 'sm'}, with_context: false) }}
                                                         <div>
                                                             <div id="nowo-task-sync-person-{{ _person.id }}">{{ _person.name }}</div>
-                                                            {% if _person.email %}<div class="{{ nowo_ui_class('muted', 'NowoTaskBoardBundle') }} nowo-task-small">{{ _person.email }}</div>{% endif %}
+                                                            {# Since 3.34.0 (owner Q8): THE one exception to "a co-member's e-mail is shown only to that member": a board manager mapping remote people sees the provider person's e-mail. #}{% if _person.email %}<div class="{{ nowo_ui_class('muted', 'NowoTaskBoardBundle') }} nowo-task-small">{{ _person.email }}</div>{% endif %}
                                                             <div class="nowo-task-small">
                                                                 {% if row.prefill == 'name' %}
                                                                     <span class="{{ nowo_ui_class('badge_warning', 'NowoTaskBoardBundle') }}" data-testid="nowo-task-sync-person-suggestion">{{ 'task_board.sync.people.prefill.name_suggestion'|trans({'%user%': candidateLabels[row.suggestedUserId]|default('')}, 'NowoTaskBoardBundle') }}</span>

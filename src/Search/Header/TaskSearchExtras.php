@@ -33,6 +33,7 @@ use function preg_quote;
 use function preg_split;
 use function sort;
 use function str_contains;
+use function str_starts_with;
 use function strstr;
 
 use const PREG_SPLIT_NO_EMPTY;
@@ -214,7 +215,7 @@ final readonly class TaskSearchExtras
         foreach ($qb->getQuery()->getResult() as $member) {
             if ($member instanceof TaskMember) {
                 $user                                 = $this->users?->resolve($member->getUser()) ?? $member->getUser();
-                $names[$member->getTask()->getId()][] = self::initials(UserLabel::of($user));
+                $names[$member->getTask()->getId()][] = self::initials(UserLabel::display($user));
             }
         }
 
@@ -233,6 +234,10 @@ final readonly class TaskSearchExtras
     /** Up to two initials of a label: the first letters of its first two words (an e-mail address: of its local part). */
     public static function initials(string $label): string
     {
+        // Since 3.34.0: a person without a name ("#7", UserLabel::display()) has no initials.
+        if (str_starts_with($label, '#')) {
+            return '?';
+        }
         $name  = str_contains($label, '@') ? (string) strstr($label, '@', true) : $label;
         $words = preg_split('/[\s._-]+/u', $name, -1, PREG_SPLIT_NO_EMPTY) ?: [];
         $first = array_slice($words, 0, 2);

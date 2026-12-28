@@ -502,6 +502,10 @@ services:
 
     Nowo\TaskBoardBundle\Command\TaskBoardApplyDefaultColumnIconsCommand: ~
 
+    # Since 3.34.0 (owner decision 2026-12-28): user names stored as an e-mail before 3.34.0 (nowo:task-board:redact-member-emails).
+    Nowo\TaskBoardBundle\PersonalData\MemberEmailRedactor: ~
+    Nowo\TaskBoardBundle\Command\TaskBoardRedactMemberEmailsCommand: ~
+
     # REQ-UI-001: the Twig functions and globals of the pages.
     Nowo\TaskBoardBundle\Twig\TaskBoardTwigExtension:
         arguments:

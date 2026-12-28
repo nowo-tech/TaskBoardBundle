@@ -21,7 +21,7 @@
         <h3 class="nowo-task-question__text">{{ q.text }}</h3>
     </header>
     <p class="{{ nowo_ui_class('muted', _b) }} nowo-task-question__meta">
-        {{ 'task_board.question.asked_by'|trans({'%name%': q.askedByName ?: 'task_board.history.former_user'|trans({}, _b)}, _b) }} · <time datetime="{{ q.askedAt|date('c') }}">{{ q.askedAt|date('Y-m-d H:i') }}</time>
+        {{ 'task_board.question.asked_by'|trans({'%name%': q.askedByName ? q.askedByName|nowo_task_board_safe_label(q.askedBy) : 'task_board.history.former_user'|trans({}, _b)}, _b) }} · <time datetime="{{ q.askedAt|date('c') }}">{{ q.askedAt|date('Y-m-d H:i') }}</time>
         {% if q.dueOn %} · {{ 'task_board.question.due'|trans({'%date%': q.dueOn|date('Y-m-d')}, _b) }}{% endif %}
     </p>
     {% if q.context %}
@@ -48,7 +48,7 @@
     {% if card.answer %}
         {% set a = card.answer %}
         <div class="nowo-task-question__answer" data-testid="nowo-task-question-answer">
-            <p class="nowo-task-question__answer-meta">{{ 'task_board.question.answered_by'|trans({'%name%': a.answeredByName ?: 'task_board.history.former_user'|trans({}, _b)}, _b) }}{% if a.external %} ({{ 'task_board.question.via_link'|trans({}, _b) }}){% endif %} · <time datetime="{{ a.answeredAt|date('c') }}">{{ a.answeredAt|date('Y-m-d H:i') }}</time></p>
+            <p class="nowo-task-question__answer-meta">{{ 'task_board.question.answered_by'|trans({'%name%': a.answeredByName ? a.answeredByName|nowo_task_board_safe_label(a.answeredBy) : 'task_board.history.former_user'|trans({}, _b)}, _b) }}{% if a.external %} ({{ 'task_board.question.via_link'|trans({}, _b) }}){% endif %} · <time datetime="{{ a.answeredAt|date('c') }}">{{ a.answeredAt|date('Y-m-d H:i') }}</time></p>
             {% if a.selectedOptions is not empty %}<p class="nowo-task-question__answer-options">{% for option in a.selectedOptions %}<strong>{{ option.label }}</strong>{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
             {% if a.otherText %}<p class="nowo-task-question__answer-other">{{ a.otherText|nl2br }}</p>{% endif %}
         </div>
@@ -58,13 +58,13 @@
             <summary>{{ 'task_board.question.superseded'|trans({'%count%': card.superseded|length}, _b) }}</summary>
             <ol class="nowo-task-question__history-list">
                 {% for old in card.superseded|reverse %}
-                    <li><span class="{{ nowo_ui_class('muted', _b) }}">{{ old.answeredByName }} · <time datetime="{{ old.answeredAt|date('c') }}">{{ old.answeredAt|date('Y-m-d H:i') }}</time></span> {% for option in old.selectedOptions %}{{ option.label }}{% if not loop.last %}, {% endif %}{% endfor %}{% if old.otherText %} {{ old.otherText }}{% endif %}</li>
+                    <li><span class="{{ nowo_ui_class('muted', _b) }}">{{ old.answeredByName|nowo_task_board_safe_label(old.answeredBy) }} · <time datetime="{{ old.answeredAt|date('c') }}">{{ old.answeredAt|date('Y-m-d H:i') }}</time></span> {% for option in old.selectedOptions %}{{ option.label }}{% if not loop.last %}, {% endif %}{% endfor %}{% if old.otherText %} {{ old.otherText }}{% endif %}</li>
                 {% endfor %}
             </ol>
         </details>
     {% endif %}
     {% if q.withdrawn %}
-        <p class="nowo-task-question__withdrawn" data-testid="nowo-task-question-withdrawn">{{ 'task_board.question.withdrawn_by'|trans({'%name%': q.withdrawnByName ?: 'task_board.history.former_user'|trans({}, _b), '%reason%': q.withdrawReason}, _b) }}</p>
+        <p class="nowo-task-question__withdrawn" data-testid="nowo-task-question-withdrawn">{{ 'task_board.question.withdrawn_by'|trans({'%name%': q.withdrawnByName ? q.withdrawnByName|nowo_task_board_safe_label(q.withdrawnBy) : 'task_board.history.former_user'|trans({}, _b), '%reason%': q.withdrawReason}, _b) }}</p>
     {% endif %}
     {% if q.publishedUrl %}
         <p class="nowo-task-question__published"><a href="{{ q.publishedUrl }}" rel="noopener noreferrer" target="_blank" data-testid="nowo-task-question-published">{{ q.publishedLabel ?: 'task_board.question.published'|trans({}, _b) }}</a></p>

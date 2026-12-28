@@ -35,19 +35,19 @@ final class SyncAccountErasureTest extends SyncReassignTestCase
         $task = $this->em->find(Task::class, $taskId);
         self::assertInstanceOf(Task::class, $task, 'task kept');
         self::assertNull($task->getCreator());
-        self::assertSame('alice@example.com', $task->getCreatorName(), 'the name stays');
+        self::assertSame('Alice Archer', $task->getCreatorName(), 'the name stays');
         self::assertInstanceOf(Task::class, $this->em->find(Task::class, $subId), 'subtask kept');
         $comment = $this->em->find(TaskComment::class, $commentId);
         self::assertInstanceOf(TaskComment::class, $comment, 'comment kept');
         self::assertNull($comment->getAuthor());
-        self::assertSame('alice@example.com', $comment->getAuthorName());
+        self::assertSame('Alice Archer', $comment->getAuthorName());
         self::assertInstanceOf(TaskTimeEntry::class, $this->em->find(TaskTimeEntry::class, $entryId));
 
         // The activity stream shows the kept name.
         $this->login($this->owner);
         $this->client->request('GET', '/tools/task-board/task/' . $taskId);
         self::assertResponseIsSuccessful();
-        self::assertSelectorTextContains('[data-comment-id="' . $commentId . '"]', 'alice@example.com');
+        self::assertSelectorTextContains('[data-comment-id="' . $commentId . '"]', 'Alice Archer');
     }
 
     public function testAnonymisingForgetsTheNameAndADeleteWithoutDetachStillKeepsTheTasks(): void
@@ -89,7 +89,7 @@ final class SyncAccountErasureTest extends SyncReassignTestCase
 
     public function testDeletingABoardCreatorsAccountKeepsTheBoardAndEveryonesTasks(): void
     {
-        $carol = $this->user('carol@example.com');
+        $carol = $this->user('carol@example.com')->setDisplayName('Carol Cole');
         $board = $this->board('Carol board', creator: $carol);
         $this->viewer($board, $this->owner);
         $ownerTask                  = $this->task($board, 'Owner task');
@@ -111,13 +111,13 @@ final class SyncAccountErasureTest extends SyncReassignTestCase
         $kept = $this->em->find(TaskBoard::class, $boardId);
         self::assertInstanceOf(TaskBoard::class, $kept, 'board kept');
         self::assertNull($kept->getCreator());
-        self::assertSame('carol@example.com', $kept->getCreatorName());
+        self::assertSame('Carol Cole', $kept->getCreatorName());
         self::assertInstanceOf(Task::class, $this->em->find(Task::class, $taskId), 'owner task kept');
         self::assertInstanceOf(Task::class, $this->em->find(Task::class, $subId), 'owner subtask kept');
         self::assertInstanceOf(TaskBoard::class, $this->em->find(TaskBoard::class, $otherId));
         $keptDoc = $this->em->find(TaskDocument::class, $docId);
         self::assertInstanceOf(TaskDocument::class, $keptDoc, 'document kept');
-        self::assertSame('carol@example.com', $keptDoc->getCreatorName());
+        self::assertSame('Carol Cole', $keptDoc->getCreatorName());
 
         // A board without creator: its viewers still see it; nobody is its creator.
         $this->login($this->owner);
@@ -138,7 +138,7 @@ final class SyncAccountErasureTest extends SyncReassignTestCase
      */
     private function scenario(): array
     {
-        $alice = $this->user('alice@example.com');
+        $alice = $this->user('alice@example.com')->setDisplayName('Alice Archer');
         $board = $this->board(creator: $this->owner);
         $this->viewer($board, $alice);
         $directory = $this->directory();

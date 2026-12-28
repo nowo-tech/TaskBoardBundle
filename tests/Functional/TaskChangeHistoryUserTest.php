@@ -18,13 +18,13 @@ final class TaskChangeHistoryUserTest extends FunctionalTestCase
 {
     public function testDeletingTheUserKeepsTheRowAndTheName(): void
     {
-        $bob  = $this->user('bob@example.com');
+        $bob  = $this->user('bob@example.com')->setDisplayName('Bob Builder');
         $task = $this->task($this->board(), 'Work');
         (new TaskChangeRecorder())->record($task, $bob, TaskChangeType::TimeRemoved, '60');
         $this->em->flush();
         $row = $this->em->getRepository(TaskChangeHistory::class)->findOneBy(['task' => $task->getId(), 'changeType' => TaskChangeType::TimeRemoved]);
         self::assertInstanceOf(TaskChangeHistory::class, $row);
-        self::assertSame('bob@example.com', $row->getUserName());
+        self::assertSame('Bob Builder', $row->getUserName());
         [$id, $taskId, $bobId] = [$row->getId(), $task->getId(), $bob->getId()];
 
         $this->em->clear();
@@ -35,20 +35,20 @@ final class TaskChangeHistoryUserTest extends FunctionalTestCase
 
         $kept = $this->em->find(TaskChangeHistory::class, $id);
         self::assertInstanceOf(TaskChangeHistory::class, $kept);
-        self::assertSame([null, 'bob@example.com', '60'], [$kept->getUser(), $kept->getUserName(), $kept->getOldValue()]);
+        self::assertSame([null, 'Bob Builder', '60'], [$kept->getUser(), $kept->getUserName(), $kept->getOldValue()]);
         $kept->backfillUserName();
-        self::assertSame('bob@example.com', $kept->getUserName());
+        self::assertSame('Bob Builder', $kept->getUserName());
 
         $this->refreshOwnerRow();
         $this->login($this->owner);
         $this->client->request('GET', '/tools/task-board/task/' . $taskId);
         self::assertResponseIsSuccessful();
-        self::assertStringContainsString('bob@example.com', (string) $this->client->getResponse()->getContent());
+        self::assertStringContainsString('Bob Builder', (string) $this->client->getResponse()->getContent());
 
         // Forgotten afterwards: the fact of the change stays, shown as a former user.
         $purger = self::getContainer()->get(TaskTimeEntrySnapshotPurger::class);
         self::assertInstanceOf(TaskTimeEntrySnapshotPurger::class, $purger);
-        $purger->forgetUserName('bob@example.com');
+        $purger->forgetUserName('Bob Builder');
         $this->em->clear();
         $this->refreshOwnerRow();
         $this->login($this->owner);
@@ -67,7 +67,7 @@ final class TaskChangeHistoryUserTest extends FunctionalTestCase
 
     public function testDetachAndBackfill(): void
     {
-        $bob  = $this->user('bob@example.com');
+        $bob  = $this->user('bob@example.com')->setDisplayName('Bob Builder');
         $task = $this->task($this->board(), 'Work');
         (new TaskChangeRecorder())->record($task, $bob, TaskChangeType::TimeRemoved, '60');
         $this->em->flush();
@@ -78,9 +78,9 @@ final class TaskChangeHistoryUserTest extends FunctionalTestCase
         self::assertGreaterThanOrEqual(1, $purger->backfillUserNames());
         $row = $this->em->getRepository(TaskChangeHistory::class)->findOneBy(['changeType' => TaskChangeType::TimeRemoved]);
         self::assertInstanceOf(TaskChangeHistory::class, $row);
-        self::assertSame('bob@example.com', $row->getUserName());
+        self::assertSame('Bob Builder', $row->getUserName());
         $row->detachUser();
-        self::assertSame([null, 'bob@example.com'], [$row->getUser(), $row->getUserName()]);
+        self::assertSame([null, 'Bob Builder'], [$row->getUser(), $row->getUserName()]);
         $row->detachUser(true);
         self::assertNull($row->getUserName());
     }

@@ -168,12 +168,13 @@ final class TaskCopierTest extends CopyTestCase
         $this->em->flush();
 
         $preview = $this->copier()->preview($task, new TaskCopyOptions(targetBoard: $target));
-        self::assertSame(['owner@example.com'], $preview->membersNotCopied);
+        // Since 3.34.0: UserLabel::display(), never the e-mail.
+        self::assertSame(['#' . $this->owner->getId()], $preview->membersNotCopied);
         self::assertSame(0, $preview->membersCopied);
 
         $result = $this->copier()->copy($task, new TaskCopyOptions(targetBoard: $target), $this->owner);
 
-        self::assertSame(['owner@example.com'], $result->membersNotCopied);
+        self::assertSame(['#' . $this->owner->getId()], $result->membersNotCopied);
         self::assertCount(0, $result->task->getMembers());
         $types = array_map(static fn (TaskChangeHistory $entry): TaskChangeType => $entry->getChangeType(), $result->task->getChangeHistory()->toArray());
         self::assertContains(TaskChangeType::MemberNotCopied, $types);

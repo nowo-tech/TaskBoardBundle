@@ -276,7 +276,7 @@ class TaskRecurrence
         // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
         $this->author = $author;
         // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
-        $this->authorName = $author !== null ? Text::cut(UserLabel::of($author), Task::USER_NAME_MAX) : ($forgetName ? null : $this->authorName);
+        $this->authorName = $author !== null ? Text::cut(UserLabel::display($author), Task::USER_NAME_MAX) : ($forgetName ? null : $this->authorName);
         // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
         $this->updatedAt = new DateTimeImmutable();
 

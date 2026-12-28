@@ -23,7 +23,6 @@ use function in_array;
 use function is_scalar;
 use function mb_strlen;
 use function method_exists;
-use function str_contains;
 use function str_replace;
 use function trim;
 
@@ -143,7 +142,7 @@ final readonly class TaskCommentManager implements TaskCommentManagerInterface
         $mentions  = [];
         $mentioned = [];
         foreach ($this->candidates->candidates($task) as $candidate) {
-            if (in_array($candidate->id, $mentionIds, true) && str_contains($body, '@' . $candidate->label)) {
+            if (in_array($candidate->id, $mentionIds, true) && $candidate->isWrittenIn($body)) {
                 $mentions[]  = ['id' => $candidate->id, 'label' => $candidate->label];
                 $mentioned[] = $candidate;
             }

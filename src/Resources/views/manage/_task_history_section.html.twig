@@ -30,7 +30,7 @@
                     {% if entry.user %}{{ include('@NowoTaskBoardBundle/manage/_task_member_avatar.html.twig', {user: entry.user, class: 'nowo-task-detail__history-avatar', size: 32, labelled: false}, with_context: false) }}{% endif %}
                     <div class="nowo-task-activity__body">
                         <div class="nowo-task-detail__history-summary">
-                            <strong>{% if entry.user %}{{ memberUi.member_label(entry.user, true) }}{% else %}{{ entry.userName ?: 'task_board.history.former_user'|trans({}, 'NowoTaskBoardBundle') }}{% endif %}</strong>
+                            <strong>{% if entry.user %}{{ memberUi.member_label(entry.user, true) }}{% else %}{{ entry.userName ? entry.userName|nowo_task_board_safe_label : 'task_board.history.former_user'|trans({}, 'NowoTaskBoardBundle') }}{% endif %}</strong>
                             <span class="nowo-task-activity__action">
                                 {{ changeKey|trans({}, 'NowoTaskBoardBundle') }}
                             {# Since 2.3.0 (spec 216): why, through history.cause_labeler; nothing without one. #}{% set _cause = nowo_task_board_change_cause(entry) %}{% if _cause is not null %}<span class="nowo-task-activity__cause" data-testid="nowo-task-history-cause">({{ _cause }})</span>{% endif %}{# Since 2.18.0 (Beacon spec 234): where the write came from and the host's label of its actor, escaped; nothing without a provenance provider. #}{{ include('@NowoTaskBoardBundle/manage/_via.html.twig', {channel: entry.channel, actorLabel: entry.actorLabel, testid: 'nowo-task-history-via'}, with_context: false) }}</span>
@@ -88,11 +88,12 @@
                                         <span>{{ task_board_sync_token(entry.newValue) }}</span>
                                     {% endif %}
                                 {% elseif entry.changeType.value in ['member_added', 'member_removed'] %}
+                                    {# Since 3.34.0: a member stored by e-mail before 3.34.0 renders as their current name (nowo_task_board_safe_label). #}
                                     {% if entry.oldValue %}
-                                        <span>{{ entry.oldValue }}</span>
+                                        <span>{{ entry.oldValue|nowo_task_board_safe_label(entry.context) }}</span>
                                     {% endif %}
                                     {% if entry.newValue %}
-                                        <span>{{ entry.newValue }}</span>
+                                        <span>{{ entry.newValue|nowo_task_board_safe_label(entry.context) }}</span>
                                     {% endif %}
                                     {% if entry.context %}
                                         <span class="{{ nowo_ui_class('badge_success', 'NowoTaskBoardBundle') }} nowo-task-badge">{{ ('task_board.member.' ~ entry.context|split(' ')|first)|trans({}, 'NowoTaskBoardBundle') }}</span>

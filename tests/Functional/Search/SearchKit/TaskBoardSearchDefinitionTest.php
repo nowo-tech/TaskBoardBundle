@@ -74,7 +74,8 @@ final class TaskBoardSearchDefinitionTest extends HeaderSearchTestCase
         $this->boot(['task_numbers' => ['enabled' => true]]);
         $board = $this->board('Ops', ['To do', 'Doing']);
         $board->setNumberPrefix('OPS');
-        $ada  = $this->user('ada.lovelace@example.com');
+        // Since 3.34.0 the initials come from the name (UserLabel::display()).
+        $ada  = $this->user('ada.lovelace@example.com')->setDisplayName('Ada Lovelace');
         $open = $this->task($board, 'Deploy script', 1);
         $open->addMember(new TaskMember($open, $ada, TaskMemberRole::Assignee));
         $done = $this->task($board, 'Deploy notes');

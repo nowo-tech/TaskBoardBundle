@@ -274,7 +274,7 @@ final class SyncPeopleViewProvider implements ResetInterface
             // Since 2.15.0: through user_directory with user_reference: id (user_class is no Doctrine entity).
             $user = $this->users instanceof TaskBoardUsers && $this->users->idMode() ? $this->users->find($id) : $this->entityManager->find($class, $id);
 
-            return $user !== null ? UserLabel::of($user) : $token;
+            return $user !== null ? UserLabel::display($user) : $token;
         }
 
         return $token;
@@ -316,7 +316,7 @@ final class SyncPeopleViewProvider implements ResetInterface
 
         return new SyncPersonView(
             personId: $person->getId(),
-            name: $attribution && $user !== null ? UserLabel::of($user) : $this->name($person),
+            name: $attribution && $user !== null ? UserLabel::display($user) : $this->name($person),
             provider: $provider,
             external: $access !== true,
             anonymised: $person->isAnonymised(),

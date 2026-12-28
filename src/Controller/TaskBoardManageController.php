@@ -1618,11 +1618,11 @@ final class TaskBoardManageController extends AbstractController
         $date      = $this->calendarBuilder->day($query['date'] ?? null);
         $weekStart = $this->weekStartResolver?->resolve() ?? WeekStart::Monday;
         $columns   = $this->buildColumnChoices($board);
-        // Choices are label => id: two people with one name both stay, told apart by id.
+        // Choices are label => id: two people with one name both stay, told apart by a running number (since 3.34.0 the
+        // name only, never an e-mail: "Ana", "Ana (#2)", Q7).
         $assignees = [];
-        foreach ($repository->findCalendarAssignees($board) as $id => $person) {
-            $label                                                                                = UserLabel::of($person);
-            $assignees[array_key_exists($label, $assignees) ? $label . ' (' . $id . ')' : $label] = (string) $id;
+        foreach (UserLabel::options($repository->findCalendarAssignees($board)) as $id => $label) {
+            $assignees[$label] = (string) $id;
         }
 
         $filter      = TaskCalendarFilter::fromQuery($query, array_values($assignees), array_values($columns));

@@ -113,8 +113,9 @@ final class HeaderSearchReferencesTest extends HeaderSearchTestCase
     public function testRowsCarryTheColumnTheDoneFlagAndTheAssigneeInitials(): void
     {
         $board = $this->board('Roadmap', ['To do', 'Doing', 'Done']);
-        $ada   = $this->user('ada.lovelace@example.com');
-        $grace = $this->user('grace@example.com');
+        // Since 3.34.0 the initials come from the name (UserLabel::display()), never the e-mail.
+        $ada   = $this->user('ada.lovelace@example.com')->setDisplayName('Ada Lovelace');
+        $grace = $this->user('grace@example.com')->setDisplayName('Grace');
         $open  = $this->task($board, 'Report open', 1);
         $open->addMember(new TaskMember($open, $ada, TaskMemberRole::Assignee));
         $open->addMember(new TaskMember($open, $grace, TaskMemberRole::Assignee));
@@ -141,8 +142,9 @@ final class HeaderSearchReferencesTest extends HeaderSearchTestCase
         }
         $this->em->flush();
 
-        self::assertSame(['A', 'B', 'C', '+2'], $this->search()->search($this->viewer($this->owner), 'crowded', 10)->hits[0]->assignees);
-        self::assertSame([$task->getId() => ['A', 'B', 'C', '+2']], (new TaskSearchExtras($this->em))->assigneeInitials([$task]), 'without the user references: a join');
+        // Since 3.34.0: people without a name have no initials ("?"), never an e-mail letter.
+        self::assertSame(['?', '?', '?', '+2'], $this->search()->search($this->viewer($this->owner), 'crowded', 10)->hits[0]->assignees);
+        self::assertSame([$task->getId() => ['?', '?', '?', '+2']], (new TaskSearchExtras($this->em))->assigneeInitials([$task]), 'without the user references: a join');
         self::assertSame([], (new TaskSearchExtras($this->em))->assigneeInitials([]));
 
         $small = $this->queriesFor(3);

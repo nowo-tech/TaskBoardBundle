@@ -131,7 +131,7 @@ class TaskQuestion
         private ?DateTimeImmutable $dueOn = null,
     ) {
         $this->id          = Uuid::generate()->toString();
-        $this->askedByName = $askedBy === null ? null : Text::cut(UserLabel::of($askedBy), Task::USER_NAME_MAX);
+        $this->askedByName = $askedBy === null ? null : Text::cut(UserLabel::display($askedBy), Task::USER_NAME_MAX);
         $this->options     = new ArrayCollection();
         $this->recipients  = new ArrayCollection();
         $this->answers     = new ArrayCollection();
@@ -358,7 +358,7 @@ class TaskQuestion
         // @igor-ignore - Doctrine entity field: a row of one request, not a shared service.
         $this->withdrawnBy = $by;
         // @igor-ignore - Doctrine entity field: a row of one request, not a shared service.
-        $this->withdrawnByName = $by === null ? null : Text::cut(UserLabel::of($by), Task::USER_NAME_MAX);
+        $this->withdrawnByName = $by === null ? null : Text::cut(UserLabel::display($by), Task::USER_NAME_MAX);
         // @igor-ignore - Doctrine entity field: a row of one request, not a shared service.
         $this->withdrawnAt = $at;
         // @igor-ignore - Doctrine entity field: a row of one request, not a shared service.

@@ -11,6 +11,7 @@ use Nowo\TaskBoardBundle\Entity\TaskBoard;
 use Nowo\TaskBoardBundle\Form\TaskImportFormType;
 use Nowo\TaskBoardBundle\Tests\Stub\TestUser;
 use Nowo\TaskBoardBundle\Twig\TaskBoardTwigExtension;
+use Nowo\TaskBoardBundle\Twig\TaskMemberPrivacyTwigExtension;
 use Nowo\TaskBoardBundle\Ui\TaskBoardPages;
 use Nowo\UiKitBundle\Test\PageContractTestCase;
 use Nowo\UiKitBundle\Test\PageFixture;
@@ -103,6 +104,8 @@ final class PageContractTest extends PageContractTestCase
 
     protected function configureTwig(Environment $twig): void
     {
+        // Since 3.34.0: the member privacy filter and function of the member label.
+        $twig->addExtension(new TaskMemberPrivacyTwigExtension());
         $twig->addExtension(new TaskBoardTwigExtension());
     }
 }

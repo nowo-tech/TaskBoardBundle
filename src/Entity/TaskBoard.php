@@ -139,7 +139,7 @@ class TaskBoard
         $this->columns   = new ArrayCollection();
         $this->tasks     = new ArrayCollection();
         // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
-        $this->creatorName = $creator === null ? null : Text::cut(UserLabel::of($creator), Task::USER_NAME_MAX);
+        $this->creatorName = $creator === null ? null : Text::cut(UserLabel::display($creator), Task::USER_NAME_MAX);
     }
 
     public function getId(): string
