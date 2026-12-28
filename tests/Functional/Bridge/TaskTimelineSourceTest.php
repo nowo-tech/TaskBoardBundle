@@ -91,7 +91,8 @@ final class TaskTimelineSourceTest extends FunctionalTestCase
         self::assertSame('api', $title->channel);
         self::assertSame('CI token', $title->tokenLabel);
         self::assertSame($this->task->getId(), $title->payload['task_id']);
-        self::assertSame('owner@example.com', $title->payload['actor_name']);
+        // Since 3.34.0: the stored name is UserLabel::display() (the owner has no name: "#id").
+        self::assertSame('#' . $this->owner->getId(), $title->payload['actor_name']);
         self::assertSame('000000', $title->occurredAt->format('u'));
 
         $description = $this->only($events, static fn (TimelineEvent $event): bool => $event->kind === 'task.description');

@@ -76,7 +76,6 @@ use function intdiv;
 use function is_string;
 use function ksort;
 use function mb_strtolower;
-use function str_contains;
 use function strcmp;
 use function trim;
 use function uasort;
@@ -847,7 +846,7 @@ final readonly class TaskApiTaskOperations
         $this->validate($body, TaskConstraints::commentBody(), 'comment_text');
         $mentioned = [];
         foreach ($this->mentionCandidates->candidates($task) as $candidate) {
-            if (str_contains($body, '@' . $candidate->label)) {
+            if ($candidate->isWrittenIn($body)) {
                 $mentioned[] = $candidate->id;
             }
         }
@@ -885,7 +884,7 @@ final readonly class TaskApiTaskOperations
         $this->validate($body, TaskConstraints::commentBody(), 'comment_text');
         $mentioned = [];
         foreach ($this->mentionCandidates->candidates($task) as $candidate) {
-            if (str_contains($body, '@' . $candidate->label)) {
+            if ($candidate->isWrittenIn($body)) {
                 $mentioned[] = $candidate->id;
             }
         }

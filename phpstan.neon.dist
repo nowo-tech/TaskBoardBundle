@@ -16,3 +16,7 @@ parameters:
     ignoreErrors: []
     reportUnmatchedIgnoredErrors: false
     treatPhpDocTypesAsCertain: false
+
+# Since 3.34.0 (owner decision 2026-12-28): UserLabel::of() (e-mail fallback) is refused in the output layers.
+rules:
+    - Nowo\TaskBoardBundle\Tests\PHPStan\UserLabelOfInOutputRule

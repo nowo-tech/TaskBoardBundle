@@ -92,7 +92,8 @@ final class TaskTimeVoidTest extends FunctionalTestCase
         $entry = $this->em->find(TaskTimeEntry::class, $voided->getId());
         self::assertInstanceOf(TaskTimeEntry::class, $entry);
         self::assertTrue($entry->isVoided());
-        self::assertSame([0, 'Logged on the wrong task', 'owner@example.com'], [$entry->getCountedMinutes(), $entry->getVoidReason(), $entry->getVoidedByName()]);
+        // Since 3.34.0 the kept name is UserLabel::display() (the owner has no name), never the e-mail.
+        self::assertSame([0, 'Logged on the wrong task', '#' . $this->owner->getId()], [$entry->getCountedMinutes(), $entry->getVoidReason(), $entry->getVoidedByName()]);
         self::assertSame((string) $this->owner->getId(), $entry->getVoidedById());
         self::assertFalse($this->em->find(TaskTimeEntry::class, $kept->getId())?->isVoided());
 

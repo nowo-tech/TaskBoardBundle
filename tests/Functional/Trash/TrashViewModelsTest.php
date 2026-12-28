@@ -104,7 +104,8 @@ final class TrashViewModelsTest extends FunctionalTestCase
     {
         $candidates = (new DefaultTaskMentionCandidatesResolver())->candidates($this->parent);
 
-        self::assertSame(['owner@example.com'], array_map(static fn (MentionCandidate $candidate): string => $candidate->label, $candidates));
+        // Since 3.34.0 the label is UserLabel::display() (the owner has no name), never the e-mail.
+        self::assertSame(['#' . $this->owner->getId()], array_map(static fn (MentionCandidate $candidate): string => $candidate->label, $candidates));
     }
 
     public function testACopyLeavesTrashedSubtasksBehind(): void

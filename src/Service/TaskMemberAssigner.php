@@ -22,10 +22,7 @@ use Nowo\TaskBoardBundle\User\TaskBoardUserLocator;
 use Nowo\TaskBoardBundle\ValueObject\UserRef;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 
-use function get_object_vars;
 use function is_object;
-use function is_string;
-use function ucfirst;
 
 /**
  * Associates users with tasks (assignee, watcher, etc.). With an assignee provider (`assignee_provider`, since 1.10)
@@ -111,7 +108,7 @@ final readonly class TaskMemberAssigner
 
         // @igor-ignore - Request data: the row the caller passed, or TaskBoard's own copy of it (own(), audit ZAS-1); not service state.
         $task->addMember($member);
-        $this->changeRecorder->recordMember($task, $actor, TaskChangeType::MemberAdded, $data->user, $data->memberRole->value, $this->userLabel($data->user));
+        $this->changeRecorder->recordMember($task, $actor, TaskChangeType::MemberAdded, $data->user, $data->memberRole->value);
         $this->taskRepository->save($task);
         $this->eventDispatcher?->dispatch(new TaskMemberAddedEvent($task, $actor, $member), TaskBoardEvents::TASK_MEMBER_ADDED);
 
@@ -127,7 +124,7 @@ final readonly class TaskMemberAssigner
             }
 
             $event = TaskMemberRemovedEvent::of($task, $member, $actor, $this->changeRecorder->currentCause());
-            $this->changeRecorder->recordMember($task, $actor, TaskChangeType::MemberRemoved, $member->getUser(), $member->getMemberRole()->value, $this->userLabel($member->getUser()));
+            $this->changeRecorder->recordMember($task, $actor, TaskChangeType::MemberRemoved, $member->getUser(), $member->getMemberRole()->value);
             // @igor-ignore - Request data: the row the caller passed, or TaskBoard's own copy of it (own(), audit ZAS-1); not service state.
             $task->removeMember($member);
             $this->taskRepository->save($task);
@@ -137,28 +134,6 @@ final readonly class TaskMemberAssigner
         }
 
         return false;
-    }
-
-    /**
-     * The history label of a member: e-mail, else username (getter or public property; since 1.21 a private property
-     * no longer crashes the write), else "#id".
-     */
-    private function userLabel(object $user): string
-    {
-        $public = get_object_vars($user);
-        foreach (['email', 'username'] as $name) {
-            $getter = 'get' . ucfirst($name);
-            $value  = method_exists($user, $getter) ? $user->{$getter}() : ($public[$name] ?? null);
-            if (is_string($value) && $value !== '') {
-                return $value;
-            }
-        }
-
-        if (method_exists($user, 'getId')) {
-            return '#' . $user->getId();
-        }
-
-        return 'unknown';
     }
 
     /** Since 2.11.0: the event of a saved write; a listener failure is logged, not rethrown (audit KO-T-L2). */

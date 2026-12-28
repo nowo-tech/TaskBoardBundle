@@ -78,7 +78,7 @@ class TaskChangeHistory
     ) {
         $this->id            = Uuid::generate()->toString();
         $this->createdAt     = new DateTimeImmutable();
-        $this->userName      = $user === null ? Text::cutNullable($actorName, Task::USER_NAME_MAX) : Text::cut(UserLabel::of($user), Task::USER_NAME_MAX);
+        $this->userName      = $user === null ? Text::cutNullable($actorName, Task::USER_NAME_MAX) : Text::cut(UserLabel::display($user), Task::USER_NAME_MAX);
         $this->channel       = $provenance?->channel->value;
         $this->actorLabel    = WriteProvenance::normalizeLabel($provenance?->actorLabel);
         $this->correlationId = $correlationId?->value;
@@ -110,7 +110,7 @@ class TaskChangeHistory
     {
         if ($this->userName === null && $this->user !== null) {
             // @igor-ignore - Doctrine entity field: a row of one request, not a shared service.
-            $this->userName = Text::cut(UserLabel::of($this->user), Task::USER_NAME_MAX);
+            $this->userName = Text::cut(UserLabel::display($this->user), Task::USER_NAME_MAX);
         }
 
         return $this;

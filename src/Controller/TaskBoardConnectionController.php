@@ -1146,8 +1146,10 @@ final class TaskBoardConnectionController extends AbstractController
         if ($directory instanceof TaskSyncDirectory && $this->peopleMapping instanceof PeopleMappingService) {
             $this->peopleDirectories?->assertCanManage($directory, $user, $board);
             $candidates = $this->peopleMapping->candidates($board);
+            // Since 3.34.0: the names only, numbered when two candidates share one (Q7).
+            $names = UserLabel::options($candidates);
             foreach ($candidates as $id => $candidate) {
-                $labels[$id] = UserLabel::option($candidate);
+                $labels[$id] = $names[$id];
                 // Since 1.28.0: said in the option, so a manager knows the user gets no access from this mapping.
                 if ($this->peopleMapping->isAttributionOnly($board, $candidate)) {
                     $labels[$id] = $this->translator->trans('task_board.sync.people.attribution_only', ['%user%' => $labels[$id]], 'NowoTaskBoardBundle');

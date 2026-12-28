@@ -153,7 +153,8 @@ final class TaskCommentsTest extends TestCase
         $provider = $this->createMock(TaskAssigneeProviderInterface::class);
         $provider->method('assignableUsers')->willReturn([$this->bob, $this->ana, $this->bob, new stdClass()]);
         $labels = array_map(static fn (MentionCandidate $c): string => $c->label, (new DefaultTaskMentionCandidatesResolver($provider))->candidates($this->task));
-        self::assertSame(['ana@example.com', 'bob@example.com'], $labels);
+        // Since 3.34.0 the label never shows an e-mail: these users have only an e-mail and an id.
+        self::assertSame(['#1', '#2'], $labels);
 
         $board = $this->task->getBoard();
         $other = new Task($board, 'Other', $this->ana, column: new BoardColumn($board, 'Todo', 0));

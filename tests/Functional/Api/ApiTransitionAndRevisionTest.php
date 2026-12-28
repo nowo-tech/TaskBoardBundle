@@ -359,7 +359,8 @@ final class ApiTransitionAndRevisionTest extends ApiTestCase
 
     public function testACommentEditMentionsAsOnCreate(): void
     {
-        $colleague = $this->user('colleague@example.com');
+        // Since 3.34.0: the mention is stored with the name (an "@e-mail" in the text still matches).
+        $colleague = $this->user('colleague@example.com')->setDisplayName('Colleague C');
         $task      = $this->task($this->roadmap, 'Discussed');
         $task->addMember(new TaskMember($task, $colleague, TaskMemberRole::Watcher));
         $mine = new TaskComment($task, $this->owner, 'First draft');
@@ -370,7 +371,7 @@ final class ApiTransitionAndRevisionTest extends ApiTestCase
         $this->send('PUT', '/api/tasks/v2/comment/' . $mine->getId(), ['comment_text' => 'Ping @colleague@example.com']);
         self::assertResponseIsSuccessful();
         $this->em->clear();
-        self::assertSame(['colleague@example.com'], array_column($this->em->find(TaskComment::class, $mine->getId())?->getMentions() ?? [], 'label'));
+        self::assertSame(['Colleague C'], array_column($this->em->find(TaskComment::class, $mine->getId())?->getMentions() ?? [], 'label'));
     }
 
     /**

@@ -398,7 +398,7 @@ final readonly class DoctrineMultiBoardTaskQuery
             foreach ($userIds as $id) {
                 $user = $this->users->find($id);
                 if ($user !== null) {
-                    $labels[$id] = UserLabel::of($user);
+                    $labels[$id] = UserLabel::display($user);
                 }
             }
 
@@ -418,7 +418,7 @@ final readonly class DoctrineMultiBoardTaskQuery
             foreach ($users as $user) {
                 $id = $this->entityManager->getUnitOfWork()->getSingleIdentifierValue($user);
                 if ($id !== null) {
-                    $labels[(string) $id] = UserLabel::of($user);
+                    $labels[(string) $id] = UserLabel::display($user);
                 }
             }
         }

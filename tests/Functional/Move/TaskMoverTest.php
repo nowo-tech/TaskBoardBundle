@@ -51,7 +51,8 @@ final class TaskMoverTest extends CopyTestCase
         self::assertCount(4, $plan->taskIds, 'the whole tree, the archived subtask too');
         self::assertSame(3, $plan->subtasks());
         self::assertFalse($plan->becomesTopLevel);
-        self::assertSame(['owner@example.com'], $plan->membersRemoved);
+        // Since 3.34.0: UserLabel::display(), never the e-mail.
+        self::assertSame(['#' . $this->owner->getId()], $plan->membersRemoved);
         self::assertSame(['Other'], $plan->dependenciesRemoved);
         self::assertSame(2, $plan->openTasks, 'the task and the open grandchild; the done and the archived ones add nothing');
         self::assertSame(1, $plan->comments);

@@ -409,7 +409,8 @@ final class BeaconAdoption129Test extends SyncPeopleFunctionalTestCase
 
         $db     = $this->em->getConnection();
         $values = $db->fetchFirstColumn("SELECT new_value FROM task_board_task_change_history WHERE change_type = 'member_added' AND new_value IS NOT NULL ORDER BY new_value");
-        self::assertSame(['o@e.test', 'x@e.test'], $values);
+        // Since 3.34.0 the rows hold UserLabel::display() ("#id" here); the e-mail-first label of older rows still matches.
+        self::assertSame(['#axb', '#other'], $values);
     }
 
     /** Audit HN-L4: a new e-mail makes a reviewed person due again; a former person stays decided. */

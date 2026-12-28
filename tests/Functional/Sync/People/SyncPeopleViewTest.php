@@ -63,7 +63,8 @@ final class SyncPeopleViewTest extends PeopleFunctionalTestCase
         self::assertSame('Former clickup user #1', (new SyncPeopleViewProvider($this->em, $this->accessChecker()))->creatorOf($task)?->name);
         self::assertTrue($views->creatorOf($task)?->anonymised);
         self::assertSame('person:unknown', $views->tokenLabel('person:unknown'));
-        self::assertSame((string) $mallory, $views->tokenLabel('user:' . $mallory->getId()));
+        // Since 3.34.0: UserLabel::display(), never the e-mail.
+        self::assertSame('#' . $mallory->getId(), $views->tokenLabel('user:' . $mallory->getId()));
         self::assertSame('user:999999', $views->tokenLabel('user:999999'));
         self::assertSame('user:1', (new SyncPeopleViewProvider($this->em, $this->accessChecker()))->tokenLabel('user:1'));
         self::assertSame('user:', $views->tokenLabel('user:'));
@@ -95,7 +96,8 @@ final class SyncPeopleViewTest extends PeopleFunctionalTestCase
         self::assertStringContainsString('User 3', $html);
         self::assertStringNotContainsString('User 2 (ClickUp)', $html, 'a projected author is the local user');
         self::assertStringContainsString('re-associated a person from the provider', $html);
-        self::assertStringContainsString((string) $mallory, $html);
+        self::assertStringContainsString('#' . $mallory->getId(), $html);
+        self::assertStringNotContainsString((string) $mallory, $html);
         self::assertStringNotContainsString('person:', $html);
 
         // An unmatched comment author shows as "<name> (ClickUp)" (since 3.0.0 read again: the private manager was dropped

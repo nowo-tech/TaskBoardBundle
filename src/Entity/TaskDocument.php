@@ -65,7 +65,7 @@ class TaskDocument
         $this->createdAt = new DateTimeImmutable();
         $this->updatedAt = new DateTimeImmutable();
         // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
-        $this->creatorName = $creator === null ? null : Text::cut(UserLabel::of($creator), Task::USER_NAME_MAX);
+        $this->creatorName = $creator === null ? null : Text::cut(UserLabel::display($creator), Task::USER_NAME_MAX);
     }
 
     public function isSyncFields(): bool

@@ -231,7 +231,7 @@ class Task
         $this->children             = new ArrayCollection();
         $this->documents            = new ArrayCollection();
         $this->timeEntries          = new ArrayCollection();
-        $this->creatorName          = $creator === null ? null : Text::cut(UserLabel::of($creator), self::USER_NAME_MAX);
+        $this->creatorName          = $creator === null ? null : Text::cut(UserLabel::display($creator), self::USER_NAME_MAX);
     }
 
     public function getId(): string
@@ -579,7 +579,7 @@ class Task
         // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
         $this->creator = $creator;
         // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
-        $this->creatorName = Text::cut(UserLabel::of($creator), self::USER_NAME_MAX);
+        $this->creatorName = Text::cut(UserLabel::display($creator), self::USER_NAME_MAX);
 
         return $this;
     }

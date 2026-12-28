@@ -53,7 +53,7 @@ final readonly class TaskChangeRecorder
      */
     public function recordMember(Task $task, object $actor, TaskChangeType $changeType, object $member, string $role, ?string $label = null): void
     {
-        $label ??= UserLabel::of($member);
+        $label ??= UserLabel::display($member);
         $id = SyncUser::id($member);
         $this->record($task, $actor, $changeType, $changeType === TaskChangeType::MemberRemoved ? $label : null, $changeType === TaskChangeType::MemberAdded ? $label : null, $id === null ? $role : $role . ' user:' . $id);
     }

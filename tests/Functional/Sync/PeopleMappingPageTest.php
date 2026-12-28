@@ -175,7 +175,8 @@ final class PeopleMappingPageTest extends SyncPeopleFunctionalTestCase
         // Carl is no longer a candidate: his row still shows him; choosing a user the resolver refuses is reported.
         ScriptedPeopleResolver::$candidates = ['ana@example.com'];
         $crawler                            = $this->client->request('GET', self::BASE . $board->getId() . '/connection/people');
-        self::assertSame('carl@example.com', $crawler->filter('option[value="' . $carl->getId() . '"]')->text());
+        // Since 3.34.0: the option is the name (UserLabel::display(): "#id" without one), never the e-mail.
+        self::assertSame('#' . $carl->getId(), $crawler->filter('option[value="' . $carl->getId() . '"]')->text());
         ScriptedPeopleResolver::$refuseById = ['ana@example.com'];
         $this->save($board, [$person->getId() => (string) $ana->getId()]);
         $this->client->followRedirect();

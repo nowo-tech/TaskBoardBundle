@@ -79,7 +79,7 @@ final readonly class TaskTimeEntrySnapshotPurger
 
     private function detachUserNow(object $user, bool $forgetName): int
     {
-        $label = Text::cut(UserLabel::of($user), Task::USER_NAME_MAX);
+        $label = Text::cut(UserLabel::display($user), Task::USER_NAME_MAX);
         // Since 2.15.0 (audit OC-M2, user_reference: id): the rows of exactly this id (refused when it cannot be matched
         // exactly), selected first and updated by primary key; a relation (the default) is matched as 2.14 did.
         // Since 2.15.1 (audit OC Low): the primary keys go 500 per statement, far below PostgreSQL's 65,535 parameters.

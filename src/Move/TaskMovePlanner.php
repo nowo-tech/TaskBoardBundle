@@ -114,7 +114,7 @@ final readonly class TaskMovePlanner
             foreach ($node->getMembers() as $member) {
                 if (!$this->members->canBeAssigned($target, $member->getUser())) {
                     $members[] = $member->getId();
-                    $labels[]  = UserLabel::of($member->getUser());
+                    $labels[]  = UserLabel::display($member->getUser());
                 }
             }
             foreach ([...$node->getOutgoingDependencies(), ...$node->getIncomingDependencies()] as $dependency) {
