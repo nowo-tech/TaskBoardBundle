@@ -15,6 +15,7 @@ use Nowo\TaskBoardBundle\User\TaskBoardUsers;
 use Nowo\TaskBoardBundle\ValueObject\TaskBoardUserRef;
 
 use function array_map;
+use function count;
 use function in_array;
 use function is_object;
 use function is_string;
@@ -27,6 +28,8 @@ use function trim;
  *   metadata (an allow-list: `id`, `displayName`, `fullName`). E-mail, username, password, tokens, phone and roles are
  *   never selected, and no user object is hydrated — unless the host configured an avatar resolver, which needs user
  *   objects: then one `SELECT u … WHERE u.id IN (…)` for the people shown (documented; implement the port instead).
+ *   Since audit ZRO-L4, when `user_class` maps neither `displayName` nor `fullName` (a name from a computed getter),
+ *   the people shown are hydrated the same way and named by {@see UserLabel::name()}, as with `model: entity`.
  * - `database.user_reference: id`: the host's `user_directory`, once per distinct user (as 3.33); implement the port.
  *
  * It keeps nothing between calls (worker safe).
@@ -68,6 +71,13 @@ final readonly class DoctrineMemberCardDirectory implements MemberCardDirectoryI
                 $select[] = 'u.' . $field . ' AS ' . $field;
             }
         }
+        if (count($select) === 1) {
+            // Audit ZRO-L4: neither label field is mapped (a name from a computed getter, e.g. getDisplayName() built from
+            // first and last name): the users are hydrated and named by their getters, as the entity path does.
+            $objects = $this->objectsOf($class, $idField, $ids);
+
+            return $this->withAvatars($this->labelsOf($objects), $objects);
+        }
         /** @var list<array<string, mixed>&array{id: int|string}> $rows the id column is never null */
         $rows = $this->entityManager->createQueryBuilder()
             ->select($select)
@@ -93,6 +103,20 @@ final readonly class DoctrineMemberCardDirectory implements MemberCardDirectoryI
             return $cards;
         }
 
+        return $this->withAvatars($cards, $this->objectsOf($class, $idField, $ids));
+    }
+
+    /**
+     * The users of `$ids`, hydrated, in the order of `$ids` (the avatar resolver sees the people in the cards' order, as
+     * the entity path primes them, not the database's).
+     *
+     * @param class-string $class
+     * @param list<string> $ids
+     *
+     * @return array<string, object>
+     */
+    private function objectsOf(string $class, string $idField, array $ids): array
+    {
         $found = [];
         foreach ($this->entityManager->createQueryBuilder()->select('u')->from($class, 'u')->where('u.' . $idField . ' IN (:ids)')->setParameter('ids', $ids)->getQuery()->getResult() as $user) {
             $id = is_object($user) ? ActorId::of($user) : null;
@@ -100,7 +124,6 @@ final readonly class DoctrineMemberCardDirectory implements MemberCardDirectoryI
                 $found[$id] = $user;
             }
         }
-        // The resolver sees the people in the cards' order (as the entity path primes them), not the database's.
         $objects = [];
         foreach ($ids as $id) {
             if (isset($found[$id])) {
@@ -108,7 +131,7 @@ final readonly class DoctrineMemberCardDirectory implements MemberCardDirectoryI
             }
         }
 
-        return $this->withAvatars($cards, $objects);
+        return $objects;
     }
 
     /**
@@ -120,7 +143,7 @@ final readonly class DoctrineMemberCardDirectory implements MemberCardDirectoryI
     {
         $cards = [];
         foreach ($objects as $id => $user) {
-            $cards[$id] = new MemberCard($id, UserLabel::name($user) ?? '');
+            $cards[$id] = new MemberCard((string) $id, UserLabel::name($user) ?? '');
         }
 
         return $cards;
