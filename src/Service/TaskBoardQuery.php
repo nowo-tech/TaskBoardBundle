@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\TaskBoardBundle\Service;
 
 use DateTimeImmutable;
+use Doctrine\DBAL\Types\Type;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\QueryBuilder;
 use InvalidArgumentException;
@@ -12,6 +13,7 @@ use Nowo\TaskBoardBundle\Dto\BoardCriteria;
 use Nowo\TaskBoardBundle\Dto\TaskCriteria;
 use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
+use Nowo\TaskBoardBundle\Enum\TaskPriority;
 use Nowo\TaskBoardBundle\Enum\TaskSort;
 use Nowo\TaskBoardBundle\Support\ActorId;
 use Nowo\TaskBoardBundle\Support\ExactKey;
@@ -24,6 +26,7 @@ use Nowo\TaskBoardBundle\View\BoardView;
 use Nowo\TaskBoardBundle\View\TaskPage;
 use Nowo\TaskBoardBundle\View\TaskView;
 use Nowo\TaskBoardBundle\View\Views;
+use Stringable;
 
 use function array_fill_keys;
 use function array_filter;
@@ -33,6 +36,7 @@ use function array_values;
 use function count;
 use function in_array;
 use function is_array;
+use function is_int;
 use function is_scalar;
 use function is_string;
 use function sprintf;
@@ -122,7 +126,8 @@ final readonly class TaskBoardQuery implements TaskBoardQueryInterface
         }
         // Since 3.16.0 (ZHU-I3): a person filter is a sub-query here, so a task with several sync rows of that person is
         // one row of the page (no DISTINCT: PostgreSQL has no equality for the task's JSON columns).
-        $builder = $this->taskScope($criteria, false)->select('t', 'b');
+        // Since 3.34.0: scalars only (no task or board entity hydrated; the description only when asked).
+        $builder = $this->selectTaskRows($this->taskScope($criteria, false), $criteria->withDescription);
         match ($criteria->sort) {
             // @igor-ignore - A query builder created in this call; nothing is kept on the service.
             TaskSort::CreatedDesc => $builder->orderBy('t.createdAt', 'DESC')->addOrderBy('t.id', 'DESC'),
@@ -137,15 +142,14 @@ final readonly class TaskBoardQuery implements TaskBoardQueryInterface
             // @igor-ignore - A query builder created in this call; nothing is kept on the service.
             TaskSort::DueAsc => $builder->addSelect('CASE WHEN t.dueAt IS NULL THEN 1 ELSE 0 END AS HIDDEN noDue')->orderBy('noDue', 'ASC')->addOrderBy('t.dueAt', 'ASC')->addOrderBy('t.id', 'ASC'),
         };
-        /** @var list<Task> $tasks */
         // @igor-ignore - A query builder created in this call; nothing is kept on the service.
-        $tasks = $builder->setFirstResult($criteria->offset)->setMaxResults($criteria->limit)->getQuery()->getResult();
+        $rows  = $this->taskRows($builder->setFirstResult($criteria->offset)->setMaxResults($criteria->limit));
         $items = [];
         // Since 3.16.0 (TB-SYNC-CREATOR): the exact remote creators of the page's tasks, for a `person:<id>` filter.
-        $people = $this->isPersonFilter($criteria) ? $this->creatorPeople($tasks) : [];
-        foreach ($tasks as $task) {
-            if ($this->matchesExactly($task, $criteria, $people)) {
-                $items[] = Views::task($task);
+        $people = $this->isPersonFilter($criteria) ? $this->creatorPeople(array_map(static fn (array $row): string => $row['id'], $rows)) : [];
+        foreach ($rows as $row) {
+            if ($this->matchesExactly($row, $criteria, $people)) {
+                $items[] = Views::taskFromRow($row);
             }
         }
 
@@ -205,24 +209,21 @@ final readonly class TaskBoardQuery implements TaskBoardQueryInterface
         if ($ids === []) {
             return [];
         }
-        /** @var list<Task> $tasks */
-        $tasks = $this->entityManager->createQueryBuilder()
-            ->select('t', 'b')
+        // Since 3.34.0: scalars only (no task or board entity hydrated).
+        $builder = $this->entityManager->createQueryBuilder()
             ->from(Task::class, 't')
             ->join('t.board', 'b')
             ->where('t.id IN (:ids)')
             ->andWhere(TrashedRows::live($this->entityManager, 't'))
-            ->setParameter('ids', $ids)
-            ->getQuery()
-            ->getResult();
+            ->setParameter('ids', $ids);
         $byId = [];
-        foreach ($tasks as $task) {
-            $byId[$task->getId()] = $task;
+        foreach ($this->taskRows($this->selectTaskRows($builder, true)) as $row) {
+            $byId[$row['id']] = $row;
         }
         $views = [];
         foreach ($ids as $id) {
             if (isset($byId[$id])) {
-                $views[] = Views::task($byId[$id]);
+                $views[] = Views::taskFromRow($byId[$id]);
             }
         }
 
@@ -378,21 +379,93 @@ final readonly class TaskBoardQuery implements TaskBoardQueryInterface
     }
 
     /**
-     * The PHP side of the exact match of a loaded task (the database may fold the keys it compared).
+     * Since 3.34.0: the scalar columns of a {@see TaskView} (Views::taskFromRow()), the description only when asked.
+     */
+    private function selectTaskRows(QueryBuilder $builder, bool $withDescription): QueryBuilder
+    {
+        $builder->select(
+            't.id AS id',
+            'b.id AS boardId',
+            'b.tenantKey AS tenantKey',
+            't.title AS title',
+            't.number AS number',
+            'IDENTITY(t.column) AS columnId',
+            'IDENTITY(t.parent) AS parentId',
+            $this->users->identity('t.creator') . ' AS creatorId',
+            't.priority AS priority',
+            't.estimatedMinutes AS estimatedMinutes',
+            't.color AS color',
+            't.tags AS tags',
+            't.startAt AS startAt',
+            't.dueAt AS dueAt',
+            't.completedAt AS completedAt',
+            't.archivedAt AS archivedAt',
+            't.totalTimeSeconds AS totalTimeSeconds',
+            't.revision AS revision',
+            't.createdAt AS createdAt',
+            't.updatedAt AS updatedAt',
+        );
+        if ($withDescription) {
+            $builder->addSelect('t.description AS description');
+        }
+
+        return $builder;
+    }
+
+    /**
+     * Since 3.34.0: the rows of a {@see self::selectTaskRows()} query, the creator id as {@see ActorId::of()} reads it
+     * from the user: in entity mode the foreign key goes through the type of the user's id (an int, a Symfony `Uuid`, ...)
+     * and is then turned into a string; in id mode the column holds a {@see TaskBoardUserRef}.
      *
+     * @return list<array{id: string, boardId: string, tenantKey: ?string, title: string, description?: ?string, number: ?int, columnId: ?string, parentId: ?string, creatorId: ?string, priority: TaskPriority, estimatedMinutes: ?int, color: ?string, tags: array<array-key, string>, startAt: ?DateTimeImmutable, dueAt: ?DateTimeImmutable, completedAt: ?DateTimeImmutable, archivedAt: ?DateTimeImmutable, totalTimeSeconds: int, revision: int, createdAt: DateTimeImmutable, updatedAt: DateTimeImmutable}>
+     */
+    private function taskRows(QueryBuilder $builder): array
+    {
+        /** @var list<array{id: string, boardId: string, tenantKey: ?string, title: string, description?: ?string, number: ?int, columnId: ?string, parentId: ?string, creatorId: mixed, priority: TaskPriority, estimatedMinutes: ?int, color: ?string, tags: array<array-key, string>, startAt: ?DateTimeImmutable, dueAt: ?DateTimeImmutable, completedAt: ?DateTimeImmutable, archivedAt: ?DateTimeImmutable, totalTimeSeconds: int, revision: int, createdAt: DateTimeImmutable, updatedAt: DateTimeImmutable}> $rows */
+        $rows = $builder->getQuery()->getArrayResult();
+        if ($rows === []) {
+            return [];
+        }
+        $type     = $this->creatorIdType();
+        $platform = $this->entityManager->getConnection()->getDatabasePlatform();
+        foreach ($rows as $i => $row) {
+            $id                    = $type instanceof Type && $row['creatorId'] !== null ? $type->convertToPHPValue($row['creatorId'], $platform) : $row['creatorId'];
+            $id                    = is_int($id) || $id instanceof Stringable ? (string) $id : $id;
+            $rows[$i]['creatorId'] = is_string($id) && $id !== '' ? $id : null;
+        }
+
+        return $rows;
+    }
+
+    /** Since 3.34.0: the Doctrine type of the user's id in entity mode (null in id mode or without a single typed id). */
+    private function creatorIdType(): ?Type
+    {
+        if ($this->users->idMode()) {
+            return null;
+        }
+        $users = $this->entityManager->getClassMetadata($this->entityManager->getClassMetadata(Task::class)->getAssociationTargetClass('creator'));
+        $ids   = $users->getIdentifierFieldNames();
+        $type  = count($ids) === 1 ? $users->getTypeOfField($ids[0]) : null;
+
+        return $type === null ? null : Type::getType($type);
+    }
+
+    /**
+     * The PHP side of the exact match of a task row (the database may fold the keys it compared).
+     *
+     * @param array{id: string, boardId: string, tenantKey: ?string, creatorId: ?string} $row
      * @param array<string, list<string>> $people since 3.16.0: the remote creator ids of each task, for a person filter
      */
-    private function matchesExactly(Task $task, TaskCriteria $criteria, array $people = []): bool
+    private function matchesExactly(array $row, TaskCriteria $criteria, array $people = []): bool
     {
-        $board = $task->getBoard();
-        if ($criteria->tenantKeys !== [] ? !ExactKey::oneOf($board->getTenantKey(), $criteria->tenantKeys) : !ExactKey::oneOf($board->getId(), $criteria->boardIds)) {
+        if ($criteria->tenantKeys !== [] ? !ExactKey::oneOf($row['tenantKey'], $criteria->tenantKeys) : !ExactKey::oneOf($row['boardId'], $criteria->boardIds)) {
             return false;
         }
         if ($this->isPersonFilter($criteria)) {
-            return in_array($criteria->creatorPersonId(), $people[$task->getId()] ?? [], true);
+            return in_array($criteria->creatorPersonId(), $people[$row['id']] ?? [], true);
         }
 
-        return $criteria->creatorId === null || ActorId::of($task->getCreator()) === $criteria->creatorId;
+        return $criteria->creatorId === null || $row['creatorId'] === $criteria->creatorId;
     }
 
     /** Since 3.16.0 (TB-SYNC-CREATOR): the creator filter names a provider person (`person:<id>`). */
@@ -402,15 +475,16 @@ final readonly class TaskBoardQuery implements TaskBoardQueryInterface
     }
 
     /**
-     * Since 3.16.0: the remote creator ids of `$tasks` (task id => person ids of its sync items), in one query.
+     * Since 3.16.0: the remote creator ids of the tasks `$taskIds` (task id => person ids of its sync items), in one
+     * query. Since 3.34.0 it takes the ids.
      *
-     * @param list<Task> $tasks
+     * @param list<string> $taskIds
      *
      * @return array<string, list<string>>
      */
-    private function creatorPeople(array $tasks): array
+    private function creatorPeople(array $taskIds): array
     {
-        if ($tasks === []) {
+        if ($taskIds === []) {
             return [];
         }
         /** @var list<array{task: mixed, person: mixed}> $rows */
@@ -418,7 +492,7 @@ final readonly class TaskBoardQuery implements TaskBoardQueryInterface
             ->select('IDENTITY(si.task) AS task', 'IDENTITY(si.creatorPerson) AS person')
             ->from(TaskSyncItem::class, 'si')
             ->where('si.task IN (:tasks)')->andWhere('si.creatorPerson IS NOT NULL')
-            ->setParameter('tasks', array_map(static fn (Task $task): string => $task->getId(), $tasks))
+            ->setParameter('tasks', $taskIds)
             ->getQuery()->getArrayResult();
         $people = [];
         foreach ($rows as $row) {

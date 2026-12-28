@@ -9,6 +9,7 @@ use InvalidArgumentException;
 use Nowo\TaskBoardBundle\Enum\TaskSort;
 use Nowo\TaskBoardBundle\Service\TaskBoardQueryInterface;
 use Nowo\TaskBoardBundle\Support\ExactKey;
+use Nowo\TaskBoardBundle\View\TaskView;
 
 use function array_key_exists;
 use function array_values;
@@ -57,6 +58,8 @@ final readonly class TaskCriteria
         public TaskSort $sort = TaskSort::CreatedDesc,
         public int $offset = 0,
         public int $limit = self::DEFAULT_LIMIT,
+        // Since 3.34.0: false leaves the description out of the query (TaskView::$description null).
+        public bool $withDescription = true,
     ) {
         if (count($tenantKeys) > self::MAX_LIMIT || count($boardIds) > self::MAX_LIMIT) {
             throw new InvalidArgumentException(sprintf('TaskBoard: at most %d tenant keys or board ids per query.', self::MAX_LIMIT));
@@ -167,6 +170,15 @@ final readonly class TaskCriteria
         return $this->copy(['topLevelOnly' => $topLevelOnly]);
     }
 
+    /**
+     * Since 3.34.0: the description is not read (no TEXT column in the query): every {@see TaskView} of the page has a
+     * null `description` and `descriptionLoaded` false. For callers that never show it (automations, reminders).
+     */
+    public function withoutDescription(): self
+    {
+        return $this->copy(['withDescription' => false]);
+    }
+
     public function sortedBy(TaskSort $sort): self
     {
         return $this->copy(['sort' => $sort]);
@@ -181,7 +193,7 @@ final readonly class TaskCriteria
     }
 
     /**
-     * @param array{completed?: bool|null, archived?: bool|null, dueFrom?: DateTimeImmutable|null, dueTo?: DateTimeImmutable|null, columnId?: string|null, creatorId?: string|null, topLevelOnly?: bool, sort?: TaskSort, offset?: int, limit?: int} $changes
+     * @param array{completed?: bool|null, archived?: bool|null, dueFrom?: DateTimeImmutable|null, dueTo?: DateTimeImmutable|null, columnId?: string|null, creatorId?: string|null, topLevelOnly?: bool, sort?: TaskSort, offset?: int, limit?: int, withDescription?: bool} $changes
      */
     private function copy(array $changes): self
     {
@@ -198,6 +210,7 @@ final readonly class TaskCriteria
             $changes['sort'] ?? $this->sort,
             $changes['offset'] ?? $this->offset,
             $changes['limit'] ?? $this->limit,
+            $changes['withDescription'] ?? $this->withDescription,
         );
     }
 }
