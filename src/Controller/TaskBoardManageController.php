@@ -419,6 +419,11 @@ final class TaskBoardManageController extends AbstractController
         private readonly ?TaskVoteView $voteView = null,
         // Since 3.24.0 (TB-IMPORT-HOST): `web_ui.import_dialog.actions_order` — primary_first (Import, Cancel) or cancel_first.
         private readonly string $importDialogActionsOrder = 'primary_first',
+        // Since 3.33.0 (TB-HEADER-FORM): `web_ui.add_task.description_rows` (null: 8 rows / 220px).
+        private readonly ?int $addTaskDescriptionRows = null,
+        // Since 3.33.0 (TB-HEADER-FORM): `column_transition_requirements` is set — a column whose create requires fields
+        // sends its quick add to the Add task dialog.
+        private readonly bool $quickAddRequirements = false,
     ) {
     }
 
@@ -590,6 +595,8 @@ final class TaskBoardManageController extends AbstractController
             'columnIcons'     => $this->columnIcons,
             'panelTargetPath' => $this->currentRequestUri(),
             'inlineTaskForms' => $canEditBoard ? $this->inlineTaskForms($board, $columnChoices) : [],
+            // Since 3.33.0 (TB-HEADER-FORM): the columns whose quick add opens the Add task dialog (create requires fields).
+            'quickAddDialogs' => $canEditBoard ? $this->quickAddDialogs($board, $user) : [],
             // Since 1.16: comments per task (one query) for the card counters.
             'commentCounts' => $this->commentCounts($allTasks),
             // Since 2.23.0 (Beacon spec 242): open questions per task (one query) for the Waiting for answer badge.
@@ -627,6 +634,12 @@ final class TaskBoardManageController extends AbstractController
         }
         $calendar = $request->query->getBoolean('calendar');
         $picker   = $calendar ? [] : $this->templatePicker($user, $board, $data);
+        // Since 3.33.0 (TB-HEADER-FORM): `?taskTitle=` (the quick add of a column whose create requires fields) fills the
+        // title without a template too: its first line, at most 255 characters.
+        $title = $request->query->get(TaskTemplatePickerType::FIELD_TITLE);
+        if ($data->title === '' && is_string($title)) {
+            $data->title = mb_substr(TaskConstraints::quickAddLines($title)[0] ?? '', 0, TaskFormType::TITLE_MAX);
+        }
         // Since 3.11.0 (Beacon 2026-12-01): the parent among the board's tasks.
         // Since 3.27.0 (Beacon minor B): the fields the start column requires.
         $required = $this->createRequirements($board, $data, $user);
@@ -665,6 +678,8 @@ final class TaskBoardManageController extends AbstractController
             'custom_fields'          => $rows,
             'required_custom_fields' => $rows !== [],
             'transition_reason'      => $reason,
+            // Since 3.33.0 (TB-HEADER-FORM): `web_ui.add_task.description_rows`.
+            'description_rows' => $inline ? null : $this->addTaskDescriptionRows,
         ]);
     }
 
@@ -1145,8 +1160,14 @@ final class TaskBoardManageController extends AbstractController
 
             try {
                 // The form accepts only the offered parents (an active task of this board the user may edit).
-                $this->createTasks($board, $data, $inline ? TaskConstraints::quickAddLines($data->title) : [$data->title], $user, $parents[(string) $data->parentId][0] ?? null, $inline ? TransitionInput::none() : $this->addTaskInput($form, $required), !$inline);
+                // Since 3.33.0 (TB-HEADER-FORM): a quick add refused for required fields comes here too (below).
+                $this->createTasks($board, $data, $inline ? TaskConstraints::quickAddLines($data->title) : [$data->title], $user, $parents[(string) $data->parentId][0] ?? null, $inline ? TransitionInput::none() : $this->addTaskInput($form, $required));
             } catch (ColumnTransitionRefusedException $refused) {
+                if ($inline) {
+                    // Since 3.33.0 (TB-HEADER-FORM): the quick add of a column whose create requires fields (no JavaScript,
+                    // or a requirement added after the page was drawn) opens the full Add task form with its first line.
+                    return $this->quickAddToFullForm($board, $data);
+                }
                 // Only the dialog's own refusal comes here: a field became required (or the column changed) between the
                 // checks and the locks. The dialog again, 422, with what was entered; nothing was written.
                 $required = $this->mergeFields($required, $refused->missingFields());
@@ -1168,6 +1189,21 @@ final class TaskBoardManageController extends AbstractController
         $target = $inline || $request->query->getBoolean('calendar') ? $this->safeTargetPath($request) : null;
 
         return $this->answerDialogWrite($request, $target !== null ? $this->redirect($target) : $this->redirectToRoute($this->routes['board']['name'], ['boardId' => $boardId]));
+    }
+
+    /**
+     * Since 3.33.0 (TB-HEADER-FORM): 303 to the Add task page of the quick add's column, with its first line as the title
+     * (`?taskTitle=`); nothing was written.
+     */
+    private function quickAddToFullForm(TaskBoard $board, TaskFormData $data): RedirectResponse
+    {
+        $first = TaskConstraints::quickAddLines($data->title)[0] ?? '';
+
+        return $this->redirectToRoute($this->routes['task_new']['name'], array_filter([
+            'boardId'                           => $board->getId(),
+            'column'                            => $data->columnId,
+            TaskTemplatePickerType::FIELD_TITLE => $first === '' ? null : mb_substr($first, 0, TaskFormType::TITLE_MAX),
+        ], static fn (?string $value): bool => $value !== null && $value !== ''), Response::HTTP_SEE_OTHER);
     }
 
     /**
@@ -1208,7 +1244,7 @@ final class TaskBoardManageController extends AbstractController
      *
      * @param list<string> $titles
      */
-    private function createTasks(TaskBoard $board, TaskFormData $data, array $titles, UserInterface $user, ?Task $parent, TransitionInput $input, bool $fieldsToCaller = false): void
+    private function createTasks(TaskBoard $board, TaskFormData $data, array $titles, UserInterface $user, ?Task $parent, TransitionInput $input): void
     {
         // Since 3.11.1 (audit ZGN-L1): the subtask route's rule — the parent needs the per-task edit right, checked again
         // at the write (a host's TASK_ACCESS_CHECK may have changed its answer since the dialog was shown).
@@ -1234,8 +1270,9 @@ final class TaskBoardManageController extends AbstractController
                 ++$created;
             }
         } catch (ColumnTransitionRefusedException $refused) {
-            // Since 3.27.0 (Beacon minor B): empty required fields go back to the dialog (`$fieldsToCaller`).
-            if ($fieldsToCaller && $created === 0 && $refused->decision->requiresFields()) {
+            // Since 3.27.0 (Beacon minor B): empty required fields go back to the dialog; since 3.33.0 (TB-HEADER-FORM) the
+            // quick add's too (the full Add task form with its first line).
+            if ($created === 0 && $refused->decision->requiresFields()) {
                 $this->logRefused('task_transition_fields');
 
                 throw $refused;
@@ -1498,6 +1535,8 @@ final class TaskBoardManageController extends AbstractController
             // Since 1.12: the list groups the tasks by column, each group with its inline "+ New task".
             'canEditBoard'    => $canEditBoard,
             'inlineTaskForms' => $canEditBoard ? $this->inlineTaskForms($board, $this->buildColumnChoices($board)) : [],
+            // Since 3.33.0 (TB-HEADER-FORM).
+            'quickAddDialogs' => $canEditBoard ? $this->quickAddDialogs($board, $user) : [],
             'commentCounts'   => $this->commentCounts($tasks),
             'openQuestions'   => $this->questionView?->openCounts($tasks) ?? [],
             'taskWindow'      => $taskWindow,
@@ -3440,6 +3479,29 @@ final class TaskBoardManageController extends AbstractController
         }
 
         return $forms;
+    }
+
+    /**
+     * Since 3.33.0 (TB-HEADER-FORM): with `column_transition_requirements` set, the columns of the board whose create
+     * requires fields (the start column's transition, asked once per column, as the Add task dialog asks it). Their quick
+     * add opens the Add task dialog with the first line instead of posting.
+     *
+     * @return array<string, true> column id => true
+     */
+    private function quickAddDialogs(TaskBoard $board, UserInterface $user): array
+    {
+        if (!$this->quickAddRequirements) {
+            return [];
+        }
+        $dialogs = [];
+        foreach ($board->getColumns() as $column) {
+            $check = $this->taskManager->checkTransition($board, null, $column, $user, new ColumnTransitionVia(ColumnTransitionVia::WEB, ColumnTransitionVia::OP_CREATE), []);
+            if ($check->required !== []) {
+                $dialogs[$column->getId()] = true;
+            }
+        }
+
+        return $dialogs;
     }
 
     private function currentRequestUri(): ?string

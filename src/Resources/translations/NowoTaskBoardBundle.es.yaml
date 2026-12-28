@@ -106,7 +106,7 @@ task_board.form.board.description: Descripción
 task_board.form.task.title: Título
 task_board.form.task.description: Descripción
 task_board.form.task.priority: Prioridad
-task_board.form.task.column: ID de columna
+task_board.form.task.column: "Columna"
 task_board.form.task.estimate: "Estimación"
 task_board.form.task.due: Fecha límite
 task_board.form.task.tags: Etiquetas
@@ -144,7 +144,7 @@ task_board.action.remove_link: "Eliminar enlace"
 task_board.action.remove_member: "Quitar miembro"
 task_board.board.column_task_count: "%count% tarea(s)"
 task_board.board.edit_column: "Editar columna"
-task_board.board.edit_column_title: "Editar columna %column%"
+task_board.board.edit_column_title: "Editar columna «%column%»"
 task_board.flash.column_updated: "Columna actualizada."
 task_board.flash.link_removed: "Enlace eliminado."
 task_board.flash.link_updated: "Enlace actualizado."
@@ -214,7 +214,7 @@ task_board.flash.column_last: "Un tablero necesita al menos una columna."
 task_board.flash.column_set_saved: "Columnas guardadas como conjunto."
 task_board.flash.column_set_applied: "Columnas del conjunto añadidas."
 task_board.flash.column_set_deleted: "Conjunto de columnas eliminado."
-task_board.board.edit_column_named: "Editar la columna %column%"
+task_board.board.edit_column_named: "Editar columna «%column%»"
 task_board.board.column_empty: "Sin tareas"
 task_board.board.delete_column_confirm: "¿Eliminar esta columna? Sus tareas pasarán a la primera columna."
 task_board.board.delete_column_help: "Sus tareas pasan a la primera columna del tablero."
@@ -1640,3 +1640,4 @@ task_board.form.board.votes: "Votos en las tarjetas"
 task_board.form.board.votes_help: "Quien puede ver una tarjeta puede votarla una vez y retirar su voto. Las tarjetas muestran sus votos y el tablero y la lista se pueden ordenar por votos. Los votos emitidos se conservan al desactivarlo."
 task_board.form.board.votes_off: "Desactivados"
 task_board.form.board.votes_on: "Activados"
+task_board.quick_add.requires_fields: "Esta columna pide más datos: Intro abre el formulario completo."

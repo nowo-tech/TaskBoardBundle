@@ -39,7 +39,10 @@ use Symfony\Component\Validator\Context\ExecutionContextInterface;
 use function array_keys;
 use function array_map;
 use function class_exists;
+use function is_int;
 use function is_string;
+use function number_format;
+use function rtrim;
 
 /**
  * @extends AbstractType<TaskFormData>
@@ -98,10 +101,11 @@ final class TaskFormType extends AbstractType
         if (!$compact) {
             if ((bool) $options['rich_description']) {
                 $this->addWithDefaults($builder, 'description', TiptapEditorType::class, [
-                    'label'              => 'task_board.form.task.description',
-                    'required'           => false,
-                    'config'             => TaskBoardExtension::TIPTAP_TASK_PROFILE,
-                    'min_height'         => '220px',
+                    'label'    => 'task_board.form.task.description',
+                    'required' => false,
+                    'config'   => TaskBoardExtension::TIPTAP_TASK_PROFILE,
+                    // Since 3.33.0 (TB-HEADER-FORM): `description_rows` rows of 1.5em (null: 220px, as before).
+                    'min_height'         => self::descriptionMinHeight($options['description_rows']),
                     'placeholder'        => 'task_board.task.description_placeholder',
                     'translation_domain' => 'NowoTaskBoardBundle',
                 ]);
@@ -110,7 +114,7 @@ final class TaskFormType extends AbstractType
                 $this->addWithDefaults($builder, 'description', TextareaType::class, [
                     'label'    => 'task_board.form.task.description',
                     'required' => false,
-                    'attr'     => ['rows' => 8],
+                    'attr'     => ['rows' => $options['description_rows'] ?? 8],
                 ]);
             }
             $this->addWithDefaults($builder, 'priority', EnumType::class, [
@@ -256,6 +260,18 @@ final class TaskFormType extends AbstractType
         }
     }
 
+    /**
+     * Since 3.33.0 (TB-HEADER-FORM): the Tiptap editor's min_height for `$rows` rows of 1.5em ("4.5em"), or 220px.
+     */
+    private static function descriptionMinHeight(mixed $rows): string
+    {
+        if (!is_int($rows)) {
+            return '220px';
+        }
+
+        return rtrim(rtrim(number_format($rows * 1.5, 1, '.', ''), '0'), '.') . 'em';
+    }
+
     public function configureOptions(OptionsResolver $resolver): void
     {
         $resolver->setDefaults([
@@ -281,7 +297,11 @@ final class TaskFormType extends AbstractType
             // Since 3.27.0 (Beacon minor B): the start column's transition requires a reason / the `custom_fields` rows.
             'transition_reason'      => false,
             'required_custom_fields' => false,
+            // Since 3.33.0 (TB-HEADER-FORM): the description's height in rows (`web_ui.add_task.description_rows`); null = 8
+            // rows for the textarea, 220px for the Tiptap editor.
+            'description_rows' => null,
         ]);
+        $resolver->setAllowedTypes('description_rows', ['null', 'int']);
         $resolver->setAllowedTypes('transition_reason', 'bool');
         $resolver->setAllowedTypes('required_custom_fields', 'bool');
         $resolver->setAllowedTypes('multi_line', 'bool');

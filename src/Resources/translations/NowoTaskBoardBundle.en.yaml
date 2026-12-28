@@ -106,7 +106,7 @@ task_board.form.board.description: Description
 task_board.form.task.title: Title
 task_board.form.task.description: Description
 task_board.form.task.priority: Priority
-task_board.form.task.column: Column ID
+task_board.form.task.column: "Column"
 task_board.form.task.estimate: "Estimate"
 task_board.form.task.due: Due date
 task_board.form.task.tags: Tags
@@ -144,7 +144,7 @@ task_board.action.remove_link: "Remove link"
 task_board.action.remove_member: "Remove member"
 task_board.board.column_task_count: "%count% task(s)"
 task_board.board.edit_column: "Edit column"
-task_board.board.edit_column_title: "Edit column %column%"
+task_board.board.edit_column_title: "Edit column “%column%”"
 task_board.flash.column_updated: "Column updated."
 task_board.flash.link_removed: "Link removed."
 task_board.flash.link_updated: "Link updated."
@@ -214,7 +214,7 @@ task_board.flash.column_last: "A board needs at least one column."
 task_board.flash.column_set_saved: "Columns saved as a set."
 task_board.flash.column_set_applied: "Columns of the set added."
 task_board.flash.column_set_deleted: "Column set deleted."
-task_board.board.edit_column_named: "Edit column %column%"
+task_board.board.edit_column_named: "Edit column “%column%”"
 task_board.board.column_empty: "No tasks"
 task_board.board.delete_column_confirm: "Delete this column? Its tasks move to the first column."
 task_board.board.delete_column_help: "Its tasks move to the first column of the board."
@@ -1640,3 +1640,4 @@ task_board.form.board.votes: "Votes on cards"
 task_board.form.board.votes_help: "People who can see a card can vote for it once and take the vote back. The cards show their votes and the board and list can be sorted by votes. Votes already cast are kept when this is turned off."
 task_board.form.board.votes_off: "Off"
 task_board.form.board.votes_on: "On"
+task_board.quick_add.requires_fields: "This column asks for more details: Enter opens the full form."

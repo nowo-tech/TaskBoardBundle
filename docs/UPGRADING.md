@@ -313,6 +313,38 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 
 ## Unreleased
 
+No schema change and no new required configuration; UiKit stays `^2.86`. Every new option (`web_ui.add_task.*`,
+`board.add_column_display`, `board.description_lines`, `board.description_placement`) defaults to the 3.32 output. What
+changes for everyone:
+
+- **Column label.** `task_board.form.task.column` reads *Column* (*Columna*, *Spalte*, *Colonne*, *Colonna*, *Kolom*,
+  *Coluna*). A host override of the key still wins; tests that assert "Column ID" must be updated.
+- **Edit column title.** `task_board.board.edit_column_title` and `task_board.board.edit_column_named` quote the name
+  (`Edit column “%column%”`). Drop your own override if it only added the quotes.
+- **Quick add into a column that requires fields** (with `column_transition_requirements` only). Enter or the button
+  opens the Add task dialog with the first line (the other lines stay in the box); the hint is
+  `task_board.quick_add.requires_fields`. A post of such a quick add answers `303` to
+  `task_new?column=<id>&taskTitle=<first line>` instead of flashing "fields required" and going back.
+- **Edit column dialog markup** (`_column_fields.html.twig`, `_edit_column_modal.html.twig`). The delete help moved from
+  the body into the footer, inside `.nowo-task-column-delete` (`data-testid="nowo-task-column-delete"`) with the button
+  `data-testid="nowo-task-column-delete-button"`; the button is `btn_secondary` + `nowo-task-btn--danger-outline` (no
+  longer `btn_danger` + `nowo-task-btn-danger`). *People only* is wrapped in `.nowo-task-field__check` with its own
+  `<label>`. Forks of these templates can be removed; e2e selectors move to the new test ids.
+- **Dialog page without JavaScript** (`manage/dialog/page.html.twig`). The dialog rules apply to
+  `.nowo-task-dialog-page` too (`:is(.nowo-task-dialog--native, .nowo-task-dialog-page) …`); *Back*'s paragraph has
+  `nowo-task-dialog-page__back`; the Add task footer's Cancel is the shared `dialog/_cancel.html.twig` (a link back on
+  the page, the close button in the dialog).
+- **CSS.** `.nowo-task-dialog__danger-help` is `flex: none` (was `flex: 1 1 14rem`); the custom colour input of a picker
+  is round (`.nowo-task-picker .nowo-task-picker__custom`). A host rule that relied on the old shapes may need a look.
+
+Beacon adoption: set `web_ui.add_task.layout: grouped`, `board.add_column_display: icon_text`,
+`board.description_lines: 2`, `board.description_placement: content` as wanted, then remove the `_tasks.scss` blocks,
+the column-label override, the `::after { content: attr(aria-label) }` of Add column, the plain-text description copy in
+`tasks/layout.html.twig`, the forks of `_column_fields` / `_edit_column_modal`, the `edit_column_title` overrides and
+`.beacon-column-humans-only`, `.beacon-column-delete*`, `.beacon-btn-danger-outline`. With UiKit 2.93,
+`nowo_ui_kit.theme.pages.list.card_primary_action: never` removes `nowo-task-board-new-card` (Trash (N) and the empty
+state's button stay).
+
 ## To 3.32.0
 
 From **3.31.1**:

@@ -754,13 +754,16 @@ final class ManageTemplatesRenderingTest extends TestCase
         self::assertStringContainsString('task_board.action.delete_column', $fragment);
         $editColumn = (new Crawler($fragment));
         $delete     = $editColumn->filter('.nowo-task-dialog__footer button[form="nowo-task-board-column-delete-form"]');
-        self::assertSame('nowo-ui-btn nowo-ui-btn--danger btn btn-outline-danger nowo-task-btn-danger', $delete->attr('class'));
+        // Since 3.33.0 (TB-COLUMN-DIALOG): an outline danger secondary, whatever the host maps btn_danger to.
+        self::assertStringContainsString('nowo-ui-btn--secondary', (string) $delete->attr('class'));
+        self::assertStringContainsString('nowo-task-btn--danger-outline', (string) $delete->attr('class'));
+        self::assertStringNotContainsString('nowo-ui-btn--danger', (string) $delete->attr('class'));
         self::assertSame('nowo-task-board-column-delete-help', $delete->attr('aria-describedby'));
         $deleteForm = $editColumn->filter('form#nowo-task-board-column-delete-form');
         self::assertSame('hidden', $deleteForm->attr('hidden'));
         self::assertNotEmpty($deleteForm->attr('data-confirm'));
         self::assertSame('nowo-task-board-edit-column-form', $editColumn->filter('.nowo-task-dialog__footer .nowo-ui-btn--primary')->attr('form'));
-        self::assertCount(1, $editColumn->filter('#nowo-task-board-column-delete-help'));
+        self::assertCount(1, $editColumn->filter('.nowo-task-dialog__footer .nowo-task-column-delete #nowo-task-board-column-delete-help'));
         self::assertStringContainsString('nowo-task-dialog__actions--split', (string) $editColumn->filter('.nowo-task-dialog__footer')->attr('class'));
         self::assertStringNotContainsString('nowo-task-dialog__danger"', $html);
         // Add columns from a set: the apply submit is the footer's primary, after Cancel.

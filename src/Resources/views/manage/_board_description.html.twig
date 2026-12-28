@@ -1,12 +1,15 @@
 {#
     Since 1.30.0 (spec 211): a Markdown board description, through the host's text renderer, folded after three lines with
     Show more. Since 2.0.0 UiKit's `show_more` partial; the page loads js/nowo-ui-show-more.js. Without it the whole text shows.
+    Since 3.33.0 (TB-HEADER-FORM): folded after board.description_lines (1-6, default 3); with board.description_placement
+    content a text description too (escaped, line breaks kept). data-nowo-task-board-description-format says which.
 #}
+{% set _markdown = board.descriptionFormat == 'markdown' %}
 {{ include(nowo_ui_partial('show_more', 'NowoTaskBoardBundle'), {
     id: 'nowo-task-board-description-' ~ board.id,
-    content: nowo_task_board_description(board),
-    lines: 3,
+    content: _markdown ? nowo_task_board_description(board) : board.description|e|nl2br,
+    lines: nowo_task_board_ui.board_description_lines|default(3),
     labels: {more: 'task_board.board.show_more'|trans({}, 'NowoTaskBoardBundle'), less: 'task_board.board.show_less'|trans({}, 'NowoTaskBoardBundle')},
-    attr: {class: 'nowo-task-board-description nowo-task-text', 'data-testid': 'nowo-task-board-description'},
+    attr: {class: 'nowo-task-board-description nowo-task-text', 'data-testid': 'nowo-task-board-description', 'data-nowo-task-board-description-format': _markdown ? 'markdown' : 'text'},
     bundle: 'NowoTaskBoardBundle',
 }, false) }}

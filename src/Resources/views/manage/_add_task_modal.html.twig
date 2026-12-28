@@ -16,39 +16,65 @@
             <noscript><button type="submit" class="{{ nowo_ui_class('btn_secondary', 'NowoTaskBoardBundle') }}">{{ 'task_board.template.apply'|trans({}, 'NowoTaskBoardBundle') }}</button></noscript>
         {{ form_end(taskTemplatePicker) }}
     {% endif %}
+    {#- Since 3.33.0 (TB-HEADER-FORM): web_ui.add_task.layout — classic (the 3.32 markup and order) or grouped (rows in reading
+        order; the DOM is reordered, so the tab order is the order shown). Every field wrapper names its field
+        (data-nowo-task-field) in both layouts. -#}
+    {% set _grouped = (nowo_task_board_ui.add_task_layout|default('classic')) == 'grouped' %}
     {{ form_start(taskForm, {
         action: path(nowo_task_board_route('task_create'), {boardId: board.id}|merge(addTaskQuery|default({}))),
         method: 'POST',
-        attr: {id: 'nowo-task-board-add-task-form', class: 'nowo-task-dialog__body'},
+        attr: {id: 'nowo-task-board-add-task-form', class: 'nowo-task-dialog__body' ~ (_grouped ? ' nowo-task-form--grouped' : '')},
     }) }}
-        <div class="nowo-task-field">{{ form_row(taskForm.title, {attr: {'data-nowo-task-board-add-task-modal-target': 'titleInput', maxlength: 255, autofocus: 'autofocus'}}) }}</div>
-        <div class="nowo-task-dialog__grid">
-            <div class="nowo-task-field">{{ form_row(taskForm.priority) }}</div>
-            {# A board without columns has no column field (TaskFormType adds it only with choices). #}
-            {% if taskForm.columnId is defined %}
-                <div class="nowo-task-field">{{ form_row(taskForm.columnId, {attr: {}}) }}</div>
-            {% endif %}
-        </div>
+        {% set _title %}<div class="nowo-task-field" data-nowo-task-field="title">{{ form_row(taskForm.title, {attr: {'data-nowo-task-board-add-task-modal-target': 'titleInput', maxlength: 255, autofocus: 'autofocus'}}) }}</div>{% endset %}
+        {% set _priority %}<div class="nowo-task-field" data-nowo-task-field="priority">{{ form_row(taskForm.priority) }}</div>{% endset %}
+        {# A board without columns has no column field (TaskFormType adds it only with choices). #}
+        {% set _column %}{% if taskForm.columnId is defined %}<div class="nowo-task-field" data-nowo-task-field="columnId">{{ form_row(taskForm.columnId, {attr: {}}) }}</div>{% endif %}{% endset %}
         {# Since 3.11.0 (Beacon 2026-12-01): the parent among the board's tasks (none: a top-level task). #}
-        {% if taskForm.parentId is defined %}
-            <div class="nowo-task-field">{{ form_row(taskForm.parentId) }}</div>
-        {% endif %}
-        <div class="nowo-task-field">{{ form_row(taskForm.description) }}</div>
+        {% set _parentField %}{% if taskForm.parentId is defined %}<div class="nowo-task-field" data-nowo-task-field="parentId">{{ form_row(taskForm.parentId) }}</div>{% endif %}{% endset %}
+        {% set _description %}<div class="nowo-task-field" data-nowo-task-field="description">{{ form_row(taskForm.description) }}</div>{% endset %}
+        {% set _estimate %}<div class="nowo-task-field" data-nowo-task-field="estimatedMinutes">{{ form_row(taskForm.estimatedMinutes) }}</div>{% endset %}
+        {# Since 1.15: the start date beside the due date. #}
+        {% set _start %}{% if taskForm.startAt is defined %}<div class="nowo-task-field" data-nowo-task-field="startAt">{{ form_row(taskForm.startAt) }}</div>{% endif %}{% endset %}
+        {% set _due %}<div class="nowo-task-field" data-nowo-task-field="dueAt">{{ form_row(taskForm.dueAt) }}</div>{% endset %}
+        {% set _tags %}<div class="nowo-task-field" data-nowo-task-field="tags">{{ form_row(taskForm.tags) }}</div>{% endset %}
+        {% set _colour %}{% if taskForm.color is defined %}{{ include('@NowoTaskBoardBundle/manage/_colour_picker.html.twig', {
+            field: taskForm.color,
+            custom: taskForm.customColor,
+            groupLabel: 'task_board.form.task.color'|trans({}, 'NowoTaskBoardBundle'),
+            fieldKey: 'color',
+        }) }}{% endif %}{% endset %}
+        {% if _grouped %}
+            {#- A row has the fields the form really has (a board without columns or without startAt: one cell fewer, no hole). -#}
+            {% for _row in [
+                {name: 'title', cells: [_title]},
+                {name: 'place', cells: [_column, _priority]},
+                {name: 'parent', cells: [_parentField]},
+                {name: 'description', cells: [_description]},
+                {name: 'schedule', cells: [_start, _due, _estimate]},
+                {name: 'tags', cells: [_tags]},
+                {name: 'colour', cells: [_colour]},
+            ] %}
+                {% set _cells = [] %}
+                {% for _cell in _row.cells %}{% if (_cell ~ '')|trim != '' %}{% set _cells = _cells|merge([_cell]) %}{% endif %}{% endfor %}
+                {% if _cells is not empty %}
+                    <div class="nowo-task-form__row" data-nowo-task-form-row="{{ _row.name }}" data-nowo-task-form-cols="{{ _cells|length }}">{% for _cell in _cells %}{{ _cell }}{% endfor %}</div>
+                {% endif %}
+            {% endfor %}
+        {% else %}
+        {{ _title }}
         <div class="nowo-task-dialog__grid">
-            <div class="nowo-task-field">{{ form_row(taskForm.estimatedMinutes) }}</div>
-            {# Since 1.15: the start date beside the due date. #}
-            {% if taskForm.startAt is defined %}
-                <div class="nowo-task-field">{{ form_row(taskForm.startAt) }}</div>
-            {% endif %}
-            <div class="nowo-task-field">{{ form_row(taskForm.dueAt) }}</div>
+            {{ _priority }}
+            {{ _column }}
         </div>
-        <div class="nowo-task-field">{{ form_row(taskForm.tags) }}</div>
-        {% if taskForm.color is defined %}
-            {{ include('@NowoTaskBoardBundle/manage/_colour_picker.html.twig', {
-                field: taskForm.color,
-                custom: taskForm.customColor,
-                groupLabel: 'task_board.form.task.color'|trans({}, 'NowoTaskBoardBundle'),
-            }) }}
+        {{ _parentField }}
+        {{ _description }}
+        <div class="nowo-task-dialog__grid">
+            {{ _estimate }}
+            {{ _start }}
+            {{ _due }}
+        </div>
+        {{ _tags }}
+        {{ _colour }}
         {% endif %}
         {# Since 3.27.0 (Beacon minor B): what the start column requires. #}
         {% if transitionFields|default([]) is not empty %}
@@ -69,9 +95,8 @@
     {{ form_end(taskForm) }}
 {% endset %}
 {% set _footer %}
-        <button type="button" class="{{ nowo_ui_class('btn_secondary', 'NowoTaskBoardBundle') }}" data-nowo-ui-dialog-close>
-            {{ 'task_board.action.cancel'|trans({}, 'NowoTaskBoardBundle') }}
-        </button>
+        {#- Since 3.33.0 (TB-HEADER-FORM): on the page without JavaScript, Cancel is a link back (dialog/_cancel.html.twig). -#}
+        {{ include('@NowoTaskBoardBundle/manage/dialog/_cancel.html.twig') }}
         <button type="submit" form="nowo-task-board-add-task-form" class="{{ nowo_ui_class('btn_primary', 'NowoTaskBoardBundle') }}">
             {{ include('@NowoTaskBoardBundle/manage/_icon.html.twig', {name: 'plus'}) }}{{ 'task_board.action.add_task'|trans({}, 'NowoTaskBoardBundle') }}
         </button>

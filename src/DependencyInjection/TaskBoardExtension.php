@@ -436,6 +436,15 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
         $container->setParameter('nowo_task_board.web_ui.index.card_title', (bool) $config['web_ui']['index']['card_title']);
         // Since 3.24.0 (TB-IMPORT-HOST).
         $container->setParameter('nowo_task_board.web_ui.import_dialog.actions_order', $config['web_ui']['import_dialog']['actions_order']);
+        // Since 3.33.0 (TB-HEADER-FORM): the Add task form layout, the description height, Add column, the board description.
+        $container->setParameter('nowo_task_board.web_ui.add_task.layout', $config['web_ui']['add_task']['layout']);
+        $container->setParameter('nowo_task_board.web_ui.add_task.description_rows', $config['web_ui']['add_task']['description_rows']);
+        $container->setParameter('nowo_task_board.board.add_column_display', $config['board']['add_column_display']);
+        $container->setParameter('nowo_task_board.board.description_lines', $config['board']['description_lines']);
+        $container->setParameter('nowo_task_board.board.description_placement', $config['board']['description_placement']);
+        // Since 3.33.0 (TB-HEADER-FORM): with column_transition_requirements set, a column whose create requires fields
+        // sends its quick add to the Add task dialog.
+        $container->setParameter('nowo_task_board.quick_add.requirements', $config['column_transition_requirements'] !== null);
         // Since 3.16.0 (TB-SYNC-CREATOR): read by the Twig extension even without sync.enabled (then nothing is shown).
         $container->setParameter('nowo_task_board.sync.creator.on_cards', (bool) $config['sync']['creator']['on_cards']);
         $container->setParameter('nowo_task_board.sync.creator.on_list', (bool) $config['sync']['creator']['on_list']);

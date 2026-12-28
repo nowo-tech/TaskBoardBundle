@@ -9,14 +9,15 @@
       showLabel    optional (default true): render the field's label (false when the caller labels the row);
       groupLabel   the swatches' accessible name;
       noneLabel    optional: the "No colour" swatch's name (with `custom`);
-      defaultColor optional: the colour picked when the field is empty (the add column dialog).
+      defaultColor optional: the colour picked when the field is empty (the add column dialog);
+      fieldKey     optional (since 3.33.0): the wrapper's data-nowo-task-field (the form child it holds, e.g. color).
 #}
 {% set _palette = ['#64748b', '#3b82f6', '#06b6d4', '#10b981', '#84cc16', '#f59e0b', '#f97316', '#ef4444', '#ec4899', '#8b5cf6'] %}
 {# `??`, not `default`: an empty FormView counts as empty for `default`. #}
 {% set _custom = custom ?? null %}
 {% set _fieldAttr = fieldAttr|default({})|merge({'data-nowo-task-board-picker-target': 'input'}) %}
 {% set _customLabel = 'task_board.form.column.custom_color'|trans({}, 'NowoTaskBoardBundle') %}
-<div class="nowo-task-field nowo-task-picker" data-controller="nowo-task-board-picker"{% if defaultColor|default(null) %} data-nowo-task-board-picker-default-value="{{ defaultColor }}"{% endif %}>
+<div class="nowo-task-field nowo-task-picker" data-controller="nowo-task-board-picker"{% if fieldKey|default(null) %} data-nowo-task-field="{{ fieldKey }}"{% endif %}{% if defaultColor|default(null) %} data-nowo-task-board-picker-default-value="{{ defaultColor }}"{% endif %}>
     {% if showLabel ?? true %}
         {{ form_label(_custom is not null ? _custom : field, _custom is not null ? field.vars.label : null) }}
     {% endif %}

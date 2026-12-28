@@ -80,7 +80,8 @@ describe('task-board.css', () => {
       expect(phone).toMatch(new RegExp(`\\${selector}\\s*\\{\\s*min-width:\\s*2rem;\\s*min-height:\\s*2rem;`));
     }
     expect(phone).toMatch(/\.nowo-task-detail \.tagify__tag__removeBtn\s*\{\s*width:\s*2rem;\s*height:\s*2rem;/);
-    expect(rules('.nowo-task-dialog--native .nowo-task-dialog__actions .nowo-ui-btn')).toMatch(/min-height:\s*2rem/);
+    // Since 3.33.0 (TB-HEADER-FORM) the page of a dialog without JavaScript shares the rule.
+    expect(rules(':is(.nowo-task-dialog--native, .nowo-task-dialog-page) .nowo-task-dialog__actions .nowo-ui-btn')).toMatch(/min-height:\s*2rem/);
   });
 
   it('keeps the task panel head inside its container (3.19.1, TB-NARROW)', () => {
@@ -109,7 +110,7 @@ describe('task-board.css', () => {
 
   it('leaves the dialog shell to the kit (2.0)', () => {
     expect(rules('dialog.nowo-task-dialog--native')).toBe('');
-    expect(rules('.nowo-task-dialog--native .nowo-task-dialog__body')).not.toMatch(/overflow|padding/);
+    expect(rules(':is(.nowo-task-dialog--native, .nowo-task-dialog-page) .nowo-task-dialog__body')).not.toMatch(/overflow|padding/);
     expect(css).not.toMatch(/--tblr-/);
   });
 

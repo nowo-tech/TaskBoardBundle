@@ -75,6 +75,15 @@ final class Configuration implements ConfigurationInterface
     /** Since 3.24.0 (TB-IMPORT-HOST): the values of `web_ui.import_dialog.actions_order`. */
     public const IMPORT_DIALOG_ACTIONS_ORDERS = ['primary_first', 'cancel_first'];
 
+    /** Since 3.33.0 (TB-HEADER-FORM): the values of `web_ui.add_task.layout`. */
+    public const ADD_TASK_LAYOUTS = ['classic', 'grouped'];
+
+    /** Since 3.33.0 (TB-HEADER-FORM): the values of `board.add_column_display` (UiKit's `display` vocabulary). */
+    public const ADD_COLUMN_DISPLAYS = ['icon', 'icon_text'];
+
+    /** Since 3.33.0 (TB-HEADER-FORM): the values of `board.description_placement`. */
+    public const DESCRIPTION_PLACEMENTS = ['header', 'content'];
+
     /** @var list<string> Curated Tabler icons of `board.column_icons` (since 1.11). */
     public const DEFAULT_COLUMN_ICONS = [
         'tabler:circle',
@@ -1174,6 +1183,23 @@ final class Configuration implements ConfigurationInterface
                                 ->end()
                             ->end()
                         ->end()
+                        ->arrayNode('add_task')
+                            ->addDefaultsIfNotSet()
+                            ->info('Since 3.33.0 (TB-HEADER-FORM): the Add task form (the dialog and its page without JavaScript, manage/_add_task_modal.html.twig).')
+                            ->children()
+                                ->enumNode('layout')
+                                    ->values(self::ADD_TASK_LAYOUTS)
+                                    ->defaultValue('classic')
+                                    ->info('Since 3.33.0: classic (default) = the 3.32 markup and order. grouped = rows in reading order (Title; Column | Priority; Parent; Description; Start | Due | Estimate; Tags; Colour), each row a grid that becomes one column below a 36rem wide form (container query). The DOM is reordered, so the tab order is the order shown. The template gets it as nowo_task_board_ui.add_task_layout.')
+                                ->end()
+                                ->integerNode('description_rows')
+                                    ->defaultNull()
+                                    ->min(2)
+                                    ->max(20)
+                                    ->info('Since 3.33.0: the height of the description field, in rows (2-20): the textarea\'s rows, or the Tiptap editor\'s min_height of rows x 1.5em. null (default) = as before (8 rows, 220px).')
+                                ->end()
+                            ->end()
+                        ->end()
                         ->booleanNode('drawer_stay')
                             ->defaultFalse()
                             ->info('Since 3.16.0 (TB-DRAWER-STAY): a dialog opened from the task panel (people, priority, import subtasks, log / void / restore time, add / edit link, add dependency, the questions, a host\'s time-row dialogs) keeps the panel open on the task after a save: the panel is refreshed in place with the changed section open and in view, instead of the page behind loading. false = the 3.15 behaviour (the dialog goes to the page behind).')
@@ -1566,6 +1592,10 @@ final class Configuration implements ConfigurationInterface
                 ->booleanNode('column_resize')->defaultFalse()->info('Since 3.14.0: true = each column header has a resize handle (drag its right edge, or focus it and press the arrow keys) that sets the width of every column for that person, kept in local storage or through board.column_width_preference. Off: no handle.')->end()
                 ->scalarNode('column_width_preference')->defaultNull()->info('Since 3.14.0: service id of a Nowo\\TaskBoardBundle\\View\\TaskBoardColumnWidthPreferenceInterface: the column width a person chose on a board by dragging a column edge. null = the browser\'s local storage, per person and board.')->end()
                 ->booleanNode('toolbar')->defaultTrue()->info('Since 2.0.0: false leaves the strip above the board out. The column-set dialogs stay; a host button opens them with data-nowo-task-board-open.')->end()
+                // Since 3.33.0 (TB-HEADER-FORM).
+                ->enumNode('add_column_display')->values(self::ADD_COLUMN_DISPLAYS)->defaultValue('icon')->info('Since 3.33.0: icon (default) = the round Add column button of 3.32 (its name in aria-label and title). icon_text = a column-wide slot with the icon and the visible text "Add column", which is its accessible name (no aria-label, no title); tokens --nowo-task-add-column-width, -min-height, -border, -radius.')->end()
+                ->integerNode('description_lines')->defaultValue(3)->min(1)->max(6)->info('Since 3.33.0: the lines of the board description shown before Show more (UiKit show_more, 1-6). Default 3, as before.')->end()
+                ->enumNode('description_placement')->values(self::DESCRIPTION_PLACEMENTS)->defaultValue('header')->info('Since 3.33.0: header (default, as before) = a text description is the page header\'s intro and a Markdown one sits at the top of the content. content = both formats at the top of the content, full width, folded with Show more after description_lines (shown with templates.page_header false too); the header has no intro.')->end()
                 // Since 1.30.0 (spec 211).
                 ->booleanNode('icon')->defaultFalse()->info('Since 1.30.0: true = the New board form asks for an icon, one emoji of at most 16 bytes. An icon a board already has always shows.')->end()
                 ->scalarNode('icon_form_type')->defaultNull()->info('Since 1.30.0: form type of the icon field, e.g. an emoji picker. The bundle\'s constraints always apply. null = a text input.')->end()

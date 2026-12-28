@@ -20,10 +20,16 @@
     defaultColor: defaultColor|default(null),
 }) }}
 
-{# Since 2.16.0 (spec 234, FR-016): only people may move tasks into the column (`board.column_humans_only_field`). #}
+{# Since 2.16.0 (spec 234, FR-016): only people may move tasks into the column (`board.column_humans_only_field`).
+   Since 3.33.0 (TB-COLUMN-DIALOG): a visible label "People only" beside the box (label: false keeps a form theme from
+   printing a second one); the help stays its description (aria-describedby). #}
 {% if form.humansOnly is defined %}
-    <div class="nowo-task-field nowo-task-field--humans-only">
-        {{ form_widget(form.humansOnly, {attr: {(_target): 'humansOnlyInput'}}) }}
+    <div class="nowo-task-field nowo-task-field--humans-only" data-nowo-task-field="humansOnly">
+        <div class="nowo-task-field__check">
+            {#- form_widget (not form_row) does not link the help: aria-describedby names it here. -#}
+            {{ form_widget(form.humansOnly, {label: false, attr: {(_target): 'humansOnlyInput', class: 'nowo-task-field__check-input'}|merge(form.humansOnly.vars.help ? {'aria-describedby': form.humansOnly.vars.id ~ '_help'} : {})}) }}
+            <label class="nowo-task-field__check-label" for="{{ form.humansOnly.vars.id }}">{{ 'task_board.board.column_humans_only'|trans({}, 'NowoTaskBoardBundle') }}</label>
+        </div>
         {{ form_help(form.humansOnly) }}
         {{ form_errors(form.humansOnly) }}
     </div>

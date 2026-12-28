@@ -24,6 +24,7 @@ import BoardCreateStepsController from './board-create-steps-controller';
 import FilterFoldController from './filter-fold-controller';
 import CalendarController from './calendar-controller';
 import QuickAddController from './quick-add-controller';
+import { installClampTitles } from './clamp-title';
 import TitleFieldController from './title-field-controller';
 import DeleteConfirmController from './delete-confirm-controller';
 import TreeFoldController from './tree-fold-controller';
@@ -95,6 +96,8 @@ installSharedMenus(document);
 installQuestionAsk(document);
 // Since 3.16.0 (TB-DRAWER-STAY, web_ui.drawer_stay): a dialog saved from the task panel keeps the panel open.
 installDrawerStay(document);
+// Since 3.33.0 (TB-HEADER-FORM): a column name cut to two lines shows its full text as a tooltip.
+installClampTitles(document);
 
 // Since 1.11: CSS custom properties from data-nowo-task-vars (no inline style), also inside panels loaded later.
 if (document.readyState === 'loading') {
