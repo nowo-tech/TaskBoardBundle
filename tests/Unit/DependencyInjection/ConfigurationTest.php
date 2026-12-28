@@ -6,6 +6,7 @@ namespace Nowo\TaskBoardBundle\Tests\Unit\DependencyInjection;
 
 use App\Entity\User;
 use Nowo\TaskBoardBundle\DependencyInjection\Configuration;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
 use Symfony\Component\Config\Definition\Processor;
@@ -68,6 +69,46 @@ final class ConfigurationTest extends TestCase
 
         $this->expectException(InvalidConfigurationException::class);
         (new Processor())->processConfiguration(new Configuration(), [['user_class' => User::class, 'web_ui' => ['import_dialog' => ['actions_order' => 'reversed']]]]);
+    }
+
+    /** Since 3.33.0 (TB-HEADER-FORM): every new option defaults to the 3.32 output. */
+    public function testTheOptionsOf3330DefaultToThe332Output(): void
+    {
+        $config = (new Processor())->processConfiguration(new Configuration(), [['user_class' => User::class]]);
+        self::assertSame(['layout' => 'classic', 'description_rows' => null], $config['web_ui']['add_task']);
+        self::assertSame('icon', $config['board']['add_column_display']);
+        self::assertSame(3, $config['board']['description_lines']);
+        self::assertSame('header', $config['board']['description_placement']);
+
+        $config = (new Processor())->processConfiguration(new Configuration(), [['user_class' => User::class, 'web_ui' => ['add_task' => ['layout' => 'grouped', 'description_rows' => 20]], 'board' => ['add_column_display' => 'icon_text', 'description_lines' => 6, 'description_placement' => 'content']]]);
+        self::assertSame(['layout' => 'grouped', 'description_rows' => 20], $config['web_ui']['add_task']);
+        self::assertSame('icon_text', $config['board']['add_column_display']);
+        self::assertSame(6, $config['board']['description_lines']);
+        self::assertSame('content', $config['board']['description_placement']);
+    }
+
+    /**
+     * @return iterable<string, array{array<string, mixed>}>
+     */
+    public static function invalid3330Options(): iterable
+    {
+        yield 'layout' => [['web_ui' => ['add_task' => ['layout' => 'stacked']]]];
+        yield 'rows below 2' => [['web_ui' => ['add_task' => ['description_rows' => 1]]]];
+        yield 'rows above 20' => [['web_ui' => ['add_task' => ['description_rows' => 21]]]];
+        yield 'add column display' => [['board' => ['add_column_display' => 'text']]];
+        yield 'lines below 1' => [['board' => ['description_lines' => 0]]];
+        yield 'lines above 6' => [['board' => ['description_lines' => 7]]];
+        yield 'placement' => [['board' => ['description_placement' => 'footer']]];
+    }
+
+    /**
+     * @param array<string, mixed> $options
+     */
+    #[DataProvider('invalid3330Options')]
+    public function testTheOptionsOf3330RefuseValuesOutOfRange(array $options): void
+    {
+        $this->expectException(InvalidConfigurationException::class);
+        (new Processor())->processConfiguration(new Configuration(), [['user_class' => User::class] + $options]);
     }
 
     public function testTheOptionsOf3160DefaultToOff(): void

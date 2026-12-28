@@ -52,6 +52,23 @@ final class FormTypesTest extends TestCase
         self::assertFalse($form->isValid());
     }
 
+    public function testDescriptionRowsSetTheTextareaRowsAndTheEditorHeight(): void
+    {
+        // Since 3.33.0 (TB-HEADER-FORM): web_ui.add_task.description_rows; null keeps 8 rows / 220px.
+        $plain = $this->factory()->create(TaskFormType::class, new TaskFormData(), ['rich_description' => false, 'tag_input' => false]);
+        self::assertSame(8, $plain->get('description')->getConfig()->getOption('attr')['rows']);
+        $plain = $this->factory()->create(TaskFormType::class, new TaskFormData(), ['rich_description' => false, 'tag_input' => false, 'description_rows' => 4]);
+        self::assertSame(4, $plain->get('description')->getConfig()->getOption('attr')['rows']);
+
+        require_once __DIR__ . '/../../Fixtures/OptionalFormTypes.php';
+        $rich = $this->factory()->create(TaskFormType::class, new TaskFormData(), ['rich_description' => true, 'tag_input' => false]);
+        self::assertSame('220px', $rich->get('description')->getConfig()->getOption('min_height'));
+        $rich = $this->factory()->create(TaskFormType::class, new TaskFormData(), ['rich_description' => true, 'tag_input' => false, 'description_rows' => 3]);
+        self::assertSame('4.5em', $rich->get('description')->getConfig()->getOption('min_height'));
+        $rich = $this->factory()->create(TaskFormType::class, new TaskFormData(), ['rich_description' => true, 'tag_input' => false, 'description_rows' => 4]);
+        self::assertSame('6em', $rich->get('description')->getConfig()->getOption('min_height'));
+    }
+
     public function testTaskFormFallsBackToPlainTypesWithoutOptionalBundles(): void
     {
         $form = $this->factory()->create(TaskFormType::class, new TaskFormData(), [

@@ -5427,3 +5427,42 @@ textarea.nowo-task-inline-add__input {
     outline: 2px solid var(--nowo-ui-focus-ring-color, currentColor);
     outline-offset: 2px;
 }
+
+/*
+ * Since 3.33.0 (TB-HEADER-FORM): web_ui.add_task.layout grouped — the Add task form in rows (Title; Column | Priority;
+ * Parent; Description; Start | Due | Estimate; Tags; Colour). Each row is a grid of as many columns as it has fields
+ * (data-nowo-task-form-cols); below a 36rem wide form (the 56rem dialog on a ~640px screen, or the page without
+ * JavaScript) every row is one column. A container query, so the dialog and the page answer to their own width.
+ */
+.nowo-task-form--grouped {
+    container-type: inline-size;
+    display: grid;
+    align-content: start;
+    gap: var(--nowo-task-form-gap, 1rem);
+}
+
+.nowo-task-form__row {
+    display: grid;
+    grid-template-columns: repeat(var(--nowo-task-form-row-cols, 1), minmax(0, 1fr));
+    gap: var(--nowo-task-form-gap, 1rem);
+    min-width: 0;
+}
+
+.nowo-task-form__row[data-nowo-task-form-cols='2'] {
+    --nowo-task-form-row-cols: 2;
+}
+
+.nowo-task-form__row[data-nowo-task-form-cols='3'] {
+    --nowo-task-form-row-cols: 3;
+}
+
+.nowo-task-form__row > *,
+.nowo-task-form__row > * > *:last-child {
+    margin-bottom: 0;
+}
+
+@container (max-width: 36rem) {
+    .nowo-task-form__row[data-nowo-task-form-cols] {
+        --nowo-task-form-row-cols: 1;
+    }
+}

@@ -419,6 +419,11 @@ final class TaskBoardManageController extends AbstractController
         private readonly ?TaskVoteView $voteView = null,
         // Since 3.24.0 (TB-IMPORT-HOST): `web_ui.import_dialog.actions_order` — primary_first (Import, Cancel) or cancel_first.
         private readonly string $importDialogActionsOrder = 'primary_first',
+        // Since 3.33.0 (TB-HEADER-FORM): `web_ui.add_task.description_rows` (null: 8 rows / 220px).
+        private readonly ?int $addTaskDescriptionRows = null,
+        // Since 3.33.0 (TB-HEADER-FORM): `column_transition_requirements` is set — a column whose create requires fields
+        // sends its quick add to the Add task dialog.
+        private readonly bool $quickAddRequirements = false,
     ) {
     }
 
@@ -665,6 +670,8 @@ final class TaskBoardManageController extends AbstractController
             'custom_fields'          => $rows,
             'required_custom_fields' => $rows !== [],
             'transition_reason'      => $reason,
+            // Since 3.33.0 (TB-HEADER-FORM): `web_ui.add_task.description_rows`.
+            'description_rows' => $inline ? null : $this->addTaskDescriptionRows,
         ]);
     }
 

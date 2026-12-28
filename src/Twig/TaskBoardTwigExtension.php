@@ -183,6 +183,12 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
         // Since 3.16.0 (TB-SYNC-CREATOR): `sync.creator.on_cards` / `sync.creator.on_list` (nothing without sync).
         private readonly bool $syncCreatorOnCards = false,
         private readonly bool $syncCreatorOnList = false,
+        // Since 3.33.0 (TB-HEADER-FORM): `web_ui.add_task.layout`, `board.add_column_display`, `board.description_lines`
+        // and `board.description_placement`.
+        private readonly string $addTaskLayout = 'classic',
+        private readonly string $boardAddColumnDisplay = 'icon',
+        private readonly int $boardDescriptionLines = 3,
+        private readonly string $boardDescriptionPlacement = 'header',
     ) {
     }
 
@@ -1036,6 +1042,11 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
                 'drawer_stay'           => $this->drawerStay,
                 'sync_creator_on_cards' => $this->syncCreatorOnCards && $this->syncPeople instanceof SyncPeopleViewProvider,
                 'sync_creator_on_list'  => $this->syncCreatorOnList && $this->syncPeople instanceof SyncPeopleViewProvider,
+                // Since 3.33.0 (TB-HEADER-FORM).
+                'add_task_layout'             => $this->addTaskLayout,
+                'board_add_column_display'    => $this->boardAddColumnDisplay,
+                'board_description_lines'     => $this->boardDescriptionLines,
+                'board_description_placement' => $this->boardDescriptionPlacement,
             ],
             // Since 3.15.0 (spec 274): `trash.enabled`.
             'nowo_task_board_trash_enabled' => $this->trashEnabled,
