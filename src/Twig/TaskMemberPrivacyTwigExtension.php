@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\TaskBoardBundle\Twig;
 
+use Nowo\TaskBoardBundle\Support\MemberLabelPrivacy;
 use Nowo\TaskBoardBundle\Support\UserLabel;
 use Nowo\TaskBoardBundle\Sync\People\SyncUser;
 use Nowo\TaskBoardBundle\TaskBoardBundle;
@@ -38,8 +39,8 @@ use function trim;
  */
 final class TaskMemberPrivacyTwigExtension extends AbstractExtension
 {
-    /** An e-mail-shaped value, as the stored labels before 3.34.0 could hold. */
-    public const EMAIL_PATTERN = '/^[^@\s]+@[^@\s]+\.[^@\s]+$/';
+    /** An e-mail-shaped value, as the stored labels before 3.34.0 could hold ({@see MemberLabelPrivacy}). */
+    public const EMAIL_PATTERN = MemberLabelPrivacy::EMAIL_PATTERN;
 
     public function __construct(
         private readonly ?TokenStorageInterface $tokenStorage = null,
@@ -61,7 +62,7 @@ final class TaskMemberPrivacyTwigExtension extends AbstractExtension
 
     public static function isEmailShaped(?string $value): bool
     {
-        return $value !== null && preg_match(self::EMAIL_PATTERN, trim($value)) === 1;
+        return MemberLabelPrivacy::isEmailShaped($value);
     }
 
     /** The viewer's e-mail when `$user` is the viewer; null for anybody else, and without a signed-in person. */

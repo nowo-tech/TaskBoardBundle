@@ -5,11 +5,15 @@ declare(strict_types=1);
 namespace Nowo\TaskBoardBundle\Tests\Unit\Port;
 
 use Nowo\TaskBoardBundle\Entity\Task;
+use Nowo\TaskBoardBundle\Entity\TaskBoard;
+use Nowo\TaskBoardBundle\Entity\TaskChangeHistory;
+use Nowo\TaskBoardBundle\Entity\TaskComment;
 use Nowo\TaskBoardBundle\Enum\TaskChangeType;
 use Nowo\TaskBoardBundle\Enum\TaskPriority;
 use Nowo\TaskBoardBundle\Port\Snapshots;
 use Nowo\TaskBoardBundle\ValueObject\TaskBoardSnapshot;
 use PHPUnit\Framework\TestCase;
+use ReflectionProperty;
 
 final class SnapshotsTest extends TestCase
 {
@@ -120,5 +124,37 @@ final class SnapshotsTest extends TestCase
         self::assertSame('clickup', $snapshot->provider);
         self::assertSame('project:1', $snapshot->scopeKey);
         self::assertSame('ws-1', $snapshot->workspaceId);
+    }
+
+    /**
+     * Audit ZRO-L2: a name snapshot or member value stored as an e-mail before 3.34.0 reaches the host ports and
+     * listeners as null; the person's id stays, and any other value is unchanged.
+     */
+    public function testEmailShapedNamesStoredBefore334AreNull(): void
+    {
+        $board = $this->board();
+        (new ReflectionProperty(TaskBoard::class, 'creatorName'))->setValue($board, 'ana@example.com');
+        self::assertNull(Snapshots::board($board)->creatorName);
+        self::assertSame('u-7', Snapshots::board($board)->creatorId);
+
+        $task = $this->task();
+        (new ReflectionProperty(Task::class, 'creatorName'))->setValue($task, ' ana@example.com ');
+        self::assertNull(Snapshots::task($task)->creatorName);
+
+        $comment = $this->comment();
+        (new ReflectionProperty(TaskComment::class, 'authorName'))->setValue($comment, 'ana@example.com');
+        self::assertNull(Snapshots::comment($comment)->authorName);
+        self::assertSame('u-7', Snapshots::comment($comment)->authorId);
+
+        $member = new TaskChangeHistory($this->task(), $this->user(), TaskChangeType::MemberAdded, 'Old Name', 'bob@example.com');
+        (new ReflectionProperty(TaskChangeHistory::class, 'userName'))->setValue($member, 'ana@example.com');
+        $snapshot = Snapshots::change($member);
+        self::assertNull($snapshot->userName);
+        self::assertSame('Old Name', $snapshot->oldValue);
+        self::assertNull($snapshot->newValue);
+        self::assertNull(Snapshots::change(new TaskChangeHistory($this->task(), $this->user(), TaskChangeType::MemberRemoved, 'bob@example.com', null))->oldValue);
+
+        // Only member values are labels: an e-mail typed into a title stays.
+        self::assertSame('bob@example.com', Snapshots::change(new TaskChangeHistory($this->task(), $this->user(), TaskChangeType::Title, 'a', 'bob@example.com'))->newValue);
     }
 }

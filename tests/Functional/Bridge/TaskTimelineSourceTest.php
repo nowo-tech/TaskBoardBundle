@@ -29,6 +29,7 @@ use Symfony\Component\Security\Core\Authentication\Token\UsernamePasswordToken;
 use function array_filter;
 use function array_map;
 use function array_reverse;
+use function array_slice;
 use function array_values;
 use function count;
 use function date_default_timezone_get;
@@ -213,6 +214,28 @@ final class TaskTimelineSourceTest extends FunctionalTestCase
             $container->get(TaskBoardResourceAccessChecker::class),
         );
         self::assertSame(['task.title', 'task.title', 'task.priority', 'task.description'], $this->sortedKinds($source->page($this->subject(), new TimelineCriteria(), null, 50)));
+    }
+
+    /**
+     * Audit ZRO-L2: a name snapshot or a member value stored as an e-mail before 3.34.0 is handed out as null (the
+     * actor's id stays); any other value is unchanged.
+     */
+    public function testEmailShapedNamesAndMemberValuesStoredBefore334AreDropped(): void
+    {
+        $this->history(TaskChangeType::MemberAdded, '', 'old.member@example.com', 20);
+        $this->history(TaskChangeType::MemberRemoved, 'gone@example.com', '', 21);
+        $this->history(TaskChangeType::MemberAdded, '', 'Plain Name', 22);
+        $this->em->createQuery('UPDATE ' . TaskChangeHistory::class . " h SET h.userName = 'owner@example.com'")->execute();
+        $this->em->createQuery('UPDATE ' . TaskComment::class . " c SET c.authorName = 'owner@example.com'")->execute();
+        $this->em->clear();
+
+        $events = $this->source()->page($this->subject(), new TimelineCriteria(), null, 50);
+        foreach ($events as $event) {
+            self::assertNull($event->payload['actor_name'] ?? null, $event->kind);
+            self::assertSame((string) $this->owner->getId(), $event->actorId);
+        }
+        $changes = array_map(static fn (TimelineEvent $event): array => $event->changes, array_slice($events, 0, 3));
+        self::assertSame([['member_added' => ['from' => '', 'to' => 'Plain Name']], ['member_removed' => ['from' => null, 'to' => '']], ['member_added' => ['from' => '', 'to' => null]]], $changes);
     }
 
     private function history(TaskChangeType $type, string $old, string $new, int $second, ?string $correlation = null, ?WriteProvenance $provenance = null): void

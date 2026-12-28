@@ -10,12 +10,14 @@ use Nowo\TaskBoardBundle\Question\Entity\TaskQuestionAnswer;
 use Nowo\TaskBoardBundle\Question\Entity\TaskQuestionOption;
 use Nowo\TaskBoardBundle\Question\Entity\TaskQuestionRecipient;
 use Nowo\TaskBoardBundle\Support\ActorId;
+use Nowo\TaskBoardBundle\Support\MemberLabelPrivacy;
 
 use function array_map;
 
 /**
  * Since 2.23.0 (Beacon spec 242): a question as the host ports, events and the answered-questions query see it — values
- * only (ids, texts, dates, the asker's id and name), copied when made; never an entity or a user object.
+ * only (ids, texts, dates, the asker's id and name), copied when made; never an entity or a user object. Since 3.34.0
+ * (audit ZRO-L2) an e-mail-shaped name stored before 3.34.0 is null ({@see MemberLabelPrivacy::orNull()}).
  */
 final readonly class TaskQuestionSnapshot
 {
@@ -75,7 +77,7 @@ final readonly class TaskQuestionSnapshot
             array_map(static fn (TaskQuestionRecipient $recipient): TaskQuestionRecipientSnapshot => new TaskQuestionRecipientSnapshot($recipient->getSubjectId(), $recipient->getLabel(), $recipient->isExternal()), $question->getRecipients()),
             $question->getDueOn(),
             ActorId::of($question->getAskedBy()),
-            $question->getAskedByName(),
+            MemberLabelPrivacy::orNull($question->getAskedByName()),
             $question->getAskedAt(),
             $question->getVersion(),
             $current instanceof TaskQuestionAnswer ? TaskQuestionAnswerSnapshot::of($current) : null,
@@ -85,7 +87,7 @@ final readonly class TaskQuestionSnapshot
             $question->getPublishedUrl(),
             $question->getPublishedLabel(),
             ActorId::of($question->getWithdrawnBy()),
-            $question->getWithdrawnByName(),
+            MemberLabelPrivacy::orNull($question->getWithdrawnByName()),
             $question->getPublishedAt(),
         );
     }

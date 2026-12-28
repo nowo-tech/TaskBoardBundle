@@ -17,9 +17,9 @@ use Nowo\TaskBoardBundle\Question\Entity\TaskQuestion;
 use Nowo\TaskBoardBundle\Question\Entity\TaskQuestionAnswer;
 use Nowo\TaskBoardBundle\Recurrence\Entity\TaskRecurrence;
 use Nowo\TaskBoardBundle\Support\ActorId;
+use Nowo\TaskBoardBundle\Support\MemberLabelPrivacy;
 use Nowo\TaskBoardBundle\Support\Text;
 use Nowo\TaskBoardBundle\Support\UserLabel;
-use Nowo\TaskBoardBundle\Twig\TaskMemberPrivacyTwigExtension;
 use Nowo\TaskBoardBundle\User\TaskBoardUserLocator;
 use Nowo\TaskBoardBundle\User\TaskBoardUsers;
 use Nowo\TaskBoardBundle\ValueObject\UserRef;
@@ -164,7 +164,7 @@ final readonly class MemberEmailRedactor
             foreach ($rows as $row) {
                 $afterId = (string) $row['id'];
                 $label   = is_string($row['label']) ? $row['label'] : null;
-                if (!TaskMemberPrivacyTwigExtension::isEmailShaped($label)) {
+                if (!MemberLabelPrivacy::isEmailShaped($label)) {
                     continue;
                 }
                 $value = $this->replacement($this->ownerId($row['owner'], $how), $how === self::CONTEXT);

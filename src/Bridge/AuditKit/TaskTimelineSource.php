@@ -21,6 +21,7 @@ use Nowo\TaskBoardBundle\Provenance\WriteChannel;
 use Nowo\TaskBoardBundle\Repository\TaskCommentRepositoryInterface;
 use Nowo\TaskBoardBundle\Security\TaskBoardAccessCheckerInterface;
 use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
+use Nowo\TaskBoardBundle\Support\MemberLabelPrivacy;
 use Nowo\TaskBoardBundle\Tenancy\TaskBoardTenantContext;
 use Stringable;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
@@ -288,9 +289,14 @@ final readonly class TaskTimelineSource implements TimelineSourceInterface
      */
     private function historyEvent(array $row, string $taskId): TimelineEvent
     {
-        $type  = $this->text($row['changeType'] instanceof TaskChangeType ? $row['changeType']->value : $row['changeType']) ?? '';
-        $old   = $this->text($row['oldValue']);
-        $new   = $this->text($row['newValue']);
+        $type = $this->text($row['changeType'] instanceof TaskChangeType ? $row['changeType']->value : $row['changeType']) ?? '';
+        $old  = $this->text($row['oldValue']);
+        $new  = $this->text($row['newValue']);
+        // Since 3.34.0 (audit ZRO-L2): a member value stored before 3.34.0 could be an e-mail.
+        if ($type === TaskChangeType::MemberAdded->value || $type === TaskChangeType::MemberRemoved->value) {
+            $old = MemberLabelPrivacy::orNull($old);
+            $new = MemberLabelPrivacy::orNull($new);
+        }
         $plain = $type !== TaskChangeType::Description->value && mb_strlen((string) $old) <= self::VALUE_MAX && mb_strlen((string) $new) <= self::VALUE_MAX;
 
         return new TimelineEvent(
@@ -303,7 +309,7 @@ final readonly class TaskTimelineSource implements TimelineSourceInterface
             tokenLabel: $this->text($row['actorLabel']),
             correlationId: $this->text($row['correlationId']),
             changes: [$type => $plain ? ['from' => $old, 'to' => $new] : ['changed' => true, 'from_len' => mb_strlen((string) $old), 'to_len' => mb_strlen((string) $new)]],
-            payload: ['task_id' => $taskId, 'actor_name' => $this->text($row['actorName']), 'context' => $this->text($row['context']), 'cause' => $this->text($row['cause'])],
+            payload: ['task_id' => $taskId, 'actor_name' => MemberLabelPrivacy::orNull($this->text($row['actorName'])), 'context' => $this->text($row['context']), 'cause' => $this->text($row['cause'])],
         );
     }
 
@@ -322,7 +328,7 @@ final readonly class TaskTimelineSource implements TimelineSourceInterface
             actorId: $this->text($row['actorId']),
             channel: WriteChannel::tryFrom((string) $this->text($row['channel']))?->value,
             tokenLabel: $this->text($row['actorLabel']),
-            payload: ['task_id' => $taskId, 'comment_id' => $id, 'actor_name' => $this->text($row['actorName']), 'deleted' => $row['deletedAt'] instanceof DateTimeImmutable, 'edited' => $row['editedAt'] instanceof DateTimeImmutable],
+            payload: ['task_id' => $taskId, 'comment_id' => $id, 'actor_name' => MemberLabelPrivacy::orNull($this->text($row['actorName'])), 'deleted' => $row['deletedAt'] instanceof DateTimeImmutable, 'edited' => $row['editedAt'] instanceof DateTimeImmutable],
         );
     }
 
