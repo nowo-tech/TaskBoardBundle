@@ -26,6 +26,8 @@ use Nowo\TaskBoardBundle\Calendar\CalendarViewer;
 use Nowo\TaskBoardBundle\Comment\MentionCandidate;
 use Nowo\TaskBoardBundle\DependencyInjection\Configuration;
 use Nowo\TaskBoardBundle\Doctrine\LockConflictChain;
+use Nowo\TaskBoardBundle\Dto\BoardCardCursor;
+use Nowo\TaskBoardBundle\Dto\BoardCards;
 use Nowo\TaskBoardBundle\Dto\BoardColumnFormData;
 use Nowo\TaskBoardBundle\Dto\ColumnSetApplyFormData;
 use Nowo\TaskBoardBundle\Dto\ColumnSetFormData;
@@ -40,8 +42,6 @@ use Nowo\TaskBoardBundle\Dto\TaskMemberFormData;
 use Nowo\TaskBoardBundle\Dto\TaskTimeEntryFormData;
 use Nowo\TaskBoardBundle\Dto\TaskTimeVoidFormData;
 use Nowo\TaskBoardBundle\Dto\TaskTransitionFormData;
-use Nowo\TaskBoardBundle\Dto\BoardCardCursor;
-use Nowo\TaskBoardBundle\Dto\BoardCards;
 use Nowo\TaskBoardBundle\Dto\TaskWindow;
 use Nowo\TaskBoardBundle\Entity\BoardColumn;
 use Nowo\TaskBoardBundle\Entity\ColumnSet;
@@ -110,8 +110,8 @@ use Nowo\TaskBoardBundle\Provenance\Attribute\AsWriteChannel;
 use Nowo\TaskBoardBundle\Provenance\WriteChannel;
 use Nowo\TaskBoardBundle\Question\TaskQuestionView;
 use Nowo\TaskBoardBundle\Repository\ArchiveAwareTaskRepositoryInterface;
-use Nowo\TaskBoardBundle\Repository\BoardIndexSummaries;
 use Nowo\TaskBoardBundle\Repository\BoardCardRepositoryInterface;
+use Nowo\TaskBoardBundle\Repository\BoardIndexSummaries;
 use Nowo\TaskBoardBundle\Repository\BoundedTaskRepositoryInterface;
 use Nowo\TaskBoardBundle\Repository\ReloadableTaskRepositoryInterface;
 use Nowo\TaskBoardBundle\Repository\TaskBoardRepositoryInterface;
@@ -122,6 +122,7 @@ use Nowo\TaskBoardBundle\Routing\TaskBoardRouteLoader;
 use Nowo\TaskBoardBundle\Security\TaskBoardAccessCheckerInterface;
 use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
 use Nowo\TaskBoardBundle\Security\TenantAwareTaskBoardAccessCheckerInterface;
+use Nowo\TaskBoardBundle\Service\BoardCardsLoader;
 use Nowo\TaskBoardBundle\Service\BoardColumnManager;
 use Nowo\TaskBoardBundle\Service\ColumnSetManager;
 use Nowo\TaskBoardBundle\Service\NullTaskTimeBillableDefaultProvider;
@@ -141,7 +142,6 @@ use Nowo\TaskBoardBundle\Service\TaskTimeHostLogger;
 use Nowo\TaskBoardBundle\Service\TaskTimeHostRow;
 use Nowo\TaskBoardBundle\Service\TaskTimeLogger;
 use Nowo\TaskBoardBundle\Service\TaskTimeVoidService;
-use Nowo\TaskBoardBundle\Service\BoardCardsLoader;
 use Nowo\TaskBoardBundle\Service\TaskVoteView;
 use Nowo\TaskBoardBundle\Support\ColumnIcon;
 use Nowo\TaskBoardBundle\Support\TaskContentDigest;
@@ -164,10 +164,10 @@ use Nowo\TaskBoardBundle\Trash\TaskBoardTrash;
 use Nowo\TaskBoardBundle\Trash\TaskBoardTrashedException;
 use Nowo\TaskBoardBundle\Tree\TaskTreeRefusedException;
 use Nowo\TaskBoardBundle\Twig\TaskBoardTwigExtension;
-use Nowo\TaskBoardBundle\View\BoardCardView;
 use Nowo\TaskBoardBundle\Ui\TaskBoardPages;
 use Nowo\TaskBoardBundle\Validation\TaskConstraints;
 use Nowo\TaskBoardBundle\ValueObject\ColumnTransitionVia;
+use Nowo\TaskBoardBundle\View\BoardCardView;
 use Nowo\TaskBoardBundle\View\BoardIndexSummary;
 use Nowo\TransactionDoctrine\Symfony\Conflict\ConflictResponsePolicy;
 use Nowo\UiKitBundle\Dialog\RemoteDialogContentMap;
@@ -214,6 +214,7 @@ use function array_slice;
 use function array_values;
 use function count;
 use function ctype_digit;
+use function explode;
 use function http_build_query;
 use function in_array;
 use function is_array;
@@ -238,6 +239,7 @@ use function usort;
 use const ARRAY_FILTER_USE_KEY;
 use const PHP_INT_MAX;
 use const PHP_QUERY_RFC3986;
+use const PHP_URL_PATH;
 
 /**
  * Manage UI for task boards, kanban, list, and task detail.
@@ -592,11 +594,11 @@ final class TaskBoardManageController extends AbstractController
             $taskTree    = $boardCards->subtasks;
             $taskWindow  = $boardCards->window;
             $cardsByView = [
-                'cardsByColumn' => ($votes['view']['voteSort'] ?? false) === true ? null : $boardCards->byColumn,
-                'columnCounts'  => $boardCards->counts,
-                'columnCursors' => $boardCards->cursors,
-                'subtaskCounts' => $boardCards->subtasks,
-                'cardModel'     => 'view',
+                'cardsByColumn'    => ($votes['view']['voteSort'] ?? false) === true ? null : $boardCards->byColumn,
+                'columnCounts'     => $boardCards->counts,
+                'columnCursors'    => $boardCards->cursors,
+                'subtaskCounts'    => $boardCards->subtasks,
+                'cardModel'        => 'view',
                 'cardsProgressive' => $boardCards->progressive,
                 'cardsMax'         => $this->boardCards?->max(),
             ];
@@ -688,7 +690,7 @@ final class TaskBoardManageController extends AbstractController
         } else {
             $from     = $after instanceof BoardCardCursor ? null : 1;
             $response = $this->render($this->templates['board_column_cards'], $vars + [
-                'page' => new ShowPage(new PageHeader($this->translator->trans('task_board.board.column_cards_title', ['%column%' => $column->getName(), '%count%' => count($batch['cards']), '%total%' => $batch['total']], TaskBoardPages::DOMAIN)), bundle: TaskBoardPages::BUNDLE, layout: $this->pageLayout()),
+                'page'  => new ShowPage(new PageHeader($this->translator->trans('task_board.board.column_cards_title', ['%column%' => $column->getName(), '%count%' => count($batch['cards']), '%total%' => $batch['total']], TaskBoardPages::DOMAIN)), bundle: TaskBoardPages::BUNDLE, layout: $this->pageLayout()),
                 'first' => $from !== null,
             ]);
         }
@@ -1232,6 +1234,7 @@ final class TaskBoardManageController extends AbstractController
         // the hidden column, normal priority) — and comes back to `_target_path` (the board or the list).
         // Since 3.11.0 (Beacon 2026-12-01): the quick add takes one task per line; the dialog chooses a parent.
         $inline  = $request->query->getBoolean('inline');
+        $created = null;
         $parents = $inline ? [] : $this->parentTasks($board, $user);
         $form    = $this->createAddTaskForm($board, new TaskFormData(), $inline, $parents, []);
         $form->handleRequest($request);
@@ -1255,7 +1258,7 @@ final class TaskBoardManageController extends AbstractController
             try {
                 // The form accepts only the offered parents (an active task of this board the user may edit).
                 // Since 3.33.0 (TB-HEADER-FORM): a quick add refused for required fields comes here too (below).
-                $this->createTasks($board, $data, $inline ? TaskConstraints::quickAddLines($data->title) : [$data->title], $user, $parents[(string) $data->parentId][0] ?? null, $inline ? TransitionInput::none() : $this->addTaskInput($form, $required));
+                $created = $this->createTasks($board, $data, $inline ? TaskConstraints::quickAddLines($data->title) : [$data->title], $user, $parents[(string) $data->parentId][0] ?? null, $inline ? TransitionInput::none() : $this->addTaskInput($form, $required));
             } catch (ColumnTransitionRefusedException $refused) {
                 if ($inline) {
                     // Since 3.33.0 (TB-HEADER-FORM): the quick add of a column whose create requires fields (no JavaScript,
@@ -1282,7 +1285,22 @@ final class TaskBoardManageController extends AbstractController
         // Since 2.1.0 (spec 214, FR-030): the calendar's add dialog comes back to the calendar.
         $target = $inline || $request->query->getBoolean('calendar') ? $this->safeTargetPath($request) : null;
 
-        return $this->answerDialogWrite($request, $target !== null ? $this->redirect($target) : $this->redirectToRoute($this->routes['board']['name'], ['boardId' => $boardId]));
+        return $this->answerDialogWrite($request, $this->redirect($this->withCreatedCard($target ?? $this->generateUrl($this->routes['board']['name'], ['boardId' => $boardId]), $boardId, $created)));
+    }
+
+    /**
+     * Since 3.34.0 (board.cards.progressive): the board page after a create shows the new card (`#nowo-task-card-<id>`, the
+     * last one created; in progressive mode its column loads batches until it is there). Only the board page: another
+     * target (the list, the calendar) stays as it was.
+     */
+    private function withCreatedCard(string $url, string $boardId, ?Task $created): string
+    {
+        $board = $this->generateUrl($this->routes['board']['name'], ['boardId' => $boardId]);
+        if (!$created instanceof Task || parse_url($url, PHP_URL_PATH) !== parse_url($board, PHP_URL_PATH)) {
+            return $url;
+        }
+
+        return explode('#', $url, 2)[0] . '#nowo-task-card-' . $created->getId();
     }
 
     /**
@@ -1336,9 +1354,11 @@ final class TaskBoardManageController extends AbstractController
      * one quota check for all of them. The first refusal (the column transition policy, the subtask depth) stops the
      * rest; the tasks created before it stay, and the flash says how many were added.
      *
+     * Since 3.34.0: returns the last task created when it has a card of its own on the board (null: none).
+     *
      * @param list<string> $titles
      */
-    private function createTasks(TaskBoard $board, TaskFormData $data, array $titles, UserInterface $user, ?Task $parent, TransitionInput $input): void
+    private function createTasks(TaskBoard $board, TaskFormData $data, array $titles, UserInterface $user, ?Task $parent, TransitionInput $input): ?Task
     {
         // Since 3.11.1 (audit ZGN-L1): the subtask route's rule — the parent needs the per-task edit right, checked again
         // at the write (a host's TASK_ACCESS_CHECK may have changed its answer since the dialog was shown).
@@ -1346,15 +1366,16 @@ final class TaskBoardManageController extends AbstractController
             $this->logRefused('task_parent_not_editable');
             $this->addFlash('error', 'task_board.flash.parent_not_editable');
 
-            return;
+            return null;
         }
         $refusal = $this->quota->refusal(TaskBoardQuotaCheckEvent::ACTION_TASK_CREATE, $board->getTenantKey(), $board, count($titles), $user);
         if ($refusal !== null) {
             $this->addFlash('error', $refusal);
 
-            return;
+            return null;
         }
         $created = 0;
+        $last    = null;
         try {
             foreach ($titles as $title) {
                 $one        = clone $data;
@@ -1362,6 +1383,7 @@ final class TaskBoardManageController extends AbstractController
                 $task       = $this->taskManager->create($board, $one, $user, $parent, null, null, $input);
                 $this->logWrite('task_create', ['board_id' => $board->getId(), 'task_id' => $task->getId(), 'parent_id' => $parent?->getId()]);
                 ++$created;
+                $last = $task;
             }
         } catch (ColumnTransitionRefusedException $refused) {
             // Since 3.27.0 (Beacon minor B): empty required fields go back to the dialog; since 3.33.0 (TB-HEADER-FORM) the
@@ -1386,6 +1408,9 @@ final class TaskBoardManageController extends AbstractController
         if ($created > 1) {
             $this->addFlash('success', $this->translator->trans('task_board.flash.tasks_created', ['%count%' => $created], TaskBoardPages::DOMAIN));
         }
+
+        // A subtask has no card of its own with board.top_level_only: nothing to show on the board.
+        return $parent instanceof Task && $this->topLevelOnly ? null : $last;
     }
 
     /**
@@ -2955,7 +2980,7 @@ final class TaskBoardManageController extends AbstractController
     /**
      * Comments per task id for the board cards and the list rows (one query; none without comments).
      *
-     * @param list<Task|BoardCardView> $tasks
+     * @param list<BoardCardView|Task> $tasks
      *
      * @return array<string, int>
      */
