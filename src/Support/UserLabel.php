@@ -61,6 +61,15 @@ final class UserLabel
     }
 
     /**
+     * Since 3.34.0: the name of a user others may see — display name, else full name; null when it has neither (an
+     * unnamed member). Never an e-mail, a username nor an id.
+     */
+    public static function name(object $user): ?string
+    {
+        return self::read($user, 'displayName') ?? self::read($user, 'fullName');
+    }
+
+    /**
      * Since 1.16.1: a person picker option. Since 3.34.0 the name only ({@see self::display()}), no e-mail; a picker tells
      * two people with the same name apart with {@see self::options()} or {@see self::choiceLabel()}.
      */

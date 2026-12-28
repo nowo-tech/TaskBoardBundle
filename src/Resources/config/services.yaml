@@ -210,6 +210,10 @@ services:
             # Since 3.20.0 (Beacon 2026-12-15): the meta line of the board index rows.
             $indexSummaries: '@Nowo\TaskBoardBundle\Repository\BoardIndexSummaries'
             $voteView: '@Nowo\TaskBoardBundle\Service\TaskVoteView'
+            # Since 3.34.0 (TB-BOARD-ALL-TASKS): the read-model cards of the board page.
+            $boardCards: '@Nowo\TaskBoardBundle\Service\BoardCardsLoader'
+            $cardsQuery: '%nowo_task_board.board.cards.query%'
+            $cardsModel: '%nowo_task_board.board.cards.model_resolved%'
 
     # Since 2.3.0 (audit IC-I3): task events of a copy or an occurrence are dispatched after its commit.
     # Since 2.20.0 (audit PX-L3): public, so a host that calls a port inside its own transaction holds the events until its commit.

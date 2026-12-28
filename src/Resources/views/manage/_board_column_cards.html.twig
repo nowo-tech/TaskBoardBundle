@@ -1,0 +1,12 @@
+{#
+    Since 3.34.0 (TB-BOARD-ALL-TASKS, board.cards.progressive): the next cards of one column, the fragment the column's
+    nowo-task-board-column-cards controller appends (route board_column_cards with the X-Nowo-Task-Board-Cards header).
+    The same card partial as the board page. Variables: board, column, tasks (the batch), taskTree, canEditBoard,
+    panelTargetPath (the board page), commentCounts, openQuestions, the vote variables.
+#}
+{%- set taskMenuContext = nowo_task_board_menu_context(board) -%}
+{%- set taskContextMenu = nowo_task_board_context_menus() ?? false -%}
+{%- set taskMenuFormReady = taskMenuContext is not null -%}
+{%- for task in tasks %}
+{{ include('@NowoTaskBoardBundle/manage/_task_card.html.twig', {task: task}) }}
+{%- endfor %}

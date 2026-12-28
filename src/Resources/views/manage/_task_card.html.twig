@@ -21,6 +21,7 @@
     {% if task.color %}data-nowo-task-vars="{{ {'--nowo-task-card-color': task.color}|json_encode }}"{% endif %}
     draggable="true"
     data-nowo-task-board-target="task"
+    id="nowo-task-card-{{ task.id }}"
     data-task-id="{{ task.id }}"
     {% if ((openQuestions|default({}))[task.id] ?? 0) > 0 %}data-waiting="1"{% endif %}
     data-title="{{ task.title }}"

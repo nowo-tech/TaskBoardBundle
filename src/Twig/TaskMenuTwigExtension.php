@@ -6,6 +6,7 @@ namespace Nowo\TaskBoardBundle\Twig;
 
 use Nowo\TaskBoardBundle\Controller\TaskVoteController;
 use Nowo\TaskBoardBundle\Entity\Task;
+use Nowo\TaskBoardBundle\View\BoardCardView;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
 use Nowo\TaskBoardBundle\Form\CsrfActionType;
 use Nowo\TaskBoardBundle\Menu\TaskMenu;
@@ -72,7 +73,7 @@ final class TaskMenuTwigExtension extends AbstractExtension
         return $this->menus?->context($board);
     }
 
-    public function taskMenu(Task $task, ?TaskMenuContext $context): ?TaskMenu
+    public function taskMenu(Task|BoardCardView $task, ?TaskMenuContext $context): ?TaskMenu
     {
         return $context instanceof TaskMenuContext && $this->menus instanceof TaskMenuBuilder && $context->board->getId() === $task->getBoard()->getId()
             ? $this->menus->forTask($task, $context)

@@ -168,6 +168,14 @@ use Nowo\TaskBoardBundle\Repository\DoctrineOrmTaskDocumentRepository;
 use Nowo\TaskBoardBundle\Repository\DoctrineOrmTaskLinkRepository;
 use Nowo\TaskBoardBundle\Repository\DoctrineOrmTaskMemberRepository;
 use Nowo\TaskBoardBundle\Repository\DoctrineOrmTaskRepository;
+use Nowo\TaskBoardBundle\Avatar\TaskMemberAvatarResolverInterface;
+use Nowo\TaskBoardBundle\Avatar\TaskMemberAvatars;
+use Nowo\TaskBoardBundle\Service\BoardCardsLoader;
+use Nowo\TaskBoardBundle\Member\MemberCardDirectoryInterface;
+use Nowo\TaskBoardBundle\Member\DoctrineMemberCardDirectory;
+use Nowo\TaskBoardBundle\Repository\SubtaskCountsInterface;
+use Nowo\TaskBoardBundle\Repository\DoctrineSubtaskCounts;
+use Nowo\TaskBoardBundle\Repository\BoardCardRepositoryInterface;
 use Nowo\TaskBoardBundle\Repository\DoctrineOrmTaskTimeEntryRepository;
 use Nowo\TaskBoardBundle\Repository\DoctrineOrmTaskTreeStore;
 use Nowo\TaskBoardBundle\Repository\DoctrineOrmTeamMemberRepository;
@@ -488,6 +496,18 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
         $container->setParameter('nowo_task_board.board.max_tasks', $config['board']['max_tasks']);
         // Since 3.34.0 (TB-BOARD-ALL-TASKS): board.cards; `auto` of model / menu is resolved by BoardCardTemplateOverridesPass.
         $container->setParameter('nowo_task_board.board.cards', $config['board']['cards']);
+        $container->setAlias(MemberCardDirectoryInterface::class, $this->serviceOr($config['member_card_directory'] ?? null, DoctrineMemberCardDirectory::class));
+        $container->setDefinition(BoardCardsLoader::class, (new Definition(BoardCardsLoader::class))
+            ->setAutowired(false)
+            ->setArgument('$subtasks', new Reference(SubtaskCountsInterface::class))
+            ->setArgument('$directory', new Reference(MemberCardDirectoryInterface::class))
+            ->setArgument('$memberBadges', new Reference(MemberBadges::class))
+            ->setArgument('$topLevelOnly', $config['board']['top_level_only'])
+            ->setArgument('$max', $config['board']['cards']['max'])
+            ->setArgument('$progressive', $config['board']['cards']['progressive'])
+            ->setArgument('$firstBatch', $config['board']['cards']['first_batch'])
+            ->setArgument('$batchSize', $config['board']['cards']['batch_size']));
+        $container->setParameter('nowo_task_board.board.cards.query', $config['board']['cards']['query']);
         $container->setParameter('nowo_task_board.board.cards.progressive', $config['board']['cards']['progressive']);
         $container->setParameter('nowo_task_board.board.cards.prefetch', $config['board']['cards']['prefetch']);
         $container->setParameter('nowo_task_board.board.cards.model_resolved', $config['board']['cards']['model']);
@@ -2515,6 +2535,19 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
             $container->setDefinition($implementation, $definition);
             $container->setAlias($interface, $implementation);
         }
+
+        // Since 3.34.0 (TB-BOARD-ALL-TASKS): the board cards port (the task repository) and the subtask counters.
+        $container->setAlias(BoardCardRepositoryInterface::class, DoctrineOrmTaskRepository::class);
+        $container->setDefinition(DoctrineSubtaskCounts::class, (new Definition(DoctrineSubtaskCounts::class))
+            ->setAutowired(false)
+            ->setArgument('$entityManager', $emRef));
+        $container->setAlias(SubtaskCountsInterface::class, DoctrineSubtaskCounts::class);
+        $container->setDefinition(DoctrineMemberCardDirectory::class, (new Definition(DoctrineMemberCardDirectory::class))
+            ->setAutowired(false)
+            ->setArgument('$entityManager', $emRef)
+            ->setArgument('$users', new Reference(TaskBoardUsers::class))
+            ->setArgument('$avatars', new Reference(TaskMemberAvatars::class))
+            ->setArgument('$avatarResolver', new Reference(TaskMemberAvatarResolverInterface::class)));
 
         // Since 3.20.0 (Beacon 2026-12-15): the meta line of the board index, in a fixed number of queries.
         $container->setDefinition(BoardIndexSummaries::class, (new Definition(BoardIndexSummaries::class))

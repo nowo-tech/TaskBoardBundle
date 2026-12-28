@@ -13,6 +13,7 @@ use Nowo\TaskBoardBundle\Support\ActorId;
 use Nowo\TaskBoardBundle\Support\ColumnTypes;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncDirectory;
 use Nowo\TaskBoardBundle\ValueObject\BoardColumnSnapshot;
+use Nowo\TaskBoardBundle\View\BoardCardView;
 use Nowo\TaskBoardBundle\ValueObject\TaskBoardSnapshot;
 use Nowo\TaskBoardBundle\ValueObject\TaskChangeSnapshot;
 use Nowo\TaskBoardBundle\ValueObject\TaskCommentSnapshot;
@@ -86,6 +87,36 @@ final class Snapshots
             $task->getExternalId(),
             $task->getCreatedAt(),
             $task->getUpdatedAt(),
+        );
+    }
+
+    /**
+     * Since 3.34.0: the snapshot of a read-model board card (the same values as {@see self::task()} for its task; the external
+     * id is not read for a card and is null).
+     */
+    public static function card(BoardCardView $card): TaskSnapshot
+    {
+        $board = $card->getBoard();
+
+        return new TaskSnapshot(
+            $card->getId(),
+            $board->getId(),
+            $board->getTenantKey(),
+            $card->getTitle(),
+            $card->getNumber(),
+            $card->getColumn()?->getId(),
+            $card->getParentId(),
+            $card->getCreatorId(),
+            $card->getCreatorName(),
+            $card->getPriority(),
+            $card->isCompleted(),
+            $card->isArchived(),
+            $card->getStartAt(),
+            $card->getDueAt(),
+            $card->getTags(),
+            null,
+            $card->getCreatedAt(),
+            $card->getUpdatedAt(),
         );
     }
 

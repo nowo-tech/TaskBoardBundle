@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\TaskBoardBundle\Event;
 
 use Nowo\TaskBoardBundle\Entity\Task;
+use Nowo\TaskBoardBundle\View\BoardCardView;
 use Nowo\TaskBoardBundle\Port\Snapshots;
 use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
 use Nowo\TaskBoardBundle\Support\ActorId;
@@ -59,7 +60,8 @@ final class TaskAccessCheckEvent extends Event
 
     public function __construct(
         private readonly object $subject,
-        private readonly Task $task,
+        // Since 3.34.0 also a read-model board card (the board page decides its menus without a Task entity).
+        private readonly Task|BoardCardView $task,
         // Since 2.4.0.
         private readonly string $action = self::ACTION_VIEW,
         // Since 2.23.0: the question of a question action (null for the others).
@@ -150,7 +152,7 @@ final class TaskAccessCheckEvent extends Event
     /** Since 2.15.0: the task as a framework-free snapshot, copied on each call. */
     public function getTaskSnapshot(): TaskSnapshot
     {
-        return Snapshots::task($this->task);
+        return $this->task instanceof Task ? Snapshots::task($this->task) : Snapshots::card($this->task);
     }
 
     /** Since 2.15.0: the subject's `getId()` as a string ({@see ActorId}); null without one. */

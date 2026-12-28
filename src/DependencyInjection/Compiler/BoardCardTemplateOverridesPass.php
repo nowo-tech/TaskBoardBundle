@@ -19,7 +19,7 @@ use function rtrim;
  * a card template may rely on the `Task` entity (or on the whole inline menu), so `auto` keeps the 3.33 behaviour for it:
  * model `entity` when `manage/_task_card`, `_task_member_avatar`, `_task_member_label`, `_task_menu`, `_board_column` or
  * `board` is overridden (under `templates/bundles/NowoTaskBoardBundle/` or another Twig path of the bundle's namespace) or
- * `templates.board` is not the bundle's; menu `inline` when `_task_menu` or `_task_card` is overridden. Otherwise `view` and
+ * `templates.board` is not the bundle's, or `sync.creator.on_cards` is on (the remote creator line reads task entities); menu `inline` when `_task_menu` or `_task_card` is overridden. Otherwise `view` and
  * `shared`. Explicit values are kept.
  */
 final class BoardCardTemplateOverridesPass implements CompilerPassInterface
@@ -46,7 +46,7 @@ final class BoardCardTemplateOverridesPass implements CompilerPassInterface
             $board     = is_array($templates) ? ($templates['board'] ?? self::DEFAULT_BOARD_TEMPLATE) : self::DEFAULT_BOARD_TEMPLATE;
             $container->setParameter(
                 'nowo_task_board.board.cards.model_resolved',
-                $board !== self::DEFAULT_BOARD_TEMPLATE || self::overridden($dirs, self::MODEL_TEMPLATES) ? 'entity' : 'view',
+                $board !== self::DEFAULT_BOARD_TEMPLATE || $this->creatorsOnCards($container) || self::overridden($dirs, self::MODEL_TEMPLATES) ? 'entity' : 'view',
             );
         }
         if ($container->getParameter('nowo_task_board.board.cards.menu_resolved') === 'auto') {
@@ -71,6 +71,11 @@ final class BoardCardTemplateOverridesPass implements CompilerPassInterface
         }
 
         return false;
+    }
+
+    private function creatorsOnCards(ContainerBuilder $container): bool
+    {
+        return $container->hasParameter('nowo_task_board.sync.creator.on_cards') && $container->getParameter('nowo_task_board.sync.creator.on_cards') === true;
     }
 
     /**

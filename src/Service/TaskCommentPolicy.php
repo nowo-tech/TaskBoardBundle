@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\TaskBoardBundle\Service;
 
 use Nowo\TaskBoardBundle\Entity\Task;
+use Nowo\TaskBoardBundle\View\BoardCardView;
 use Nowo\TaskBoardBundle\Entity\TaskComment;
 use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
 
@@ -20,7 +21,7 @@ final readonly class TaskCommentPolicy
     ) {
     }
 
-    public function mayComment(object $user, Task $task): bool
+    public function mayComment(object $user, Task|BoardCardView $task): bool
     {
         return $this->readersCanComment || $this->accessChecker->canEditTask($user, $task);
     }
@@ -31,7 +32,7 @@ final readonly class TaskCommentPolicy
      * `comments.readers_can_comment` is false; then an editor of the task only). Board and archive state are the vote
      * manager's concern.
      */
-    public function canVote(object $user, Task $task): bool
+    public function canVote(object $user, Task|BoardCardView $task): bool
     {
         return $this->accessChecker->canViewTask($user, $task) && $this->mayComment($user, $task);
     }

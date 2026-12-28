@@ -535,6 +535,14 @@ final class Configuration implements ConfigurationInterface
                         ->scalarNode('name')->defaultValue('nowo_task_board_column_edit')->end()
                     ->end()
                 ->end()
+                // Since 3.34.0 (TB-BOARD-ALL-TASKS): the next cards of a column (board.cards.progressive).
+                ->arrayNode('board_column_cards')
+                    ->addDefaultsIfNotSet()
+                    ->children()
+                        ->scalarNode('path')->defaultValue('/tools/task-board/board/{boardId}/column/{columnId}/cards')->end()
+                        ->scalarNode('name')->defaultValue('nowo_task_board_board_column_cards')->end()
+                    ->end()
+                ->end()
             ->end();
     }
 
@@ -1232,6 +1240,8 @@ final class Configuration implements ConfigurationInterface
                         // Since 3.24.0 (TB-IMPORT-HOST): the content of board_import answered to a remote dialog request.
                         ->scalarNode('import_dialog')->defaultValue('@NowoTaskBoardBundle/manage/_import_dialog.html.twig')->end()
                         // Since 2.3.0 (spec 217, with move.enabled).
+                        // Since 3.34.0 (TB-BOARD-ALL-TASKS): the next cards of a column without JavaScript.
+                        ->scalarNode('board_column_cards')->defaultValue('@NowoTaskBoardBundle/manage/board_column_cards.html.twig')->end()
                         ->scalarNode('task_move')->defaultValue('@NowoTaskBoardBundle/manage/task_move.html.twig')->end()
                         ->scalarNode('task_duplicate')->defaultValue('@NowoTaskBoardBundle/manage/task_duplicate.html.twig')->end()
                         // Since 2.3.0 (spec 215, with recurrence.enabled).

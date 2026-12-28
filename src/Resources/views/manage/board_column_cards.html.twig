@@ -1,0 +1,27 @@
+{#
+    Since 3.34.0 (TB-BOARD-ALL-TASKS, board.cards.progressive): the next cards of one column without JavaScript (route
+    board_column_cards; templates.board_column_cards). A UiKit ShowPage with the batch, "Next cards" while the column goes
+    on, and Back to the board. Variables: page, board, column, tasks, columnTotal, nextCursor, sort and the card variables.
+#}
+{% extends '@NowoUiKitBundle/page/show.html.twig' %}
+
+{% block nowo_ui_styles %}
+    {{ parent() }}
+    <link rel="stylesheet" href="{{ asset('css/task-board.css', 'nowo_task_board') }}">
+{% endblock %}
+
+{% block nowo_ui_show_after %}
+    <section class="nowo-task-board__column nowo-task-column nowo-task-column-cards-page" aria-label="{{ column.name }}" data-testid="nowo-task-column-cards-page">
+        <ul class="nowo-task-board__task-list nowo-task-column__tasks">
+            {% for task in tasks %}
+                {{ include('@NowoTaskBoardBundle/manage/_task_card.html.twig', {task: task}) }}
+            {% endfor %}
+        </ul>
+        <p class="nowo-task-column-cards-page__nav">
+            {% if nextCursor %}
+                <a class="{{ nowo_ui_class('btn_secondary', 'NowoTaskBoardBundle') }}" href="{{ path(nowo_task_board_route('board_column_cards'), {boardId: board.id, columnId: column.id, after: nextCursor}|merge(sort ? {sort: sort} : {})) }}" data-testid="nowo-task-column-cards-next">{{ 'task_board.board.column_cards_next'|trans({}, 'NowoTaskBoardBundle') }}</a>
+            {% endif %}
+            <a class="{{ nowo_ui_class('btn_secondary', 'NowoTaskBoardBundle') }}" href="{{ path(nowo_task_board_route('board'), {boardId: board.id, view: 'board'}) }}" data-testid="nowo-task-column-cards-back">{{ 'task_board.action.back'|trans({}, 'NowoTaskBoardBundle') }}</a>
+        </p>
+    </section>
+{% endblock %}

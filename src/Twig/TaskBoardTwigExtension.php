@@ -9,6 +9,7 @@ use Nowo\TaskBoardBundle\Avatar\TaskMemberAvatars;
 use Nowo\TaskBoardBundle\Board\BoardTenantLabelProviderInterface;
 use Nowo\TaskBoardBundle\Controller\TaskBoardSettingsController;
 use Nowo\TaskBoardBundle\Entity\Task;
+use Nowo\TaskBoardBundle\View\BoardCardView;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
 use Nowo\TaskBoardBundle\Entity\TaskChangeHistory;
 use Nowo\TaskBoardBundle\Entity\TaskComment;
@@ -280,7 +281,7 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
     }
 
     /** Since 2.3.0 (spec 215): whether the card or row of a task shows the repeat icon. */
-    public function repeats(Task $task): bool
+    public function repeats(Task|BoardCardView $task): bool
     {
         return $this->recurrence instanceof TaskRecurrenceView && $this->recurrence->repeats($task);
     }
@@ -468,11 +469,12 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
     /**
      * Since 2.1.0 (spec 214, FR-009): a task's number as it is shown (`#123`); null with `task_numbers.enabled` off or no number yet.
      */
-    public function taskNumber(Task|int|null $task): ?string
+    public function taskNumber(Task|BoardCardView|int|null $task): ?string
     {
-        $number = $task instanceof Task ? $task->getNumber() : $task;
+        $card   = $task instanceof Task || $task instanceof BoardCardView;
+        $number = $card ? $task->getNumber() : $task;
         // Since 2.19.0: the board's numbering prefix (`AIF-12`), else `#12`.
-        $prefix = $task instanceof Task ? $task->getBoard()->getNumberPrefix() : null;
+        $prefix = $card ? $task->getBoard()->getNumberPrefix() : null;
 
         return $this->taskNumbersEnabled && $number !== null ? ($prefix !== null ? $prefix . '-' . $number : '#' . $number) : null;
     }

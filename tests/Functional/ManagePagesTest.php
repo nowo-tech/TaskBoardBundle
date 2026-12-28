@@ -33,10 +33,28 @@ final class ManagePagesTest extends FunctionalTestCase
         }
         $this->login($this->owner);
 
-        foreach (['', '/list', '/gantt'] as $view) {
+        foreach (['/list', '/gantt'] as $view) {
             $this->client->request('GET', '/tools/task-board/board/' . $board->getId() . $view);
             self::assertResponseIsSuccessful();
             self::assertSelectorTextContains('[data-testid="task-board-window-notice"]', 'Showing 2 of 3 tasks');
+            self::assertSelectorTextNotContains('main, body', 'Three');
+        }
+        // Since 3.34.0 the board page is capped by board.cards.max, not board.max_tasks.
+        $this->client->request('GET', '/tools/task-board/board/' . $board->getId() . '?view=board');
+        self::assertSelectorNotExists('[data-testid="task-board-window-notice"]');
+        self::assertSelectorTextContains('main, body', 'Three');
+
+        foreach ([['cards' => ['max' => 2]], ['max_tasks' => 2, 'cards' => ['query' => 'legacy']], ['cards' => ['max' => 2, 'model' => 'entity']]] as $config) {
+            self::$taskBoardConfig = ['board' => $config];
+            self::ensureKernelShutdown();
+            $this->setUp();
+            $board = $this->board();
+            foreach (['One', 'Two', 'Three'] as $position => $title) {
+                $this->task($board, $title, position: $position);
+            }
+            $this->login($this->owner);
+            $this->client->request('GET', '/tools/task-board/board/' . $board->getId() . '?view=board');
+            self::assertSelectorTextContains('[data-testid="task-board-window-notice"]', ($config['cards']['model'] ?? 'view') === 'view' && !isset($config['max_tasks']) ? 'Showing 2 of 3 cards' : 'Showing 2 of 3 tasks');
             self::assertSelectorTextNotContains('main, body', 'Three');
         }
 

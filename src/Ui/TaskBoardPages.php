@@ -49,6 +49,9 @@ final readonly class TaskBoardPages
     public const FIELD_DIALOG = 'nowo-task-board-field-modal';
 
     /** A layout that defines this block renders the UiKit canonical blocks. */
+    /** Since 3.34.0 (TB-BOARD-ALL-TASKS): the request header of a column's next cards as an HTML fragment. */
+    public const CARDS_FRAGMENT_HEADER = 'X-Nowo-Task-Board-Cards';
+
     private const CANONICAL_BLOCK = 'nowo_ui_page_header';
 
     public function __construct(private ?string $layoutTemplate = null)
