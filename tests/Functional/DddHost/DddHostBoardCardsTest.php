@@ -15,6 +15,8 @@ use Nowo\TaskBoardBundle\Enum\TaskMemberRole;
 use Nowo\TaskBoardBundle\Member\MemberCardDirectoryInterface;
 use Nowo\TaskBoardBundle\Repository\BoardCardRepositoryInterface;
 use Nowo\TaskBoardBundle\ValueObject\TaskBoardUserRef;
+use Nowo\TaskBoardBundle\View\BoardCardMemberView;
+use Nowo\TaskBoardBundle\View\BoardCardView;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\HttpKernel\KernelInterface;
 
@@ -62,10 +64,10 @@ final class DddHostBoardCardsTest extends KernelTestCase
         self::assertInstanceOf(TaskBoard::class, $board);
         $cards = $repository->findBoardCards($board, BoardCardScope::all(), 10);
 
-        self::assertSame(['Mine', 'Nobody'], array_map(static fn (\Nowo\TaskBoardBundle\View\BoardCardView $card): string => $card->title, $cards));
+        self::assertSame(['Mine', 'Nobody'], array_map(static fn (BoardCardView $card): string => $card->title, $cards));
         self::assertSame('u-ana', $cards[0]->creatorId);
         self::assertNull($cards[1]->creatorId);
-        $memberIds = array_map(static fn (\Nowo\TaskBoardBundle\View\BoardCardMemberView $member): string => $member->userId, $cards[0]->getMembers());
+        $memberIds = array_map(static fn (BoardCardMemberView $member): string => $member->userId, $cards[0]->getMembers());
         sort($memberIds);
         self::assertSame(['U-ANA', 'u-bruno'], $memberIds);
 
