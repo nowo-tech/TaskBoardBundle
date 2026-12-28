@@ -43,6 +43,8 @@ use Nowo\TaskBoardBundle\Api\Repository\TaskApiQueryRepository;
 use Nowo\TaskBoardBundle\Api\Security\TaskApiActors;
 use Nowo\TaskBoardBundle\Api\Security\TaskApiCommitWatermark;
 use Nowo\TaskBoardBundle\Api\Security\TaskApiConflictResponseFormatter;
+use Nowo\TaskBoardBundle\Avatar\TaskMemberAvatarResolverInterface;
+use Nowo\TaskBoardBundle\Avatar\TaskMemberAvatars;
 use Nowo\TaskBoardBundle\Bridge\AuditKit\TaskTimelineSource;
 use Nowo\TaskBoardBundle\Bridge\SearchKit\BoardSearchDefinition;
 use Nowo\TaskBoardBundle\Bridge\SearchKit\TaskSearchDefinition;
@@ -109,8 +111,10 @@ use Nowo\TaskBoardBundle\Gantt\ConfiguredWeekStartResolver;
 use Nowo\TaskBoardBundle\Gantt\WeekStartResolverInterface;
 use Nowo\TaskBoardBundle\Import\ImportHelpLinkResolver;
 use Nowo\TaskBoardBundle\Link\TaskObjectLinkResolverInterface;
+use Nowo\TaskBoardBundle\Member\DoctrineMemberCardDirectory;
 use Nowo\TaskBoardBundle\Member\MemberBadgeProviderInterface;
 use Nowo\TaskBoardBundle\Member\MemberBadges;
+use Nowo\TaskBoardBundle\Member\MemberCardDirectoryInterface;
 use Nowo\TaskBoardBundle\Member\NoMemberBadges;
 use Nowo\TaskBoardBundle\Menu\TaskMenuBuilder;
 use Nowo\TaskBoardBundle\Menu\TaskTimerStarterInterface;
@@ -155,6 +159,7 @@ use Nowo\TaskBoardBundle\Realtime\TaskBoardChangePublisherInterface;
 use Nowo\TaskBoardBundle\Recurrence\TaskRecurrenceBoardListener;
 use Nowo\TaskBoardBundle\Recurrence\TaskRecurrenceManager;
 use Nowo\TaskBoardBundle\Recurrence\TaskRecurrenceView;
+use Nowo\TaskBoardBundle\Repository\BoardCardRepositoryInterface;
 use Nowo\TaskBoardBundle\Repository\BoardColumnRepositoryInterface;
 use Nowo\TaskBoardBundle\Repository\BoardIndexSummaries;
 use Nowo\TaskBoardBundle\Repository\ColumnSetRepositoryInterface;
@@ -168,17 +173,11 @@ use Nowo\TaskBoardBundle\Repository\DoctrineOrmTaskDocumentRepository;
 use Nowo\TaskBoardBundle\Repository\DoctrineOrmTaskLinkRepository;
 use Nowo\TaskBoardBundle\Repository\DoctrineOrmTaskMemberRepository;
 use Nowo\TaskBoardBundle\Repository\DoctrineOrmTaskRepository;
-use Nowo\TaskBoardBundle\Avatar\TaskMemberAvatarResolverInterface;
-use Nowo\TaskBoardBundle\Avatar\TaskMemberAvatars;
-use Nowo\TaskBoardBundle\Service\BoardCardsLoader;
-use Nowo\TaskBoardBundle\Member\MemberCardDirectoryInterface;
-use Nowo\TaskBoardBundle\Member\DoctrineMemberCardDirectory;
-use Nowo\TaskBoardBundle\Repository\SubtaskCountsInterface;
-use Nowo\TaskBoardBundle\Repository\DoctrineSubtaskCounts;
-use Nowo\TaskBoardBundle\Repository\BoardCardRepositoryInterface;
 use Nowo\TaskBoardBundle\Repository\DoctrineOrmTaskTimeEntryRepository;
 use Nowo\TaskBoardBundle\Repository\DoctrineOrmTaskTreeStore;
 use Nowo\TaskBoardBundle\Repository\DoctrineOrmTeamMemberRepository;
+use Nowo\TaskBoardBundle\Repository\DoctrineSubtaskCounts;
+use Nowo\TaskBoardBundle\Repository\SubtaskCountsInterface;
 use Nowo\TaskBoardBundle\Repository\TaskBoardRepositoryInterface;
 use Nowo\TaskBoardBundle\Repository\TaskCommentRepositoryInterface;
 use Nowo\TaskBoardBundle\Repository\TaskDependencyRepositoryInterface;
@@ -214,6 +213,7 @@ use Nowo\TaskBoardBundle\Security\NullTaskBoardTeamMembershipResolver;
 use Nowo\TaskBoardBundle\Security\TaskBoardAccessCheckerInterface;
 use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
 use Nowo\TaskBoardBundle\Security\TaskBoardTeamMembershipResolverInterface;
+use Nowo\TaskBoardBundle\Service\BoardCardsLoader;
 use Nowo\TaskBoardBundle\Service\OrderedRowLockInterface;
 use Nowo\TaskBoardBundle\Service\TaskBoardCreator;
 use Nowo\TaskBoardBundle\Service\TaskBoardDeleteContinuationInterface;
@@ -497,16 +497,6 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
         // Since 3.34.0 (TB-BOARD-ALL-TASKS): board.cards; `auto` of model / menu is resolved by BoardCardTemplateOverridesPass.
         $container->setParameter('nowo_task_board.board.cards', $config['board']['cards']);
         $container->setAlias(MemberCardDirectoryInterface::class, $this->serviceOr($config['member_card_directory'] ?? null, DoctrineMemberCardDirectory::class));
-        $container->setDefinition(BoardCardsLoader::class, (new Definition(BoardCardsLoader::class))
-            ->setAutowired(false)
-            ->setArgument('$subtasks', new Reference(SubtaskCountsInterface::class))
-            ->setArgument('$directory', new Reference(MemberCardDirectoryInterface::class))
-            ->setArgument('$memberBadges', new Reference(MemberBadges::class))
-            ->setArgument('$topLevelOnly', $config['board']['top_level_only'])
-            ->setArgument('$max', $config['board']['cards']['max'])
-            ->setArgument('$progressive', $config['board']['cards']['progressive'])
-            ->setArgument('$firstBatch', $config['board']['cards']['first_batch'])
-            ->setArgument('$batchSize', $config['board']['cards']['batch_size']));
         $container->setParameter('nowo_task_board.board.cards.query', $config['board']['cards']['query']);
         $container->setParameter('nowo_task_board.board.cards.progressive', $config['board']['cards']['progressive']);
         $container->setParameter('nowo_task_board.board.cards.prefetch', $config['board']['cards']['prefetch']);
@@ -551,6 +541,17 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
 
         $loader = new YamlFileLoader($container, new FileLocator(__DIR__ . '/../Resources/config'));
         $loader->load('services.yaml');
+        // Since 3.34.0: after services.yaml, whose resource scan would register the loader again with its defaults.
+        $container->setDefinition(BoardCardsLoader::class, (new Definition(BoardCardsLoader::class))
+            ->setAutowired(false)
+            ->setArgument('$subtasks', new Reference(SubtaskCountsInterface::class))
+            ->setArgument('$directory', new Reference(MemberCardDirectoryInterface::class))
+            ->setArgument('$memberBadges', new Reference(MemberBadges::class))
+            ->setArgument('$topLevelOnly', $config['board']['top_level_only'])
+            ->setArgument('$max', $config['board']['cards']['max'])
+            ->setArgument('$progressive', $config['board']['cards']['progressive'])
+            ->setArgument('$firstBatch', $config['board']['cards']['first_batch'])
+            ->setArgument('$batchSize', $config['board']['cards']['batch_size']));
         // Since 3.3.0: the board's Custom fields page and its header action.
         $fieldsPage = (bool) $config['web_ui']['custom_fields_page'];
         $container->getDefinition(TaskBoardRouteLoader::class)->setArgument('$customFieldsEnabled', $fieldsPage);
