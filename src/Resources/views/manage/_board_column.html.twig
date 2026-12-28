@@ -15,6 +15,9 @@
 {% set _columnCount = (columnCounts ?? {})[column.id] ?? columnTasks|length %}
 {% set _columnCursor = (columnCursors ?? {})[column.id] ?? null %}
 {% set _progressive = (cardsProgressive ?? false) and _columnCursor is not null %}
+{#- The board's `sort` goes with every batch (the same server-side order). -#}
+{% set _cardsSort = _progressive and app.request is not null ? app.request.query.get('sort') : null %}
+{% set _cardsQuery = _cardsSort is not empty ? {sort: _cardsSort} : {} %}
 {% set columnColor = column.color|nowo_task_board_safe_color %}
 {% set _columnsLocked = (canEditBoard ?? true) and not (canManageColumns ?? true) %}
 <section
@@ -25,11 +28,13 @@
     aria-labelledby="nowo-task-column-{{ column.id }}-name"
     {% if _progressive %}
     data-controller="nowo-task-board-column-cards"
-    data-nowo-task-board-column-cards-url-value="{{ path(nowo_task_board_route('board_column_cards'), {boardId: column.board.id, columnId: column.id}) }}"
+    data-nowo-task-board-column-cards-url-value="{{ path(nowo_task_board_route('board_column_cards'), {boardId: column.board.id, columnId: column.id}|merge(_cardsQuery)) }}"
     data-nowo-task-board-column-cards-cursor-value="{{ _columnCursor }}"
     data-nowo-task-board-column-cards-total-value="{{ _columnCount }}"
     data-nowo-task-board-column-cards-prefetch-value="{{ nowo_task_board_ui.board_cards.prefetch|default('visible') }}"
     data-nowo-task-board-column-cards-max-value="{{ cardsMax|default(5000) }}"
+    data-nowo-task-board-column-cards-more-label-value="{{ 'task_board.board.column_more'|trans({'%count%': '%count%'}, 'NowoTaskBoardBundle') }}"
+    data-nowo-task-board-column-cards-loading-label-value="{{ 'task_board.board.column_loading'|trans({}, 'NowoTaskBoardBundle') }}"
     data-nowo-task-board-column-complete="false"
     {% endif %}
 >
@@ -105,7 +110,7 @@
     </ul>
     {%- if _progressive %}
     {#- Since 3.34.0 (board.cards.progressive): the next cards of the column — a link without JavaScript, the sentinel and the button of nowo-task-board-column-cards with it. -#}
-    <a class="nowo-task-column__more" href="{{ path(nowo_task_board_route('board_column_cards'), {boardId: column.board.id, columnId: column.id, after: _columnCursor}) }}" data-nowo-task-board-column-cards-target="more" data-action="nowo-task-board-column-cards#load" data-testid="nowo-task-column-more">
+    <a class="nowo-task-column__more" href="{{ path(nowo_task_board_route('board_column_cards'), {boardId: column.board.id, columnId: column.id, after: _columnCursor}|merge(_cardsQuery)) }}" data-nowo-task-board-column-cards-target="more" data-action="nowo-task-board-column-cards#load" data-testid="nowo-task-column-more">
         <span data-nowo-task-board-column-cards-target="status">{{ 'task_board.board.column_more'|trans({'%count%': _columnCount - columnTasks|length}, 'NowoTaskBoardBundle') }}</span>
     </a>
     <p class="nowo-task-column__load-error" role="alert" hidden data-nowo-task-board-column-cards-target="error">{{ 'task_board.board.column_load_failed'|trans({}, 'NowoTaskBoardBundle') }} <button type="button" class="{{ nowo_ui_class('btn_secondary', 'NowoTaskBoardBundle') }} {{ nowo_ui_class('btn_sm', 'NowoTaskBoardBundle') }}" data-action="nowo-task-board-column-cards#retry">{{ 'task_board.board.column_load_retry'|trans({}, 'NowoTaskBoardBundle') }}</button></p>

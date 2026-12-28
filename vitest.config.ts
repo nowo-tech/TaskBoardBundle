@@ -45,6 +45,8 @@ export default defineConfig({
                 'src/Resources/assets/src/picker-utils.ts',
                 // Since 3.34.0 (board.cards.menu): the board's move URL template.
                 'src/Resources/assets/src/move-url.ts',
+                // Since 3.34.0 (board.cards.progressive): the next cards of a column, in batches.
+                'src/Resources/assets/src/column-cards-controller.ts',
             ],
             thresholds: { lines: 100, functions: 100, branches: 100, statements: 100 },
             exclude: ['**/*.test.ts', '**/node_modules/**'],

@@ -53,10 +53,6 @@ export default class BoardController extends Controller<HTMLElement> {
 
     connect(): void {
         this.connectLayout();
-        this.taskTargets.forEach((task) => {
-            task.addEventListener('dragstart', this.onTaskDragStart);
-            task.addEventListener('dragend', this.onTaskDragEnd);
-        });
 
         this.columnTargets.forEach((column) => {
             column.addEventListener('dragover', this.onDragOver);
@@ -73,10 +69,6 @@ export default class BoardController extends Controller<HTMLElement> {
     disconnect(): void {
         this.layout.forEach((part) => part.detach());
         this.layout = [];
-        this.taskTargets.forEach((task) => {
-            task.removeEventListener('dragstart', this.onTaskDragStart);
-            task.removeEventListener('dragend', this.onTaskDragEnd);
-        });
 
         this.columnTargets.forEach((column) => {
             column.removeEventListener('dragover', this.onDragOver);
@@ -88,6 +80,20 @@ export default class BoardController extends Controller<HTMLElement> {
                 header.removeEventListener('dragend', this.onColumnDragEnd);
             }
         });
+    }
+
+    /**
+     * Since 3.34.0 (board.cards.progressive): each card, also one a column appends later, is draggable from the moment it
+     * is a target (Stimulus calls these for the cards of the first response too, and on disconnect).
+     */
+    taskTargetConnected(task: HTMLElement): void {
+        task.addEventListener('dragstart', this.onTaskDragStart);
+        task.addEventListener('dragend', this.onTaskDragEnd);
+    }
+
+    taskTargetDisconnected(task: HTMLElement): void {
+        task.removeEventListener('dragstart', this.onTaskDragStart);
+        task.removeEventListener('dragend', this.onTaskDragEnd);
     }
 
     /** Since 3.14.0: the fit, the pan and the column resize (each an instance of board-layout.ts, dropped on disconnect). */
@@ -213,6 +219,9 @@ export default class BoardController extends Controller<HTMLElement> {
 
         const body = new URLSearchParams();
         body.set('columnId', columnId);
+        // Since 3.34.0: a drop is "at the end of the column" (the server's real end, also of a column still loading its
+        // cards); `position` stays for a server before 3.34.0.
+        body.set('placement', 'end');
         body.set('position', String(position));
         if (this.moveCsrfTokenValue !== '') {
             body.set('_token', this.moveCsrfTokenValue);
