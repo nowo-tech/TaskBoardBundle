@@ -107,7 +107,7 @@ final class PortsTest extends TestCase
         self::assertSame($default, Ports::limitChecker($default));
         self::assertTrue(Ports::isOwn(NullSyncLimitChecker::class));
         self::assertFalse(Ports::isOwn('App\\Sync\\Limits'));
-        self::assertFalse(Ports::isOwn('Nowo\\TaskBoardBundle\\Port\\Internal\\SyncLimitCheckerInterface@anonymous'), 'an anonymous class is the host\'s');
+        self::assertFalse(Ports::isOwn(SyncLimitCheckerInterface::class . '@anonymous'), 'an anonymous class is the host\'s');
     }
 
     /**

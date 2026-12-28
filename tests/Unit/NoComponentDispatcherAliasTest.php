@@ -8,6 +8,7 @@ use FilesystemIterator;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
+use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 
 use function file_get_contents;
 use function str_contains;
@@ -31,7 +32,7 @@ final class NoComponentDispatcherAliasTest extends TestCase
             }
             $code = (string) file_get_contents($path);
             // PHP: the plain import (an `as` alias, used for instanceof checks of hasListeners(), is fine). Config: any mention.
-            $plain = str_contains($code, 'use Symfony\\Component\\EventDispatcher\\EventDispatcherInterface;');
+            $plain = str_contains($code, 'use ' . EventDispatcherInterface::class . ';');
             $wired = !str_ends_with($path, '.php') && str_contains($code, 'Component\\EventDispatcher\\EventDispatcherInterface');
             if ($plain || $wired) {
                 $offenders[] = $path;
