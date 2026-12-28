@@ -223,6 +223,10 @@ final class FunctionalKernel extends Kernel
             'firewalls' => ['main' => ['lazy' => true, 'provider' => 'app']],
         ]);
         $container->extension('twig', ['strict_variables' => true]);
+        // Since 3.34.0: a host's copies of the bundle's templates (`__twig_paths`: dir => namespace); not a bundle option.
+        if (is_array($this->taskBoard['__twig_paths'] ?? null)) {
+            $container->extension('twig', ['paths' => $this->taskBoard['__twig_paths']]);
+        }
         // A test may set UiKit's options under this key (TB-6); it is not a bundle option.
         if (isset($this->taskBoard['__ui_kit'])) {
             $container->extension('nowo_ui_kit', $this->taskBoard['__ui_kit']);
@@ -264,7 +268,7 @@ final class FunctionalKernel extends Kernel
             $container->extension('nowo_time_track', ['user_class' => AppUser::class] + $this->taskBoard['__time_track']);
             $container->services()->set('app.timesheet_policy', ActivityTimesheetScopePolicy::class)->public();
         }
-        $taskBoard = PrivateEntityManagerReplay::configure(array_diff_key($this->taskBoard, ['__time_track' => true, '__ui_kit' => true, '__worker' => true, '__timer' => true, '__host_sections' => true, '__search_kit_counter' => true, '__autodiscover' => true, '__register' => true, '__plain_provider' => true, '__form_csrf_off' => true]));
+        $taskBoard = PrivateEntityManagerReplay::configure(array_diff_key($this->taskBoard, ['__time_track' => true, '__ui_kit' => true, '__worker' => true, '__timer' => true, '__host_sections' => true, '__search_kit_counter' => true, '__autodiscover' => true, '__register' => true, '__plain_provider' => true, '__form_csrf_off' => true, '__twig_paths' => true]));
         PrivateEntityManagerReplay::alias($container);
         // Since 2.15.0: TASK_BOARD_TEST_PORTS=twin runs the suite through the framework-free twins of the host ports.
         $container->extension('nowo_task_board', ['user_class' => AppUser::class] + (TwinPortAdapters::enabled() ? TwinPortAdapters::rewrite($taskBoard) : $taskBoard));

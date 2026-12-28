@@ -95,17 +95,21 @@ final class TaskMenuTest extends FunctionalTestCase
         $card = $crawler->filter('[data-task-id="' . $this->task->getId() . '"]');
         self::assertSame('0', $card->attr('tabindex'), 'the card is focusable (Shift+F10, ContextMenu key)');
         self::assertNotNull($card->attr('data-nowo-ui-context-menu-scope'));
-        self::assertSame($cardEntries, $this->entries($card->filter('[data-testid="nowo-task-menu-panel"]')));
+        // Since 3.34.0 (board.cards.menu: shared, the default here): the card prints its toggle, the page the entries once.
+        $menu = SharedCardMenu::of($crawler, $this->task->getId());
+        self::assertSame($cardEntries, $this->entries($menu->filter('[data-testid="nowo-task-menu-panel"]')));
         $header = $crawler->filter('.nowo-task-column__header')->first();
         self::assertSame($columnEntries, $this->entries($header->filter('[data-testid="nowo-task-column-menu-panel"]')));
-        // The kebab's toggle is a <summary>: reachable with Tab on every card and header.
-        self::assertCount(1, $card->filter('[data-testid="nowo-task-menu"] > summary'));
+        // The kebab's toggle is a <summary>: reachable with Tab on every card and header (a link to the task page until
+        // task-board.js builds the menu).
+        self::assertCount(1, $menu->filter('[data-testid="nowo-task-menu"] > summary'));
+        self::assertCount(1, $card->filter('[data-testid="nowo-task-menu"] > a.nowo-task-menu__toggle[href$="/task/' . $this->task->getId() . '"]'));
         // One CSRF-only form for the whole page (REQ-TWIG-005); the write entries are its submit buttons.
         self::assertCount(1, $crawler->filter('form#nowo-task-menu-form'));
-        $writes = $card->filter('button[form="nowo-task-menu-form"]');
+        $writes = $menu->filter('button[form="nowo-task-menu-form"]');
         self::assertSame($role === 'reader' ? 0 : ($role === 'owner' ? 3 : 2), $writes->count());
         // Status, Priority and Due date: a slot the page's shared template fills (task-board.js), only for those who may write.
-        self::assertCount($role === 'reader' ? 0 : 1, $card->filter('[data-nowo-task-menu-shared="' . $this->task->getId() . '"]'));
+        self::assertCount($role === 'reader' ? 0 : 1, $menu->filter('[data-nowo-task-menu-shared="' . $this->task->getId() . '"]'));
         self::assertCount(1, $crawler->filter('template#nowo-task-menu-shared'));
         // Off by default: UiKit's theme.context_menus is off and web_ui.context_menus follows it.
         self::assertCount(0, $crawler->filter('[data-nowo-ui-context-menu-source]'));
@@ -115,7 +119,7 @@ final class TaskMenuTest extends FunctionalTestCase
     {
         $this->login($this->owner);
         $crawler = $this->client->request('GET', '/tools/task-board/board/' . $this->board->getId() . '?view=board');
-        $card    = $crawler->filter('[data-task-id="' . $this->task->getId() . '"]');
+        $card    = SharedCardMenu::of($crawler, $this->task->getId());
         $slot    = $card->filter('[data-nowo-task-menu-shared]');
         self::assertSame([$this->columnId('To do'), 'normal'], [$slot->attr('data-column'), $slot->attr('data-priority')]);
 
@@ -192,8 +196,9 @@ final class TaskMenuTest extends FunctionalTestCase
         $this->em->flush();
         $this->login($this->owner);
         $crawler = $this->client->request('GET', '/tools/task-board/board/' . $this->board->getId() . '?view=board');
-        self::assertCount(1, $crawler->filter('button[value="' . $this->task->getId() . '|unassign_me"]'));
-        self::assertCount(0, $crawler->filter('button[value="' . $this->task->getId() . '|assign_me"]'));
+        $menu    = SharedCardMenu::of($crawler, $this->task->getId());
+        self::assertCount(1, $menu->filter('button[value="' . $this->task->getId() . '|unassign_me"]'));
+        self::assertCount(0, $menu->filter('button[value="' . $this->task->getId() . '|assign_me"]'));
 
         $this->post('unassign_me');
         $this->post('due', 'none');
