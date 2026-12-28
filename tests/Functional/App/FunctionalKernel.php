@@ -162,7 +162,10 @@ final class FunctionalKernel extends Kernel
         $container->services()->set('security.csrf.token_manager', PredictableCsrfTokenManager::class);
         // Since 1.23: the host's avatar resolver (no picture unless a test sets one).
         $container->services()->set('app.avatars', CountingAvatarResolver::class);
-        $container->services()->alias(TaskMemberAvatarResolverInterface::class, 'app.avatars');
+        // Since 3.34.0: `__null_avatars` keeps the bundle's default resolver (initials only), as Beacon.
+        if (($this->taskBoard['__null_avatars'] ?? false) !== true) {
+            $container->services()->alias(TaskMemberAvatarResolverInterface::class, 'app.avatars');
+        }
         // Since 1.24: a tenant-aware create check and a default board view, used when a test configures them.
         $container->services()->set('app.tenant_create_checker', TenantCreateChecker::class)->public();
         $container->services()->set('app.default_view', PreferredViewResolver::class)->public();
@@ -268,7 +271,7 @@ final class FunctionalKernel extends Kernel
             $container->extension('nowo_time_track', ['user_class' => AppUser::class] + $this->taskBoard['__time_track']);
             $container->services()->set('app.timesheet_policy', ActivityTimesheetScopePolicy::class)->public();
         }
-        $taskBoard = PrivateEntityManagerReplay::configure(array_diff_key($this->taskBoard, ['__time_track' => true, '__ui_kit' => true, '__worker' => true, '__timer' => true, '__host_sections' => true, '__search_kit_counter' => true, '__autodiscover' => true, '__register' => true, '__plain_provider' => true, '__form_csrf_off' => true, '__twig_paths' => true]));
+        $taskBoard = PrivateEntityManagerReplay::configure(array_diff_key($this->taskBoard, ['__time_track' => true, '__ui_kit' => true, '__worker' => true, '__timer' => true, '__host_sections' => true, '__search_kit_counter' => true, '__autodiscover' => true, '__register' => true, '__plain_provider' => true, '__form_csrf_off' => true, '__twig_paths' => true, '__null_avatars' => true]));
         PrivateEntityManagerReplay::alias($container);
         // Since 2.15.0: TASK_BOARD_TEST_PORTS=twin runs the suite through the framework-free twins of the host ports.
         $container->extension('nowo_task_board', ['user_class' => AppUser::class] + (TwinPortAdapters::enabled() ? TwinPortAdapters::rewrite($taskBoard) : $taskBoard));

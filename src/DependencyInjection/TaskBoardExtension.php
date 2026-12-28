@@ -541,7 +541,17 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
 
         $loader = new YamlFileLoader($container, new FileLocator(__DIR__ . '/../Resources/config'));
         $loader->load('services.yaml');
-        // Since 3.34.0: after services.yaml, whose resource scan would register the loader again with its defaults.
+        // Since 3.34.0: after services.yaml, whose resource scan would register these again with their defaults.
+        $container->setDefinition(DoctrineSubtaskCounts::class, (new Definition(DoctrineSubtaskCounts::class))
+            ->setAutowired(false)
+            ->setArgument('$entityManager', new Reference(sprintf('doctrine.orm.%s_entity_manager', $emName))));
+        $container->setAlias(SubtaskCountsInterface::class, DoctrineSubtaskCounts::class);
+        $container->setDefinition(DoctrineMemberCardDirectory::class, (new Definition(DoctrineMemberCardDirectory::class))
+            ->setAutowired(false)
+            ->setArgument('$entityManager', new Reference(sprintf('doctrine.orm.%s_entity_manager', $emName)))
+            ->setArgument('$users', new Reference(TaskBoardUsers::class))
+            ->setArgument('$avatars', new Reference(TaskMemberAvatars::class))
+            ->setArgument('$avatarResolver', new Reference(TaskMemberAvatarResolverInterface::class)));
         $container->setDefinition(BoardCardsLoader::class, (new Definition(BoardCardsLoader::class))
             ->setAutowired(false)
             ->setArgument('$subtasks', new Reference(SubtaskCountsInterface::class))
@@ -2539,17 +2549,6 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
 
         // Since 3.34.0 (TB-BOARD-ALL-TASKS): the board cards port (the task repository) and the subtask counters.
         $container->setAlias(BoardCardRepositoryInterface::class, DoctrineOrmTaskRepository::class);
-        $container->setDefinition(DoctrineSubtaskCounts::class, (new Definition(DoctrineSubtaskCounts::class))
-            ->setAutowired(false)
-            ->setArgument('$entityManager', $emRef));
-        $container->setAlias(SubtaskCountsInterface::class, DoctrineSubtaskCounts::class);
-        $container->setDefinition(DoctrineMemberCardDirectory::class, (new Definition(DoctrineMemberCardDirectory::class))
-            ->setAutowired(false)
-            ->setArgument('$entityManager', $emRef)
-            ->setArgument('$users', new Reference(TaskBoardUsers::class))
-            ->setArgument('$avatars', new Reference(TaskMemberAvatars::class))
-            ->setArgument('$avatarResolver', new Reference(TaskMemberAvatarResolverInterface::class)));
-
         // Since 3.20.0 (Beacon 2026-12-15): the meta line of the board index, in a fixed number of queries.
         $container->setDefinition(BoardIndexSummaries::class, (new Definition(BoardIndexSummaries::class))
             ->setAutowired(false)

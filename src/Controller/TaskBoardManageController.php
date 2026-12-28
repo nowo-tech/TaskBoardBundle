@@ -603,7 +603,7 @@ final class TaskBoardManageController extends AbstractController
                 'cardsMax'         => $this->boardCards?->max(),
             ];
         } else {
-            [$allTasks, $taskWindow] = $this->boardTasks($board);
+            [$allTasks, $taskWindow] = $this->boardTasks($board, true);
             // Since 3.21.0: votes on the cards (and `?sort=votes`); nothing on a board with votes off.
             $votes    = $this->voteView?->page($board, $user, $allTasks, $sort);
             $allTasks = $votes['tasks'] ?? $allTasks;
@@ -4492,7 +4492,7 @@ final class TaskBoardManageController extends AbstractController
      *
      * @return array{0: list<Task>, 1: TaskWindow}
      */
-    private function boardTasks(TaskBoard $board): array
+    private function boardTasks(TaskBoard $board, bool $boardPage = false): array
     {
         if (!$this->taskRepository instanceof BoundedTaskRepositoryInterface) {
             $tasks = $this->taskRepository->findByBoard($board, true);
@@ -4500,8 +4500,8 @@ final class TaskBoardManageController extends AbstractController
             return [$tasks, new TaskWindow(count($tasks), count($tasks), count($tasks))];
         }
 
-        // Since 3.34.0: with board.cards.query auto (model entity), the window is board.cards.max, not board.max_tasks.
-        $limit = $this->cardsQuery === 'auto' && $this->boardCards instanceof BoardCardsLoader ? $this->boardCards->max() : $this->maxTasks;
+        // Since 3.34.0: on the board page with board.cards.query auto (model entity), the window is board.cards.max.
+        $limit = $boardPage && $this->cardsQuery === 'auto' && $this->boardCards instanceof BoardCardsLoader ? $this->boardCards->max() : $this->maxTasks;
         $tasks = $this->taskRepository->findByBoardWithin($board, true, $limit);
         $total = count($tasks) < $limit ? count($tasks) : $this->taskRepository->countByBoard($board, true);
 

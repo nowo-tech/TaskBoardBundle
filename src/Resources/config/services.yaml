@@ -38,6 +38,11 @@ services:
             - '../../View/TaskPage.php'
             - '../../View/TaskView.php'
             - '../../View/TaskFlowDay.php'
+            # Since 3.34.0 (TB-BOARD-ALL-TASKS): the read models of the board cards.
+            - '../../View/BoardCardView.php'
+            - '../../View/BoardCardMemberView.php'
+            - '../../Member/MemberCard.php'
+            - '../../Support/SubtaskCountMap.php'
             # Since 3.8.0: the host sections' values (not services).
             - '../../Section/TaskSection.php'
             - '../../Section/TaskSectionViewer.php'
