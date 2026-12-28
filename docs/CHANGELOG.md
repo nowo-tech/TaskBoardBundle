@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+- [[3.33.0] - 2026-12-28](#3330---2026-12-28)
 - [[3.32.0] - 2026-12-27](#3320---2026-12-27)
 - [[3.31.1] - 2026-12-27](#3311---2026-12-27)
 - [[3.31.0] - 2026-12-27](#3310---2026-12-27)
@@ -179,10 +180,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 TB-BOARD-ALL-TASKS, the board-card performance amendment and the member e-mail privacy decision (Beacon 2026-12-28),
-planned as **3.34.0**. The headings marked *(3.34)* belong to it; the others below are 3.33.0 (TB-HEADER-FORM,
-TB-COLUMN-DIALOG), not yet tagged.
+planned as **3.34.0**.
 
-### Added (3.34)
+### Added
 
 - `board.cards` options: `query` (`auto` | `legacy`, default `auto`), `max` (default 5000, 1-20000), `model` (`auto` |
   `view` | `entity`, default `auto`), `menu` (`auto` | `inline` | `shared`, default `auto`), `progressive` (default
@@ -236,7 +236,7 @@ TB-COLUMN-DIALOG), not yet tagged.
   `cards_capped`, `column_cards_title`, `column_cards_next`, `task_board.task.unnamed_member`.
 - Dev: a PHPStan rule forbids `UserLabel::of()` in the Entity, Twig, Api, ClientApi, View, Form and Controller layers.
 
-### Changed (3.34)
+### Changed
 
 - **Privacy (owner decision 2026-12-28): a member's e-mail is shown only to that member.** Every label shown to someone
   else uses `UserLabel::display()`: pickers, calendar filter, multi-board and workload labels, creator filter,
@@ -259,16 +259,18 @@ TB-COLUMN-DIALOG), not yet tagged.
   as well as a `Task`. With a view, `TaskAccessCheckEvent::getTaskSnapshot()` has `externalId` `null`.
 - @mentions still match an "@e-mail" typed in the text (API clients); the stored mention label is the name.
 
-### Deprecated (3.34)
+### Deprecated
 
 - `BoardCardView::getDescription()` always returns `null` and triggers a deprecation (cards never read the
   description); read the task instead.
 
-### Fixed (3.34)
+### Fixed
 
 - A move whose position is past the end of the column is clamped before it is written (a drop "at the end" sends
   `PHP_INT_MAX`, out of range for the integer column on PostgreSQL / MySQL / MariaDB when a sibling's save flushed it).
 - Cards a column adds after the page load can be dragged (drag listeners attach per card target).
+
+## [3.33.0] - 2026-12-28
 
 TB-HEADER-FORM and TB-COLUMN-DIALOG (Beacon 2026-12-28). Every new option defaults to the 3.32 output.
 
@@ -5634,7 +5636,7 @@ First stable release of **TaskBoard Bundle**.
 - Doctrine ORM ^2.15 || ^3.0
 - `nowo-tech/time-track-bundle` ^1.0 (required in 1.0.x; optional from 1.1.0)
 
-[Unreleased]: https://github.com/nowo-tech/TaskBoardBundle/compare/v3.32.0...HEAD
+[Unreleased]: https://github.com/nowo-tech/TaskBoardBundle/compare/v3.33.0...HEAD
 [1.9.0]: https://github.com/nowo-tech/TaskBoardBundle/compare/v1.8.4...v1.9.0
 [1.8.4]: https://github.com/nowo-tech/TaskBoardBundle/compare/v1.8.3...v1.8.4
 [1.8.3]: https://github.com/nowo-tech/TaskBoardBundle/compare/v1.8.2...v1.8.3

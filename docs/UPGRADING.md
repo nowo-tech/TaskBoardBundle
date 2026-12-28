@@ -5,6 +5,7 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 ## Table of contents
 
 - [Unreleased](#unreleased)
+- [To 3.33.0](#to-3330)
 - [To 3.32.0](#to-3320)
 - [To 3.31.1](#to-3311)
 - [To 3.31.0](#to-3310)
@@ -313,7 +314,7 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 
 ## Unreleased
 
-### 3.34.0 (planned): board cards and member e-mail privacy
+From **3.33.0** (planned 3.34.0: board cards and member e-mail privacy):
 
 **Schema.** Generate and run a migration for the three new indexes on `task_board_tasks`
 (`doctrine:migrations:diff`): `task_board_tasks_board_live_order_idx`, `task_board_tasks_column_live_order_idx` and
@@ -393,7 +394,13 @@ has not been flushed is not reflected. `TaskView` gains a trailing `descriptionL
    pins the create redirect. Measure the board HTML before and after (`curl … | wc -c`) and check the drawer still
    opens from `data-task-panel-url` and the right-click / Shift+F10 / long-press menus show the same entries.
 
-### 3.33.0
+## To 3.33.0
+
+From **3.32.0**:
+
+```bash
+composer update nowo-tech/task-board-bundle
+```
 
 No schema change and no new required configuration; UiKit stays `^2.86`. Every new option (`web_ui.add_task.*`,
 `board.add_column_display`, `board.description_lines`, `board.description_placement`) defaults to the 3.32 output. What

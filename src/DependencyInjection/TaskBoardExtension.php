@@ -30,6 +30,7 @@ use Nowo\TaskBoardBundle\Api\Hook\TaskApiIdempotencyStoreInterface;
 use Nowo\TaskBoardBundle\Api\Hook\TaskApiMembersInterface;
 use Nowo\TaskBoardBundle\Api\Hook\TaskApiPlanGateInterface;
 use Nowo\TaskBoardBundle\Api\Hook\TaskApiRateLimiterInterface;
+use Nowo\TaskBoardBundle\Api\Hook\TaskApiRequestAuthenticatorInterface;
 use Nowo\TaskBoardBundle\Api\Hook\TaskApiUsersInterface;
 use Nowo\TaskBoardBundle\Api\Hook\TaskApiWorkspaceInterface;
 use Nowo\TaskBoardBundle\Api\Idempotency\DoctrineTaskApiIdempotencyStore;
@@ -246,6 +247,7 @@ use Nowo\TaskBoardBundle\Sync\Hook\InlineSyncRunner;
 use Nowo\TaskBoardBundle\Sync\Hook\MapInlineImageRewriter;
 use Nowo\TaskBoardBundle\Sync\Hook\NullSyncLimitChecker;
 use Nowo\TaskBoardBundle\Sync\Hook\NullTaskAttachmentStorage;
+use Nowo\TaskBoardBundle\Sync\Hook\ProviderCredentialSourceInterface;
 use Nowo\TaskBoardBundle\Sync\Hook\SyncActorProviderInterface;
 use Nowo\TaskBoardBundle\Sync\Hook\SyncRunnerInterface;
 use Nowo\TaskBoardBundle\Sync\Http\ProviderHttpClient;
@@ -711,7 +713,7 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
             return;
         }
         if (!is_string($api['hooks']['authenticator']) || $api['hooks']['authenticator'] === '') {
-            throw new LogicException('nowo_task_board.api.enabled needs api.hooks.authenticator: the service id of a Nowo\\TaskBoardBundle\\Api\\Hook\\TaskApiRequestAuthenticatorInterface (the host keeps the tokens).');
+            throw new LogicException('nowo_task_board.api.enabled needs api.hooks.authenticator: the service id of a ' . TaskApiRequestAuthenticatorInterface::class . ' (the host keeps the tokens).');
         }
         if ($config['security']['allow_unauthenticated']) {
             throw new LogicException('nowo_task_board.api.enabled cannot be used with security.allow_unauthenticated: every board would be open to every token.');
@@ -804,7 +806,7 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
             throw new LogicException('nowo_task_board.client_api.principal_resolver needs api.enabled: the client API runs the Task API\'s guard, operations, audit and idempotency store (set its hooks).');
         }
         if (!is_string($client['context_policy']) || $client['context_policy'] === '') {
-            throw new LogicException('nowo_task_board.client_api.principal_resolver needs client_api.context_policy: the service id of a Nowo\\TaskBoardBundle\\ClientApi\\Contract\\TaskClientContextPolicyInterface (every request names its context).');
+            throw new LogicException('nowo_task_board.client_api.principal_resolver needs client_api.context_policy: the service id of a ' . TaskClientContextPolicyInterface::class . ' (every request names its context).');
         }
         $v1       = $client['prefix'] . '/v1';
         $manager  = new Reference(sprintf('doctrine.orm.%s_entity_manager', $emName));
@@ -1354,7 +1356,7 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
         }
         $resolver = $sync['credential_resolver'];
         if (!is_string($resolver) || $resolver === '') {
-            throw new LogicException('nowo_task_board.sync.enabled needs sync.credential_resolver: the service id of a Nowo\\TaskBoardBundle\\Sync\\Hook\\ProviderCredentialSourceInterface (the host keeps the provider tokens).');
+            throw new LogicException('nowo_task_board.sync.enabled needs sync.credential_resolver: the service id of a ' . ProviderCredentialSourceInterface::class . ' (the host keeps the provider tokens).');
         }
 
         $container->setParameter('nowo_task_board.sync.http.timeout', (float) $sync['http']['timeout']);
@@ -2584,7 +2586,7 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
         $directory = $config['user_directory'];
         $container->setParameter('nowo_task_board.user_reference', $mode);
         if ($mode === TaskBoardUsers::ID && (!is_string($directory) || $directory === '')) {
-            throw new LogicException('nowo_task_board.database.user_reference: id needs user_directory: the service id of a Nowo\\TaskBoardBundle\\User\\TaskBoardUserDirectoryInterface (finds a host user by id).');
+            throw new LogicException('nowo_task_board.database.user_reference: id needs user_directory: the service id of a ' . TaskBoardUserDirectoryInterface::class . ' (finds a host user by id).');
         }
         if (is_string($directory) && $directory !== '') {
             $container->setAlias(TaskBoardUserDirectoryInterface::class, $directory);

@@ -5,21 +5,59 @@ declare(strict_types=1);
 namespace Nowo\TaskBoardBundle\DependencyInjection;
 
 use DateTimeZone;
+use Nowo\TaskBoardBundle\Assignee\TaskAssigneePolicyInterface;
+use Nowo\TaskBoardBundle\Board\BoardScopeProviderInterface;
+use Nowo\TaskBoardBundle\Board\BoardTenantLabelProviderInterface;
+use Nowo\TaskBoardBundle\Calendar\CalendarDayAnnotationProviderInterface;
+use Nowo\TaskBoardBundle\Calendar\CalendarEventSourceInterface;
+use Nowo\TaskBoardBundle\Comment\TaskCommentCauseTextInterface;
+use Nowo\TaskBoardBundle\Comment\TaskMentionCandidatesProviderInterface;
+use Nowo\TaskBoardBundle\Folder\TaskBoardRestructurePolicyInterface;
+use Nowo\TaskBoardBundle\Gantt\WeekStartResolverInterface;
+use Nowo\TaskBoardBundle\History\TaskChangeCauseTextInterface;
 use Nowo\TaskBoardBundle\Import\Support\DelimitedTableParser;
 use Nowo\TaskBoardBundle\Import\Support\JsonImportGuard;
 use Nowo\TaskBoardBundle\Import\TaskImportOrchestrator;
+use Nowo\TaskBoardBundle\Member\MemberBadgeProviderInterface;
+use Nowo\TaskBoardBundle\Move\TaskBoardTargetIdsInterface;
+use Nowo\TaskBoardBundle\MultiBoard\MultiBoardScopeProviderInterface;
+use Nowo\TaskBoardBundle\Provenance\WriteProvenanceProviderInterface;
+use Nowo\TaskBoardBundle\Question\TaskQuestionDecisionPublisherInterface;
+use Nowo\TaskBoardBundle\Question\TaskQuestionExternalAnswerInterface;
+use Nowo\TaskBoardBundle\Question\TaskQuestionRecipientResolverInterface;
+use Nowo\TaskBoardBundle\Search\TaskTextSearchInterface;
 use Nowo\TaskBoardBundle\Section\TaskHostSections;
 use Nowo\TaskBoardBundle\Section\TaskSection;
 use Nowo\TaskBoardBundle\Section\TaskSectionPosition;
 use Nowo\TaskBoardBundle\Section\TaskTab;
+use Nowo\TaskBoardBundle\Service\TaskBoardDeleteContinuationInterface;
+use Nowo\TaskBoardBundle\Service\TaskTimeHostStoreInterface;
 use Nowo\TaskBoardBundle\Support\ChannelIcons;
 use Nowo\TaskBoardBundle\Support\ColumnIcon;
+use Nowo\TaskBoardBundle\Sync\Archive\SyncRawArchiveInterface;
 use Nowo\TaskBoardBundle\Sync\Field\SyncFieldType;
 use Nowo\TaskBoardBundle\Sync\File\HostAllowlist;
 use Nowo\TaskBoardBundle\Sync\File\RemoteFileFetcher;
+use Nowo\TaskBoardBundle\Sync\Hook\ImportedTimeEntryReceiverInterface;
+use Nowo\TaskBoardBundle\Sync\Hook\PeopleInvitationInterface;
+use Nowo\TaskBoardBundle\Sync\Hook\ProviderCredentialSourceInterface;
+use Nowo\TaskBoardBundle\Sync\Hook\SyncPersonDirectoryInterface;
+use Nowo\TaskBoardBundle\Sync\Plan\ImportPlanRunnerInterface;
 use Nowo\TaskBoardBundle\Sync\Provider\ClickUp\ClickUpTaskProvider;
 use Nowo\TaskBoardBundle\Sync\Provider\Jira\JiraTaskProvider;
 use Nowo\TaskBoardBundle\Sync\Provider\Trello\TrelloTaskProvider;
+use Nowo\TaskBoardBundle\Template\TaskTemplatePermissionInterface;
+use Nowo\TaskBoardBundle\Tenancy\FirstBoardProvisioningInterface;
+use Nowo\TaskBoardBundle\Tenancy\TaskBoardTenantResolverInterface;
+use Nowo\TaskBoardBundle\Transition\ColumnTransitionPolicyInterface;
+use Nowo\TaskBoardBundle\Transition\ColumnTransitionRequirementsInterface;
+use Nowo\TaskBoardBundle\Transition\HumansOnlyColumnTransitionPolicy;
+use Nowo\TaskBoardBundle\Trash\TaskBoardTrashPurgePermissionInterface;
+use Nowo\TaskBoardBundle\Trash\TaskBoardTrashRetentionInterface;
+use Nowo\TaskBoardBundle\User\TaskBoardUserDirectoryInterface;
+use Nowo\TaskBoardBundle\View\TaskBoardColumnWidthPreferenceInterface;
+use Nowo\TaskBoardBundle\View\TaskBoardDefaultViewPolicyInterface;
+use Nowo\UiKitBundle\Form\EmojiPickerType;
 use Symfony\Component\Config\Definition\Builder\ArrayNodeDefinition;
 use Symfony\Component\Config\Definition\Builder\TreeBuilder;
 use Symfony\Component\Config\Definition\ConfigurationInterface;
@@ -192,7 +230,7 @@ final class Configuration implements ConfigurationInterface
             ->children()
                 ->scalarNode('user_directory')
                     ->defaultNull()
-                    ->info('Since 2.15.0: service id of a Nowo\\TaskBoardBundle\\User\\TaskBoardUserDirectoryInterface (finds a host user by id). Required with database.user_reference: id.')
+                    ->info('Since 2.15.0: service id of a ' . TaskBoardUserDirectoryInterface::class . ' (finds a host user by id). Required with database.user_reference: id.')
                 ->end()
                 ->scalarNode('user_class')
                     ->isRequired()
@@ -1435,11 +1473,11 @@ final class Configuration implements ConfigurationInterface
                         ->end()
                         ->scalarNode('first_board_provisioner')
                             ->defaultNull()
-                            ->info('Since 2.0.0: service id of a Nowo\\TaskBoardBundle\\Tenancy\\FirstBoardProvisioningInterface, called on a tenant\'s empty index for a user the create check and the quota event accept. null = the empty index.')
+                            ->info('Since 2.0.0: service id of a ' . FirstBoardProvisioningInterface::class . ', called on a tenant\'s empty index for a user the create check and the quota event accept. null = the empty index.')
                         ->end()
                         ->scalarNode('resolver')
                             ->defaultNull()
-                            ->info('Service id of a Nowo\\TaskBoardBundle\\Tenancy\\TaskBoardTenantResolverInterface (slug => tenant key and name; null for a slug the user may not open). null = the slug is the tenant.')
+                            ->info('Service id of a ' . TaskBoardTenantResolverInterface::class . ' (slug => tenant key and name; null for a slug the user may not open). null = the slug is the tenant.')
                         ->end()
                     ->end()
                 ->end()
@@ -1457,7 +1495,7 @@ final class Configuration implements ConfigurationInterface
                     ->info('Since 2.16.0 (spec 234): the text search of the Task API (GET /v2/team/{id}/task?query=…, GET /v2/list/{id}/task?query=…).')
                     ->addDefaultsIfNotSet()
                     ->children()
-                        ->scalarNode('provider')->defaultNull()->info('Service id of a Nowo\\TaskBoardBundle\\Search\\TaskTextSearchInterface. null = DoctrineTaskTextSearch.')->end()
+                        ->scalarNode('provider')->defaultNull()->info('Service id of a ' . TaskTextSearchInterface::class . '. null = DoctrineTaskTextSearch.')->end()
                         ->booleanNode('fulltext')->defaultFalse()->info('MySQL / MariaDB: map and use the FULLTEXT index on the tasks\' title and description (and the comments\' body with comments). Run the migration first. Other platforms always use LIKE.')->end()
                         ->booleanNode('comments')->defaultFalse()->info('Also match the text of the tasks\' comments (not deleted).')->end()
                         ->integerNode('min_token_length')->defaultValue(3)->min(1)->max(84)->info('The server\'s innodb_ft_min_token_size: shorter words use LIKE.')->end()
@@ -1490,7 +1528,7 @@ final class Configuration implements ConfigurationInterface
                     ->end()
                 ->end()
                 ->arrayNode('humans_only_policy')
-                    ->info('Since 2.16.0 (spec 234): options of Nowo\\TaskBoardBundle\\Transition\\HumansOnlyColumnTransitionPolicy.')
+                    ->info('Since 2.16.0 (spec 234): options of ' . HumansOnlyColumnTransitionPolicy::class . '.')
                     ->addDefaultsIfNotSet()
                     ->children()
                         ->booleanNode('allow_checklist')->defaultFalse()->info('Let the Task API and MCP tick checklist items into a humans-only column (default: refused like any other move).')->end()
@@ -1498,11 +1536,11 @@ final class Configuration implements ConfigurationInterface
                 ->end()
                 ->scalarNode('column_transition_policy')
                     ->defaultNull()
-                    ->info('Service id of a Nowo\\TaskBoardBundle\\Transition\\ColumnTransitionPolicyInterface (since 2.16.0, spec 234): whether a task may enter a column, per channel (web, api, mcp, import). null = every move is allowed. Nowo\\TaskBoardBundle\\Transition\\HumansOnlyColumnTransitionPolicy refuses the Task API and MCP into columns flagged humans only.')
+                    ->info('Service id of a ' . ColumnTransitionPolicyInterface::class . ' (since 2.16.0, spec 234): whether a task may enter a column, per channel (web, api, mcp, import). null = every move is allowed. ' . HumansOnlyColumnTransitionPolicy::class . ' refuses the Task API and MCP into columns flagged humans only.')
                 ->end()
                 ->scalarNode('column_transition_requirements')
                     ->defaultNull()
-                    ->info('Service id of a Nowo\\TaskBoardBundle\\Transition\\ColumnTransitionRequirementsInterface (since 3.27.0, Beacon minor B): the fields a task needs before it enters a column (a reason, a custom field of its board). Asked with the column transition policy, before the write and again under its locks; an empty one refuses the write with STATUS_FIELDS_REQUIRED (422 on the APIs, the transition dialog in the board UI). null = no transition requires a field.')
+                    ->info('Service id of a ' . ColumnTransitionRequirementsInterface::class . ' (since 3.27.0, Beacon minor B): the fields a task needs before it enters a column (a reason, a custom field of its board). Asked with the column transition policy, before the write and again under its locks; an empty one refuses the write with STATUS_FIELDS_REQUIRED (422 on the APIs, the transition dialog in the board UI). null = no transition requires a field.')
                 ->end()
                 ->scalarNode('member_card_directory')
                     ->defaultNull()
@@ -1510,7 +1548,7 @@ final class Configuration implements ConfigurationInterface
                 ->end()
                 ->scalarNode('member_badge_provider')
                     ->defaultNull()
-                    ->info('Service id of a Nowo\\TaskBoardBundle\\Member\\MemberBadgeProviderInterface (since 2.18.0, Beacon spec 234): badges next to a member\'s name (history, comments, assignees), e.g. "Agent" for a service account. Plain-text values with an allow-listed variant, asked once per page. null = no badge.')
+                    ->info('Service id of a ' . MemberBadgeProviderInterface::class . ' (since 2.18.0, Beacon spec 234): badges next to a member\'s name (history, comments, assignees), e.g. "Agent" for a service account. Plain-text values with an allow-listed variant, asked once per page. null = no badge.')
                 ->end()
             ->end();
     }
@@ -1524,7 +1562,7 @@ final class Configuration implements ConfigurationInterface
             ->children()
                 ->scalarNode('write_provenance_provider')
                     ->defaultNull()
-                    ->info('Service id of a Nowo\\TaskBoardBundle\\Provenance\\WriteProvenanceProviderInterface (since 2.18.0, Beacon spec 234): the channel (web, app, api, mcp; decided by the host from the path it serves, never from client input) and actor label stored on every task history row, task and comment write. null = the columns stay NULL.')
+                    ->info('Service id of a ' . WriteProvenanceProviderInterface::class . ' (since 2.18.0, Beacon spec 234): the channel (web, app, api, mcp; decided by the host from the path it serves, never from client input) and actor label stored on every task history row, task and comment write. null = the columns stay NULL.')
                 ->end()
                 ->integerNode('max_subtask_depth')
                     ->defaultNull()
@@ -1533,7 +1571,7 @@ final class Configuration implements ConfigurationInterface
                 ->end()
                 ->scalarNode('assignee_provider')
                     ->defaultNull()
-                    ->info('Service id of a Nowo\\TaskBoardBundle\\Assignee\\TaskAssigneePolicyInterface (since 1.10): who may be a member of a task on a board. null = every user of user_class.')
+                    ->info('Service id of a ' . TaskAssigneePolicyInterface::class . ' (since 1.10): who may be a member of a task on a board. null = every user of user_class.')
                 ->end()
             ->end();
     }
@@ -1580,7 +1618,7 @@ final class Configuration implements ConfigurationInterface
                 ->end()
                 ->scalarNode('column_icon_form_type')
                     ->defaultNull()
-                    ->info('Since 2.9.0: form type of the column icon field in the add / edit column dialogs, e.g. Nowo\\UiKitBundle\\Form\\EmojiPickerType. The bundle\'s constraint always applies: one emoji, or one of board.column_icons / board.default_columns icons. null = the grid of board.column_icons.')
+                    ->info('Since 2.9.0: form type of the column icon field in the add / edit column dialogs, e.g. ' . EmojiPickerType::class . '. The bundle\'s constraint always applies: one emoji, or one of board.column_icons / board.default_columns icons. null = the grid of board.column_icons.')
                 ->end()
                 ->arrayNode('column_icon_form_options')->variablePrototype()->end()->defaultValue([])->info('Since 2.9.0: options of column_icon_form_type.')->end()
                 ->booleanNode('column_humans_only_field')
@@ -1613,13 +1651,13 @@ final class Configuration implements ConfigurationInterface
                 ->end()
                 ->scalarNode('default_view_resolver')
                     ->defaultNull()
-                    ->info('Since 1.24: service id of a Nowo\\TaskBoardBundle\\View\\TaskBoardDefaultViewPolicyInterface (the view a board opens in for a user: board, list, gantt or, with calendar.enabled, calendar). The plain board route redirects to that route; ?view=board, XHR and links from the same board keep the board view. null = always the board view.')
+                    ->info('Since 1.24: service id of a ' . TaskBoardDefaultViewPolicyInterface::class . ' (the view a board opens in for a user: board, list, gantt or, with calendar.enabled, calendar). The plain board route redirects to that route; ?view=board, XHR and links from the same board keep the board view. null = always the board view.')
                 ->end()
                 // Since 3.14.0 (Beacon 2026-12-01).
                 ->booleanNode('fit_viewport')->defaultFalse()->info('Since 3.14.0: true = the board measures the room left under it in its scroll container and takes that height (--nowo-task-board-height, at least --nowo-task-board-min-height, 18rem): the columns scroll inside themselves instead of the page. The 1.15 column tokens keep working when it is off.')->end()
                 ->booleanNode('pan')->defaultFalse()->info('Since 3.14.0: true = dragging the board background with a mouse or pen pans it sideways (after 4 px; cards, links, buttons and fields inside the board are not pan handles), and the board is a focusable scroll region that the arrow keys scroll.')->end()
                 ->booleanNode('column_resize')->defaultFalse()->info('Since 3.14.0: true = each column header has a resize handle (drag its right edge, or focus it and press the arrow keys) that sets the width of every column for that person, kept in local storage or through board.column_width_preference. Off: no handle.')->end()
-                ->scalarNode('column_width_preference')->defaultNull()->info('Since 3.14.0: service id of a Nowo\\TaskBoardBundle\\View\\TaskBoardColumnWidthPreferenceInterface: the column width a person chose on a board by dragging a column edge. null = the browser\'s local storage, per person and board.')->end()
+                ->scalarNode('column_width_preference')->defaultNull()->info('Since 3.14.0: service id of a ' . TaskBoardColumnWidthPreferenceInterface::class . ': the column width a person chose on a board by dragging a column edge. null = the browser\'s local storage, per person and board.')->end()
                 ->booleanNode('toolbar')->defaultTrue()->info('Since 2.0.0: false leaves the strip above the board out. The column-set dialogs stay; a host button opens them with data-nowo-task-board-open.')->end()
                 // Since 3.33.0 (TB-HEADER-FORM).
                 ->enumNode('add_column_display')->values(self::ADD_COLUMN_DISPLAYS)->defaultValue('icon')->info('Since 3.33.0: icon (default) = the round Add column button of 3.32 (its name in aria-label and title). icon_text = a column-wide slot with the icon and the visible text "Add column", which is its accessible name (no aria-label, no title); tokens --nowo-task-add-column-width, -min-height, -border, -radius.')->end()
@@ -1633,7 +1671,7 @@ final class Configuration implements ConfigurationInterface
                 ->scalarNode('description_form_type')->defaultNull()->info('Since 1.30.0: form type of the description field, with no Twig override, e.g. a Markdown editor. null = a textarea.')->end()
                 ->arrayNode('description_form_options')->variablePrototype()->end()->defaultValue([])->end()
                 ->booleanNode('advanced_slug')->defaultFalse()->info('Since 1.30.0: true = the slug is folded under Advanced and generated with transliteration.')->end()
-                ->scalarNode('scope_provider')->defaultNull()->info('Since 1.30.0: service id of a Nowo\\TaskBoardBundle\\Board\\BoardScopeProviderInterface: the New board form gets a scope step. null = none.')->end()
+                ->scalarNode('scope_provider')->defaultNull()->info('Since 1.30.0: service id of a ' . BoardScopeProviderInterface::class . ': the New board form gets a scope step. null = none.')->end()
             ->end();
     }
 
@@ -1644,7 +1682,7 @@ final class Configuration implements ConfigurationInterface
     {
         $board
             ->children()
-                ->scalarNode('tenant_label_provider')->defaultNull()->info('Since 1.30.0: service id of a Nowo\\TaskBoardBundle\\Board\\BoardTenantLabelProviderInterface: board lists show the tenant label and icon. null = none.')->end()
+                ->scalarNode('tenant_label_provider')->defaultNull()->info('Since 1.30.0: service id of a ' . BoardTenantLabelProviderInterface::class . ': board lists show the tenant label and icon. null = none.')->end()
                 ->scalarNode('create_dialog_header')
                     ->defaultNull()
                     ->validate()
@@ -1655,7 +1693,7 @@ final class Configuration implements ConfigurationInterface
                 ->end()
                 ->scalarNode('delete_continuation')
                     ->defaultNull()
-                    ->info('Since 3.11.0: service id of a Nowo\\TaskBoardBundle\\Service\\TaskBoardDeleteContinuationInterface that finishes a "Delete board" of the web UI the first request could not finish (a big board), e.g. through Messenger. null = the bundle\'s, which goes on after the response is sent (kernel.terminate), with the same user.')
+                    ->info('Since 3.11.0: service id of a ' . TaskBoardDeleteContinuationInterface::class . ' that finishes a "Delete board" of the web UI the first request could not finish (a big board), e.g. through Messenger. null = the bundle\'s, which goes on after the response is sent (kernel.terminate), with the same user.')
                 ->end()
             ->end();
     }
@@ -1745,14 +1783,14 @@ final class Configuration implements ConfigurationInterface
                     ->addDefaultsIfNotSet()
                     ->info('Task comments and @mentions (since 1.16).')
                     ->children()
-                        ->scalarNode('cause_labeler')->defaultNull()->info('Since 2.10.0 (spec 216): service id of a Nowo\\TaskBoardBundle\\Comment\\TaskCommentCauseTextInterface: how a comment shows why it was written (TaskChangeContext, e.g. an automation rule). null = the cause is not shown.')->end()
+                        ->scalarNode('cause_labeler')->defaultNull()->info('Since 2.10.0 (spec 216): service id of a ' . TaskCommentCauseTextInterface::class . ': how a comment shows why it was written (TaskChangeContext, e.g. an automation rule). null = the cause is not shown.')->end()
                         ->booleanNode('readers_can_comment')
                             ->defaultTrue()
                             ->info('People who may read a task but not edit it (read-only boards) may still comment (comment-only access). false = only editors comment.')
                         ->end()
                         ->scalarNode('mention_resolver')
                             ->defaultNull()
-                            ->info('Service id of a Nowo\\TaskBoardBundle\\Comment\\TaskMentionCandidatesProviderInterface: who may be @mentioned (the people who can read the task). null = the board\'s assignable users, else its creator and task members.')
+                            ->info('Service id of a ' . TaskMentionCandidatesProviderInterface::class . ': who may be @mentioned (the people who can read the task). null = the board\'s assignable users, else its creator and task members.')
                         ->end()
                     ->end()
                 ->end()
@@ -1767,7 +1805,7 @@ final class Configuration implements ConfigurationInterface
                         ->end()
                         ->scalarNode('week_start_resolver')
                             ->defaultNull()
-                            ->info('Service id of a Nowo\\TaskBoardBundle\\Gantt\\WeekStartResolverInterface answering the week start per request (e.g. a user preference). null = week_start.')
+                            ->info('Service id of a ' . WeekStartResolverInterface::class . ' answering the week start per request (e.g. a user preference). null = week_start.')
                         ->end()
                     ->end()
                 ->end()
@@ -1790,7 +1828,7 @@ final class Configuration implements ConfigurationInterface
                         ->booleanNode('enabled')->defaultFalse()->end()
                         ->scalarNode('day_annotation_provider')
                             ->defaultNull()
-                            ->info('Since 2.14.0 (Beacon spec 204): service id of a Nowo\\TaskBoardBundle\\Calendar\\CalendarDayAnnotationProviderInterface: working days, holidays and leave of the viewer (day shading and label) and of the assignees (a warning on a task whose assignee is off on one of its days). null = the calendar of 2.13, unchanged.')
+                            ->info('Since 2.14.0 (Beacon spec 204): service id of a ' . CalendarDayAnnotationProviderInterface::class . ': working days, holidays and leave of the viewer (day shading and label) and of the assignees (a warning on a task whose assignee is off on one of its days). null = the calendar of 2.13, unchanged.')
                         ->end()
                         ->booleanNode('skip_non_working_days')
                             ->defaultFalse()
@@ -1798,7 +1836,7 @@ final class Configuration implements ConfigurationInterface
                         ->end()
                         ->arrayNode('events')
                             ->addDefaultsIfNotSet()
-                            ->info('Since 2.24.0: timed events of the calendar event sources (services implementing Nowo\\TaskBoardBundle\\Calendar\\CalendarEventSourceInterface, tag nowo_task_board.calendar_event_source; autoconfigured). Without a source nothing changes.')
+                            ->info('Since 2.24.0: timed events of the calendar event sources (services implementing ' . CalendarEventSourceInterface::class . ', tag nowo_task_board.calendar_event_source; autoconfigured). Without a source nothing changes.')
                             ->children()
                                 ->scalarNode('timezone')
                                     ->defaultNull()
@@ -1835,7 +1873,7 @@ final class Configuration implements ConfigurationInterface
                         ->booleanNode('enabled')->defaultFalse()->end()
                         ->scalarNode('scope_provider')
                             ->defaultNull()
-                            ->info('Service id of a Nowo\\TaskBoardBundle\\MultiBoard\\MultiBoardScopeProviderInterface: the boards each viewer may read here (re-checked with canViewBoard()). null = no board for anyone (deny by default).')
+                            ->info('Service id of a ' . MultiBoardScopeProviderInterface::class . ': the boards each viewer may read here (re-checked with canViewBoard()). null = no board for anyone (deny by default).')
                         ->end()
                         ->scalarNode('path')
                             ->defaultValue('/tools/task-board/tasks')
@@ -1878,7 +1916,7 @@ final class Configuration implements ConfigurationInterface
                             ->end()
                             ->scalarPrototype()->end()
                         ->end()
-                        ->scalarNode('cause_labeler')->defaultNull()->info('Service id of a Nowo\\TaskBoardBundle\\History\\TaskChangeCauseTextInterface: how the history shows why a change happened (TaskChangeContext). null = the cause is not shown.')->end()
+                        ->scalarNode('cause_labeler')->defaultNull()->info('Service id of a ' . TaskChangeCauseTextInterface::class . ': how the history shows why a change happened (TaskChangeContext). null = the cause is not shown.')->end()
                     ->end()
                 ->end()
                 ->arrayNode('recurrence')
@@ -1895,8 +1933,8 @@ final class Configuration implements ConfigurationInterface
                     ->children()
                         ->booleanNode('enabled')->defaultFalse()->end()
                         ->integerNode('retention_days')->defaultValue(30)->min(1)->max(3650)->info('Days a batch stays in the trash before nowo:task-board:trash:purge (purgeExpired()) erases it.')->end()
-                        ->scalarNode('retention_resolver')->defaultNull()->info('Service id of a Nowo\\TaskBoardBundle\\Trash\\TaskBoardTrashRetentionInterface: the retention days per tenant (project, organisation), asked on every purge run. null = retention_days for every tenant.')->end()
-                        ->scalarNode('purge_permission')->defaultNull()->info('Service id of a Nowo\\TaskBoardBundle\\Trash\\TaskBoardTrashPurgePermissionInterface: who may Delete for good (besides managing the board). null = every manager of the board. Never offered by the Task API or the host operations.')->end()
+                        ->scalarNode('retention_resolver')->defaultNull()->info('Service id of a ' . TaskBoardTrashRetentionInterface::class . ': the retention days per tenant (project, organisation), asked on every purge run. null = retention_days for every tenant.')->end()
+                        ->scalarNode('purge_permission')->defaultNull()->info('Service id of a ' . TaskBoardTrashPurgePermissionInterface::class . ': who may Delete for good (besides managing the board). null = every manager of the board. Never offered by the Task API or the host operations.')->end()
                         ->booleanNode('page')->defaultTrue()->info('The bundle\'s trash page (route board_trash) and its menu entry. false: the host shows its own (TaskBoardTrashInterface::entries()); restore and delete for good stay available to its forms.')->end()
                         ->booleanNode('show_trashed_page')->defaultFalse()->info('A trashed board or task URL answers a short "In the trash" page with Restore for who may manage it, instead of 404.')->end()
                     ->end()
@@ -1906,7 +1944,7 @@ final class Configuration implements ConfigurationInterface
                     ->info('Since 2.16.0 (Beacon spec 234, FR-061): task templates per board or per tenant — the template table, TaskTemplateManager, the Template picker of the add-task dialog, GET {api.prefix}/v2/list/{id}/taskTemplate and template_id on a new task. Opt-in: false = no table mapping, service, route or output change.')
                     ->children()
                         ->booleanNode('enabled')->defaultFalse()->end()
-                        ->scalarNode('permission')->defaultNull()->info('Service id of a Nowo\\TaskBoardBundle\\Template\\TaskTemplatePermissionInterface: who manages and who uses templates. null = DefaultTaskTemplatePermission (manage a board\'s templates with the right to manage the board, a tenant\'s with security.manage_roles; use them with the right to add tasks).')->end()
+                        ->scalarNode('permission')->defaultNull()->info('Service id of a ' . TaskTemplatePermissionInterface::class . ': who manages and who uses templates. null = DefaultTaskTemplatePermission (manage a board\'s templates with the right to manage the board, a tenant\'s with security.manage_roles; use them with the right to add tasks).')->end()
                     ->end()
                 ->end()
             ->end();
@@ -1924,9 +1962,9 @@ final class Configuration implements ConfigurationInterface
                     ->info('Since 2.23.0 (Beacon spec 242): questions on tasks for the business to answer — options (one recommended), single or multiple choice, an Other text, recipients from the host, a due date; answers superseded and kept; withdraw with a reason. The question tables, TaskQuestionManager, the Questions section of the task page, the Waiting for answer badge and filter, My open questions, the task menu entry and the API routes. Opt-in: false = no table mapping, service, route or output change.')
                     ->children()
                         ->booleanNode('enabled')->defaultFalse()->end()
-                        ->scalarNode('recipient_resolver')->defaultNull()->info('Service id of a Nowo\\TaskBoardBundle\\Question\\TaskQuestionRecipientResolverInterface: who may be asked and whom a user answers for. null = DefaultTaskQuestionRecipientResolver (the task\'s mention candidates as user:<id>).')->end()
-                        ->scalarNode('external_answers')->defaultNull()->info('Service id of a Nowo\\TaskBoardBundle\\Question\\TaskQuestionExternalAnswerInterface: the host-signed link where an external recipient answers (shown to the asker and the board managers, never stored). null = none.')->end()
-                        ->scalarNode('decision_publisher')->defaultNull()->info('Service id of a Nowo\\TaskBoardBundle\\Question\\TaskQuestionDecisionPublisherInterface: the Publish decision action of answered questions (the host decides the target, e.g. a wiki page). null = no action.')->end()
+                        ->scalarNode('recipient_resolver')->defaultNull()->info('Service id of a ' . TaskQuestionRecipientResolverInterface::class . ': who may be asked and whom a user answers for. null = DefaultTaskQuestionRecipientResolver (the task\'s mention candidates as user:<id>).')->end()
+                        ->scalarNode('external_answers')->defaultNull()->info('Service id of a ' . TaskQuestionExternalAnswerInterface::class . ': the host-signed link where an external recipient answers (shown to the asker and the board managers, never stored). null = none.')->end()
+                        ->scalarNode('decision_publisher')->defaultNull()->info('Service id of a ' . TaskQuestionDecisionPublisherInterface::class . ': the Publish decision action of answered questions (the host decides the target, e.g. a wiki page). null = no action.')->end()
                         ->integerNode('max_recipients')->defaultValue(20)->min(1)->max(100)->info('The most recipients of one question.')->end()
                         ->integerNode('max_open_per_task')->defaultValue(20)->min(1)->max(200)->info('The most open questions of one task.')->end()
                         ->integerNode('my_questions_per_page')->defaultValue(25)
@@ -1950,21 +1988,21 @@ final class Configuration implements ConfigurationInterface
                     ->children()
                         ->booleanNode('enabled')->defaultFalse()->end()
                         ->integerNode('max_subtasks')->defaultValue(200)->min(0)->max(10000)->info('The most subtasks a move or a duplicate carries; above it the action is refused with the count.')->end()
-                        ->scalarNode('targets')->defaultNull()->info('Service id of a Nowo\\TaskBoardBundle\\Move\\TaskBoardTargetIdsInterface: the boards offered as a target (any other answers 404). null = the active boards of the task\'s tenant the user may edit.')->end()
+                        ->scalarNode('targets')->defaultNull()->info('Service id of a ' . TaskBoardTargetIdsInterface::class . ': the boards offered as a target (any other answers 404). null = the active boards of the task\'s tenant the user may edit.')->end()
                     ->end()
                 ->end()
                 ->arrayNode('time_entries')
                     ->addDefaultsIfNotSet()
                     ->info('Since 3.13.0 (Beacon spec 273, TB-1): where the task page\'s Log time (and the Task API\'s ManualTaskApiTimeEntries) writes.')
                     ->children()
-                        ->scalarNode('host_store')->defaultNull()->info('Service id of a Nowo\\TaskBoardBundle\\Service\\TaskTimeHostStoreInterface: Log time writes into the host\'s store (no task_board_task_time_entries row), the Time section lists its rows beside the bundle\'s. null = the bundle\'s own manual entries (TaskTimeLogger).')->end()
+                        ->scalarNode('host_store')->defaultNull()->info('Service id of a ' . TaskTimeHostStoreInterface::class . ': Log time writes into the host\'s store (no task_board_task_time_entries row), the Time section lists its rows beside the bundle\'s. null = the bundle\'s own manual entries (TaskTimeLogger).')->end()
                     ->end()
                 ->end()
                 ->arrayNode('restructure')
                     ->addDefaultsIfNotSet()
                     ->info('Since 2.19.0 (Beacon spec 234): folders of boards and moves of tasks between the boards of one tenant (TaskBoardRestructureInterface, the Task API folder routes). Always on: a host without folders sees nothing new.')
                     ->children()
-                        ->scalarNode('policy')->defaultNull()->info('Service id of a Nowo\\TaskBoardBundle\\Folder\\TaskBoardRestructurePolicyInterface: who may manage folders and restructure a board. null = ManageRightRestructurePolicy (the create-board decision for folders, canManageBoard() for a board).')->end()
+                        ->scalarNode('policy')->defaultNull()->info('Service id of a ' . TaskBoardRestructurePolicyInterface::class . ': who may manage folders and restructure a board. null = ManageRightRestructurePolicy (the create-board decision for folders, canManageBoard() for a board).')->end()
                     ->end()
                 ->end()
             ->end();
@@ -1978,7 +2016,7 @@ final class Configuration implements ConfigurationInterface
         $sync
             ->children()
                 ->booleanNode('enabled')->defaultFalse()->end()
-                ->scalarNode('credential_resolver')->defaultNull()->info('Service id of a Nowo\\TaskBoardBundle\\Sync\\Hook\\ProviderCredentialSourceInterface. Required when enabled: the host keeps the tokens.')->end()
+                ->scalarNode('credential_resolver')->defaultNull()->info('Service id of a ' . ProviderCredentialSourceInterface::class . '. Required when enabled: the host keeps the tokens.')->end()
                 ->scalarNode('attachment_storage')->defaultNull()->info('Service id of a TaskAttachmentStorageInterface. null = files are counted as refused (storage_disabled).')->end()
                 ->scalarNode('inline_image_rewriter')->defaultNull()->info('Service id of an InlineImageRewriterInterface. null = MapInlineImageRewriter.')->end()
                 ->scalarNode('limit_checker')->defaultNull()->info('Service id of a SyncLimitCheckerInterface (host quotas). null = no host limit.')->end()
@@ -2159,7 +2197,7 @@ final class Configuration implements ConfigurationInterface
                     ->info('Since 3.31.0 (ClickUp complete import, P5): an optional host store for what a board cannot keep whole (descriptions and comment bodies over the size limits).')
                     ->addDefaultsIfNotSet()
                     ->children()
-                        ->scalarNode('service')->defaultNull()->info('Service id of a Nowo\\TaskBoardBundle\\Sync\\Archive\\SyncRawArchiveInterface (Beacon: StorageKit, context taskboard_sync_archive). null = nothing is archived.')->end()
+                        ->scalarNode('service')->defaultNull()->info('Service id of a ' . SyncRawArchiveInterface::class . ' (Beacon: StorageKit, context taskboard_sync_archive). null = nothing is archived.')->end()
                         ->integerNode('max_bytes')->defaultValue(16777216)->min(1024)->max(268435456)->info('A payload larger than this is not handed to the archive (counted as archive.too_large).')->end()
                     ->end()
                 ->end()
@@ -2187,12 +2225,12 @@ final class Configuration implements ConfigurationInterface
                 ->arrayNode('people')
                     ->addDefaultsIfNotSet()
                     ->children()
-                        ->scalarNode('resolver')->defaultNull()->info('Since 1.25: service id of a Nowo\\TaskBoardBundle\\Sync\\Hook\\SyncPersonDirectoryInterface (tenant scope, candidates, verified e-mail match). null = DefaultSyncPersonResolver (1.23 e-mail semantics, one directory per board).')->end()
+                        ->scalarNode('resolver')->defaultNull()->info('Since 1.25: service id of a ' . SyncPersonDirectoryInterface::class . ' (tenant scope, candidates, verified e-mail match). null = DefaultSyncPersonResolver (1.23 e-mail semantics, one directory per board).')->end()
                         ->booleanNode('require_verified_email')->defaultTrue()->info('Since 1.25: an e-mail match is applied automatically only for a verified account; otherwise it is only suggested. false = 1.23 parity for users without isVerified().')->end()
                         ->integerNode('reassign_batch_size')->defaultValue(500)->min(50)->max(2000)->end()
                         // Since 1.27.0 (TB-SYNC-2): the People page / step.
                         ->booleanNode('step')->defaultFalse()->info('Since 1.27.0: true = linking a board does not start the first import: the people are scanned and the manager lands on the People page ("Save and start the import"). false = the import starts at once (1.26); the People page is reachable from the connection page either way.')->end()
-                        ->scalarNode('inviter')->defaultNull()->info('Since 1.27.0: service id of a Nowo\\TaskBoardBundle\\Sync\\Hook\\PeopleInvitationInterface ("Invite by e-mail" on the People page). null = no invite option.')->end()
+                        ->scalarNode('inviter')->defaultNull()->info('Since 1.27.0: service id of a ' . PeopleInvitationInterface::class . ' ("Invite by e-mail" on the People page). null = no invite option.')->end()
                         ->integerNode('page_size')->defaultValue(50)->min(10)->max(200)->info('Since 1.27.0: people per page of the People page.')->end()
                         ->integerNode('candidate_limit')->defaultValue(200)->min(1)->max(1000)->info('Since 1.27.0: the most host users offered in each People select (SyncPersonResolverInterface::candidates()).')->end()
                         ->floatNode('reapply_seconds')->defaultValue(10.0)->min(0.0)->max(60.0)->info('Since 1.27.0: seconds a People save (and the end of each sync) spends re-applying changed mappings to already imported tasks; the rest continues on the next save or sync.')->end()
@@ -2233,7 +2271,7 @@ final class Configuration implements ConfigurationInterface
                 ->arrayNode('time_entries')
                     ->addDefaultsIfNotSet()
                     ->children()
-                        ->scalarNode('sink')->defaultNull()->info('Since 1.25: service id of a Nowo\\TaskBoardBundle\\Sync\\Hook\\ImportedTimeEntryReceiverInterface. null = the time_entries phase never runs (the bundle never writes time itself).')->end()
+                        ->scalarNode('sink')->defaultNull()->info('Since 1.25: service id of a ' . ImportedTimeEntryReceiverInterface::class . '. null = the time_entries phase never runs (the bundle never writes time itself).')->end()
                         ->integerNode('window_days')->defaultValue(30)->min(1)->max(30)->end()
                         ->integerNode('max_assignees_per_call')->defaultValue(25)->min(1)->max(100)->end()
                         ->integerNode('max_entries_per_window')->defaultValue(10_000)->min(10)->info('Above it the window is halved and read again (down to one hour).')->end()
@@ -2257,7 +2295,7 @@ final class Configuration implements ConfigurationInterface
                     ->info('Since 3.2.0 (CU-2): the guided import from ClickUp (import plans: several boards in one resumable job). Needs a sync.credential_resolver that also implements Sync\\Hook\\TenantCredentialSourceInterface; only users granted import_plan (TENANT_ACCESS_CHECK, default: security.manage_roles) see it.')
                     ->children()
                         ->booleanNode('enabled')->defaultFalse()->info('true = the import plan routes and the index page\'s "Import from ClickUp". The tables exist with sync.enabled either way.')->end()
-                        ->scalarNode('runner')->defaultNull()->info('Service id of a Nowo\\TaskBoardBundle\\Sync\\Plan\\ImportPlanRunnerInterface. null = the Messenger runner when messenger.enabled, else InlinePlanRunner (one slice per request; the progress page advances the plan).')->end()
+                        ->scalarNode('runner')->defaultNull()->info('Service id of a ' . ImportPlanRunnerInterface::class . '. null = the Messenger runner when messenger.enabled, else InlinePlanRunner (one slice per request; the progress page advances the plan).')->end()
                         ->integerNode('inline_slice_seconds')->defaultValue(20)->min(1)->max(300)->info('Seconds one inline slice may take (keep it below max_execution_time).')->end()
                         ->arrayNode('messenger')
                             ->addDefaultsIfNotSet()

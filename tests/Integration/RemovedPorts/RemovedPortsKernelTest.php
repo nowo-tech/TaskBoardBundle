@@ -6,6 +6,7 @@ namespace Nowo\TaskBoardBundle\Tests\Integration\RemovedPorts;
 
 use LogicException;
 use Nowo\TaskBoardBundle\DependencyInjection\Compiler\RemovedPortsPass;
+use Nowo\TaskBoardBundle\Import\TaskImportLinkFinderInterface;
 use Nowo\TaskBoardBundle\Tests\Functional\App\FunctionalKernel;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -78,7 +79,7 @@ final class RemovedPortsKernelTest extends TestCase
         self::assertSame('Nowo\TaskBoardBundle\Sync\Hook\SyncLimitCheckerInterface', RemovedPortsPass::named('Class "Nowo\TaskBoardBundle\Sync\Hook\SyncLimitCheckerInterface" not found while loading "App\X".'));
         self::assertNull(RemovedPortsPass::named('Class "Nowo\TaskBoardBundle\Sync\Hook\SyncLimitCheckerPolicyInterface" not found while loading "App\X".'));
         // Audit ZAS-5: the import link lookup has no configuration key; its message names the alias to set instead.
-        self::assertStringContainsString('alias "Nowo\TaskBoardBundle\Import\TaskImportLinkFinderInterface" to your service', RemovedPortsPass::message('app.links', RemovedPortsPass::IMPORT_LINK_LOOKUP));
+        self::assertStringContainsString('alias "' . TaskImportLinkFinderInterface::class . '" to your service', RemovedPortsPass::message('app.links', RemovedPortsPass::IMPORT_LINK_LOOKUP));
         self::assertStringContainsString('keep the configuration key', RemovedPortsPass::message('app.limits', 'Nowo\TaskBoardBundle\Sync\Hook\SyncLimitCheckerInterface'));
     }
 }

@@ -558,8 +558,8 @@ final class TaskBoardConnectionController extends AbstractController
         $connection = $this->linkedConnection($board);
         try {
             return $this->render($this->templates['connection_people'], $this->peopleView($board, $connection, $user, $request->query));
-        } catch (PeopleMappingDeniedException) {
-            throw new NotFoundHttpException('Board not found.');
+        } catch (PeopleMappingDeniedException $e) {
+            throw new NotFoundHttpException('Board not found.', previous: $e);
         }
     }
 
@@ -609,8 +609,8 @@ final class TaskBoardConnectionController extends AbstractController
                 }
             }
             $result = $this->peopleMapping->save($directory, $board, $choices, $user);
-        } catch (PeopleMappingDeniedException) {
-            throw new NotFoundHttpException('Board not found.');
+        } catch (PeopleMappingDeniedException $e) {
+            throw new NotFoundHttpException('Board not found.', previous: $e);
         }
         $this->logWrite('sync_people_save', ['board_id' => $boardId, 'changed' => count($result->changes), 'invited' => $result->invited, 'pending' => $result->pending, 'refused' => count($result->errors)]);
         $this->addFlash('success', $this->translator->trans('task_board.sync.people.flash.saved', ['%changed%' => (string) count($result->changes), '%invited%' => (string) $result->invited, '%pending%' => (string) $result->pending], 'NowoTaskBoardBundle'));
@@ -650,8 +650,8 @@ final class TaskBoardConnectionController extends AbstractController
         }
         try {
             $changed = $this->peopleMapping->markUnmappedAsFormer($directory, $board, $user);
-        } catch (PeopleMappingDeniedException) {
-            throw new NotFoundHttpException('Board not found.');
+        } catch (PeopleMappingDeniedException $e) {
+            throw new NotFoundHttpException('Board not found.', previous: $e);
         }
         $this->logWrite('sync_people_former', ['board_id' => $boardId, 'changed' => $changed]);
         $this->addFlash('success', $this->translator->trans('task_board.sync.people.flash.former', ['%count%' => (string) $changed], 'NowoTaskBoardBundle'));
@@ -696,9 +696,9 @@ final class TaskBoardConnectionController extends AbstractController
         $already = $person->isAnonymised();
         try {
             $this->peopleDirectories->anonymise($person, $user);
-        } catch (PeopleMappingDeniedException) { // @codeCoverageIgnoreStart
+        } catch (PeopleMappingDeniedException $e) { // @codeCoverageIgnoreStart
             // Another board joined the directory since the page was drawn and this person does not manage it.
-            throw new NotFoundHttpException('Board not found.');
+            throw new NotFoundHttpException('Board not found.', previous: $e);
         } // @codeCoverageIgnoreEnd
         $this->logWrite('sync_person_forget', ['board_id' => $boardId, 'directory_id' => $directory->getId(), 'person_id' => $person->getId(), 'already' => $already]);
         $this->addFlash('success', $this->translator->trans('task_board.sync.people.flash.forgotten', [], 'NowoTaskBoardBundle'));
