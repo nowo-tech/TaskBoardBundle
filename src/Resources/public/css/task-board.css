@@ -1991,8 +1991,12 @@ dialog.nowo-task-dialog--native::backdrop {
     font-size: 0.875rem;
 }
 
+/*
+ * Since 3.33.0 (TB-COLUMN-DIALOG): flex: none. The 14rem basis was meant as a width in a row; UiKit lays a dialog's form
+ * out as a column flexbox, where it became a 14rem-tall paragraph (the Edit column dialog's scrollbar).
+ */
 .nowo-task-dialog__danger-help {
-    flex: 1 1 14rem;
+    flex: none;
     margin: 0;
     color: var(--nowo-task-muted, var(--nowo-ui-muted));
     font-size: 0.8125rem;
@@ -2055,6 +2059,11 @@ dialog.nowo-task-dialog--native::backdrop {
     border-radius: var(--nowo-task-radius-sm, var(--nowo-ui-radius));
     background: transparent;
     cursor: pointer;
+}
+
+/* Since 3.33.0 (TB-COLUMN-DIALOG): UiKit lays the dialog's forms out as flex, which beats the UA [hidden] rule. */
+form.nowo-task-column-delete-form[hidden] {
+    display: none;
 }
 
 .nowo-task-picker__icon {
@@ -2521,10 +2530,7 @@ dialog.nowo-task-dialog--native::backdrop {
     border-color: var(--nowo-task-accent, var(--nowo-ui-primary));
 }
 
-.nowo-task-picker__custom.is-selected {
-    outline: 2px solid var(--nowo-task-accent, var(--nowo-ui-primary));
-    outline-offset: 1px;
-}
+/* Since 3.33.0 (TB-COLUMN-DIALOG): the picked custom colour gets the same ring as a pressed swatch (below). */
 
 .nowo-task-detail__field-value .nowo-task-picker {
     gap: 0;
@@ -3487,9 +3493,9 @@ a.nowo-task-nav__step:focus-visible {
 .nowo-task-picker .nowo-task-picker__swatch {
     position: relative;
     flex: 0 0 auto;
-    width: 1.75rem;
+    width: var(--nowo-task-picker-swatch-size, 1.75rem);
     min-width: 0;
-    height: 1.75rem;
+    height: var(--nowo-task-picker-swatch-size, 1.75rem);
     min-height: 0;
     margin: 0;
     padding: 0;
@@ -3522,6 +3528,99 @@ a.nowo-task-nav__step:focus-visible {
 
 .nowo-task-picker .nowo-task-picker__swatch:focus-visible {
     outline: 2px solid var(--nowo-task-accent, var(--nowo-ui-primary));
+    outline-offset: 2px;
+}
+
+/* Since 3.33.0 (TB-COLUMN-DIALOG): the custom colour is a round swatch of the same size, with the pressed swatches' ring. */
+.nowo-task-picker .nowo-task-picker__custom {
+    appearance: none;
+    box-sizing: border-box;
+    flex: 0 0 auto;
+    inline-size: var(--nowo-task-picker-swatch-size, 1.75rem);
+    block-size: var(--nowo-task-picker-swatch-size, 1.75rem);
+    padding: 0;
+    border: 2px solid var(--nowo-task-border, var(--nowo-ui-border));
+    border-radius: 999px;
+    background: none;
+    overflow: hidden;
+}
+
+.nowo-task-picker .nowo-task-picker__custom::-webkit-color-swatch-wrapper {
+    padding: 0;
+}
+
+.nowo-task-picker .nowo-task-picker__custom::-webkit-color-swatch {
+    border: 0;
+    border-radius: 999px;
+}
+
+.nowo-task-picker .nowo-task-picker__custom::-moz-color-swatch {
+    border: 0;
+    border-radius: 999px;
+}
+
+.nowo-task-picker .nowo-task-picker__custom:focus-visible {
+    outline: 2px solid var(--nowo-task-accent, var(--nowo-ui-primary));
+    outline-offset: 2px;
+}
+
+.nowo-task-picker .nowo-task-picker__custom.is-selected {
+    border-color: var(--nowo-task-surface, var(--nowo-ui-surface));
+    box-shadow: 0 0 0 2px var(--nowo-task-picker-selected-ring, var(--nowo-task-accent, var(--nowo-ui-primary)));
+    outline: 0;
+}
+
+/* Since 3.33.0 (TB-COLUMN-DIALOG): the People only box with its visible label. */
+.nowo-task-field__check {
+    display: flex;
+    align-items: center;
+    gap: var(--nowo-task-check-gap, 0.5rem);
+}
+
+.nowo-task-field__check-label {
+    margin: 0;
+    font-size: 0.875rem;
+    font-weight: 500;
+    cursor: pointer;
+}
+
+/* Since 3.33.0 (TB-COLUMN-DIALOG): Delete column and its help, together at the start of the dialog footer. */
+.nowo-task-column-delete {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--nowo-task-column-delete-gap, 0.3rem);
+    max-inline-size: var(--nowo-task-column-delete-max-width, 16rem);
+}
+
+.nowo-task-column-delete__help {
+    margin: 0;
+    font-size: 0.75rem;
+    line-height: 1.35;
+    color: var(--nowo-task-muted, var(--nowo-ui-muted));
+}
+
+/* Cancel and Save stay on the first line, not stretched to the help's height. */
+:is(.nowo-ui-dialog__footer, .nowo-task-dialog__actions):has(> .nowo-task-column-delete) {
+    align-items: flex-start;
+}
+
+/*
+ * Since 3.33.0 (TB-COLUMN-DIALOG): Delete column as an outline danger secondary (btn_secondary + this modifier), so a host
+ * that maps btn_danger to a filled button does not get a filled one here. (0,2,0) beats a host's one-class btn_secondary.
+ */
+:is(.nowo-ui-dialog__footer, .nowo-task-dialog__footer, .nowo-task-dialog__actions) .nowo-task-btn--danger-outline {
+    border-color: var(--nowo-task-btn-danger-outline-border, color-mix(in srgb, var(--nowo-task-danger, var(--nowo-ui-danger)) 55%, var(--nowo-task-border, var(--nowo-ui-border))));
+    background: transparent;
+    color: var(--nowo-task-btn-danger-outline-text, var(--nowo-task-danger, var(--nowo-ui-danger-text, var(--nowo-ui-danger))));
+}
+
+:is(.nowo-ui-dialog__footer, .nowo-task-dialog__footer, .nowo-task-dialog__actions) .nowo-task-btn--danger-outline:hover {
+    background: var(--nowo-task-btn-danger-outline-hover-bg, color-mix(in srgb, var(--nowo-task-danger, var(--nowo-ui-danger)) 10%, transparent));
+}
+
+:is(.nowo-ui-dialog__footer, .nowo-task-dialog__footer, .nowo-task-dialog__actions) .nowo-task-btn--danger-outline:focus-visible {
+    outline: 2px solid var(--nowo-task-danger, var(--nowo-ui-danger));
     outline-offset: 2px;
 }
 

@@ -42,6 +42,7 @@ export default defineConfig({
                 'src/Resources/assets/src/plan-tree.ts',
                 // Since 3.33.0 (TB-HEADER-FORM): the clamped column names' tooltip and the picker's custom colour.
                 'src/Resources/assets/src/clamp-title.ts',
+                'src/Resources/assets/src/picker-utils.ts',
             ],
             thresholds: { lines: 100, functions: 100, branches: 100, statements: 100 },
             exclude: ['**/*.test.ts', '**/node_modules/**'],

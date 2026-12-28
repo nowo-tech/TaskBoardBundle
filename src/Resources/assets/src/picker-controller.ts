@@ -1,4 +1,5 @@
 import { Controller } from '@hotwired/stimulus';
+import { customColourElement, markCustomColour } from './picker-utils';
 
 const HEX_COLOR = /^#[0-9a-f]{6}$/;
 
@@ -74,12 +75,11 @@ export default class PickerController extends Controller<HTMLElement> {
             option.setAttribute('aria-pressed', pressed ? 'true' : 'false');
         }
 
-        if (this.hasCustomTarget) {
-            if (HEX_COLOR.test(current)) {
-                this.customTarget.value = current;
-            }
-            // A colour outside the palette is shown as the custom one.
-            this.customTarget.classList.toggle('is-selected', !matched && current !== '');
+        if (this.hasCustomTarget && HEX_COLOR.test(current)) {
+            this.customTarget.value = current;
         }
+        // A colour outside the palette is shown as the custom one. Since 3.33.0 (TB-COLUMN-DIALOG) also the column
+        // dialogs' <input type="color"> (no custom target).
+        markCustomColour(customColourElement(this.inputTarget, this.hasCustomTarget ? this.customTarget : null), matched, current);
     };
 }
