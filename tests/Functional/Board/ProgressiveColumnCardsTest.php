@@ -279,7 +279,7 @@ final class ProgressiveColumnCardsTest extends FunctionalTestCase
     /** @return list<string> */
     private function titles(Crawler $scope): array
     {
-        return array_map('trim', $scope->filter('[data-nowo-task-board-target="task"] .nowo-task-board__task-title')->each(static fn (Crawler $title): string => $title->text()));
+        return array_map(\trim(...), $scope->filter('[data-nowo-task-board-target="task"] .nowo-task-board__task-title')->each(static fn (Crawler $title): string => $title->text()));
     }
 
     /** @param array<string, mixed> $config */

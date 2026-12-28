@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace Nowo\TaskBoardBundle\Service;
 
 use Nowo\TaskBoardBundle\Entity\Task;
-use Nowo\TaskBoardBundle\View\BoardCardView;
 use Nowo\TaskBoardBundle\Entity\TaskComment;
 use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
+use Nowo\TaskBoardBundle\View\BoardCardView;
 
 /**
  * Since 2.2.0 (spec 213): who may write, edit and delete a task's comments, for every write path. Readers comment unless

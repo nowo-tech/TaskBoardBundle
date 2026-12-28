@@ -9,7 +9,6 @@ use Nowo\TaskBoardBundle\Dto\TaskQuestionAnswerFormData;
 use Nowo\TaskBoardBundle\Dto\TaskQuestionFormData;
 use Nowo\TaskBoardBundle\Dto\TaskQuestionWithdrawFormData;
 use Nowo\TaskBoardBundle\Entity\Task;
-use Nowo\TaskBoardBundle\View\BoardCardView;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
 use Nowo\TaskBoardBundle\Form\CsrfActionType;
 use Nowo\TaskBoardBundle\Form\TaskQuestionAnswerFormType;
@@ -22,6 +21,7 @@ use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
 use Nowo\TaskBoardBundle\Support\ActorId;
 use Nowo\TaskBoardBundle\Tenancy\TaskBoardTenant;
 use Nowo\TaskBoardBundle\Tenancy\TaskBoardTenantContext;
+use Nowo\TaskBoardBundle\View\BoardCardView;
 use Psr\Clock\ClockInterface;
 use Symfony\Component\Clock\NativeClock;
 use Symfony\Component\Form\FormFactoryInterface;
@@ -141,7 +141,7 @@ final readonly class TaskQuestionView implements TaskQuestionCountsInterface
     /**
      * How many open questions each task of a page has (one query per 500 tasks; tasks with none are left out).
      *
-     * @param iterable<Task|BoardCardView> $tasks
+     * @param iterable<BoardCardView|Task> $tasks
      *
      * @return array<string, int>
      */

@@ -27,11 +27,11 @@ use function array_keys;
 use function array_map;
 use function array_sum;
 use function count;
-use function fwrite;
 use function dirname;
+use function fwrite;
 use function is_array;
-use function json_encode;
 use function is_string;
+use function json_encode;
 use function preg_match;
 use function preg_replace_callback;
 use function sleep;
@@ -75,7 +75,7 @@ final class BoardCardsViewModelTest extends FunctionalTestCase
     public function testEveryTopLevelCardShowsPastTheOldTaskWindow(): void
     {
         $this->boot(['board' => ['top_level_only' => true, 'max_tasks' => 3]]);
-        $board = $this->board();
+        $board  = $this->board();
         $parent = $this->task($board, 'Parent', position: 0);
         foreach (['a', 'b', 'c', 'd'] as $i => $title) {
             $this->task($board, 'Sub ' . $title, parent: $parent, position: $i + 1);
@@ -115,7 +115,7 @@ final class BoardCardsViewModelTest extends FunctionalTestCase
         self::assertArrayNotHasKey(Task::class, $classes);
         self::assertArrayNotHasKey(TaskMember::class, $classes);
         // Only the signed-in viewer (the security token and the board's creator check): no member's user row.
-        self::assertSame([(string) $this->owner->getId()], array_map('strval', $classes[AppUser::class] ?? [(string) $this->owner->getId()]), json_encode($classes));
+        self::assertSame([(string) $this->owner->getId()], array_map(strval(...), $classes[AppUser::class] ?? [(string) $this->owner->getId()]), json_encode($classes));
 
         $taskBoardQueries = 0;
         foreach ($this->sql($holder) as $sql) {
@@ -211,18 +211,18 @@ final class BoardCardsViewModelTest extends FunctionalTestCase
         // Members in the order they were added on both paths (created_at has a precision of one second).
         sleep(1);
         $rootA->addMember(new TaskMember($rootA, $bob, TaskMemberRole::Watcher));
-        $sub1 = $this->task($board, 'Sub 1', position: 1, parent: $rootA);
+        $sub1 = $this->task($board, 'Sub 1', parent: $rootA, position: 1);
         $sub1->markCompleted();
-        $deep = $this->task($board, 'Deep', position: 2, parent: $sub1);
+        $deep = $this->task($board, 'Deep', parent: $sub1, position: 2);
         $deep->markCompleted();
-        $this->task($board, 'Sub 2', position: 3, parent: $rootA);
+        $this->task($board, 'Sub 2', parent: $rootA, position: 3);
         $foreign = $this->task($other, 'Foreign parent');
         $this->task($board, 'Cross child', 1, parent: $foreign, position: 4);
         $archivedParent = $this->task($board, 'Archived parent', 1, position: 5);
         $archivedParent->archive();
-        $this->task($board, 'Orphan of archived', 1, position: 6, parent: $archivedParent);
+        $this->task($board, 'Orphan of archived', 1, parent: $archivedParent, position: 6);
         $trashedParent = $this->task($board, 'Trashed parent', 2, position: 7);
-        $this->task($board, 'Orphan of trashed', 2, position: 8, parent: $trashedParent);
+        $this->task($board, 'Orphan of trashed', 2, parent: $trashedParent, position: 8);
         $rootD = $this->task($board, 'Root D', 2, position: 9);
         $rootD->markCompleted();
         $this->em->flush();

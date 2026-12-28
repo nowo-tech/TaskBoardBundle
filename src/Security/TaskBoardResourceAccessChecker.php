@@ -7,7 +7,6 @@ namespace Nowo\TaskBoardBundle\Security;
 use Closure;
 use Nowo\TaskBoardBundle\Entity\ColumnSet;
 use Nowo\TaskBoardBundle\Entity\Task;
-use Nowo\TaskBoardBundle\View\BoardCardView;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
 use Nowo\TaskBoardBundle\Entity\TaskTimeEntry;
 use Nowo\TaskBoardBundle\Entity\Team;
@@ -21,6 +20,7 @@ use Nowo\TaskBoardBundle\Question\Entity\TaskQuestion;
 use Nowo\TaskBoardBundle\Question\Entity\TaskQuestionRecipient;
 use Nowo\TaskBoardBundle\Repository\TeamMemberRepositoryInterface;
 use Nowo\TaskBoardBundle\Service\TaskBoardEraser;
+use Nowo\TaskBoardBundle\View\BoardCardView;
 use Stringable;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface as SymfonyEventDispatcherInterface;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
@@ -257,7 +257,7 @@ final readonly class TaskBoardResourceAccessChecker
      * canEditTask() answers for a task of `$board` (TASK_ACCESS_CHECK first, then a participant or the board's viewers; a
      * read-only board keeps its tasks read-only). Build it per page; it holds nothing beyond that call.
      *
-     * @return Closure(Task|BoardCardView): bool
+     * @return Closure(BoardCardView|Task): bool
      */
     public function taskEditDecider(object $user, TaskBoard $board): Closure
     {
@@ -406,7 +406,7 @@ final readonly class TaskBoardResourceAccessChecker
      * *Ask a question…* entry), built on {@see self::taskEditDecider()}: the board's decision is taken once. Build it per
      * page; it holds nothing beyond that call. Every task it is asked about is one the page shows (view access).
      *
-     * @return Closure(Task|BoardCardView): bool
+     * @return Closure(BoardCardView|Task): bool
      */
     public function askQuestionDecider(object $user, TaskBoard $board): Closure
     {

@@ -13,12 +13,12 @@ use Nowo\TaskBoardBundle\Support\ActorId;
 use Nowo\TaskBoardBundle\Support\ColumnTypes;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncDirectory;
 use Nowo\TaskBoardBundle\ValueObject\BoardColumnSnapshot;
-use Nowo\TaskBoardBundle\View\BoardCardView;
 use Nowo\TaskBoardBundle\ValueObject\TaskBoardSnapshot;
 use Nowo\TaskBoardBundle\ValueObject\TaskChangeSnapshot;
 use Nowo\TaskBoardBundle\ValueObject\TaskCommentSnapshot;
 use Nowo\TaskBoardBundle\ValueObject\TaskSnapshot;
 use Nowo\TaskBoardBundle\ValueObject\TaskSyncDirectorySnapshot;
+use Nowo\TaskBoardBundle\View\BoardCardView;
 
 use function array_values;
 

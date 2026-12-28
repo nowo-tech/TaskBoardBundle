@@ -8,6 +8,7 @@ use Nowo\TaskBoardBundle\Dto\BoardCardCursor;
 use Nowo\TaskBoardBundle\Dto\BoardCardScope;
 use Nowo\TaskBoardBundle\Entity\BoardColumn;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
+use Nowo\TaskBoardBundle\Member\MemberCardDirectoryInterface;
 use Nowo\TaskBoardBundle\View\BoardCardView;
 
 /**
@@ -16,7 +17,7 @@ use Nowo\TaskBoardBundle\View\BoardCardView;
  * rows, read as scalars (no `Task`, `TaskMember` or user object hydrated, no description). Implemented by
  * {@see DoctrineOrmTaskRepository}; a host that decorates the task repository implements it too and delegates, or the
  * board keeps the 3.33 path (`board.cards.query: auto`). Member cards (`BoardCardMemberView::$user`) are filled by the
- * caller through {@see \Nowo\TaskBoardBundle\Member\MemberCardDirectoryInterface}; the repository leaves them neutral.
+ * caller through {@see MemberCardDirectoryInterface}; the repository leaves them neutral.
  */
 interface BoardCardRepositoryInterface
 {

@@ -84,8 +84,8 @@ final readonly class BoardCardsLoader
             $columns = $this->byColumn($cards);
             $cursors = [];
             foreach ($board->getColumns() as $column) {
-                $loaded                      = $columns[$column->getId()] ?? [];
-                $cursors[$column->getId()]   = $loaded !== [] && count($loaded) < ($counts[$column->getId()] ?? 0) ? BoardCardCursor::after($loaded[array_key_last($loaded)])->toToken() : null;
+                $loaded                    = $columns[$column->getId()] ?? [];
+                $cursors[$column->getId()] = $loaded !== [] && count($loaded) < ($counts[$column->getId()] ?? 0) ? BoardCardCursor::after($loaded[array_key_last($loaded)])->toToken() : null;
             }
 
             // Each column completes itself: never "Showing N of M".

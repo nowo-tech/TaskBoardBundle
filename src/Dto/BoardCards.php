@@ -4,13 +4,14 @@ declare(strict_types=1);
 
 namespace Nowo\TaskBoardBundle\Dto;
 
+use Nowo\TaskBoardBundle\Service\BoardCardsLoader;
 use Nowo\TaskBoardBundle\Support\SubtaskCountMap;
 use Nowo\TaskBoardBundle\View\BoardCardView;
 
 /**
  * Since 3.34.0 (TB-BOARD-ALL-TASKS): the cards of one board page — in position order, by column, the count of every
  * column, where each column's next batch starts (progressive mode; null = the column is complete), the window
- * ("Showing N of M") and the subtask counters. Built by {@see \Nowo\TaskBoardBundle\Service\BoardCardsLoader}.
+ * ("Showing N of M") and the subtask counters. Built by {@see BoardCardsLoader}.
  */
 final readonly class BoardCards
 {

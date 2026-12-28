@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace Nowo\TaskBoardBundle\Service;
 
 use Nowo\TaskBoardBundle\Entity\Task;
-use Nowo\TaskBoardBundle\View\BoardCardView;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
+use Nowo\TaskBoardBundle\View\BoardCardView;
 
 use function array_map;
 use function usort;
@@ -35,7 +35,7 @@ final readonly class TaskVoteView
      * @param list<T> $tasks the page's tasks, in the page's own order
      *
      * @return array{tasks: list<T>, view: array<string, mixed>} the tasks (most votes first, ties keep the page's order,
-     *                                                              with `?sort=votes`) and the variables of the templates
+     *                                                           with `?sort=votes`) and the variables of the templates
      */
     public function page(TaskBoard $board, object $user, array $tasks, mixed $sort): array
     {

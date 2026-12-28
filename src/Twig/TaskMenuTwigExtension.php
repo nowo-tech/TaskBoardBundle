@@ -6,13 +6,13 @@ namespace Nowo\TaskBoardBundle\Twig;
 
 use Nowo\TaskBoardBundle\Controller\TaskVoteController;
 use Nowo\TaskBoardBundle\Entity\Task;
-use Nowo\TaskBoardBundle\View\BoardCardView;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
 use Nowo\TaskBoardBundle\Form\CsrfActionType;
 use Nowo\TaskBoardBundle\Menu\TaskMenu;
 use Nowo\TaskBoardBundle\Menu\TaskMenuBuilder;
 use Nowo\TaskBoardBundle\Menu\TaskMenuContext;
 use Nowo\TaskBoardBundle\Menu\TaskMenuOperation;
+use Nowo\TaskBoardBundle\View\BoardCardView;
 use Symfony\Component\Form\FormFactoryInterface;
 use Symfony\Component\Form\FormView;
 use Twig\Extension\AbstractExtension;

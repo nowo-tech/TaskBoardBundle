@@ -7,8 +7,8 @@ namespace Nowo\TaskBoardBundle\Menu;
 use Nowo\TaskBoardBundle\Controller\TaskMenuController;
 use Nowo\TaskBoardBundle\Entity\BoardColumn;
 use Nowo\TaskBoardBundle\Entity\Task;
-use Nowo\TaskBoardBundle\View\BoardCardView;
 use Nowo\TaskBoardBundle\Enum\TaskPriority;
+use Nowo\TaskBoardBundle\View\BoardCardView;
 
 /**
  * Since 2.22.0 (context menus): the entries of one task's menu (card or list row) the signed-in user may use, decided by

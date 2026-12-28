@@ -123,7 +123,7 @@ final class AvatarsTest extends FunctionalTestCase
         $board = $this->board();
         $task  = $this->task($board, 'Escaped');
         // Since 3.34.0 the label is the name (an e-mail is never shown to another person).
-        $evil  = $this->user('"><script>alert(1)</script>@example.com')->setDisplayName('"><script>alert(1)</script>');
+        $evil = $this->user('"><script>alert(1)</script>@example.com')->setDisplayName('"><script>alert(1)</script>');
         $task->addMember(new TaskMember($task, $evil, TaskMemberRole::Assignee));
         $this->em->flush();
         CountingAvatarResolver::$urls = [$evil->getUserIdentifier() => '/files/evil/s64'];

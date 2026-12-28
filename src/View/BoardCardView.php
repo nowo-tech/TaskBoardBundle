@@ -6,6 +6,7 @@ namespace Nowo\TaskBoardBundle\View;
 
 use DateTimeImmutable;
 use Nowo\TaskBoardBundle\Entity\BoardColumn;
+use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
 use Nowo\TaskBoardBundle\Enum\TaskPriority;
 
@@ -17,7 +18,7 @@ use const E_USER_DEPRECATED;
  * Since 3.34.0 (TB-BOARD-ALL-TASKS, `board.cards.model: view`): the read model of one Kanban card — the scalars a card
  * shows, read in one array-hydrated query (no `Task` entity in the unit of work, no description, no user row), the
  * board and column the page already loaded, and the member rows ({@see BoardCardMemberView}). Its getters carry the
- * names of {@see \Nowo\TaskBoardBundle\Entity\Task}'s, so `task.title`, `task.completed`, `task.members`… in a card
+ * names of {@see Task}'s, so `task.title`, `task.completed`, `task.members`… in a card
  * template resolve as on the entity. Immutable; holds nothing beyond the page.
  */
 final readonly class BoardCardView

@@ -5,11 +5,12 @@ declare(strict_types=1);
 namespace Nowo\TaskBoardBundle\Support;
 
 use Nowo\TaskBoardBundle\Entity\Task;
+use Nowo\TaskBoardBundle\Repository\SubtaskCountsInterface;
 use Nowo\TaskBoardBundle\View\BoardCardView;
 
 /**
  * Since 3.34.0 (TB-BOARD-ALL-TASKS): done / total of the live subtasks (any depth, same board) of the cards of a page, by
- * task id, as {@see \Nowo\TaskBoardBundle\Repository\SubtaskCountsInterface} counted them. A task without subtasks is 0 / 0.
+ * task id, as {@see SubtaskCountsInterface} counted them. A task without subtasks is 0 / 0.
  */
 final readonly class SubtaskCountMap implements SubtaskProgressSource
 {

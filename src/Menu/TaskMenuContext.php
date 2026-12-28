@@ -6,9 +6,9 @@ namespace Nowo\TaskBoardBundle\Menu;
 
 use Closure;
 use Nowo\TaskBoardBundle\Entity\Task;
-use Nowo\TaskBoardBundle\View\BoardCardView;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
 use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
+use Nowo\TaskBoardBundle\View\BoardCardView;
 
 /**
  * Since 2.22.0 (context menus): what one board page knows once about the signed-in user, for the menus of all its cards,
@@ -18,7 +18,7 @@ use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
 final readonly class TaskMenuContext
 {
     /**
-     * @param Closure(Task|BoardCardView): bool $canEditTask the board's {@see TaskBoardResourceAccessChecker::taskEditDecider()}
+     * @param Closure(BoardCardView|Task): bool $canEditTask the board's {@see TaskBoardResourceAccessChecker::taskEditDecider()}
      */
     public function __construct(
         public object $user,

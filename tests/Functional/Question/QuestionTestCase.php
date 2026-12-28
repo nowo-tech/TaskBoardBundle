@@ -40,7 +40,7 @@ abstract class QuestionTestCase extends FunctionalTestCase
         $this->roadmap = $this->board('Roadmap', tenantKey: 'acme');
         $this->task    = $this->task($this->roadmap, 'Pick the hosting');
         // Since 3.34.0 the labels are names (UserLabel::display()), never e-mails.
-        $this->bob     = $this->user('bob@example.com')->setDisplayName('Bob Q');
+        $this->bob = $this->user('bob@example.com')->setDisplayName('Bob Q');
         $this->task->addMember(new TaskMember($this->task, $this->bob, TaskMemberRole::Assignee));
         $this->em->flush();
         // The board's tasks as a request reads them (the default recipients are the task's mention candidates).
