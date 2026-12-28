@@ -489,9 +489,9 @@ final class TaskBoardSettingsController extends AbstractController
     {
         try {
             $entry = $trash->trashBoard($board, $user);
-        } catch (TaskBoardTrashException) {
+        } catch (TaskBoardTrashException $e) {
             // Another request moved it meanwhile: it is gone from the boards either way.
-            throw new NotFoundHttpException('Board not found.');
+            throw new NotFoundHttpException('Board not found.', previous: $e);
         }
         $this->log('board_trash', $board, ['batch_id' => $entry->getId(), 'tasks' => (string) $entry->getTaskCount()]);
         $this->addFlash('success', $this->translator->trans('task_board.flash.board_trashed', ['%name%' => $board->getName(), '%days%' => $trash->retentionDays($board->getTenantKey())], TaskBoardPages::DOMAIN));
