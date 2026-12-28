@@ -316,12 +316,40 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 
 From **3.33.0** (planned 3.34.0: board cards and member e-mail privacy):
 
-**Schema.** Generate and run a migration for the three new indexes on `task_board_tasks`
-(`doctrine:migrations:diff`): `task_board_tasks_board_live_order_idx`, `task_board_tasks_column_live_order_idx` and
-`task_board_tasks_column_live_order_pg_idx` (partial, `WHERE archived_at IS NULL [AND trashed_at IS NULL]`, on
-PostgreSQL / SQLite; a plain index on MySQL / MariaDB).
-`task_board_tasks_board_idx` and `task_board_tasks_board_archived_idx` stay in 3.x and are dropped in 4.0 (they are
-prefixes of the new board index). No new required configuration.
+**Schema.** Generate and run a migration for the new indexes on `task_board_tasks` (`doctrine:migrations:diff`), or
+write it by hand with the DDL below: `task_board_tasks_board_live_order_idx` and `task_board_tasks_column_live_order_idx`
+everywhere, and on PostgreSQL only the partial `task_board_tasks_column_live_order_pg_idx`. The bundle maps the partial
+index's predicate exactly as PostgreSQL reports it back, so a hand-written migration must use that text too (DBAL compares
+it as text: any other spelling is dropped and created again on every diff). MySQL, MariaDB and SQLite get no partial
+index. `task_board_tasks_board_idx` and `task_board_tasks_board_archived_idx` stay in 3.x and are dropped in 4.0 (they
+are prefixes of the new board index). No new required configuration. (The table name is `table_names.tasks`.)
+
+With the trash on (`trash.enabled: true`):
+
+```sql
+-- MySQL / MariaDB
+CREATE INDEX task_board_tasks_board_live_order_idx ON task_board_tasks (board_id, archived_at, trashed_at, position, created_at, id);
+CREATE INDEX task_board_tasks_column_live_order_idx ON task_board_tasks (column_id, archived_at, trashed_at, position, created_at, id);
+-- PostgreSQL
+CREATE INDEX task_board_tasks_board_live_order_idx ON task_board_tasks (board_id, archived_at, trashed_at, position, created_at, id);
+CREATE INDEX task_board_tasks_column_live_order_idx ON task_board_tasks (column_id, archived_at, trashed_at, position, created_at, id);
+CREATE INDEX task_board_tasks_column_live_order_pg_idx ON task_board_tasks (column_id, position, created_at, id) WHERE ((archived_at IS NULL) AND (trashed_at IS NULL));
+```
+
+With the trash off (the default):
+
+```sql
+-- MySQL / MariaDB
+CREATE INDEX task_board_tasks_board_live_order_idx ON task_board_tasks (board_id, archived_at, position, created_at, id);
+CREATE INDEX task_board_tasks_column_live_order_idx ON task_board_tasks (column_id, archived_at, position, created_at, id);
+-- PostgreSQL
+CREATE INDEX task_board_tasks_board_live_order_idx ON task_board_tasks (board_id, archived_at, position, created_at, id);
+CREATE INDEX task_board_tasks_column_live_order_idx ON task_board_tasks (column_id, archived_at, position, created_at, id);
+CREATE INDEX task_board_tasks_column_live_order_pg_idx ON task_board_tasks (column_id, position, created_at, id) WHERE (archived_at IS NULL);
+```
+
+Turning the trash on later changes the three indexes: drop them and create the trash-on versions in the same migration
+that adds `trashed_at`.
 
 **Board cards.**
 
@@ -333,22 +361,28 @@ prefixes of the new board index). No new required configuration.
   `templates.board`, or turns on `sync.creator.on_cards`; then it keeps entities. A template override that reads
   entity-only methods on `task` (description, comments, documents, `getMembers()` collection methods, `getCreator()`)
   must either keep `model: entity` or switch to the view getters. In view mode `task.description` is `null` (with a
-  deprecation) and an unnamed member reads "Unnamed member" even to themselves (a `MemberCard` carries no e-mail).
+  deprecation) and an unnamed member reads "Unnamed member" to others; the signed-in person still sees their own e-mail
+  (read from the session's user, not from the `MemberCard`, which carries none). Since audit ZRO-L4 a `user_class` that
+  maps neither `displayName` nor `fullName` (a name from a computed getter) has its people shown on the board hydrated
+  and named by `UserLabel::name()`, as in entity mode; implement `member_card_directory` to avoid loading them.
 - A host that decorates `TaskRepositoryInterface` with its own repository that does not implement
   `BoardCardRepositoryInterface` keeps the entity board (legacy path) automatically. To get read-model cards, implement
   that interface (or delegate to `DoctrineOrmTaskRepository`).
-- `TaskAccessCheckEvent::getTask()` can be a `BoardCardView` on the board page: listeners that only read
-  `getBoardId()`, `getTenantKey()`, `getSubject()`, `getTaskId()` and `getAction()` need no change; with a view,
-  `getTaskSnapshot()->externalId` is `null`.
+- On the board page `TaskAccessCheckEvent::getTaskSnapshot()` can be built from a `BoardCardView` (no task entity is
+  loaded): listeners that only read `getBoardId()`, `getTenantKey()`, `getSubject()`, `getTaskId()` and `getAction()`
+  need no change; with a view, `getTaskSnapshot()->externalId` is `null`.
 - `member_card_directory`: a service id of a `MemberCardDirectoryInterface` when the host's people are not the
   `user_class` entity (it must never read credential columns).
 - `board.cards.menu: auto` prints the menu once per page (`shared`) unless the host overrides `_task_menu` or
   `_task_card`. Scripts or tests that read card menu entries from the server HTML must build the menu first (hover,
   focus or right-click the card) or set `board.cards.menu: inline`. `shared` calls the task, task_move, task_duplicate
   and task_move_board routes with `taskId: '__TASK__'`: hosts that remap them with a `taskId` requirement (digits or
-  UUID) must use `inline`. An overridden card that wants `shared` includes `_task_menu_toggle.html.twig` when
-  `nowo_task_board_ui.board_cards.menu == 'shared'`. Readers of `data-move-url` use the board's
-  `data-nowo-task-board-move-url-template`.
+  UUID) must use `inline`. The move URL needs nothing: when the `task_move` route refuses `__TASK__` the board prints no
+  `data-nowo-task-board-move-url-template` and every card its own `data-move-url`, in either mode (audit ZRO-L3). An
+  overridden card that wants `shared` includes `_task_menu_toggle.html.twig` when
+  `nowo_task_board_ui.board_cards.menu == 'shared'`, and prints `data-move-url` when
+  `nowo_task_board_task_path_template_refused('task_move')`. Readers of `data-move-url` use the board's
+  `data-nowo-task-board-move-url-template` (falling back to the card's).
 - A host test that asserts the exact redirect after creating a task from the board now sees `#nowo-task-card-<id>`.
   A host's own move client may send `placement=end`.
 - A host that overrides `_board_column.html.twig` and wants progressive loading keeps the controller attributes, the
@@ -366,8 +400,16 @@ has not been flushed is not reflected. `TaskView` gains a trailing `descriptionL
   snapshots; pickers no longer append "(email)"; header search initials of an unnamed member are "?". Tests or host
   code that compared labels or snapshots to e-mails compare to the name.
 - Task API `email` is `null` except on the viewer's own profile (the key stays).
-- `TaskTimeEntrySnapshotPurger::forgetUserName()` receives the stored name (`UserLabel::display($user)`, computed
-  before the account is deleted), no longer the e-mail.
+- `TaskTimeEntrySnapshotPurger::forgetUserName()` takes the user object (read before the account is deleted) and then
+  clears both the 3.34 name and the label stored before 3.34 (the e-mail of a user without a name). Called with a
+  string it clears that name only: pass the stored name (`UserLabel::display($user)`), and the old e-mail in a second
+  call for rows written before 3.34.
+- Host listeners and ports: a name or member history value stored as an e-mail before 3.34 is `null` in the snapshots
+  (`TaskSnapshot::$creatorName`, `TaskCommentSnapshot::$authorName`, `TaskChangeSnapshot::$userName` / member
+  `oldValue` / `newValue`, `TaskQuestionSnapshot::$askedByName` / `$withdrawnByName`,
+  `TaskQuestionAnswerSnapshot::$answeredByName`, `TaskBoardSnapshot::$creatorName`), in the AuditKit timeline
+  (`actor_name`, member `from` / `to`) and in the API's `asked_by.name` / `answered_by.name` / `withdrawn.by.name`;
+  the ids stay. Run `nowo:task-board:redact-member-emails` to replace them with names at rest.
 - Host code that used `UserLabel::of()` or `option()` for output uses `UserLabel::display()`; `option()` is now the
   name only. `of()` is for matching only.
 - Names stored as e-mails before 3.34 are masked on render (`nowo_task_board_safe_label`); run

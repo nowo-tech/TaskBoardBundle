@@ -221,9 +221,14 @@ planned as **3.34.0**.
 - Indexes `task_board_tasks_board_live_order_idx (board_id, archived_at, trashed_at, position, created_at, id)` and
   `task_board_tasks_column_live_order_idx (column_id, archived_at, trashed_at, position, created_at, id)`; with
   `trash.enabled: false` the same names without `trashed_at`. And (Q3: PostgreSQL 16 EXPLAIN showed a Sort for a column's
-  next cards) `task_board_tasks_column_live_order_pg_idx (column_id, position, created_at, id) WHERE archived_at IS NULL
-  AND trashed_at IS NULL`, a partial index on PostgreSQL / SQLite; DBAL creates it without the WHERE on MySQL / MariaDB.
+  next cards), on PostgreSQL only, the partial index `task_board_tasks_column_live_order_pg_idx (column_id, position,
+  created_at, id) WHERE ((archived_at IS NULL) AND (trashed_at IS NULL))` (`WHERE (archived_at IS NULL)` without the
+  trash); MySQL, MariaDB and SQLite do not get it. The exact DDL per platform is in UPGRADING.
 - `TaskCriteria::withoutDescription()` and `TaskView::$descriptionLoaded` (trailing constructor argument, default `true`).
+- Privacy: `Support\MemberLabelPrivacy` (`isEmailShaped()`, `orNull()`), the one rule for names stored as e-mails before
+  3.34.
+- Twig functions `nowo_task_board_task_path_template(key)` and `nowo_task_board_task_path_template_refused(key)`: a task
+  route's path with `__TASK__` as its `taskId`, or null / true when the route's requirement refuses the placeholder.
 - Privacy: `UserLabel::display()` (display name, full name, a username without "@", else `#id`), `options()`,
   `unique()`, `choiceLabel()`; Twig filter `nowo_task_board_safe_label` (masks a name stored as an e-mail before 3.34 as
   the user's current name, else "Unnamed member") and function `nowo_task_board_own_email()`.
@@ -258,6 +263,13 @@ planned as **3.34.0**.
   `TaskMenu`, `TaskMenuContext`, `TaskRecurrenceView` and the Twig `taskNumber` / `repeats` accept a `BoardCardView`
   as well as a `Task`. With a view, `TaskAccessCheckEvent::getTaskSnapshot()` has `externalId` `null`.
 - @mentions still match an "@e-mail" typed in the text (API clients); the stored mention label is the name.
+- A name stored as an e-mail before 3.34 (creator, author, asker, answerer, withdrawer, history actor) and a member
+  history value stored as an e-mail are `null` in the host port / event snapshots (`TaskSnapshot`, `TaskBoardSnapshot`,
+  `TaskCommentSnapshot`, `TaskChangeSnapshot`, `TaskQuestionSnapshot`, `TaskQuestionAnswerSnapshot`), in the AuditKit
+  timeline (`actor_name`, `member_added` / `member_removed` `from` / `to`) and in the API's `asked_by.name`,
+  `answered_by.name` and `withdrawn.by.name`; the person's id stays (audit ZRO-L2).
+- `TaskTimeEntrySnapshotPurger::forgetUserName()` also takes the user object: it then clears both the 3.34 name and the
+  label stored before 3.34 (the e-mail of a user without a name) in time entries and the task history (audit ZRO-L5).
 
 ### Deprecated
 
@@ -271,6 +283,17 @@ planned as **3.34.0**.
 - Cards a column adds after the page load can be dragged (drag listeners attach per card target).
 - Symfony 8.1+: the write-channel listener passes the replaced controller's attributes as a flat list
   (`getAttributes('*')`), no longer the deprecated array grouped by class; 7.4 / 8.0 keep the grouped array.
+- The partial live-order index no longer shows up in every schema diff (audit ZRO-M1): DBAL compares the `WHERE` text,
+  so its predicate is now mapped as PostgreSQL reports it back, and the index is mapped on PostgreSQL only (MySQL /
+  MariaDB dropped and re-added it, SQLite rebuilt the table, on every `doctrine:schema:update` / `make:migration`).
+- A forged column-cards cursor with a position outside the 32-bit range or a year below 1000 (or above 9999) is a 400,
+  no longer a database error (a 500 on PostgreSQL) (audit ZRO-L1).
+- A host whose `task_move` route has a `taskId` requirement that refuses `__TASK__` no longer gets a 500 on the board:
+  the board prints no move URL template and every card carries its own `data-move-url` (audit ZRO-L3).
+- `model: view` names the people on the cards by the user's getters when `user_class` maps neither `displayName` nor
+  `fullName` (a computed name), as `model: entity` does; before it showed them as unnamed (audit ZRO-L4).
+- `board.cards.model` / `menu: auto` are resolved again when a host adds or removes a card template override (the
+  files are container resources).
 
 ## [3.33.0] - 2026-12-28
 
