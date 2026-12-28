@@ -714,11 +714,9 @@ final readonly class DoctrineOrmTaskRepository implements TaskRepositoryInterfac
         if ($value === null) {
             return null;
         }
-        if (is_object($value)) {
-            return ActorId::of($value);
-        }
-        if ($this->users instanceof TaskBoardUsers && $this->users->idMode()) {
-            return is_string($value) && $value !== '' ? $value : null;
+        // An object (the reference of `user_reference: id`, converted by its Doctrine type), or the id-mode string as is.
+        if (is_object($value) || ($this->users instanceof TaskBoardUsers && $this->users->idMode())) {
+            return is_object($value) ? ActorId::of($value) : (is_string($value) && $value !== '' ? $value : null);
         }
         $users = $this->entityManager->getClassMetadata($this->entityManager->getClassMetadata($class)->getAssociationTargetClass($association));
         $ids   = $users->getIdentifierFieldNames();

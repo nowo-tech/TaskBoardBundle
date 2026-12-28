@@ -137,6 +137,9 @@ final class TaskTextTokensTest extends TestCase
     {
         $limit = ini_get('memory_limit');
         ini_set('memory_limit', '128M');
+        // Since 3.34.0: the peak of this work, not of the earlier tests of the run (PHPStan rule tests are heavy).
+        memory_reset_peak_usage();
+        $base = memory_get_usage();
         try {
             foreach (self::ADVERSARIAL as $unit) {
                 $line  = str_repeat($unit, intdiv(65536, strlen($unit)));
@@ -145,7 +148,7 @@ final class TaskTextTokensTest extends TestCase
                     self::assertNotSame([], (new TaskTextTokens())->of($text, new stdClass())['blocks']);
                 }
             }
-            self::assertLessThan(128 * 1024 * 1024, memory_get_peak_usage());
+            self::assertLessThan(128 * 1024 * 1024, memory_get_peak_usage() - $base);
         } finally {
             ini_set('memory_limit', $limit);
         }
