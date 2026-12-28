@@ -30,6 +30,11 @@ final readonly class BoardCardCursor
 {
     private const MAX_TOKEN = 512;
 
+    /** Since 3.34.0 (audit ZRO-L1): the range of the `position` column (a 32-bit integer on every platform). */
+    private const POSITION_MIN = -2147483648;
+
+    private const POSITION_MAX = 2147483647;
+
     public function __construct(
         public int $position,
         public DateTimeImmutable $createdAt,
@@ -67,8 +72,16 @@ final readonly class BoardCardCursor
         if (!is_array($data) || !is_int($data['p'] ?? null) || !is_string($data['c'] ?? null) || !is_string($data['i'] ?? null) || $data['i'] === '') {
             return null;
         }
+        // Audit ZRO-L1: a forged position outside the column's range or a year PostgreSQL / MySQL cannot compare (below
+        // 1000) would reach the database as an error (500); both are refused like any other bad token.
+        if ($data['p'] < self::POSITION_MIN || $data['p'] > self::POSITION_MAX) {
+            return null;
+        }
         $created = DateTimeImmutable::createFromFormat('!Y-m-d H:i:s.u', $data['c']);
+        if (!$created instanceof DateTimeImmutable || (int) $created->format('Y') < 1000 || (int) $created->format('Y') > 9999) {
+            return null;
+        }
 
-        return $created instanceof DateTimeImmutable ? new self($data['p'], $created, $data['i']) : null;
+        return new self($data['p'], $created, $data['i']);
     }
 }

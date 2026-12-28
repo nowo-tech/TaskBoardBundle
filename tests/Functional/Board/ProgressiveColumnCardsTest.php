@@ -9,12 +9,21 @@ use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
 use Nowo\TaskBoardBundle\Tests\Functional\App\PredictableCsrfTokenManager;
 use Nowo\TaskBoardBundle\Tests\Functional\FunctionalTestCase;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\DomCrawler\Crawler;
 
 use function array_key_last;
 use function array_map;
+use function base64_encode;
+use function json_encode;
 use function rawurlencode;
+use function rtrim;
+use function str_repeat;
+use function strtr;
 use function trim;
+
+use const PHP_INT_MAX;
+use const PHP_INT_MIN;
 
 /**
  * Since 3.34.0 (TB-BOARD-ALL-TASKS, `board.cards.progressive`): each column draws `first_batch` cards and a "Show N
@@ -138,6 +147,39 @@ final class ProgressiveColumnCardsTest extends FunctionalTestCase
         self::assertResponseStatusCodeSame(400);
         $this->client->request('GET', $this->cardsPath(0) . '?after[]=x', server: self::FRAGMENT);
         self::assertResponseStatusCodeSame(400);
+    }
+
+    /**
+     * Audit ZRO-L1: a well-formed token with a position outside the 32-bit column or a year below 1000 is a bad request,
+     * not a database error (a 500 on PostgreSQL); the DB matrix runs it on every platform.
+     *
+     * @param array<string, mixed> $data
+     */
+    #[DataProvider('forgedCursors')]
+    public function testAForgedCursorIsABadRequest(array $data): void
+    {
+        $this->login($this->owner);
+        $token = rtrim(strtr(base64_encode((string) json_encode($data)), '+/', '-_'), '=');
+        $this->client->request('GET', $this->cardsPath(0) . '?after=' . rawurlencode($token), server: self::FRAGMENT);
+        self::assertResponseStatusCodeSame(400);
+    }
+
+    /**
+     * @return iterable<string, array{array<string, mixed>}>
+     */
+    public static function forgedCursors(): iterable
+    {
+        yield 'year zero' => [['p' => 0, 'c' => '0000-01-01 00:00:00.000000', 'i' => 'x']];
+        yield 'huge position' => [['p' => PHP_INT_MAX, 'c' => '2026-01-01 00:00:00.000000', 'i' => 'x']];
+        yield 'tiny position' => [['p' => PHP_INT_MIN, 'c' => '2026-01-01 00:00:00.000000', 'i' => 'x']];
+    }
+
+    public function testACursorAtTheEdgesOfItsRangeIsAnsweredNotAnError(): void
+    {
+        $this->login($this->owner);
+        $token = rtrim(strtr(base64_encode((string) json_encode(['p' => 0, 'c' => '9999-12-31 23:59:59.999999', 'i' => str_repeat('z', 300)])), '+/', '-_'), '=');
+        $this->client->request('GET', $this->cardsPath(0) . '?after=' . rawurlencode($token), server: self::FRAGMENT);
+        self::assertResponseIsSuccessful();
     }
 
     public function testAColumnOfAnotherBoardIsNotFound(): void
