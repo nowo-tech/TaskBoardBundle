@@ -15,7 +15,7 @@
             <index name="task_board_tasks_column_live_order_idx" columns="column_id,archived_at,trashed_at,position,created_at,id"/>
             <index name="task_board_tasks_column_live_order_pg_idx" columns="column_id,position,created_at,id">
                 <options>
-                    <option name="where">archived_at IS NULL AND trashed_at IS NULL</option>
+                    <option name="where">((archived_at IS NULL) AND (trashed_at IS NULL))</option>
                 </options>
             </index>
         </indexes>

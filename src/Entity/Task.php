@@ -43,8 +43,9 @@ use function strtolower;
 #[ORM\Index(name: 'task_board_tasks_board_live_order_idx', columns: ['board_id', 'archived_at', 'trashed_at', 'position', 'created_at', 'id'])]
 #[ORM\Index(name: 'task_board_tasks_column_live_order_idx', columns: ['column_id', 'archived_at', 'trashed_at', 'position', 'created_at', 'id'])]
 // Since 3.34.0 (Q3, PostgreSQL EXPLAIN showed a Sort for a column's next cards): the live cards of a column in board
-// order as a partial index on PostgreSQL / SQLite (DBAL creates it without WHERE on MySQL / MariaDB).
-#[ORM\Index(name: 'task_board_tasks_column_live_order_pg_idx', columns: ['column_id', 'position', 'created_at', 'id'], options: ['where' => 'archived_at IS NULL AND trashed_at IS NULL'])]
+// order as a partial index, PostgreSQL only (audit ZRO-M1: TaskBoardMetadataListener drops it elsewhere and writes the
+// predicate as PostgreSQL reports it, without `trashed_at` when the trash is off).
+#[ORM\Index(name: 'task_board_tasks_column_live_order_pg_idx', columns: ['column_id', 'position', 'created_at', 'id'], options: ['where' => '((archived_at IS NULL) AND (trashed_at IS NULL))'])]
 #[ORM\HasLifecycleCallbacks]
 class Task
 {

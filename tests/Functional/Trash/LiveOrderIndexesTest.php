@@ -4,13 +4,19 @@ declare(strict_types=1);
 
 namespace Nowo\TaskBoardBundle\Tests\Functional\Trash;
 
+use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\DBAL\Schema\Index;
 use Doctrine\DBAL\Schema\Index\IndexedColumn;
+use Doctrine\ORM\Tools\SchemaTool;
+use Nowo\TaskBoardBundle\Doctrine\TaskBoardMetadataListener;
 use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
 use Nowo\TaskBoardBundle\Tests\Functional\FunctionalTestCase;
 
+use function array_filter;
 use function array_map;
+use function array_values;
+use function str_contains;
 use function strtolower;
 
 /**
@@ -36,8 +42,8 @@ final class LiveOrderIndexesTest extends FunctionalTestCase
         self::assertSame(['column_id', 'archived_at', 'trashed_at', 'position', 'created_at', 'id'], $indexes[self::COLUMN]);
         self::assertSame(['trash_batch_id'], $indexes['task_board_tasks_trash_batch_idx']);
         $this->assertOlderIndexesStay($indexes);
-        self::assertSame(['column_id', 'position', 'created_at', 'id'], $indexes[self::COLUMN_PG]);
-        self::assertSame('archived_at IS NULL AND trashed_at IS NULL', $this->em->getClassMetadata(Task::class)->table['indexes'][self::COLUMN_PG]['options']['where'] ?? null);
+        $this->assertPartialIndex($indexes, TaskBoardMetadataListener::LIVE_WHERE_TRASH);
+        $this->assertNoSchemaDiff();
     }
 
     public function testWithoutTheTrashTheSameNamesLeaveTheTrashColumnOut(): void
@@ -48,11 +54,43 @@ final class LiveOrderIndexesTest extends FunctionalTestCase
         self::assertArrayNotHasKey('task_board_tasks_trash_batch_idx', $indexes);
         $this->assertOlderIndexesStay($indexes);
         // Q3: the partial index of a column's next cards (PostgreSQL showed a Sort without it), without the trash column.
-        self::assertSame(['column_id', 'position', 'created_at', 'id'], $indexes[self::COLUMN_PG]);
-        self::assertSame('archived_at IS NULL', $this->em->getClassMetadata(Task::class)->table['indexes'][self::COLUMN_PG]['options']['where'] ?? null);
+        $this->assertPartialIndex($indexes, TaskBoardMetadataListener::LIVE_WHERE);
+        $this->assertNoSchemaDiff();
         // The mapping says the same, and the board table (no live-order index) is left as it was.
         self::assertSame(['board_id', 'archived_at', 'position', 'created_at', 'id'], $this->em->getClassMetadata(Task::class)->table['indexes'][self::BOARD]['columns'] ?? null);
         self::assertArrayNotHasKey(self::BOARD, $this->em->getClassMetadata(TaskBoard::class)->table['indexes'] ?? []);
+    }
+
+    /**
+     * Audit ZRO-M1: the partial index exists on PostgreSQL only, its predicate as PostgreSQL reports it back; elsewhere
+     * neither the mapping nor the schema has it.
+     *
+     * @param array<string, list<string>> $indexes
+     */
+    private function assertPartialIndex(array $indexes, string $where): void
+    {
+        $mapped = $this->em->getClassMetadata(Task::class)->table['indexes'][self::COLUMN_PG] ?? null;
+        if (!$this->em->getConnection()->getDatabasePlatform() instanceof PostgreSQLPlatform) {
+            self::assertNull($mapped);
+            self::assertArrayNotHasKey(self::COLUMN_PG, $indexes);
+
+            return;
+        }
+        self::assertSame(['column_id', 'position', 'created_at', 'id'], $indexes[self::COLUMN_PG]);
+        self::assertSame($where, $mapped['options']['where'] ?? null);
+        $index = $this->em->getConnection()->createSchemaManager()->listTableIndexes('task_board_tasks')[self::COLUMN_PG] ?? null;
+        self::assertInstanceOf(Index::class, $index);
+        self::assertSame($where, $index->getPredicate());
+    }
+
+    /**
+     * Audit ZRO-M1: right after the schema is created from the mapping, comparing them again finds nothing to change (no
+     * perpetual DROP / CREATE of an index, no SQLite table rebuild), on every platform of the DB matrix.
+     */
+    private function assertNoSchemaDiff(): void
+    {
+        $sql = (new SchemaTool($this->em))->getUpdateSchemaSql($this->em->getMetadataFactory()->getAllMetadata());
+        self::assertSame([], array_values(array_filter($sql, static fn (string $statement): bool => str_contains($statement, 'task_board_tasks'))));
     }
 
     /**

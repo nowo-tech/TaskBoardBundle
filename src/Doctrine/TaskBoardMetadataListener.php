@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\TaskBoardBundle\Doctrine;
 
+use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\ORM\Event\LoadClassMetadataEventArgs;
 use Doctrine\ORM\Mapping\AssociationMapping;
 use Doctrine\ORM\Mapping\ClassMetadata;
@@ -54,6 +55,12 @@ use function substr;
 
 final readonly class TaskBoardMetadataListener
 {
+    /** Since 3.34.0 (audit ZRO-M1): the predicate of the partial live-order index as PostgreSQL reports it, with the trash. */
+    public const LIVE_WHERE_TRASH = '((archived_at IS NULL) AND (trashed_at IS NULL))';
+
+    /** Since 3.34.0 (audit ZRO-M1): the same predicate without the trash (`trash.enabled: false`). */
+    public const LIVE_WHERE = '(archived_at IS NULL)';
+
     /**
      * Since 2.15.1 (REQ-SEC-006, audit F5): the string keys the bundle looks rows up by, compared byte for byte
      * ({@see KeyCollation}).
@@ -113,6 +120,9 @@ final readonly class TaskBoardMetadataListener
 
         if (!$this->trashEnabled && ($class === Task::class || $class === TaskBoard::class)) {
             $this->unmapTrash($metadata);
+        }
+        if ($class === Task::class) {
+            $this->mapPartialLiveOrderIndex($metadata, $args->getObjectManager()->getConnection()->getDatabasePlatform() instanceof PostgreSQLPlatform);
         }
 
         match ($class) {
@@ -248,8 +258,28 @@ final readonly class TaskBoardMetadataListener
                 $metadata->table['indexes'][$name]['columns'] = array_values(array_diff($metadata->table['indexes'][$name]['columns'], ['trashed_at']));
             }
         }
-        if (isset($metadata->table['indexes']['task_board_tasks_column_live_order_pg_idx']['options']['where'])) {
-            $metadata->table['indexes']['task_board_tasks_column_live_order_pg_idx']['options']['where'] = 'archived_at IS NULL';
+    }
+
+    /**
+     * Since 3.34.0 (audit ZRO-M1): the partial index of a column's live cards exists on PostgreSQL only, with its predicate
+     * written as PostgreSQL reports it back (`pg_get_expr`), so the schema diff stays empty right after creating the
+     * schema. Other platforms drop it: MySQL / MariaDB have no partial indexes (DBAL would create it without the WHERE, a
+     * copy of `column_live_order_idx` minus the filter columns, and drop / re-add it on every diff), and SQLite does not
+     * read the predicate back (a table rebuild on every diff).
+     *
+     * @param ClassMetadata<object> $metadata
+     */
+    private function mapPartialLiveOrderIndex(ClassMetadata $metadata, bool $postgreSql): void
+    {
+        $name = 'task_board_tasks_column_live_order_pg_idx';
+        if (!isset($metadata->table['indexes'][$name])) {
+            return;
         }
+        if (!$postgreSql) {
+            unset($metadata->table['indexes'][$name]);
+
+            return;
+        }
+        $metadata->table['indexes'][$name]['options']['where'] = $this->trashEnabled ? self::LIVE_WHERE_TRASH : self::LIVE_WHERE;
     }
 }
