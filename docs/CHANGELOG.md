@@ -178,6 +178,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+TB-HEADER-FORM and TB-COLUMN-DIALOG (Beacon 2026-12-28). Every new option defaults to the 3.32 output.
+
+### Added
+
+- `web_ui.add_task.layout` (`classic` | `grouped`, default `classic`): the Add task form in rows (Title; Column |
+  Priority; Parent; Description; Start | Due | Estimate; Tags; Colour), DOM reordered, one column below a `36rem` form
+  (container query). `web_ui.add_task.description_rows` (2-20, default `null`): the description's height (textarea `rows`,
+  Tiptap `min_height` of rows × 1.5em). `TaskFormType` option `description_rows`. Every field wrapper of the form names its
+  field (`data-nowo-task-field`).
+- `board.add_column_display` (`icon` | `icon_text`, default `icon`): *Add column* as a column-wide slot whose visible text
+  is its accessible name; tokens `--nowo-task-add-column-width`, `-min-height`, `-border`, `-radius`.
+- `board.description_lines` (1-6, default 3) and `board.description_placement` (`header` | `content`, default `header`):
+  the board description's fold, and a text description under the header (also with `templates.page_header: false`);
+  `data-nowo-task-board-description-format`, token `--nowo-task-board-description-max-width`.
+- A clamped column name gets its full text as a tooltip while it is cut (`data-nowo-task-clamp-title`, ResizeObserver).
+  Column header and empty-column tokens (`--nowo-task-column-header-gap`, `-header-margin`, `-title-size`,
+  `-title-line-height`, `-title-letter-spacing`, `-empty-margin`, `-empty-padding`, `-empty-font-size`, `-empty-border`,
+  `-empty-radius`, `-list-min-height`, `-empty-list-min-height`), defaults the 3.32 values.
+- An empty `nowo_task_board_manage_actions` block at the start of `nowo_ui_content` on the board, list, Gantt and
+  calendar pages; `nowo_task_board_manage_actions()` documented as stable public API.
+- `task_new` fills the title from `?taskTitle=` without a template too (first line, at most 255 characters).
+- Translation `task_board.quick_add.requires_fields` (7 locales).
+- Documented UiKit 2.93's `card_primary_action: never` (no `nowo-task-board-new-card`; no TaskBoard option, no constraint
+  bump).
+
+### Changed
+
+- With `column_transition_requirements` set, the quick add of a column whose create requires fields opens the Add task
+  dialog with its first line (the other lines stay in the box) instead of posting; its post (no JavaScript) answers `303`
+  to the full Add task form instead of a flash. Columns without requirements are unchanged.
+- The task column field reads *Column* (was *Column ID*) in the 7 locales.
+- The Edit column title and the pencil's name quote the column name (`Edit column “To do”`).
+
+### Fixed
+
+- The page of a dialog without JavaScript is laid out like the dialog (body gap, footer last and right-aligned, Cancel a
+  link back); tokens `--nowo-task-dialog-gap`, `--nowo-task-dialog-actions-gap`, `--nowo-task-dialog-page-gap`,
+  `--nowo-task-dialog-page-footer-border`.
+- Edit column dialog: no scrollbar (the delete help was 14rem tall in UiKit's column flexbox form; `flex: none`), the
+  hidden delete form stays hidden, *People only* has a visible label, *Delete column* and its help sit together in the
+  footer as an outline danger secondary (`nowo-task-btn--danger-outline`, test ids `nowo-task-column-delete`,
+  `nowo-task-column-delete-button`), and the custom colour is a round swatch marked when picked (also in the column
+  dialogs, which had no `custom` target).
+- The two `.nowo-task-column__empty` rules are one (same computed result).
+
 ## [3.32.0] - 2026-12-27
 
 ### Added

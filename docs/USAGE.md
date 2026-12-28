@@ -63,6 +63,15 @@
   - [Icons](#icons)
   - [Inline new task](#inline-new-task)
 - [Task colour and dialogs (since 1.14)](#task-colour-and-dialogs-since-114)
+- [Board header and the task form (since 3.33.0)](#board-header-and-the-task-form-since-3330)
+  - [Add task form layout](#add-task-form-layout)
+  - [Quick add into a column that requires fields](#quick-add-into-a-column-that-requires-fields)
+  - [Add column as a labelled slot](#add-column-as-a-labelled-slot)
+  - [Column header and empty column](#column-header-and-empty-column)
+  - [Board description](#board-description)
+  - [Manage actions without the page header](#manage-actions-without-the-page-header)
+  - [Edit column dialog](#edit-column-dialog)
+  - [Dialog pages without JavaScript](#dialog-pages-without-javascript)
 - [Comments and @mentions (since 1.16)](#comments-and-mentions-since-116)
 - [Dependencies, time and Gantt scales (since 1.15)](#dependencies-time-and-gantt-scales-since-115)
   - [Dependencies](#dependencies)
@@ -1812,6 +1821,136 @@ The footer buttons read the UiKit theme slots `btn_secondary` (Cancel / Close), 
 `nowo_ui_class(slot, 'NowoTaskBoardBundle')` (`nowo_task_board_btn_class(slot)` until 2.x, removed in 3.0), so a host restyles them in `nowo_ui_kit.theme.bundles.NowoTaskBoardBundle.classes`;
 without UiKit's theme extension (UiKit 1.x) they keep the Bootstrap classes of 1.25 (`btn btn-outline-secondary`,
 `btn btn-primary`, `btn btn-outline-danger`, `btn btn-danger`).
+
+## Board header and the task form (since 3.33.0)
+
+TB-HEADER-FORM and TB-COLUMN-DIALOG (Beacon 2026-12-28). Every option defaults to the 3.32 output; the bug fixes (the
+dialog page footer, the Edit column dialog, the quick add into a column that requires fields) apply to everyone.
+
+### Add task form layout
+
+`web_ui.add_task.layout` (`classic` | `grouped`) and `web_ui.add_task.description_rows` (2 to 20, or `null`) shape
+`manage/_add_task_modal.html.twig`, the dialog and its page without JavaScript. Every field wrapper names its form child
+in both layouts (`data-nowo-task-field="title|columnId|priority|parentId|description|startAt|dueAt|estimatedMinutes|tags|color"`),
+so a host stylesheet or test can target a field without depending on the order.
+
+With `grouped` the form gets `nowo-task-form--grouped` and its fields sit in rows, in this DOM order (the order shown is
+the reading and tab order):
+
+| Row (`data-nowo-task-form-row`) | Fields |
+|---|---|
+| `title` | Title |
+| `place` | Column, Priority |
+| `parent` | Parent |
+| `description` | Description |
+| `schedule` | Start, Due, Estimate |
+| `tags` | Tags |
+| `colour` | Colour |
+
+Then the fields the start column requires (3.27) and the rest of the form. A row holds only the fields the form has
+(`data-nowo-task-form-cols`): a board without columns or without `startAt` gets a narrower row, never a hole. The form is
+an inline-size container; below `36rem` every row is one column (`@container`), in the 56rem dialog and on the page alike.
+Tokens: `--nowo-task-form-gap` (`1rem`), `--nowo-task-form-row-cols`. A host can still replace the template.
+
+The column field's label is *Column* (it read *Column ID*); a host override of `task_board.form.task.column` still wins.
+
+### Quick add into a column that requires fields
+
+With `column_transition_requirements` set, the board and the list ask once per column whether creating a task there
+requires fields (the same check the Add task dialog makes). Such a column's quick add:
+
+- carries `data-nowo-task-board-quick-add-dialog-url-value` (the column's `task_new` URL) and a hidden opener
+  (`data-nowo-task-board-quick-add-target="dialogOpener"`, the `add_task` dialog opener);
+- describes itself with `task_board.quick_add.requires_fields` ("This column asks for more details: Enter opens the full
+  form.");
+- does not post: Enter or the button opens the Add task dialog with the **first line** as `?taskTitle=`; the other lines
+  stay in the box. On a page without the dialog shell (the list) the full Add task page opens instead.
+
+`task_new` now fills the title from `?taskTitle=` without a template too (its first line, at most 255 characters).
+Without JavaScript, or when a requirement appears after the page was drawn, the quick add's post answers `303` to
+`task_new?column=<id>&taskTitle=<first line>` (it used to flash and go back to the board); nothing is written. Columns
+without requirements behave as before.
+
+### Add column as a labelled slot
+
+`board.add_column_display: icon_text` replaces the round *Add column* button with a column-wide dashed slot:
+`data-nowo-task-board-add-column="icon_text"` on the wrapper, `nowo-task-board__add-column-btn--slot` on the button, an
+`aria-hidden` icon and the visible `nowo-task-board__add-column-label` (`task_board.board.add_column`), which is the
+accessible name (no `aria-label`, no `title`, so the two cannot drift). The focus ring stays and the target is at least
+44 px. Tokens: `--nowo-task-add-column-width` (`13rem`), `--nowo-task-add-column-min-height` (`3.25rem`),
+`--nowo-task-add-column-border` (`1px dashed` border colour), `--nowo-task-add-column-radius`.
+
+### Column header and empty column
+
+A column name clamped to two lines (`data-nowo-task-clamp-title`) gets `title="<name>"` from `task-board.js` only while it
+is cut (a ResizeObserver re-checks it); the accessible name does not change. Tokens, with the 3.32 values as defaults:
+
+| Token | Default |
+|---|---|
+| `--nowo-task-column-header-gap` | `0.35rem` |
+| `--nowo-task-column-header-margin` | `0.75rem` (block end) |
+| `--nowo-task-column-title-size` | `0.875rem` |
+| `--nowo-task-column-title-line-height` | `inherit` |
+| `--nowo-task-column-title-letter-spacing` | `0.04em` |
+| `--nowo-task-column-empty-margin` | `0.5rem 0` |
+| `--nowo-task-column-empty-padding` | `0.5rem` |
+| `--nowo-task-column-empty-font-size` | `0.8125rem` |
+| `--nowo-task-column-empty-border` | `0` |
+| `--nowo-task-column-empty-radius` | `var(--nowo-task-radius-sm, var(--nowo-ui-radius))` |
+| `--nowo-task-column-list-min-height` | `3rem` |
+| `--nowo-task-column-empty-list-min-height` | `var(--nowo-task-column-list-min-height, 3rem)` (the list of an empty column) |
+
+### Board description
+
+`board.description_lines` (1 to 6, default 3) folds the description after that many lines (`_board_description.html.twig`,
+UiKit `show_more`). `board.description_placement: content` shows a text description under the header too (escaped, line
+breaks kept, `board.description|e|nl2br`), full width and folded the same way, also with `templates.page_header: false`;
+the header then has no intro. The wrapper says the format (`data-nowo-task-board-description-format="text|markdown"`);
+token `--nowo-task-board-description-max-width` (`none`).
+
+### Manage actions without the page header
+
+`nowo_task_board_manage_actions(board, targetPath = null)` is stable public API: a list of
+`{href, label: Label, icon, variant?, attributes}` (Edit board, Delete board / Move to trash, Empty board with the trash),
+whose `attributes` hold the remote-form opener and the test ids `nowo-task-board-settings`, `nowo-task-board-delete`,
+`nowo-task-board-empty`; it is empty for whoever may not manage the board. The board, list, Gantt and calendar pages
+include the dialogs whenever the list is not empty, and open their `nowo_ui_content` with an empty block
+`nowo_task_board_manage_actions`, so a page that extends them (e.g. with `templates.page_header: false`) can place the
+actions:
+
+```twig
+{% extends '@NowoTaskBoardBundle/manage/board.html.twig' %}
+{% block nowo_task_board_manage_actions %}
+    {% for action in nowo_task_board_manage_actions(board) %}
+        <a href="{{ action.href }}" {{ nowo_ui_html_attrs(action.attributes) }}>{{ action.label|nowo_ui_trans }}</a>
+    {% endfor %}
+{% endblock %}
+```
+
+### Edit column dialog
+
+- The body no longer scrolls: the delete help was a 14rem-tall paragraph (`flex: 1 1 14rem` inside UiKit's column
+  flexbox form); `.nowo-task-dialog__danger-help` is `flex: none`, and the hidden delete form stays hidden
+  (`form.nowo-task-column-delete-form[hidden] { display: none }`).
+- *People only* has a visible label beside its box (`.nowo-task-field__check`, `data-nowo-task-field="humansOnly"`), the
+  help as its description; token `--nowo-task-check-gap`.
+- *Delete column* and its help sit together at the start of the footer: `.nowo-task-column-delete`
+  (`data-testid="nowo-task-column-delete"`), the button `nowo-task-column-delete-button` (`btn_secondary` +
+  `nowo-task-btn--danger-outline`, an outline danger button whatever the host maps `btn_danger` to) and
+  `.nowo-task-column-delete__help`. Tokens: `--nowo-task-column-delete-gap`, `--nowo-task-column-delete-max-width`,
+  `--nowo-task-btn-danger-outline-border`, `--nowo-task-btn-danger-outline-text`, `--nowo-task-btn-danger-outline-hover-bg`.
+- The custom colour is a round swatch of the swatches' size (`--nowo-task-picker-swatch-size`, `1.75rem`), marked
+  `is-selected` with the pressed swatches' ring (`--nowo-task-picker-selected-ring`) when the colour is not in the palette,
+  in the column dialogs too.
+- The title quotes the column name (`Edit column “To do”`; `task_board.board.edit_column_title` and the pencil's
+  `task_board.board.edit_column_named`).
+
+### Dialog pages without JavaScript
+
+The page of a dialog route opened without JavaScript (`manage/dialog/page.html.twig`) is laid out like the dialog: a grid
+(`--nowo-task-dialog-page-gap`, `1.25rem`) of *Back* (`nowo-task-dialog-page__back`), the form (body gap
+`--nowo-task-dialog-gap`, `1rem`) and its footer last, right-aligned (`--nowo-task-dialog-actions-gap`, `0.5rem`;
+`--nowo-task-dialog-page-footer-border`, `0`, for a separator line). The Add task footer's *Cancel* is a link back there.
 
 ## Comments and @mentions (since 1.16)
 
