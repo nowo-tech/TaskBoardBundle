@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\TaskBoardBundle;
 
+use Nowo\TaskBoardBundle\DependencyInjection\Compiler\BoardCardTemplateOverridesPass;
 use Nowo\TaskBoardBundle\DependencyInjection\Compiler\ClientApiSecretPass;
 use Nowo\TaskBoardBundle\DependencyInjection\Compiler\PrivateEntityManagerPass;
 use Nowo\TaskBoardBundle\DependencyInjection\Compiler\PrivateEntityManagerReferencesPass;
@@ -24,6 +25,8 @@ final class TaskBoardBundle extends Bundle
     public function build(ContainerBuilder $container): void
     {
         $container->addCompilerPass(new TwigPathsPass());
+        // Since 3.34.0: board.cards.model / board.cards.menu `auto` (after TwigBundle registered the Twig paths).
+        $container->addCompilerPass(new BoardCardTemplateOverridesPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION, -10);
         // Since 3.0.0: a service still on a host interface removed in 3.0 fails the build (before any pass drops it, and
         // again after other bundles added their decorators).
         $container->addCompilerPass(new RemovedPortsPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION, 1000);

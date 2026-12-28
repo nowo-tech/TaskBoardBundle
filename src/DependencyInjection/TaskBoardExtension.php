@@ -486,6 +486,12 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
             'humans_only_field' => $config['board']['column_humans_only_field'] ?? (is_string($config['column_transition_policy']) && $config['column_transition_policy'] !== ''),
         ]);
         $container->setParameter('nowo_task_board.board.max_tasks', $config['board']['max_tasks']);
+        // Since 3.34.0 (TB-BOARD-ALL-TASKS): board.cards; `auto` of model / menu is resolved by BoardCardTemplateOverridesPass.
+        $container->setParameter('nowo_task_board.board.cards', $config['board']['cards']);
+        $container->setParameter('nowo_task_board.board.cards.progressive', $config['board']['cards']['progressive']);
+        $container->setParameter('nowo_task_board.board.cards.prefetch', $config['board']['cards']['prefetch']);
+        $container->setParameter('nowo_task_board.board.cards.model_resolved', $config['board']['cards']['model']);
+        $container->setParameter('nowo_task_board.board.cards.menu_resolved', $config['board']['cards']['menu']);
         // Since 2.20.0 (Beacon spec 234, T004).
         $container->setParameter('nowo_task_board.max_subtask_depth', $config['max_subtask_depth'] ?? null);
         $container->setParameter('nowo_task_board.board.create_dialog_header', $config['board']['create_dialog_header']);

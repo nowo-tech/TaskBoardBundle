@@ -535,6 +535,11 @@ services:
             $boardAddColumnDisplay: '%nowo_task_board.board.add_column_display%'
             $boardDescriptionLines: '%nowo_task_board.board.description_lines%'
             $boardDescriptionPlacement: '%nowo_task_board.board.description_placement%'
+            # Since 3.34.0 (TB-BOARD-ALL-TASKS).
+            $boardCardsProgressive: '%nowo_task_board.board.cards.progressive%'
+            $boardCardsPrefetch: '%nowo_task_board.board.cards.prefetch%'
+            $boardCardsModel: '%nowo_task_board.board.cards.model_resolved%'
+            $boardCardsMenu: '%nowo_task_board.board.cards.menu_resolved%'
 
     # Since 3.8.0: the host sections and tabs of the task page and panel (templates.task_sections, templates.task_tabs,
     # templates.task_time_before and the tagged providers / tab visibility checks).

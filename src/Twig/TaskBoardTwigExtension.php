@@ -189,6 +189,11 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
         private readonly string $boardAddColumnDisplay = 'icon',
         private readonly int $boardDescriptionLines = 3,
         private readonly string $boardDescriptionPlacement = 'header',
+        // Since 3.34.0 (TB-BOARD-ALL-TASKS): `board.cards.progressive` / `prefetch` and the resolved `model` / `menu`.
+        private readonly bool $boardCardsProgressive = false,
+        private readonly string $boardCardsPrefetch = 'visible',
+        private readonly string $boardCardsModel = 'entity',
+        private readonly string $boardCardsMenu = 'inline',
     ) {
     }
 
@@ -1047,6 +1052,8 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
                 'board_add_column_display'    => $this->boardAddColumnDisplay,
                 'board_description_lines'     => $this->boardDescriptionLines,
                 'board_description_placement' => $this->boardDescriptionPlacement,
+                // Since 3.34.0 (TB-BOARD-ALL-TASKS).
+                'board_cards' => ['progressive' => $this->boardCardsProgressive, 'prefetch' => $this->boardCardsPrefetch, 'model' => $this->boardCardsModel, 'menu' => $this->boardCardsMenu],
             ],
             // Since 3.15.0 (spec 274): `trash.enabled`.
             'nowo_task_board_trash_enabled' => $this->trashEnabled,
