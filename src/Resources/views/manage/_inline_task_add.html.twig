@@ -4,10 +4,19 @@
     Since 3.11.0 (Beacon 2026-12-01): one task per line — a pasted list adds them all, in order; Enter adds, Shift+Enter
     starts another line, and the box is ready for the next task when the page comes back
     (nowo-task-board-quick-add; IME-safe). Without JavaScript the button adds the lines too.
+    Since 3.33.0 (TB-HEADER-FORM): a column whose create requires fields (quickAddDialogs, with
+    column_transition_requirements set) does not post: Enter or the button opens the Add task dialog with the first line as
+    its title (the other lines stay in the box), through the hidden opener; the hint says so. Without JavaScript the post
+    answers 303 to the full Add task form with that title.
 #}
-{{ form_start(form, {attr: {class: 'nowo-task-inline-add nowo-task-inline-add--task', 'data-controller': 'nowo-task-board-quick-add', 'data-nowo-task-board-quick-add-column-value': form.columnId.vars.value|default(''), 'data-nowo-task-board-quick-add-count-label-value': 'task_board.quick_add.count'|trans({}, 'NowoTaskBoardBundle')}}) }}
+{% import '@NowoTaskBoardBundle/manage/_dialog_openers.html.twig' as dialogOpeners %}
+{% set _columnId = form.columnId.vars.value|default('') %}
+{% set _dialog = _columnId != '' and (quickAddDialogs[_columnId] ?? false) and board is defined %}
+{% set _columnName = null %}
+{% if _dialog %}{% set _columnName = (board.columns|filter(c => c.id == _columnId)|first).name|default(null) %}{% endif %}
+{{ form_start(form, {attr: {class: 'nowo-task-inline-add nowo-task-inline-add--task', 'data-controller': 'nowo-task-board-quick-add', 'data-action': 'submit->nowo-task-board-quick-add#submit', 'data-nowo-task-board-quick-add-column-value': _columnId, 'data-nowo-task-board-quick-add-count-label-value': 'task_board.quick_add.count'|trans({}, 'NowoTaskBoardBundle')}|merge(_dialog ? {'data-nowo-task-board-quick-add-dialog-url-value': path(nowo_task_board_route('task_new'), {boardId: board.id, column: _columnId})} : {})}) }}
     {{ include('@NowoTaskBoardBundle/manage/_icon.html.twig', {name: 'plus', class: 'nowo-task-inline-add__icon'}) }}
-    {% set _hint_id = 'nowo-task-quick-add-hint-' ~ (form.columnId.vars.value|default('') ?: form.vars.id) %}
+    {% set _hint_id = 'nowo-task-quick-add-hint-' ~ (_columnId ?: form.vars.id) %}
     {{ form_widget(form.title, {
         label: false,
         attr: {
@@ -21,7 +30,8 @@
         },
     }) }}
     <button type="submit" class="{{ nowo_ui_class('btn_sm', 'NowoTaskBoardBundle') }} {{ nowo_ui_class('btn_primary', 'NowoTaskBoardBundle') }} nowo-task-inline-add__submit" data-action="click->nowo-task-board-quick-add#remember">{{ 'task_board.action.add_task'|trans({}, 'NowoTaskBoardBundle') }}</button>
-    <span class="nowo-task-inline-add__hint nowo-task-small {{ nowo_ui_class('muted', 'NowoTaskBoardBundle') }}" id="{{ _hint_id }}" data-nowo-task-board-quick-add-target="hint" aria-live="polite">{{ 'task_board.quick_add.hint'|trans({}, 'NowoTaskBoardBundle') }}</span>
+    <span class="nowo-task-inline-add__hint nowo-task-small {{ nowo_ui_class('muted', 'NowoTaskBoardBundle') }}" id="{{ _hint_id }}" data-nowo-task-board-quick-add-target="hint" aria-live="polite">{{ (_dialog ? 'task_board.quick_add.requires_fields' : 'task_board.quick_add.hint')|trans({}, 'NowoTaskBoardBundle') }}</span>
+    {% if _dialog %}<button type="button" hidden data-nowo-task-board-quick-add-target="dialogOpener" data-testid="nowo-task-quick-add-dialog-opener" {{ dialogOpeners.add_task(board.id, _columnId, _columnName) }}></button>{% endif %}
     {% for child in form %}
         {% if not child.rendered %}
             {{ form_widget(child) }}

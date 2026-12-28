@@ -81,3 +81,26 @@ export function sessionStore(): Storage | null {
 export function namesMatch(typed: string, expected: string): boolean {
     return typed.trim() !== '' && typed.trim() === expected.trim();
 }
+
+/** Since 3.33.0 (TB-HEADER-FORM): the longest title the Add task form takes (TaskFormType::TITLE_MAX). */
+export const TITLE_MAX = 255;
+
+/**
+ * Since 3.33.0 (TB-HEADER-FORM): the quick add of a column whose create requires fields sends its first line to the Add
+ * task dialog; the other lines stay in the box. `first` is '' for a box without a title.
+ */
+export function splitFirstLine(text: string): { first: string; rest: string } {
+    const [first = '', ...rest] = quickAddLines(text);
+
+    return { first: Array.from(first).slice(0, TITLE_MAX).join(''), rest: rest.join('\n') };
+}
+
+/** Since 3.33.0: the Add task dialog URL of the column with `taskTitle` (none for an empty title); `base` is same-origin. */
+export function quickAddDialogUrl(base: string, title: string, origin: string): string {
+    const url = new URL(base, origin);
+    if (title !== '') {
+        url.searchParams.set('taskTitle', title);
+    }
+
+    return url.origin === origin ? `${url.pathname}${url.search}` : base;
+}

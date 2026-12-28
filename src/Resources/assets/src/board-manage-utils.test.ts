@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { QUICK_ADD_FOCUS_KEY, countLabel, enterAction, namesMatch, quickAddLines, rememberQuickAdd, sessionStore, takeQuickAdd } from './board-manage-utils';
+import { QUICK_ADD_FOCUS_KEY, TITLE_MAX, countLabel, enterAction, namesMatch, quickAddDialogUrl, quickAddLines, rememberQuickAdd, sessionStore, splitFirstLine, takeQuickAdd } from './board-manage-utils';
 
 afterEach(() => {
     vi.restoreAllMocks();
@@ -55,5 +55,19 @@ describe('board-manage-utils', () => {
         expect(namesMatch('  Roadmap ', 'Roadmap')).toBe(true);
         expect(namesMatch('roadmap', 'Roadmap')).toBe(false);
         expect(namesMatch('', '')).toBe(false);
+    });
+
+    it('sends the first line to the dialog and keeps the rest (Q2)', () => {
+        expect(splitFirstLine('\n  One \nTwo\r\n\nThree ')).toEqual({ first: 'One', rest: 'Two\nThree' });
+        expect(splitFirstLine('   ')).toEqual({ first: '', rest: '' });
+        expect(splitFirstLine('Only')).toEqual({ first: 'Only', rest: '' });
+        expect(Array.from(splitFirstLine('é'.repeat(300)).first)).toHaveLength(TITLE_MAX);
+    });
+
+    it('builds the dialog URL with taskTitle, same origin only', () => {
+        const origin = 'https://app.example';
+        expect(quickAddDialogUrl('/tools/task-board/board/b/task/new?column=c', 'Fix & ship', origin)).toBe('/tools/task-board/board/b/task/new?column=c&taskTitle=Fix+%26+ship');
+        expect(quickAddDialogUrl('/tools/task-board/board/b/task/new?column=c', '', origin)).toBe('/tools/task-board/board/b/task/new?column=c');
+        expect(quickAddDialogUrl('https://evil.example/x', 'A', origin)).toBe('https://evil.example/x');
     });
 });
