@@ -139,13 +139,22 @@ final readonly class TaskApiReadOperations
      */
     private function membersOf(TaskApiPrincipal $principal, string $teamId): array
     {
-        try {
-            $own = $this->users->apiId($principal->user);
-        } catch (TaskApiRefusal) {
-            $own = null;
-        }
+        $own = $this->viewerId($principal);
 
         return array_values(array_map(static fn (TaskApiMember $member): TaskApiMember => $own !== null && $member->id === $own ? $member : $member->withoutEmail(), $this->members->members($principal, $teamId)));
+    }
+
+    /**
+     * Since 3.34.0 (owner decision 2026-12-28): the viewer's API id, the one profile whose `email` the serializers show;
+     * null when the host does not know the viewer.
+     */
+    public function viewerId(TaskApiPrincipal $principal): ?string
+    {
+        try {
+            return $this->users->apiId($principal->user);
+        } catch (TaskApiRefusal) {
+            return null;
+        }
     }
 
     /**
@@ -379,7 +388,7 @@ final readonly class TaskApiReadOperations
             }
         }
 
-        return new TaskApiCommentPage($comments, $authors, $updaters);
+        return new TaskApiCommentPage($comments, $authors, $updaters, $this->viewerId($principal));
     }
 
     /**
@@ -584,6 +593,7 @@ final readonly class TaskApiReadOperations
             customFieldValues: $this->customFields?->valuesOf($ids) ?? [],
             voteCounts: $voteCounts,
             votedTasks: $voteCounts === [] ? [] : $this->votes->votedBy($principal->user, $voteIds),
+            viewerId: $this->viewerId($principal),
         );
     }
 
