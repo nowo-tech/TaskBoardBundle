@@ -23,6 +23,7 @@ use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\HttpKernel\Event\ResponseEvent;
 use Symfony\Component\HttpKernel\KernelEvents;
 
+use function array_filter;
 use function array_keys;
 use function array_map;
 use function array_sum;
@@ -133,6 +134,21 @@ final class BoardCardsViewModelTest extends FunctionalTestCase
         }
         self::assertLessThanOrEqual(self::QUERY_BUDGET, $taskBoardQueries, sprintf('%d board page queries', $taskBoardQueries));
         fwrite(STDERR, sprintf("\n[board.cards.model view] board page: %d queries, %d B\n", $taskBoardQueries, strlen((string) $this->client->getResponse()->getContent())));
+    }
+
+    /**
+     * Audit ZRO (info): the board page's queries do not grow with its cards — 2 and 40 cards, each with three members and
+     * a subtask, read with the same number of SELECTs.
+     */
+    public function testTheQueryCountDoesNotGrowWithTheCards(): void
+    {
+        $this->boot(['board' => ['top_level_only' => true]]);
+        $small = $this->boardWith(2);
+        $big   = $this->boardWith(40);
+        $this->login($this->owner);
+        $this->client->request('GET', '/tools/task-board/board/' . $small->getId() . '?view=board');
+
+        self::assertSame($this->selectsOf($small), $this->selectsOf($big));
     }
 
     public function testTheCountersMatchTheTreeOfEntities(): void
@@ -260,6 +276,39 @@ final class BoardCardsViewModelTest extends FunctionalTestCase
         sort($titles);
 
         return $titles;
+    }
+
+    private function boardWith(int $cards): TaskBoard
+    {
+        $board = $this->board('B' . $cards);
+        $users = [];
+        for ($u = 0; $u < 3; ++$u) {
+            $users[] = $this->user('u' . $cards . '-' . $u . '@example.com')->setDisplayName('User ' . $u);
+        }
+        $this->em->flush();
+        for ($i = 0; $i < $cards; ++$i) {
+            $task = $this->task($board, 'Card ' . $i, $i % 3, position: $i);
+            foreach ($users as $k => $user) {
+                $task->addMember(new TaskMember($task, $user, $k === 0 ? TaskMemberRole::Assignee : TaskMemberRole::Watcher));
+            }
+            $this->task($board, 'Sub ' . $i, $i % 3, parent: $task, position: 100 + $i);
+        }
+        $this->em->flush();
+        $this->em->clear();
+
+        return $this->em->find(TaskBoard::class, $board->getId()) ?? $board;
+    }
+
+    private function selectsOf(TaskBoard $board): int
+    {
+        $holder = self::getContainer()->get('doctrine.debug_data_holder');
+        self::assertInstanceOf(DebugDataHolder::class, $holder);
+        $this->em->clear();
+        $holder->reset();
+        $this->client->request('GET', '/tools/task-board/board/' . $board->getId() . '?view=board');
+        self::assertResponseIsSuccessful();
+
+        return count(array_filter($this->sql($holder), static fn (string $sql): bool => preg_match('/^\s*(SELECT|WITH)/i', $sql) === 1));
     }
 
     /** @return list<string> */

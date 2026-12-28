@@ -23,6 +23,7 @@ use Nowo\TaskBoardBundle\View\BoardCardMemberView;
 use Nowo\TaskBoardBundle\View\BoardCardView;
 use PHPUnit\Framework\TestCase;
 use stdClass;
+use Symfony\Component\Config\Resource\FileExistenceResource;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 
 use function base64_encode;
@@ -82,6 +83,14 @@ final class BoardCardViewTest extends TestCase
         self::assertNull(BoardCardCursor::fromToken($token('{"p":')));
         self::assertNull(BoardCardCursor::fromToken($token('{"p":1,"c":"2026-01-01 00:00:00.000000","i":""}')));
         self::assertNull(BoardCardCursor::fromToken($token('{"p":1,"c":"yesterday","i":"x"}')));
+        // Audit ZRO-L1: a position outside the 32-bit column and a year the databases cannot compare are refused too.
+        self::assertNull(BoardCardCursor::fromToken($token('{"p":2147483648,"c":"2026-01-01 00:00:00.000000","i":"x"}')));
+        self::assertNull(BoardCardCursor::fromToken($token('{"p":-2147483649,"c":"2026-01-01 00:00:00.000000","i":"x"}')));
+        self::assertNull(BoardCardCursor::fromToken($token('{"p":0,"c":"0999-12-31 23:59:59.999999","i":"x"}')));
+        self::assertNull(BoardCardCursor::fromToken($token('{"p":0,"c":"0000-01-01 00:00:00.000000","i":"x"}')));
+        self::assertNull(BoardCardCursor::fromToken($token('{"p":0,"c":"10000-01-01 00:00:00.000000","i":"x"}')));
+        self::assertInstanceOf(BoardCardCursor::class, BoardCardCursor::fromToken($token('{"p":2147483647,"c":"1000-01-01 00:00:00.000000","i":"x"}')));
+        self::assertInstanceOf(BoardCardCursor::class, BoardCardCursor::fromToken($token('{"p":-2147483648,"c":"9999-12-31 23:59:59.999999","i":"x"}')));
     }
 
     public function testACardIsNotNodeOfATreeOfEntities(): void
@@ -105,6 +114,28 @@ final class BoardCardViewTest extends TestCase
         (new BoardCardTemplateOverridesPass())->process($container);
 
         self::assertFalse($container->hasParameter('nowo_task_board.board.cards.model_resolved'));
+    }
+
+    /** Audit ZRO (info): every override the pass looks for is a container resource, so adding one resolves `auto` again. */
+    public function testTheCompilerPassTracksTheOverridesItLooksFor(): void
+    {
+        $container = new ContainerBuilder();
+        $container->setParameter('kernel.project_dir', '/host');
+        $container->setParameter('nowo_task_board.board.cards.model_resolved', 'auto');
+        $container->setParameter('nowo_task_board.board.cards.menu_resolved', 'auto');
+        (new BoardCardTemplateOverridesPass())->process($container);
+
+        $tracked = [];
+        foreach ($container->getResources() as $resource) {
+            if ($resource instanceof FileExistenceResource) {
+                $tracked[] = $resource->getResource();
+            }
+        }
+        self::assertContains('/host/templates/bundles/NowoTaskBoardBundle/manage/_task_card.html.twig', $tracked);
+        self::assertContains('/host/templates/bundles/NowoTaskBoardBundle/manage/board.html.twig', $tracked);
+        self::assertCount(6, $tracked, 'the model and menu templates, once each');
+        self::assertSame('view', $container->getParameter('nowo_task_board.board.cards.model_resolved'));
+        self::assertSame('shared', $container->getParameter('nowo_task_board.board.cards.menu_resolved'));
     }
 
     public function testParticipantsOfACardAreMatchedById(): void

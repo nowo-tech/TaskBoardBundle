@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace Nowo\TaskBoardBundle\DependencyInjection\Compiler;
 
+use Symfony\Component\Config\Resource\FileExistenceResource;
 use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 
+use function array_unique;
 use function dirname;
 use function is_array;
 use function is_file;
@@ -41,6 +43,12 @@ final class BoardCardTemplateOverridesPass implements CompilerPassInterface
         }
 
         $dirs = $this->overrideDirs($container);
+        // Audit ZRO (info): adding or removing a host override rebuilds the container, so `auto` is resolved again.
+        foreach ($dirs as $dir) {
+            foreach (array_unique([...self::MODEL_TEMPLATES, ...self::MENU_TEMPLATES]) as $name) {
+                $container->addResource(new FileExistenceResource($dir . '/manage/' . $name . '.html.twig'));
+            }
+        }
         if ($container->getParameter('nowo_task_board.board.cards.model_resolved') === 'auto') {
             $templates = $container->hasParameter('nowo_task_board.templates') ? $container->getParameter('nowo_task_board.templates') : [];
             $board     = is_array($templates) ? ($templates['board'] ?? self::DEFAULT_BOARD_TEMPLATE) : self::DEFAULT_BOARD_TEMPLATE;
