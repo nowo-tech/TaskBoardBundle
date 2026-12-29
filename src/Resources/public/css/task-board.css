@@ -1875,6 +1875,10 @@ details.nowo-task-section[open] > summary,
     font: inherit;
     text-align: start;
     cursor: pointer;
+    /* Since 3.35.0 (TB-LIST-GROUP-HOVER-RADIUS): the card's inner radius (its radius minus its 1px border) on the top
+     * corners, so the hover background follows the rounded card. The group never clips (overflow would cut the ⋮ menus). */
+    border-start-start-radius: calc(var(--nowo-task-radius, var(--nowo-ui-radius)) - 1px);
+    border-start-end-radius: calc(var(--nowo-task-radius, var(--nowo-ui-radius)) - 1px);
 }
 
 .nowo-task-list__group-header:hover {
@@ -1892,8 +1896,8 @@ details.nowo-task-section[open] > summary,
 }
 
 .nowo-task-list__group.is-collapsed .nowo-task-list__group-header {
-    border-bottom-left-radius: inherit;
-    border-bottom-right-radius: inherit;
+    border-end-start-radius: calc(var(--nowo-task-radius, var(--nowo-ui-radius)) - 1px);
+    border-end-end-radius: calc(var(--nowo-task-radius, var(--nowo-ui-radius)) - 1px);
 }
 
 /* Since 1.16.1 the column colour is a dot and the chip tint; the name reads in the text colour (WCAG AA whatever the

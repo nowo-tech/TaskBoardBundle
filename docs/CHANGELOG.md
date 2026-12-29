@@ -180,6 +180,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **List view: the hover of a group header follows the card's rounded corners** (TB-LIST-GROUP-HOVER-RADIUS, Beacon AI Flow
+  #582). `.nowo-task-list__group-header` rounds its top corners to the card's inner radius
+  (`calc(var(--nowo-task-radius, var(--nowo-ui-radius)) - 1px)`), and a collapsed group its bottom corners too (was
+  `inherit`, the outer radius); the `:focus-visible` outline follows the same curve. The group still does not clip, so
+  the rows' ⋮ menus stay whole.
+
 ## [3.34.0] - 2026-12-29
 
 TB-BOARD-ALL-TASKS, the board-card performance amendment and the member e-mail privacy decision (Beacon 2026-12-28),
