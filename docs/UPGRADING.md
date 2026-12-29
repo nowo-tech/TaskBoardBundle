@@ -342,11 +342,32 @@ to anybody else, and when the task was deleted or is in the trash.
 When nothing hides a board or task from the person (no tenancy, no listener of `BOARD_ACCESS_CHECK` or
 `TASK_ACCESS_CHECK`, and every board open to them) the stored titles are shown as before. No row is rewritten.
 
-**Templates.** The variables of every template are unchanged. A host application that keeps a full copy of one of these
-takes the new version over: `manage/_task_dependencies_section.html.twig`, `manage/_task_history_section.html.twig` and
-`manage/task_move.html.twig`. In a copy of the history section, `entry.context` of a dependency row is now
-`<relation> task:<id>`: read `relation` from the row's reference (`nowo_task_board_task_relations(task).history[entry.id]`).
-A template that wraps or extends them needs no change.
+**The task page.** The previous / next and subtask steps, the parents above the title, the subtask tree, its counters and
+the subtasks' sum of time are those of the tasks the person may read. A subtask they may not read is left out with its
+branch; a parent they may not read is left out of the path, and there are no subtask steps under it. Nobody who may read
+the whole board sees a difference.
+
+**Task API v2.** `parent` is null for a parent the token may not open (before: its id), so a *My tasks* token gets null
+when the parent is not one of its own tasks. A client that rebuilds a tree from `parent` treats such a task as a top-level
+one. Sending that null back changes nothing: the task stays under its parent. The id of such a parent in an update is
+answered as an unknown id (404 `ACCESS_001`). To detach the task, use a token that may open the parent.
+
+**Templates.** No variable is removed. The task page and panel get two new ones, `taskRelations` (the dependencies and
+history references this person may read) and `taskAncestors` (the parents they may read), and `taskTree`, `taskNavigation`,
+`subtaskTotal`, `subtaskDone`, `subtaskProgress` and `subtaskDeviation` now cover the tasks this person may read. A
+template that walks `task.parent`, `task.subtasks`, `task.outgoingDependencies`, `task.incomingDependencies` or
+`task.changeHistory` itself applies no access rule: use the variables, or `nowo_task_board_ancestors(task)`,
+`nowo_task_board_subtask_nodes(task.subtasks)` and `nowo_task_board_task_relations(task)`, which do.
+`nowo_task_board_subtask_progress(task)` still counts every stored subtask.
+
+A host application that keeps a full copy of one of these takes the new version over: `manage/_task_blocks.html.twig`, `manage/_task_dependencies_section.html.twig`,
+`manage/_task_history_section.html.twig` and `manage/task_move.html.twig`. **A full copy of the old history section prints
+`entry.context`, which now holds the other task's id**: in a dependency row it is `<relation> task:<id>`, so read
+`relation` from the row's reference (`taskRelations.history[entry.id]`, or
+`nowo_task_board_task_relations(task).history[entry.id]`). A template that wraps or extends them needs no change.
+
+**A dependency service built by hand.** Give `TaskDependencyManager` its new last argument, `TaskRelationAccess`; without
+it a cycle is always told as one. The exception has a new `reason`, `invalid`.
 
 **Code that reads the history.** The `context` of `dependency_added` and `dependency_removed` rows starts with the
 relation, followed by ` task:<id>`; that of `parent` rows may end with ` from:<id>`. `Support\TaskReferenceContext` reads

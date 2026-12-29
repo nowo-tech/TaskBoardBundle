@@ -1104,7 +1104,7 @@ Partials: `_board_column.html.twig` (`column`, `tasks`), `_task_card.html.twig` 
 subtask counter) and `_subtask_tree.html.twig` (`tasks`, `taskTree`, `depth`): a recursive tree of any depth with a
 done / total counter per node and `<details>` to expand / collapse. The controller passes `taskTree`
 (`Nowo\TaskBoardBundle\Support\TaskTree`, built from the board's tasks in one query) to the board, list and task pages;
-`nowo_task_board_subtask_progress(task)` gives done / total from `task.subtasks` when no tree is at hand. Semantic
+`nowo_task_board_subtask_progress(task)` gives done / total from `task.subtasks` when no tree is at hand (every stored subtask, whoever asks). Semantic
 classes: `nowo-task-column`, `nowo-task-card` (`__title`, `__meta`, `__priority`, `__subtasks`), `nowo-task-subtree`
 (`__item`, `__row`, `__progress`, `__children`), `nowo-task-panel`, `nowo-task-link--host-object`.
 
@@ -1730,6 +1730,9 @@ The task page shows where the task sits and steps to its neighbours (`manage/_ta
   the page follows the server order; a drawer on the list page walks the rows as filtered and sorted.
 - **Subtasks**: a subtask steps through its parent's subtasks (*Subtask 2/5*) and links back up to the parent; a task
   with subtasks offers *First subtask*.
+- **Access** (since 3.34.1): the steps, positions and totals count the tasks the person may read; a parent they may not
+  read gives no subtask steps. The breadcrumb of parents (`taskAncestors`) and the subtask tree, its counters and time
+  follow the same decision (`Security\TaskRelationAccess::reader()`, asked once per task and page).
 - **Keyboard**: Alt+← / Alt+→ (not inside a multi-line text, where they move by word) and K / J (outside any field);
   leaving unsaved edits of the task form asks first. The ends are disabled steps (`aria-disabled`).
 
@@ -2050,7 +2053,7 @@ the person may read (`Security\TaskRelationAccess`: the decision of that task's 
 | The task itself | `task_board.flash.dependency_self` |
 | A task of another board | `task_board.flash.dependency_other_board` |
 | The same link again (also "A blocks B" after "B blocked by A", "related" either way) | `task_board.flash.dependency_duplicate` |
-| A cycle of "blocks" links (A blocks B blocks … A) | `task_board.flash.dependency_cycle` |
+| A cycle of "blocks" links (A blocks B blocks … A) | `task_board.flash.dependency_cycle`; since 3.34.1 `task_board.flash.dependency_invalid` when the person may not read a task of it |
 
 Writes need edit access (`TASK_ACCESS_CHECK`; read-only boards answer 403) and are recorded in the activity
 (`TaskChangeType::DependencyAdded` / `DependencyRemoved`, the relation and, since 3.34.1, the other task's id in the
