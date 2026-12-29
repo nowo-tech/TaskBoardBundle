@@ -10,6 +10,7 @@ use Nowo\TaskBoardBundle\Dto\TaskImportFormData;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
 use Nowo\TaskBoardBundle\Form\TaskImportFormType;
 use Nowo\TaskBoardBundle\Tests\Stub\TestUser;
+use Nowo\TaskBoardBundle\Tests\Unit\Twig\SignedInTaskRelations;
 use Nowo\TaskBoardBundle\Twig\TaskBoardTwigExtension;
 use Nowo\TaskBoardBundle\Twig\TaskMemberPrivacyTwigExtension;
 use Nowo\TaskBoardBundle\Ui\TaskBoardPages;
@@ -37,6 +38,8 @@ use function dirname;
  */
 final class PageContractTest extends PageContractTestCase
 {
+    use SignedInTaskRelations;
+
     public static function pageFixtures(): iterable
     {
         $header = static fn (): PageHeader => new PageHeader(
@@ -106,6 +109,8 @@ final class PageContractTest extends PageContractTestCase
     {
         // Since 3.34.0: the member privacy filter and function of the member label.
         $twig->addExtension(new TaskMemberPrivacyTwigExtension());
+        // Since 3.34.1: the related tasks of the Dependencies section and the activity.
+        $twig->addExtension($this->taskRelationsExtension());
         $twig->addExtension(new TaskBoardTwigExtension());
     }
 }

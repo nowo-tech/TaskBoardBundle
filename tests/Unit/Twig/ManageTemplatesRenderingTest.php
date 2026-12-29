@@ -129,6 +129,8 @@ use function sort;
  */
 final class ManageTemplatesRenderingTest extends TestCase
 {
+    use SignedInTaskRelations;
+
     private const VIEWS = __DIR__ . '/../../../src/Resources/views';
 
     private const VENDOR = __DIR__ . '/../../../vendor';
@@ -1607,6 +1609,8 @@ final class ManageTemplatesRenderingTest extends TestCase
         $twig->addExtension(new FormExtension());
         // Since 3.34.0: the member privacy filter and function of the member label.
         $twig->addExtension(new TaskMemberPrivacyTwigExtension());
+        // Since 3.34.1: the related tasks of the Dependencies section and the activity.
+        $twig->addExtension($this->taskRelationsExtension());
         $twig->addExtension(new TaskBoardTwigExtension($routes, $linkResolver ?? new TaskObjectLinkResolver(), $filtersCollapse, $filtersFormClass, ...$extra, pages: new TaskBoardPages('layout.html.twig'), urls: new UrlGenerator($collection, new RequestContext())));
         $twig->addExtension(new ThemeExtension(new Theme()));
         // Since 3.20.0: UiKit 2.84's header actions slot (no provider here: nothing is printed).

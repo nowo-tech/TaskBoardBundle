@@ -22,6 +22,7 @@ use Nowo\TaskBoardBundle\Exception\UnassignableUserException;
 use Nowo\TaskBoardBundle\Move\TaskMovePlanner;
 use Nowo\TaskBoardBundle\Repository\TaskRepositoryInterface;
 use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
+use Nowo\TaskBoardBundle\Security\TaskRelationAccess;
 use Nowo\TaskBoardBundle\Service\OrderedRowLockInterface;
 use Nowo\TaskBoardBundle\Service\TaskBoardQuota;
 use Nowo\TaskBoardBundle\Service\TaskChangeRecorder;
@@ -89,6 +90,8 @@ final readonly class TaskCopier
         private ?TaskBoardEntityManager $rows = null,
         // Since 3.27.0 (audit ZQC M2): the columns the copies enter are locked as the copy's first statement.
         private ?OrderedRowLockInterface $rowLock = null,
+        // Since 3.34.1: a preview counts only the dependencies whose other task the actor may read.
+        private ?TaskRelationAccess $relations = null,
     ) {
     }
 
@@ -119,23 +122,22 @@ final readonly class TaskCopier
         $dropped = array_values(array_unique($dropped));
         sort($dropped);
 
-        $ids          = array_map(static fn (Task $task): string => $task->getId(), $tree);
-        $timeEntries  = 0;
-        $tracked      = 0;
-        $dependencies = 0;
-        $links        = 0;
+        $ids         = array_map(static fn (Task $task): string => $task->getId(), $tree);
+        $timeEntries = 0;
+        $tracked     = 0;
+        $links       = 0;
         foreach ($tree as $task) {
             $tracked += $task->getTotalTimeSeconds();
             foreach ($task->getTimeEntries() as $entry) {
                 ++$timeEntries;
                 $tracked += 60 * $entry->getCountedMinutes();
             }
-            $dependencies += $task->getOutgoingDependencies()->count() + $task->getIncomingDependencies()->count();
             $links += $task->getLinks()->count();
         }
-        $comments = $this->entityManager->getRepository(TaskComment::class)->count(['task' => $ids]);
-        $synced   = $this->synced($ids);
-        $column   = TaskColumnRule::target($target, $source->getColumn(), false, $options->columnId);
+        $dependencies = $this->dependenciesShown($tree, $actor);
+        $comments     = $this->entityManager->getRepository(TaskComment::class)->count(['task' => $ids]);
+        $synced       = $this->synced($ids);
+        $column       = TaskColumnRule::target($target, $source->getColumn(), false, $options->columnId);
 
         $facts = [$source->getId(), $target->getId(), $column?->getId(), $ids, $copied, $dropped, $comments, $timeEntries, $tracked, $dependencies, $links, $synced, $options->subtasks, $options->dates, $options->members, $hidden];
 
@@ -415,6 +417,32 @@ final readonly class TaskCopier
     private function label(Task $task): string
     {
         return $task->getNumber() !== null ? '#' . $task->getNumber() : $task->getTitle();
+    }
+
+    /**
+     * Since 3.34.1: how many dependencies the copy leaves behind, counted from each copied task, without those whose other
+     * task `$actor` may not read.
+     *
+     * @param list<Task> $tree
+     */
+    private function dependenciesShown(array $tree, ?object $actor): int
+    {
+        $others = [];
+        foreach ($tree as $task) {
+            foreach ($task->getOutgoingDependencies() as $dependency) {
+                $others[] = $dependency->getTargetTask();
+            }
+            foreach ($task->getIncomingDependencies() as $dependency) {
+                $others[] = $dependency->getSourceTask();
+            }
+        }
+        $relations = $this->relations ?? ($this->access instanceof TaskBoardResourceAccessChecker ? new TaskRelationAccess($this->access) : null);
+        if ($actor === null || !$relations instanceof TaskRelationAccess || $relations->seesEverything($actor)) {
+            return count($others);
+        }
+        $readable = $relations->readable($actor, $others);
+
+        return count(array_filter($others, static fn (Task $other): bool => isset($readable[$other->getId()])));
     }
 
     /**
