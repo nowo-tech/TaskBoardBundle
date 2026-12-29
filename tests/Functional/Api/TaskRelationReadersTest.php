@@ -27,11 +27,9 @@ use function array_merge;
 use function array_sum;
 use function array_unique;
 use function count;
-use function implode;
 use function in_array;
 use function sort;
 use function sprintf;
-use function str_contains;
 
 /**
  * Since 3.34.1: a task's page, panel, dialogs and activity name another task only to a person who may read it, as the
@@ -286,6 +284,64 @@ final class TaskRelationReadersTest extends ApiTestCase
         self::assertSame($counts[1], $counts[6]);
     }
 
+    /** The Task API gives the id of a parent only when the token may open it; a client that echoes the task back changes nothing. */
+    public function testTheApiGivesTheParentOnlyToItsReaders(): void
+    {
+        $veiled = $this->task($this->board, 'Veiled');
+        $seen   = $this->task($this->board, 'Seen');
+        $path   = '/api/tasks/v2/task/' . $this->task($this->board, 'Child', parent: $veiled)->getId();
+        $other  = '/api/tasks/v2/task/' . $this->task($this->board, 'Other child', parent: $seen)->getId();
+        $this->get($path);
+        self::assertSame($veiled->getId(), $this->json()['parent']);
+
+        $this->hidden = [$veiled->getId()];
+        $this->get($path);
+        self::assertNull($this->json()['parent']);
+        $this->assertNothingOf('Veiled', $veiled);
+        $this->get($other);
+        self::assertSame($seen->getId(), $this->json()['parent']);
+        $this->get('/api/tasks/v2/list/' . $this->board->getId() . '/task?subtasks=true');
+        $parents = array_column($this->listOf('tasks'), 'parent', 'name');
+        self::assertNull($parents['Child']);
+        self::assertSame($seen->getId(), $parents['Other child']);
+
+        $this->send('PUT', $path, ['parent' => null, 'name' => 'Child, renamed']);
+        self::assertResponseIsSuccessful();
+        self::assertNull($this->json()['parent']);
+        $answers = [];
+        foreach ([$veiled->getId(), '0190a000-0000-7000-8000-000000000000'] as $id) {
+            $this->send('PUT', $path, ['parent' => $id]);
+            $answers[] = [$this->client->getResponse()->getStatusCode(), $this->client->getResponse()->getContent()];
+        }
+        self::assertSame($answers[1], $answers[0], 'the answer of an unknown parent');
+        self::assertSame(404, $answers[0][0]);
+
+        $this->hidden = [];
+        $this->get($path);
+        self::assertSame([$veiled->getId(), 'Child, renamed'], [$this->json()['parent'], $this->json()['name']], 'it stays under its parent');
+        $this->send('PUT', $path, ['parent' => null]);
+        self::assertNull($this->json()['parent']);
+    }
+
+    /** The Task API refuses every dependency it does not allow with one answer. */
+    public function testTheApiRefusesACycleAsAnyOtherDependency(): void
+    {
+        $veiled = $this->task($this->board, 'Veiled');
+        $last   = $this->task($this->board, 'Last');
+        $this->relate($this->task, $veiled, TaskDependencyType::Blocks);
+        $this->relate($veiled, $last, TaskDependencyType::Blocks);
+        $this->hidden = [$veiled->getId()];
+
+        $answers = [];
+        foreach ([$last, $this->task] as $other) {
+            $this->send('POST', '/api/tasks/v2/task/' . $this->task->getId() . '/dependency', ['depends_on' => $other->getId()]);
+            $this->assertRefused(400, 'LINK_001');
+            $answers[] = $this->client->getResponse()->getContent();
+        }
+        self::assertSame($answers[1], $answers[0]);
+        $this->assertNothingOf('Veiled', $veiled);
+    }
+
     /** A task somebody else created: its creator reads it whatever its board. */
     private function foreign(TaskBoard $board, string $title): Task
     {
@@ -352,15 +408,10 @@ final class TaskRelationReadersTest extends ApiTestCase
         return array_merge(array_column($json['dependencies'], 'depends_on'), array_column($json['linked_tasks'], 'link_id'));
     }
 
+    /** Nowhere in the answer, whole pages included. */
     private function assertNothingOf(string $title, Task ...$tasks): void
     {
-        $response = $this->client->getResponse();
-        $body     = (string) $response->getContent();
-        if (str_contains((string) $response->headers->get('Content-Type'), 'html')) {
-            // The Dependencies section, the activity and the move preview (the board's own lists have their own rule).
-            $body = implode('', $this->client->getCrawler()->filter('.nowo-task-detail__dependencies, .nowo-task-detail__history, [data-testid="nowo-task-move-preview"]')->each(static fn (Crawler $part): string => $part->outerHtml()));
-            self::assertNotSame('', $body);
-        }
+        $body = (string) $this->client->getResponse()->getContent();
         self::assertStringNotContainsString($title, $body);
         foreach ($tasks as $task) {
             self::assertStringNotContainsString($task->getId(), $body);

@@ -33,6 +33,7 @@ use Nowo\TaskBoardBundle\Field\TaskCustomFieldManager;
 use Nowo\TaskBoardBundle\Number\TaskNumberLedger;
 use Nowo\TaskBoardBundle\Number\TaskNumberScope;
 use Nowo\TaskBoardBundle\Port\Internal\TaskApiTimeEntriesInterface;
+use Nowo\TaskBoardBundle\Repository\TaskReferenceLookupInterface;
 use Nowo\TaskBoardBundle\Search\TaskTextSearchInterface;
 use Nowo\TaskBoardBundle\Security\TaskRelationAccess;
 use Nowo\TaskBoardBundle\Service\TaskVoteManager;
@@ -89,6 +90,8 @@ final readonly class TaskApiReadOperations
         private int $searchMaxMatches = 500,
         // Since 3.21.0: the votes of the tasks of the boards that have them on.
         private ?TaskVoteManager $votes = null,
+        // Since 3.34.1: the parents of a page's tasks in one query.
+        private ?TaskReferenceLookupInterface $references = null,
     ) {
     }
 
@@ -586,7 +589,38 @@ final readonly class TaskApiReadOperations
             voteCounts: $voteCounts,
             votedTasks: $voteCounts === [] ? [] : $this->votes->votedBy($principal->user, $voteIds),
             viewerId: $this->viewerId($principal),
+            parentIds: $this->parentIds($principal, $tasks),
         );
+    }
+
+    /**
+     * Since 3.34.1: the parents of `$tasks` the token may open, loaded together (one query, none without parents).
+     *
+     * @param list<Task> $tasks
+     *
+     * @return array<string, string> the parent's id by task id
+     */
+    private function parentIds(TaskApiPrincipal $principal, array $tasks): array
+    {
+        $parents = [];
+        foreach ($tasks as $task) {
+            if ($task->getParent() instanceof Task) {
+                $parents[$task->getParent()->getId()] = $task->getParent();
+            }
+        }
+        if ($parents !== []) {
+            $this->references?->load(array_map(strval(...), array_keys($parents)));
+        }
+        $visible = array_filter($parents, fn (Task $parent): bool => $this->guard->canSeeTask($principal, $parent));
+        $ids     = [];
+        foreach ($tasks as $task) {
+            $parentId = $task->getParent()?->getId();
+            if ($parentId !== null && isset($visible[$parentId])) {
+                $ids[$task->getId()] = $parentId;
+            }
+        }
+
+        return $ids;
     }
 
     /**
