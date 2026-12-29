@@ -6,6 +6,7 @@ namespace Nowo\TaskBoardBundle\Security;
 
 use Closure;
 use DateTimeInterface;
+use Doctrine\ORM\PersistentCollection;
 use Nowo\TaskBoardBundle\Dto\TaskHistoryReference;
 use Nowo\TaskBoardBundle\Dto\TaskRelationRow;
 use Nowo\TaskBoardBundle\Dto\TaskRelations;
@@ -109,6 +110,38 @@ final readonly class TaskRelationAccess
     }
 
     /**
+     * Whether `$user` may read a task, for everything one page shows: each task is asked once, at the first use. The
+     * tasks whose members are not read yet are loaded together first. When nothing hides a task from them, nothing is
+     * loaded nor asked.
+     *
+     * @param iterable<Task> $tasks the tasks the page may show
+     *
+     * @return Closure(Task): bool
+     */
+    public function reader(object $user, iterable $tasks): Closure
+    {
+        if ($this->seesEverything($user)) {
+            return static fn (Task $task): bool => true;
+        }
+        $ids = [];
+        foreach ($tasks as $task) {
+            $members = $task->getMembers();
+            if ($members instanceof PersistentCollection && !$members->isInitialized()) {
+                $ids[] = $task->getId();
+            }
+        }
+        if ($ids !== []) {
+            $this->lookup?->load($ids);
+        }
+        $visible = $this->decider($user);
+        $decided = [];
+
+        return static function (Task $task) use ($visible, &$decided): bool {
+            return $decided[$task->getId()] ??= $visible($task);
+        };
+    }
+
+    /**
      * The tasks of `$others` that `$user` may read, by id. Loads them together first.
      *
      * @param iterable<Task> $others
@@ -142,9 +175,11 @@ final readonly class TaskRelationAccess
 
     /**
      * The other tasks the page of `$task` shows to `$user`: its dependencies and its history rows. Without a user
-     * nothing is named.
+     * nothing is named. `$reader` is the page's {@see self::reader()}: a task it was asked about is not asked again.
+     *
+     * @param Closure(Task): bool|null $reader
      */
-    public function of(Task $task, ?object $user): TaskRelations
+    public function of(Task $task, ?object $user, ?Closure $reader = null): TaskRelations
     {
         $rows = [];
         foreach ($task->getChangeHistory() as $entry) {
@@ -155,7 +190,7 @@ final readonly class TaskRelationAccess
             $other                   = self::otherEnd($dependency, $task);
             $others[$other->getId()] = $other;
         }
-        $readable = $user === null ? [] : $this->decide($user, $others, self::idsIn($rows));
+        $readable = $user === null ? [] : $this->decide($user, $others, self::idsIn($rows), $reader);
 
         $dependencies = [];
         foreach (self::filter(self::dependenciesOf($task), [$task->getId()], static fn (Task $end): bool => isset($readable[$end->getId()])) as $dependency) {
@@ -256,10 +291,11 @@ final readonly class TaskRelationAccess
      *
      * @param array<string, Task> $tasks by id
      * @param list<string> $ids
+     * @param Closure(Task): bool|null $reader
      *
      * @return array<string, Task>
      */
-    private function decide(object $user, array $tasks, array $ids = []): array
+    private function decide(object $user, array $tasks, array $ids = [], ?Closure $reader = null): array
     {
         foreach ($tasks as $task) {
             $ids[] = $task->getId();
@@ -267,10 +303,10 @@ final readonly class TaskRelationAccess
         if ($ids === []) {
             return [];
         }
-        $visible  = $this->decider($user);
+        $visible  = $reader ?? $this->decider($user);
         $readable = [];
         foreach (($this->lookup?->load($ids) ?? []) + $tasks as $id => $task) {
-            if ($visible($task)) {
+            if (!$task->isTrashed() && !$task->getBoard()->isTrashed() && $visible($task)) {
                 $readable[$id] = $task;
             }
         }

@@ -5,13 +5,19 @@ declare(strict_types=1);
 namespace Nowo\TaskBoardBundle\Tests\Unit\Security;
 
 use DateTimeImmutable;
+use Doctrine\Common\Collections\ArrayCollection;
+use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\Mapping\ClassMetadata;
+use Doctrine\ORM\PersistentCollection;
 use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
 use Nowo\TaskBoardBundle\Entity\TaskDependency;
+use Nowo\TaskBoardBundle\Entity\TaskMember;
 use Nowo\TaskBoardBundle\Enum\TaskChangeType;
 use Nowo\TaskBoardBundle\Enum\TaskDependencyType;
 use Nowo\TaskBoardBundle\Event\TaskAccessCheckEvent;
 use Nowo\TaskBoardBundle\Event\TaskBoardEvents;
+use Nowo\TaskBoardBundle\Repository\TaskReferenceLookupInterface;
 use Nowo\TaskBoardBundle\Repository\TeamMemberRepositoryInterface;
 use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
 use Nowo\TaskBoardBundle\Security\TaskBoardTeamMembershipResolverInterface;
@@ -69,6 +75,31 @@ final class TaskRelationAccessTest extends TestCase
         $own = new Task($this->board, 'Own', $this->user);
         self::assertSame([$own->getId()], array_keys($access->readable($this->user, [$own, new Task($other, 'Other', $this->user)])));
         self::assertFalse($access->seesEverything($this->user));
+    }
+
+    public function testTheReaderOfAPageLoadsTogetherAndAsksOnce(): void
+    {
+        $asked      = [];
+        $dispatcher = new EventDispatcher();
+        $dispatcher->addListener(TaskBoardEvents::TASK_ACCESS_CHECK, static function (TaskAccessCheckEvent $event) use (&$asked): void {
+            $asked[] = $event->getTaskId();
+            $event->grant();
+        });
+        $loaded = new Task($this->board, 'Loaded', $this->user);
+        $lazy   = new Task($this->board, 'Lazy', $this->user);
+        (new ReflectionProperty(Task::class, 'members'))->setValue($lazy, new PersistentCollection($this->createStub(EntityManagerInterface::class), new ClassMetadata(TaskMember::class), new ArrayCollection()));
+        $lazy->getMembers()->setInitialized(false);
+
+        $lookup = $this->createMock(TaskReferenceLookupInterface::class);
+        $lookup->expects(self::once())->method('load')->with([$lazy->getId()])->willReturn([]);
+        $reader = (new TaskRelationAccess($this->checker($dispatcher), $lookup))->reader($this->user, [$loaded, $lazy]);
+        self::assertSame([], $asked, 'nothing is asked before it is needed');
+        self::assertTrue($reader($loaded) && $reader($loaded) && $reader($lazy));
+        self::assertSame([$loaded->getId(), $lazy->getId()], $asked);
+
+        $unused = $this->createMock(TaskReferenceLookupInterface::class);
+        $unused->expects(self::never())->method('load');
+        self::assertTrue((new TaskRelationAccess($this->checker(), $unused))->reader($this->user, [$lazy])($lazy), 'nothing hides a task');
     }
 
     public function testStoredNamesAreKeptOnlyWhereNothingHidesATask(): void

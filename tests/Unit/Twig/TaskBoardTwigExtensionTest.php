@@ -7,11 +7,21 @@ namespace Nowo\TaskBoardBundle\Tests\Unit\Twig;
 use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
 use Nowo\TaskBoardBundle\Entity\TaskLink;
+use Nowo\TaskBoardBundle\Event\TaskAccessCheckEvent;
+use Nowo\TaskBoardBundle\Event\TaskBoardEvents;
 use Nowo\TaskBoardBundle\Link\TaskObjectLinkResolver;
+use Nowo\TaskBoardBundle\Repository\TeamMemberRepositoryInterface;
+use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
+use Nowo\TaskBoardBundle\Security\TaskBoardTeamMembershipResolverInterface;
+use Nowo\TaskBoardBundle\Security\TaskRelationAccess;
 use Nowo\TaskBoardBundle\Twig\TaskBoardTwigExtension;
 use PHPUnit\Framework\TestCase;
 use ReflectionProperty;
 use stdClass;
+use Symfony\Component\EventDispatcher\EventDispatcher;
+use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorage;
+use Symfony\Component\Security\Core\Authentication\Token\UsernamePasswordToken;
+use Symfony\Component\Security\Core\User\InMemoryUser;
 use Twig\TwigFilter;
 use Twig\TwigFunction;
 
@@ -92,6 +102,33 @@ final class TaskBoardTwigExtensionTest extends TestCase
 
         (new ReflectionProperty(Task::class, 'parent'))->setValue($epic, $leaf);
         self::assertCount(50, TaskBoardTwigExtension::ancestors($leaf));
+    }
+
+    /** Since 3.34.1: a template that asks for the parents or walks the subtasks itself gets those of the signed-in person. */
+    public function testParentsAndSubtasksAreThoseTheSignedInPersonMayRead(): void
+    {
+        $user   = new InMemoryUser('reader', null);
+        $board  = new TaskBoard('B', 'b', new stdClass());
+        $epic   = new Task($board, 'Epic', $user);
+        $hidden = new Task($board, 'Hidden', $user, parent: $epic);
+        $leaf   = new Task($board, 'Leaf', $user, parent: $hidden);
+
+        $dispatcher = new EventDispatcher();
+        $dispatcher->addListener(TaskBoardEvents::TASK_ACCESS_CHECK, static function (TaskAccessCheckEvent $event) use ($hidden): void {
+            $event->getTaskId() === $hidden->getId() ? $event->deny() : $event->grant();
+        });
+        $relations = new TaskRelationAccess(new TaskBoardResourceAccessChecker($this->createStub(TeamMemberRepositoryInterface::class), $this->createStub(TaskBoardTeamMembershipResolverInterface::class), eventDispatcher: $dispatcher));
+        $tokens    = new TokenStorage();
+        $extension = new TaskBoardTwigExtension(tokenStorage: $tokens, relations: $relations);
+        self::assertSame([], $extension->readableAncestors($leaf), 'nobody is signed in');
+        self::assertSame([], $extension->subtaskNodes([$leaf]));
+
+        $tokens->setToken(new UsernamePasswordToken($user, 'main'));
+        self::assertSame([$epic], $extension->readableAncestors($leaf));
+        self::assertSame([], $extension->readableAncestors($epic));
+        self::assertSame([], $extension->subtaskNodes([$hidden]), 'left out with its branch');
+        self::assertSame(['Leaf'], array_column($extension->subtaskNodes([$leaf]), 'label'));
+        self::assertSame([$epic, $hidden], (new TaskBoardTwigExtension())->readableAncestors($leaf), 'built by hand');
     }
 
     public function testRouteFunctionMapsLogicalKeysToConfiguredNames(): void

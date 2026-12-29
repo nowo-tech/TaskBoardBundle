@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\TaskBoardBundle\Twig;
 
+use Closure;
 use DateTimeImmutable;
 use Nowo\TaskBoardBundle\Avatar\TaskMemberAvatars;
 use Nowo\TaskBoardBundle\Board\BoardTenantLabelProviderInterface;
@@ -27,6 +28,7 @@ use Nowo\TaskBoardBundle\Question\TaskQuestionView;
 use Nowo\TaskBoardBundle\Recurrence\Entity\TaskRecurrence;
 use Nowo\TaskBoardBundle\Recurrence\TaskRecurrenceView;
 use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
+use Nowo\TaskBoardBundle\Security\TaskRelationAccess;
 use Nowo\TaskBoardBundle\Support\BoardColumnWidth;
 use Nowo\TaskBoardBundle\Support\ChannelIcons;
 use Nowo\TaskBoardBundle\Support\ColumnIcon;
@@ -64,6 +66,7 @@ use Twig\Extension\GlobalsInterface;
 use Twig\TwigFilter;
 use Twig\TwigFunction;
 
+use function array_filter;
 use function array_keys;
 use function array_map;
 use function array_pop;
@@ -205,6 +208,8 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
         private readonly string $boardCardsMenu = 'inline',
         // Since 3.34.0 (audit ZRO-v-L2): `board.cards.menu` was `auto` (see {@see self::cardsMenu()}).
         private readonly bool $boardCardsMenuAuto = false,
+        // Since 3.34.1: which parents and subtasks the signed-in person may read (none: built by hand, no filter).
+        private readonly ?TaskRelationAccess $relations = null,
     ) {
     }
 
@@ -529,7 +534,7 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
             new TwigFunction('nowo_task_board_link_badge', $this->linkBadge(...)),
             new TwigFunction('nowo_task_board_subtask_progress', $this->subtaskProgress(...)),
             new TwigFunction('nowo_task_board_deviation', TaskDeviation::of(...)),
-            new TwigFunction('nowo_task_board_ancestors', self::ancestors(...)),
+            new TwigFunction('nowo_task_board_ancestors', $this->readableAncestors(...)),
             new TwigFunction('nowo_task_board_comment_body', $this->renderCommentBody(...), ['is_safe' => ['html']]),
             new TwigFunction('nowo_task_board_text', $this->renderText(...), ['is_safe' => ['html']]),
             new TwigFunction('nowo_task_board_connection', $this->connection(...)),
@@ -614,6 +619,9 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
      * nested at most {@see self::SUBTASK_TREE_LEVELS} levels deep (UiKit's partial renders levels by recursion): a deeper
      * subtask still counts in its ancestors' done / total and opens from its parent's page.
      *
+     * Since 3.34.1: without `taskTree` (the page passes the tree of the tasks the person may read) a subtask they may not
+     * read is left out with its branch.
+     *
      * @param iterable<Task> $tasks
      *
      * @return list<array<string, mixed>>
@@ -628,13 +636,14 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
         $roots    = [];
         $seen     = [];
         $stack    = [];
+        $visible  = $taskTree instanceof TaskTree ? static fn (Task $task): bool => true : $this->reader([]);
         foreach (array_reverse(is_array($tasks) ? array_values($tasks) : iterator_to_array($tasks, false)) as $task) {
             $stack[] = [$task, 0, null];
         }
         while ($stack !== []) {
             [$task, $depth, $parentIndex] = array_pop($stack);
             // Since 3.15.0 (spec 274): a subtask in the trash is not shown (nor counted).
-            if (isset($seen[spl_object_id($task)]) || $task->isTrashed()) {
+            if (isset($seen[spl_object_id($task)]) || $task->isTrashed() || !$visible($task)) {
                 continue;
             }
             $seen[spl_object_id($task)] = true;
@@ -793,6 +802,34 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
         }
 
         return $ancestors;
+    }
+
+    /**
+     * Since 3.34.1: Twig `nowo_task_board_ancestors`, {@see self::ancestors()} as the signed-in person may read them (none
+     * without one).
+     *
+     * @return list<Task>
+     */
+    public function readableAncestors(Task $task): array
+    {
+        $ancestors = self::ancestors($task);
+
+        return $ancestors === [] ? [] : array_values(array_filter($ancestors, $this->reader($ancestors)));
+    }
+
+    /**
+     * @param iterable<Task> $tasks
+     *
+     * @return Closure(Task): bool every task for an extension built by hand, without {@see TaskRelationAccess}
+     */
+    private function reader(iterable $tasks): Closure
+    {
+        if (!$this->relations instanceof TaskRelationAccess) {
+            return static fn (Task $task): bool => true;
+        }
+        $user = $this->tokenStorage?->getToken()?->getUser();
+
+        return $user instanceof UserInterface ? $this->relations->reader($user, $tasks) : static fn (Task $task): bool => false;
     }
 
     /**

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\TaskBoardBundle\Tests\Unit\Support;
 
+use Closure;
 use Nowo\TaskBoardBundle\Dto\TaskNavigation;
 use Nowo\TaskBoardBundle\Entity\BoardColumn;
 use Nowo\TaskBoardBundle\Entity\Task;
@@ -12,6 +13,8 @@ use Nowo\TaskBoardBundle\Support\TaskNavigator;
 use Nowo\TaskBoardBundle\Support\TaskTree;
 use PHPUnit\Framework\TestCase;
 use stdClass;
+
+use function in_array;
 
 final class TaskNavigatorTest extends TestCase
 {
@@ -106,5 +109,24 @@ final class TaskNavigatorTest extends TestCase
         // A lone task: nothing to show.
         $alone = new Task(new TaskBoard('Other', 'other', new stdClass()), 'Alone', new stdClass());
         self::assertTrue(TaskNavigator::navigate($alone, [$alone], TaskTree::fromTasks([$alone]))->isEmpty());
+    }
+
+    /** Since 3.34.1: the steps and the totals are those of the tasks the person may read. */
+    public function testStepsOverTheTasksThePersonMayNotRead(): void
+    {
+        $tree    = TaskTree::fromTasks($this->tasks);
+        $without = static fn (Task ...$hidden): Closure => static fn (Task $task): bool => !in_array($task, $hidden, true);
+
+        $nav = TaskNavigator::navigate($this->todo1, $this->tasks, $tree, null, true, $without($this->todo2));
+        self::assertSame([1, 2, $this->doing1], [$nav->position?->index, $nav->position?->total, $nav->position?->next]);
+
+        $nav = TaskNavigator::navigate($this->sub1, $this->tasks, $tree, null, true, $without($this->sub2));
+        self::assertNull($nav->position, 'a subtask is still no card of a board of top-level cards');
+        self::assertSame([1, 2, $this->sub3, $this->todo2], [$nav->siblings?->index, $nav->siblings?->total, $nav->siblings?->next, $nav->parent]);
+
+        $nav = TaskNavigator::navigate($this->sub1, $this->tasks, $tree, null, true, $without($this->todo2));
+        self::assertTrue($nav->isEmpty(), 'no step tells of a parent the person may not read');
+        self::assertNull($nav->parent);
+        self::assertSame($this->sub2, TaskNavigator::navigate($this->todo2, $this->tasks, $tree, null, true, $without($this->sub1))->firstSubtask);
     }
 }

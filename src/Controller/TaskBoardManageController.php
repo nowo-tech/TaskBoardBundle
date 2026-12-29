@@ -1434,6 +1434,8 @@ final class TaskBoardManageController extends AbstractController
     {
         [$tasks] = $this->boardTasks($board);
         $canEdit = $this->resourceAccessChecker->taskEditDecider($user, $board);
+        // Since 3.34.1: a task the person may not read does not indent its subtasks either.
+        $tasks   = array_filter($tasks, $this->taskRelations()->reader($user, $tasks));
         $parents = [];
         foreach (TaskTree::fromTasks($tasks)->ordered() as [$task, $depth]) {
             if (!$canEdit($task)) {
@@ -3072,8 +3074,14 @@ final class TaskBoardManageController extends AbstractController
         ]);
 
         // The board's tasks in one query: the subtree (any depth) and its done / total without a query per node.
-        [$boardTasks]    = $this->boardTasks($task->getBoard());
-        $taskTree        = TaskTree::fromTasks($boardTasks);
+        [$boardTasks] = $this->boardTasks($task->getBoard());
+        $boardTree    = TaskTree::fromTasks($boardTasks);
+        // Since 3.34.1: one decision per task for the whole page: the steps, the parents, the subtasks and the relations.
+        $ancestors       = TaskBoardTwigExtension::ancestors($task);
+        $relations       = $this->taskRelations();
+        $visible         = $relations->reader($user, [...$boardTasks, ...$ancestors]);
+        $shownTasks      = array_filter($boardTasks, static fn (Task $other): bool => $other === $task || $visible($other));
+        $taskTree        = count($shownTasks) === count($boardTasks) ? $boardTree : TaskTree::fromTasks($shownTasks);
         $subtaskProgress = $taskTree->progress($task);
         $descendants     = $taskTree->descendantsOf($task);
 
@@ -3083,7 +3091,9 @@ final class TaskBoardManageController extends AbstractController
             'subtaskForm'      => $subtaskForm,
             'columnNavigation' => $this->taskManager->getColumnNavigation($task),
             // Since 1.20: previous / next in the board order (`?from=list`: the list's), and among the parent's subtasks.
-            'taskNavigation'  => TaskNavigator::navigate($task, $boardTasks, $taskTree, $this->currentRequest()?->query->getString('from'), $this->topLevelOnly),
+            'taskNavigation' => TaskNavigator::navigate($task, $boardTasks, $boardTree, $this->currentRequest()?->query->getString('from'), $this->topLevelOnly, $visible),
+            // Since 3.34.1: the parents this person may read, the top one first.
+            'taskAncestors'   => array_values(array_filter($ancestors, $visible)),
             'subtaskTotal'    => $subtaskProgress->total,
             'subtaskDone'     => $subtaskProgress->done,
             'subtaskProgress' => $subtaskProgress,
@@ -3100,7 +3110,7 @@ final class TaskBoardManageController extends AbstractController
             // Since 1.15: dependencies, time entries and the deviation (own, and the subtasks' sum).
             'dependencies' => $this->dependencyManager instanceof TaskDependencyManager,
             // Since 3.34.1: the other tasks this person may read, for the Dependencies section and the activity.
-            'taskRelations'        => $this->taskRelations()->of($task, $user),
+            'taskRelations'        => $relations->of($task, $user, $visible),
             'dependencyRemoveForm' => $this->csrfActionForm('task_board_task_dependency_remove')->createView(),
             // Since 1.18: import subtasks with their Gantt relations (editors only); since 1.26.2 only when the
             // ACTION_IMPORT_TASKS decision allows it, as importIntoTask() enforces.
