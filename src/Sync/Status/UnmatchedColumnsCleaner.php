@@ -200,14 +200,7 @@ final readonly class UnmatchedColumnsCleaner
         // @igor-ignore - Doctrine runs this static closure at once and does not keep it.
         return (bool) $connection->transactional(static function (Connection $db) use ($column, $tasks, $table, $id, $lock): bool {
             $db->fetchOne(sprintf('SELECT %s FROM %s WHERE %s = ?%s', $id, $table, $id, $lock), [$column->getId()]);
-            $taskTable  = $db->quoteIdentifier($tasks->getTableName());
-            $taskColumn = $db->quoteIdentifier($tasks->getSingleAssociationJoinColumnName('column'));
-            // Since 3.34.0: the column's tasks under the same lock as well — on MySQL / MariaDB a next-key lock on the
-            // column's range of the tasks index, so a task moved into or created in the column waits whatever the foreign
-            // key check locks: MySQL 9.7 let such a write through the parent row lock once the tasks table had a second
-            // index led by column_id (the live-order index). On PostgreSQL it locks the rows it reads; SQLite reads.
-            $db->fetchFirstColumn(sprintf('SELECT %s FROM %s WHERE %s = ?%s', $db->quoteIdentifier($tasks->getSingleIdentifierColumnName()), $taskTable, $taskColumn, $lock), [$column->getId()]);
-            $held = (int) $db->fetchOne(sprintf('SELECT COUNT(*) FROM %s WHERE %s = ?', $taskTable, $taskColumn), [$column->getId()]);
+            $held = (int) $db->fetchOne(sprintf('SELECT COUNT(*) FROM %s WHERE %s = ?', $db->quoteIdentifier($tasks->getTableName()), $db->quoteIdentifier($tasks->getSingleAssociationJoinColumnName('column'))), [$column->getId()]);
             if ($held > 0) {
                 return false;
             }

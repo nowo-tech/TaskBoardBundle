@@ -351,6 +351,52 @@ CREATE INDEX task_board_tasks_column_live_order_pg_idx ON task_board_tasks (colu
 Turning the trash on later changes the three indexes: drop them and create the trash-on versions in the same migration
 that adds `trashed_at`.
 
+**Foreign-key index order (MySQL 9.x).** MySQL 9.x with foreign keys checked in the SQL layer
+(`innodb_native_foreign_keys=OFF`) checks a child row through the first index led by the key's column, and skips the
+check when that index is composite and the row has NULL in one of its later columns. MySQL lists every unique index
+ahead of the plain ones. So 3.34.0:
+
+- names the foreign-key index of `task_board_tasks.column_id` (`task_board_tasks_column_idx`) and lists it ahead of
+  the live-order index. `doctrine:migrations:diff` renames the index Doctrine had generated for `column_id`
+  (`IDX_B4902F8EBE8E8ED5` with the default table name; another hash with another `table_names.tasks`). A hand-written
+  migration of a new table must list `task_board_tasks_column_idx` before `task_board_tasks_column_live_order_idx`
+  in `CREATE TABLE`, or create it first with `CREATE INDEX`.
+- turns the unique index of the custom fields around: `uniq_task_board_custom_fields_source` is now
+  `(source_ref, board_id)`, no longer `(board_id, source_ref)`. Since 3.3.0, on MySQL 9.x, a field without a
+  `source_ref` (every field created on the Custom fields page) could keep a `board_id` whose board was gone.
+
+Check for such fields first, and delete them (a field of a deleted board is deleted with it: `ON DELETE CASCADE`;
+their values go with them):
+
+```sql
+-- every platform
+SELECT id, board_id FROM task_board_custom_fields
+ WHERE board_id IS NOT NULL AND board_id NOT IN (SELECT id FROM task_board_boards);
+DELETE FROM task_board_custom_fields
+ WHERE board_id IS NOT NULL AND board_id NOT IN (SELECT id FROM task_board_boards);
+```
+
+Then, by hand if you do not generate the migration:
+
+```sql
+-- MySQL / MariaDB (keep the board_id foreign-key index, IDX_E928CA7DE7EC5785 with the default names)
+ALTER TABLE task_board_tasks RENAME INDEX IDX_B4902F8EBE8E8ED5 TO task_board_tasks_column_idx;
+ALTER TABLE task_board_custom_fields DROP INDEX uniq_task_board_custom_fields_source,
+  ADD UNIQUE INDEX uniq_task_board_custom_fields_source (source_ref, board_id);
+-- PostgreSQL
+ALTER INDEX idx_b4902f8ebe8e8ed5 RENAME TO task_board_tasks_column_idx;
+DROP INDEX uniq_task_board_custom_fields_source;
+CREATE UNIQUE INDEX uniq_task_board_custom_fields_source ON task_board_custom_fields (source_ref, board_id);
+-- SQLite
+DROP INDEX IDX_B4902F8EBE8E8ED5;
+CREATE INDEX task_board_tasks_column_idx ON task_board_tasks (column_id);
+DROP INDEX uniq_task_board_custom_fields_source;
+CREATE UNIQUE INDEX uniq_task_board_custom_fields_source ON task_board_custom_fields (source_ref, board_id);
+```
+
+A host's own tables on MySQL 9.x: keep the single-column foreign-key index first, and do not lead a unique index with a
+foreign-key column followed by a nullable one.
+
 **Board cards.**
 
 - The board page loads every top-level card up to `board.cards.max` (5000), no longer `board.max_tasks` (list, Gantt

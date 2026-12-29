@@ -10,8 +10,6 @@ use Symfony\Component\HttpKernel\Event\ControllerArgumentsEvent;
 use Symfony\Component\HttpKernel\Kernel;
 use Symfony\Component\HttpKernel\KernelEvents;
 
-use function array_merge;
-use function array_values;
 use function constant;
 
 /**
@@ -54,19 +52,18 @@ final readonly class WriteChannelControllerListener implements EventSubscriberIn
     }
 
     /**
-     * The attributes of the replaced controller, kept for the wrapper (#[IsGranted] and the like run after this
-     * listener), in the shape the running Symfony's setController() takes: a flat list since 8.1 (the grouped array is
-     * deprecated there), the array grouped by class on 7.4 / 8.0. The flat list is the grouped array flattened, class by
-     * class in declaration order (each class's attributes in their order).
+     * The attributes of the replaced controller, kept for the wrapper (#[IsGranted], CSRF, rate limits and the like run
+     * after this listener, in the order they are declared), in the shape the running Symfony's setController() takes:
+     * since 8.1 the flat list in declaration order (`getAttributes('*')`; the grouped array is deprecated there), on 7.4 /
+     * 8.0 the array grouped by class.
      *
      * `mixed` on purpose: the 7.4 and 8.1+ stubs declare setController()'s argument as two incompatible array shapes, so
      * no array type passes PHPStan on both; the version is read at run time (`constant()`) for the same reason (a
-     * constant comparison is always true or false to the analysers of one version).
+     * constant comparison is always true or false to the analysers of one version, and Rector removes the other branch).
      */
     private static function attributesOf(ControllerArgumentsEvent $event): mixed
     {
-        $grouped = $event->getAttributes();
-
-        return constant(Kernel::class . '::VERSION_ID') < 80100 ? $grouped : array_merge(...array_values($grouped));
+        // @phpstan-ignore argument.type (the 7.4 / 8.0 stubs know class names only; '*' is passed on 8.1+ alone, see above)
+        return constant(Kernel::class . '::VERSION_ID') < 80100 ? $event->getAttributes() : $event->getAttributes('*');
     }
 }

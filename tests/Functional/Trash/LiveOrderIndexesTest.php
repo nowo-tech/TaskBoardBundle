@@ -85,12 +85,13 @@ final class LiveOrderIndexesTest extends FunctionalTestCase
 
     /**
      * Audit ZRO-M1: right after the schema is created from the mapping, comparing them again finds nothing to change (no
-     * perpetual DROP / CREATE of an index, no SQLite table rebuild), on every platform of the DB matrix.
+     * perpetual DROP / CREATE of an index, no SQLite table rebuild), on every platform of the DB matrix. Since 3.34.0
+     * (audit ZRO-v2-M1) the custom fields too (their unique index led by `source_ref`).
      */
     private function assertNoSchemaDiff(): void
     {
         $sql = (new SchemaTool($this->em))->getUpdateSchemaSql($this->em->getMetadataFactory()->getAllMetadata());
-        self::assertSame([], array_values(array_filter($sql, static fn (string $statement): bool => str_contains($statement, 'task_board_tasks'))));
+        self::assertSame([], array_values(array_filter($sql, static fn (string $statement): bool => str_contains($statement, 'task_board_tasks') || str_contains($statement, 'task_board_custom_fields'))));
     }
 
     /**

@@ -281,8 +281,9 @@ planned as **3.34.0**.
 - A move whose position is past the end of the column is clamped before it is written (a drop "at the end" sends
   `PHP_INT_MAX`, out of range for the integer column on PostgreSQL / MySQL / MariaDB when a sibling's save flushed it).
 - Cards a column adds after the page load can be dragged (drag listeners attach per card target).
-- Symfony 8.1+: the write-channel listener passes the replaced controller's attributes as a flat list (the grouped
-  array flattened, class by class), no longer the deprecated array grouped by class; 7.4 / 8.0 keep the grouped array.
+- Symfony 8.1+: the write-channel listener passes the replaced controller's attributes as a flat list in declaration
+  order (`getAttributes('*')`, audit ZRO-v2-L2), no longer the deprecated array grouped by class; 7.4 / 8.0 keep the
+  grouped array.
 - The partial live-order index no longer shows up in every schema diff (audit ZRO-M1): DBAL compares the `WHERE` text,
   so its predicate is now mapped as PostgreSQL reports it back, and the index is mapped on PostgreSQL only (MySQL /
   MariaDB dropped and re-added it, SQLite rebuilt the table, on every `doctrine:schema:update` / `make:migration`).
@@ -300,9 +301,14 @@ planned as **3.34.0**.
 - A "left out of the copy" history row stored before 3.34 with the person's e-mail is masked on the task page (its own
   line: the name and the role badge), `null` in the AuditKit timeline and in `TaskChangeSnapshot`, and cleared by
   `nowo:task-board:redact-member-emails` (audit ZRO-v-L1).
-- The "unmatched columns" cleaner also locks the column's tasks before it counts them: on MySQL 9.7 the new live-order
-  index (led by `column_id`) let a concurrent move or insert into the column through the column row lock, so the
-  writer no longer waited for the delete (audit HI-M1 guarantee; MySQL 8.4, MariaDB and PostgreSQL were not affected).
+- MySQL 9.x (`innodb_native_foreign_keys=OFF`): every foreign key is checked again (audit ZRO-v2-M1). MySQL skips the
+  check when the first index led by the key's column is composite and the row has NULL in a later column of it:
+  `task_board_tasks.column_id` (the new live-order index: a task could point to a deleted column) and, since 3.3.0,
+  `task_board_custom_fields.board_id` (the unique index with `source_ref`). The column's foreign-key index is named
+  `task_board_tasks_column_idx` and listed first; `uniq_task_board_custom_fields_source` is `(source_ref, board_id)`.
+  See UPGRADING (orphan check, DDL). Tests: every foreign key with a row refuses a missing parent on the DB matrix, every
+  mapping group's first foreign-key index has no nullable later column, and a writer that waits past the "unmatched
+  columns" cleaner's commit is refused.
 
 ## [3.33.0] - 2026-12-28
 
