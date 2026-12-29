@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { COLLAPSE_KEY_PREFIX, installColumnCollapse, openColumnRename, restoreCollapsed, setCollapsed } from './column-collapse';
+import { closeMenuOf, COLLAPSE_KEY_PREFIX, installColumnCollapse, openColumnRename, restoreCollapsed, setCollapsed } from './column-collapse';
 
 function board(): string {
     return `<div data-board-id="b1">
@@ -83,5 +83,21 @@ describe('column collapse (2.22.0)', () => {
         const fake = { readyState: 'loading', addEventListener: (type: string) => listeners.push(type) } as unknown as Document;
         installColumnCollapse(fake, null);
         expect(listeners).toEqual(['click', 'DOMContentLoaded', 'turbo:load']);
+    });
+
+    it('closes a popover menu\'s top-layer panel, and leaves a closed one alone (TB-ROW-MENU-TOP-LAYER, 3.35.0)', () => {
+        document.body.innerHTML = '<div data-nowo-ui-popover-menu><div data-nowo-ui-popover-panel popover><button id="e">Hide</button></div></div><button id="out">x</button>';
+        const panel = document.querySelector<HTMLElement>('[data-nowo-ui-popover-panel]')!;
+        closeMenuOf(document.getElementById('e')!); // no Popover API (jsdom): nothing to call
+        let open = true;
+        const calls: string[] = [];
+        Object.assign(panel, {
+            hidePopover: (): void => { calls.push('hide'); open = false; },
+            matches: (selector: string): boolean => selector === ':popover-open' && open,
+        });
+        closeMenuOf(document.getElementById('e')!);
+        closeMenuOf(document.getElementById('e')!);
+        closeMenuOf(document.getElementById('out')!);
+        expect(calls).toEqual(['hide']);
     });
 });

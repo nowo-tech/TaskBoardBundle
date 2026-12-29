@@ -67,11 +67,13 @@
 </ul>
 {%- endset -%}
 <template id="nowo-task-menu-items" data-testid="nowo-task-menu-items">
+{#- Since 3.35.0 (TB-ROW-MENU-TOP-LAYER): the top layer; __TASK__ in the id gives every copy its own panel id. -#}
 {{- include(nowo_ui_partial('menu', _b), {
     content: _content,
     label: '⋮',
     toggle_attr: {class: 'nowo-task-menu__toggle', 'aria-label': 'task_board.menu.label'|trans({'%task%': '__TITLE__'}, _b), title: 'task_board.menu.column'|trans({}, _b)},
-    popover: false,
+    popover: true,
+    id: 'nowo-task-menu-__TASK__',
     context_menu: taskContextMenu ?? false,
     attr: {class: 'nowo-task-menu', 'data-testid': 'nowo-task-menu'},
     bundle: _b,

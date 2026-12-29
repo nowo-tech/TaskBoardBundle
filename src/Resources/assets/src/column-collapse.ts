@@ -42,12 +42,25 @@ export function restoreCollapsed(root: ParentNode, storage: Storage | null = saf
 }
 
 /**
+ * Closes the kebab `entry` sits in: a <details> menu (and the submenu around the entry) or, since 3.35.0
+ * (TB-ROW-MENU-TOP-LAYER), a popover menu's top-layer panel.
+ */
+export function closeMenuOf(entry: Element): void {
+    entry.closest('details')?.removeAttribute('open');
+    entry.closest('details[data-nowo-ui-menu]')?.removeAttribute('open');
+    const panel = entry.closest<HTMLElement>('[data-nowo-ui-popover-panel]');
+    if (panel !== null && typeof panel.hidePopover === 'function' && panel.matches(':popover-open')) {
+        panel.hidePopover();
+    }
+}
+
+/**
  * "Rename" of a column header's menu opens the column dialog through the header's own pencil button, so the dialog reads
  * the column from the one element that carries it. Returns whether there was a pencil to click.
  */
 export function openColumnRename(entry: Element): boolean {
     const pencil = entry.closest(COLUMN)?.querySelector<HTMLElement>('.nowo-task-column__edit') ?? null;
-    entry.closest('details[data-nowo-ui-menu]')?.removeAttribute('open');
+    closeMenuOf(entry);
     pencil?.click();
 
     return pencil !== null;
@@ -77,9 +90,7 @@ export function installColumnCollapse(root: Document, storage: Storage | null = 
         if (boardId !== '' && columnId !== '') {
             writeEntry(COLLAPSE_KEY_PREFIX + boardId, columnId, collapsed ? true : null, storage);
         }
-        // Close the kebab the entry sits in (a <details> menu).
-        button.closest('details')?.removeAttribute('open');
-        button.closest('details[data-nowo-ui-menu]')?.removeAttribute('open');
+        closeMenuOf(button);
     });
     const restore = (): void => restoreCollapsed(root, storage);
     if (root.readyState === 'loading') {

@@ -109,7 +109,9 @@ final class BoardCardMenuModesTest extends FunctionalTestCase
         self::assertCount(0, $crawler->filter('template#nowo-task-menu-items'));
         self::assertCount(0, $crawler->filter('[data-nowo-task-menu-lazy]'));
         $card = $crawler->filter('[data-task-id="' . $this->taskId . '"]');
-        self::assertCount(1, $card->filter('details[data-testid="nowo-task-menu"] > summary.nowo-task-menu__toggle'));
+        // Since 3.35.0 (TB-ROW-MENU-TOP-LAYER): a popover menu, its panel in the top layer.
+        self::assertCount(1, $card->filter('div[data-testid="nowo-task-menu"][data-nowo-ui-popover-menu] > button.nowo-task-menu__toggle[popovertarget]'));
+        self::assertCount(1, $card->filter('[data-testid="nowo-task-menu"] > [data-nowo-ui-popover-panel][popover]'));
         self::assertCount(1, $card->filter('[data-testid="nowo-task-menu-panel"] [data-nowo-task-menu="delete"]'));
         self::assertSame($this->taskId . '|archive', $card->filter('[data-nowo-task-menu="archive"]')->attr('value'));
     }

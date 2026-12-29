@@ -100,9 +100,11 @@ final class TaskMenuTest extends FunctionalTestCase
         self::assertSame($cardEntries, $this->entries($menu->filter('[data-testid="nowo-task-menu-panel"]')));
         $header = $crawler->filter('.nowo-task-column__header')->first();
         self::assertSame($columnEntries, $this->entries($header->filter('[data-testid="nowo-task-column-menu-panel"]')));
-        // The kebab's toggle is a <summary>: reachable with Tab on every card and header (a link to the task page until
-        // task-board.js builds the menu).
-        self::assertCount(1, $menu->filter('[data-testid="nowo-task-menu"] > summary'));
+        // The kebab's toggle is a button (since 3.35.0, TB-ROW-MENU-TOP-LAYER, UiKit's popover menu whose panel opens in the
+        // top layer): reachable with Tab on every card and header (a link to the task page until task-board.js builds the menu).
+        self::assertCount(1, $menu->filter('[data-testid="nowo-task-menu"][data-nowo-ui-popover-menu] > button[data-nowo-ui-popover-trigger][popovertarget="nowo-task-menu-' . $this->task->getId() . '-panel"]'));
+        self::assertCount(1, $menu->filter('#nowo-task-menu-' . $this->task->getId() . '-panel[popover]'));
+        self::assertCount(1, $header->filter('[data-testid="nowo-task-column-menu"][data-nowo-ui-popover-menu] [data-nowo-ui-popover-panel][popover]'));
         self::assertCount(1, $card->filter('[data-testid="nowo-task-menu"] > a.nowo-task-menu__toggle[href$="/task/' . $this->task->getId() . '"]'));
         // One CSRF-only form for the whole page (REQ-TWIG-005); the write entries are its submit buttons.
         self::assertCount(1, $crawler->filter('form#nowo-task-menu-form'));

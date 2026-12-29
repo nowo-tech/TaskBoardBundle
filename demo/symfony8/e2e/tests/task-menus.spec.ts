@@ -10,7 +10,8 @@ import { expect, test, type CDPSession, type Locator, type Page } from '@playwri
  * - since 3.34.0 (board.cards.menu: shared) the card's kebab is built from the page's one template on first focus;
  * - a long press (touch, Chromium's CDP touch events) opens them on a phone;
  * - the focus toggle hides the demo header and Escape leaves;
- * - the calendar never widens the page at phone width and its toolbar wraps inside it.
+ * - the calendar never widens the page at phone width and its toolbar wraps inside it;
+ * - since 3.35.0 (TB-ROW-MENU-TOP-LAYER) the List's last row opens its menu in the top layer, every entry visible.
  */
 test.describe.configure({ timeout: 60_000 });
 
@@ -97,7 +98,7 @@ test('the kebab is reachable with Tab, and Shift+F10 on a focused card opens the
   await expect(card).toBeFocused();
 
   // Tab from the card reaches its title link, then its kebab toggle.
-  const kebab = card.locator('[data-testid="nowo-task-menu"] > summary');
+  const kebab = card.locator('[data-testid="nowo-task-menu"] > [data-nowo-ui-popover-trigger]');
   for (let i = 0; i < 4 && !(await kebab.evaluate((el) => el === document.activeElement)); i++) {
     await page.keyboard.press('Tab');
   }
@@ -185,4 +186,21 @@ test('the calendar never widens the page at phone width, and its toolbar wraps i
     // The screen-reader texts of the calendar sit inside it.
     expect(await page.locator('.nowo-task-cal').evaluate((el) => getComputedStyle(el).position)).toBe('relative');
   }
+});
+
+test('the last row of a List group opens its menu in the top layer, every entry inside the window (TB-ROW-MENU-TOP-LAYER)', async ({ page }) => {
+  const url = await openBoard(page);
+  await page.goto(`${url}/list`);
+  const row = page.locator('.nowo-task-list__group').first().locator('tr.nowo-task-list__row').last();
+  await row.scrollIntoViewIfNeeded();
+  await row.hover();
+  await row.locator('[data-testid="nowo-task-menu"] .nowo-task-menu__toggle').first().click();
+  const panel = row.locator('[data-nowo-ui-popover-panel]');
+  // The panel is in the top layer (never clipped by the table scroller nor the group card) …
+  await expect.poll(() => panel.evaluate((el) => el.matches(':popover-open'))).toBe(true);
+  // … and its last entry is on screen, not cut at the group's edge.
+  const viewport = page.viewportSize()!;
+  const last = (await panel.locator('.nowo-task-menu__panel > li:not([role="separator"])').last().boundingBox())!;
+  expect(last.y + last.height).toBeLessThanOrEqual(viewport.height);
+  await expect(panel.locator('[data-nowo-task-menu="open"]')).toBeVisible();
 });
