@@ -22,7 +22,8 @@ use function rtrim;
  * model `entity` when `manage/_task_card`, `_task_member_avatar`, `_task_member_label`, `_task_menu`, `_board_column` or
  * `board` is overridden (under `templates/bundles/NowoTaskBoardBundle/` or another Twig path of the bundle's namespace) or
  * `templates.board` is not the bundle's, or `sync.creator.on_cards` is on (the remote creator line reads task entities); menu `inline` when `_task_menu` or `_task_card` is overridden. Otherwise `view` and
- * `shared`. Explicit values are kept.
+ * `shared`. Since 3.35.0 also `board.views.pickers: auto` — `choices` when `manage/_add_task_modal` or
+ * `_task_dependency_dialog` is overridden, else `remote`. Explicit values are kept.
  */
 final class BoardCardTemplateOverridesPass implements CompilerPassInterface
 {
@@ -33,6 +34,9 @@ final class BoardCardTemplateOverridesPass implements CompilerPassInterface
 
     /** Templates whose override selects menu `inline`. */
     public const MENU_TEMPLATES = ['_task_menu', '_task_card'];
+
+    /** Since 3.35.0: templates whose override selects `board.views.pickers` choices. */
+    public const PICKER_TEMPLATES = ['_add_task_modal', '_task_dependency_dialog'];
 
     private const TWIG_NAMESPACE = 'NowoTaskBoardBundle';
 
@@ -45,7 +49,7 @@ final class BoardCardTemplateOverridesPass implements CompilerPassInterface
         $dirs = $this->overrideDirs($container);
         // Audit ZRO (info): adding or removing a host override rebuilds the container, so `auto` is resolved again.
         foreach ($dirs as $dir) {
-            foreach (array_unique([...self::MODEL_TEMPLATES, ...self::MENU_TEMPLATES]) as $name) {
+            foreach (array_unique([...self::MODEL_TEMPLATES, ...self::MENU_TEMPLATES, ...self::PICKER_TEMPLATES]) as $name) {
                 $container->addResource(new FileExistenceResource($dir . '/manage/' . $name . '.html.twig'));
             }
         }
@@ -59,6 +63,9 @@ final class BoardCardTemplateOverridesPass implements CompilerPassInterface
         }
         if ($container->getParameter('nowo_task_board.board.cards.menu_resolved') === 'auto') {
             $container->setParameter('nowo_task_board.board.cards.menu_resolved', self::overridden($dirs, self::MENU_TEMPLATES) ? 'inline' : 'shared');
+        }
+        if ($container->hasParameter('nowo_task_board.board.views.pickers_resolved') && $container->getParameter('nowo_task_board.board.views.pickers_resolved') === 'auto') {
+            $container->setParameter('nowo_task_board.board.views.pickers_resolved', self::overridden($dirs, self::PICKER_TEMPLATES) ? 'choices' : 'remote');
         }
     }
 

@@ -30,7 +30,8 @@
         {# A board without columns has no column field (TaskFormType adds it only with choices). #}
         {% set _column %}{% if taskForm.columnId is defined %}<div class="nowo-task-field" data-nowo-task-field="columnId">{{ form_row(taskForm.columnId, {attr: {}}) }}</div>{% endif %}{% endset %}
         {# Since 3.11.0 (Beacon 2026-12-01): the parent among the board's tasks (none: a top-level task). #}
-        {% set _parentField %}{% if taskForm.parentId is defined %}<div class="nowo-task-field" data-nowo-task-field="parentId">{{ form_row(taskForm.parentId) }}</div>{% endif %}{% endset %}
+        {#- Since 3.35.0 (TB-VIEWS-ALL-TASKS): searched as the user types when the form has the remote picker (parentQuery). -#}
+        {% set _parentField %}{% if taskForm.parentQuery is defined %}{{ include('@NowoTaskBoardBundle/manage/_task_remote_picker.html.twig', {query: taskForm.parentQuery, value: taskForm.parentId, url: taskForm.vars.remote_url, field: 'parentId'}, with_context: false) }}{% elseif taskForm.parentId is defined %}<div class="nowo-task-field" data-nowo-task-field="parentId">{{ form_row(taskForm.parentId) }}</div>{% endif %}{% endset %}
         {% set _description %}<div class="nowo-task-field" data-nowo-task-field="description">{{ form_row(taskForm.description) }}</div>{% endset %}
         {% set _estimate %}<div class="nowo-task-field" data-nowo-task-field="estimatedMinutes">{{ form_row(taskForm.estimatedMinutes) }}</div>{% endset %}
         {# Since 1.15: the start date beside the due date. #}

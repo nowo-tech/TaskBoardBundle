@@ -21,7 +21,9 @@ use Twig\TwigFunction;
 /**
  * Since 2.22.0 (context menus): the menus of the board cards, list rows and column headers.
  *
- * - `nowo_task_board_menu_context(board)`: the page's decisions for the signed-in user, once per page (null: no user);
+ * - `nowo_task_board_menu_context(board, tasks = [])`: the page's decisions for the signed-in user, once per page (null: no
+ *   user); since 3.35.0 `tasks` (the page's tasks or cards) are decided in one call of the host's access hook
+ *   (`security.access_batch`), when it has one;
  * - `nowo_task_board_task_menu(task, context)`: the entries of one task's menu (null without a context);
  * - `nowo_task_board_context_menus()`: `web_ui.context_menus` — true / false forces the right-click, Shift+F10 and long
  *   press menu on or off; null follows UiKit's `theme.context_menus`;
@@ -68,9 +70,10 @@ final class TaskMenuTwigExtension extends AbstractExtension
         ])->createView();
     }
 
-    public function context(TaskBoard $board): ?TaskMenuContext
+    /** @param iterable<BoardCardView|Task> $tasks since 3.35.0: the page's tasks (see {@see TaskMenuBuilder::context()}) */
+    public function context(TaskBoard $board, iterable $tasks = []): ?TaskMenuContext
     {
-        return $this->menus?->context($board);
+        return $this->menus?->context($board, $tasks);
     }
 
     public function taskMenu(Task|BoardCardView $task, ?TaskMenuContext $context): ?TaskMenu

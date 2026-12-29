@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\TaskBoardBundle\Controller;
 
+use Closure;
 use DateTimeImmutable;
 use DateTimeInterface;
 use DateTimeZone;
@@ -116,9 +117,13 @@ use Nowo\TaskBoardBundle\Repository\BoundedTaskRepositoryInterface;
 use Nowo\TaskBoardBundle\Repository\ReloadableTaskRepositoryInterface;
 use Nowo\TaskBoardBundle\Repository\TaskBoardRepositoryInterface;
 use Nowo\TaskBoardBundle\Repository\TaskCalendarRepositoryInterface;
+use Nowo\TaskBoardBundle\Repository\TaskChoiceSearchInterface;
 use Nowo\TaskBoardBundle\Repository\TaskCommentRepositoryInterface;
+use Nowo\TaskBoardBundle\Repository\TaskPageTreeInterface;
 use Nowo\TaskBoardBundle\Repository\TaskRepositoryInterface;
+use Nowo\TaskBoardBundle\Repository\TaskTimeTotalsInterface;
 use Nowo\TaskBoardBundle\Routing\TaskBoardRouteLoader;
+use Nowo\TaskBoardBundle\Security\TaskAccessDeciders;
 use Nowo\TaskBoardBundle\Security\TaskBoardAccessCheckerInterface;
 use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
 use Nowo\TaskBoardBundle\Security\TenantAwareTaskBoardAccessCheckerInterface;
@@ -272,6 +277,15 @@ final class TaskBoardManageController extends AbstractController
     public const DIALOG_LINK = 'link';
 
     public const DIALOG_DEPENDENCY = 'dependency';
+
+    /** Since 3.35.0 (TB-VIEWS-ALL-TASKS): `purpose` of the task_choices route — the parent of a new task (edit access). */
+    public const PICK_PARENT = 'parent';
+
+    /** Since 3.35.0: `purpose` of the task_choices route — the other task of a dependency (view access; `task` is edited). */
+    public const PICK_DEPENDENCY = 'dependency';
+
+    /** Since 3.35.0: the most tasks one task_choices answer lists. */
+    public const CHOICES_LIMIT = 20;
 
     /** Since 3.9.0: the "Void time entry" dialog (the required reason). */
     public const DIALOG_TIME_VOID = 'time_void';
@@ -436,6 +450,17 @@ final class TaskBoardManageController extends AbstractController
         private readonly ?BoardCardsLoader $boardCards = null,
         private readonly string $cardsQuery = 'auto',
         private readonly string $cardsModel = 'entity',
+        // Since 3.35.0 (TB-VIEWS-ALL-TASKS): `board.views.query` (auto: the task page reads the opened task's family and the
+        // board order as ids, the List / Gantt / task page sum the logged time in one query; legacy: the 3.34 queries), the
+        // ports, and the access hook of many tasks (the List's menus, the pickers).
+        private readonly string $viewsQuery = 'legacy',
+        private readonly ?TaskPageTreeInterface $pageTree = null,
+        private readonly ?TaskTimeTotalsInterface $timeTotals = null,
+        private readonly ?TaskAccessDeciders $accessDeciders = null,
+        // Since 3.35.0: the remote pickers' search (the parent of a new task, the other task of a dependency) and the
+        // resolved `board.views.pickers` (remote or choices).
+        private readonly ?TaskChoiceSearchInterface $choiceSearch = null,
+        private readonly string $pickers = 'choices',
     ) {
     }
 
@@ -772,10 +797,13 @@ final class TaskBoardManageController extends AbstractController
         $rows = $ids === [] ? [] : array_values(array_filter($this->customFieldForm?->options($board) ?? [], static fn (array $row): bool => isset($ids[$row['id']])));
 
         return $this->createForm(TaskFormType::class, $data, [
-            'column_choices'         => $this->buildColumnChoices($board),
-            'compact'                => $inline,
-            'multi_line'             => $inline,
-            'parent_choices'         => $this->parentChoices($parents),
+            'column_choices' => $this->buildColumnChoices($board),
+            'compact'        => $inline,
+            'multi_line'     => $inline,
+            'parent_choices' => $this->parentChoices($parents),
+            // Since 3.35.0 (TB-VIEWS-ALL-TASKS): the remote parent picker (null: the choices above).
+            // As the 3.34 list: no parent field on a board without tasks (one bounded query).
+            'parent_remote'          => $inline || $this->choiceSearch?->search($board, '', null, 1) === [] ? null : $this->choicesUrl($board, self::PICK_PARENT),
             'custom_fields'          => $rows,
             'required_custom_fields' => $rows !== [],
             'transition_reason'      => $reason,
@@ -1256,6 +1284,9 @@ final class TaskBoardManageController extends AbstractController
             }
         }
 
+        // Since 3.35.0 (TB-VIEWS-ALL-TASKS): the remote picker's parent, resolved and checked here (an error on the field
+        // refuses the post).
+        $remoteParent = !$inline && $form->isSubmitted() && $form->has('parentQuery') ? $this->pickedParent($board, $user, $form) : null;
         if ($form->isSubmitted() && $form->isValid()) {
             /** @var TaskFormData $data */
             $data = $form->getData();
@@ -1263,7 +1294,7 @@ final class TaskBoardManageController extends AbstractController
             try {
                 // The form accepts only the offered parents (an active task of this board the user may edit).
                 // Since 3.33.0 (TB-HEADER-FORM): a quick add refused for required fields comes here too (below).
-                $created = $this->createTasks($board, $data, $inline ? TaskConstraints::quickAddLines($data->title) : [$data->title], $user, $parents[(string) $data->parentId][0] ?? null, $inline ? TransitionInput::none() : $this->addTaskInput($form, $required));
+                $created = $this->createTasks($board, $data, $inline ? TaskConstraints::quickAddLines($data->title) : [$data->title], $user, $remoteParent ?? $parents[(string) $data->parentId][0] ?? null, $inline ? TransitionInput::none() : $this->addTaskInput($form, $required));
             } catch (ColumnTransitionRefusedException $refused) {
                 if ($inline) {
                     // Since 3.33.0 (TB-HEADER-FORM): the quick add of a column whose create requires fields (no JavaScript,
@@ -1429,6 +1460,10 @@ final class TaskBoardManageController extends AbstractController
      */
     private function parentTasks(TaskBoard $board, UserInterface $user): array
     {
+        // Since 3.35.0 (TB-VIEWS-ALL-TASKS): the remote picker searches the parents instead (no board load here).
+        if ($this->remotePickers()) {
+            return [];
+        }
         [$tasks] = $this->boardTasks($board);
         $canEdit = $this->resourceAccessChecker->taskEditDecider($user, $board);
         $parents = [];
@@ -1663,7 +1698,9 @@ final class TaskBoardManageController extends AbstractController
             'quickAddDialogs' => $canEditBoard ? $this->quickAddDialogs($board, $user) : [],
             'commentCounts'   => $this->commentCounts($tasks),
             'openQuestions'   => $this->questionView?->openCounts($tasks) ?? [],
-            'taskWindow'      => $taskWindow,
+            // Since 3.35.0 (TB-VIEWS-ALL-TASKS): the rows' logged minutes in one query (no time entry query per row).
+            'loggedMinutes' => $this->loggedMinutes($tasks),
+            'taskWindow'    => $taskWindow,
             // Since 1.23: the archived tasks of the board (most recent first) and their Restore form.
             'archivedTasks' => $archived,
             'restoreForm'   => $canEditBoard && $archived !== [] ? $this->csrfActionForm('task_board_task_restore')->createView() : null,
@@ -2599,8 +2636,11 @@ final class TaskBoardManageController extends AbstractController
 
         $this->denyOnRootErrors($form);
         /** @var TaskDependencyFormData $data */
-        $data  = $form->getData();
-        $other = $form->isValid() && $data->taskId !== null ? $this->taskRepository->findById($data->taskId) : null;
+        $data = $form->getData();
+        // Since 3.35.0 (TB-VIEWS-ALL-TASKS): the remote picker's task, resolved and checked (same board, active, viewable).
+        $other = $form->has('search') && $form->getConfig()->getOption('remote') !== null
+            ? ($form->isValid() ? $this->pickedTask($task->getBoard(), $user, $data->taskId, $this->typedText($form, 'search'), self::PICK_DEPENDENCY, $task) : null)
+            : ($form->isValid() && $data->taskId !== null ? $this->taskRepository->findById($data->taskId) : null);
         if (!$other instanceof Task) {
             return $this->dependencyRefused($request, $task, $user, $form, 'task_board.flash.dependency_invalid');
         }
@@ -3067,9 +3107,17 @@ final class TaskBoardManageController extends AbstractController
             'compact'        => true,
         ]);
 
-        // The board's tasks in one query: the subtree (any depth) and its done / total without a query per node.
-        [$boardTasks]    = $this->boardTasks($task->getBoard());
-        $taskTree        = TaskTree::fromTasks($boardTasks);
+        // Since 3.35.0 (TB-VIEWS-ALL-TASKS, board.views.query auto): the task's family (parent, siblings, descendants) and
+        // the board order as ids, never every task of the board; legacy: the board's tasks in one query (3.34).
+        $pageTree = $this->viewsQuery === 'auto' ? $this->pageTree : null;
+        if ($pageTree instanceof TaskPageTreeInterface) {
+            $taskTree   = TaskTree::fromTasks($pageTree->familyOf($task));
+            $navigation = TaskNavigator::navigateRows($task, $pageTree->orderRows($task->getBoard(), $this->maxTasks), $taskTree, $this->taskRepository->findById(...), $this->currentRequest()?->query->getString('from'), $this->topLevelOnly);
+        } else {
+            [$boardTasks] = $this->boardTasks($task->getBoard());
+            $taskTree     = TaskTree::fromTasks($boardTasks);
+            $navigation   = TaskNavigator::navigate($task, $boardTasks, $taskTree, $this->currentRequest()?->query->getString('from'), $this->topLevelOnly);
+        }
         $subtaskProgress = $taskTree->progress($task);
         $descendants     = $taskTree->descendantsOf($task);
 
@@ -3079,7 +3127,7 @@ final class TaskBoardManageController extends AbstractController
             'subtaskForm'      => $subtaskForm,
             'columnNavigation' => $this->taskManager->getColumnNavigation($task),
             // Since 1.20: previous / next in the board order (`?from=list`: the list's), and among the parent's subtasks.
-            'taskNavigation'  => TaskNavigator::navigate($task, $boardTasks, $taskTree, $this->currentRequest()?->query->getString('from'), $this->topLevelOnly),
+            'taskNavigation'  => $navigation,
             'subtaskTotal'    => $subtaskProgress->total,
             'subtaskDone'     => $subtaskProgress->done,
             'subtaskProgress' => $subtaskProgress,
@@ -3112,8 +3160,21 @@ final class TaskBoardManageController extends AbstractController
             'billableTimeEntryIds'  => $this->timeBillable instanceof TaskTimeBillableService ? array_values(array_map(static fn (TaskTimeEntry $entry): string => $entry->getId(), array_filter($task->getTimeEntries()->toArray(), fn (TaskTimeEntry $entry): bool => $entry->getUser() !== null && $this->resourceAccessChecker->canEditTimeEntry($user, $entry, $task)))) : [],
             'timeEntryBillableForm' => $this->csrfActionForm('task_board_task_time_billable')->createView(),
             'deviation'             => TaskDeviation::of($task),
-            'subtaskDeviation'      => $descendants === [] ? null : TaskDeviation::sum($descendants),
+            'subtaskDeviation'      => $descendants === [] ? null : TaskDeviation::sum($descendants, $this->loggedMinutes($descendants)),
         ] + $this->withAvatars($task, $this->commentViewData($task, $user, $routeExtra));
+    }
+
+    /**
+     * Since 3.35.0 (TB-VIEWS-ALL-TASKS): the logged minutes of many tasks in one query (`board.views.query: auto`), else
+     * none (each task walks its time entries).
+     *
+     * @param iterable<Task> $tasks
+     *
+     * @return array<string, int>
+     */
+    private function loggedMinutes(iterable $tasks): array
+    {
+        return $this->viewsQuery === 'auto' ? ($this->timeTotals?->loggedMinutes($tasks) ?? []) : [];
     }
 
     /**
@@ -3237,6 +3298,13 @@ final class TaskBoardManageController extends AbstractController
      */
     private function createDependencyForm(Task $task, array $routeExtra = [], ?array $boardTasks = null): FormInterface
     {
+        $route  = $this->routes['task_dependency']['name'] ?? null;
+        $action = is_string($route) ? $this->generateUrl($route, ['taskId' => $task->getId()] + $routeExtra) : '';
+        // Since 3.35.0 (TB-VIEWS-ALL-TASKS): the remote picker, no list (and no load) of every task of the board.
+        $remote = $this->choicesUrl($task->getBoard(), self::PICK_DEPENDENCY, $task);
+        if ($remote !== null) {
+            return $this->createForm(TaskDependencyFormType::class, new TaskDependencyFormData(), ['remote' => $remote, 'action' => $action]);
+        }
         $choices = [];
         foreach ($boardTasks ?? $this->boardTasks($task->getBoard())[0] as $candidate) {
             if ($candidate->getId() === $task->getId()) {
@@ -3252,12 +3320,154 @@ final class TaskBoardManageController extends AbstractController
             $choices[$label] = $candidate->getId();
         }
 
-        $route = $this->routes['task_dependency']['name'] ?? null;
-
         return $this->createForm(TaskDependencyFormType::class, new TaskDependencyFormData(), [
             'task_choices' => $choices,
-            'action'       => is_string($route) ? $this->generateUrl($route, ['taskId' => $task->getId()] + $routeExtra) : '',
+            'action'       => $action,
         ]);
+    }
+
+    /**
+     * Since 3.35.0 (TB-VIEWS-ALL-TASKS, Beacon 2026-12-29): the tasks a remote picker offers, as the UiKit combobox reads
+     * them (`{"options": [{value, label, description}]}`), searched by `q` (a part of the title, or a number: `12`,
+     * `#12`, `PRJ-12`), at most {@see self::CHOICES_LIMIT}. Deny by default: the board must be one the user may view (the
+     * tenant's, through findBoard); `purpose=parent` needs the board editable and lists only the tasks the user may edit;
+     * `purpose=dependency&task=<id>` needs that task (of this board) editable and lists the other tasks the user may view.
+     * The session's user, GET only (no write, no CSRF), like the manage routes; never cached, never sniffed.
+     */
+    #[Route('/api/taskboard/v1/board/{boardId}/task-choices', name: 'nowo_task_board_task_choices', methods: ['GET'])]
+    public function taskChoices(string $boardId, Request $request): JsonResponse
+    {
+        $user    = $this->requireUser();
+        $search  = $this->remotePickers() ? $this->choiceSearch : null;
+        $purpose = $request->query->getString('purpose');
+        if (!$search instanceof TaskChoiceSearchInterface || !in_array($purpose, [self::PICK_PARENT, self::PICK_DEPENDENCY], true)) {
+            throw new NotFoundHttpException('Task choices are not available.');
+        }
+        $for = null;
+        if ($purpose === self::PICK_DEPENDENCY) {
+            $for = $this->findTask($request->query->getString('task'), $user, true);
+            if ($for->getBoard()->getId() !== $boardId) {
+                throw new NotFoundHttpException('Task not found.');
+            }
+            $board = $for->getBoard();
+        } else {
+            $board = $this->findBoard($boardId, $user, true);
+        }
+        $term    = trim(mb_substr($request->query->getString('q'), 0, TaskFormType::TITLE_MAX));
+        $tasks   = $search->search($board, $term, self::typedNumber($term), self::CHOICES_LIMIT * 2, $for instanceof Task ? [$for->getId()] : []);
+        $allowed = $this->pickDecider($board, $user, $purpose, $tasks);
+        $options = [];
+        foreach ($tasks as $task) {
+            if (count($options) < self::CHOICES_LIMIT && $allowed($task)) {
+                $options[] = ['value' => $task->getId(), 'label' => $this->choiceLabel($task), 'description' => $task->getColumn()?->getName() ?? ''];
+            }
+        }
+
+        $response = new JsonResponse(['options' => $options]);
+        $response->setPrivate();
+        $response->headers->addCacheControlDirective('no-store');
+        $response->headers->set('X-Content-Type-Options', 'nosniff');
+
+        return $response;
+    }
+
+    /** Since 3.35.0: whether the add task and dependency dialogs use the remote pickers (board.views.pickers resolved remote). */
+    private function remotePickers(): bool
+    {
+        return $this->pickers === 'remote' && $this->choiceSearch instanceof TaskChoiceSearchInterface && is_string($this->routes['task_choices']['name'] ?? null);
+    }
+
+    /** Since 3.35.0: the task_choices URL of a picker, null without the remote pickers. */
+    private function choicesUrl(TaskBoard $board, string $purpose, ?Task $for = null): ?string
+    {
+        return $this->remotePickers()
+            ? $this->generateUrl((string) $this->routes['task_choices']['name'], ['boardId' => $board->getId(), 'purpose' => $purpose] + ($for instanceof Task ? ['task' => $for->getId()] : []))
+            : null;
+    }
+
+    /**
+     * Since 3.35.0: who may pick what — parents the user may edit, dependencies the user may view (deny by default).
+     *
+     * @param list<Task> $tasks
+     *
+     * @return Closure(Task): bool
+     */
+    private function pickDecider(TaskBoard $board, UserInterface $user, string $purpose, array $tasks): Closure
+    {
+        if ($purpose === self::PICK_PARENT) {
+            return $this->accessDeciders?->edit($user, $board, $tasks) ?? $this->resourceAccessChecker->taskEditDecider($user, $board);
+        }
+
+        return $this->accessDeciders?->view($user, $board, $tasks) ?? fn (Task $task): bool => $this->resourceAccessChecker->canViewTask($user, $task);
+    }
+
+    /** Since 3.35.0: a task as the pickers list it — its number (when numbers are on), then its title. */
+    private function choiceLabel(Task $task): string
+    {
+        $number = $this->taskNumbers instanceof TaskNumberLedger ? $task->getNumber() : null;
+        $prefix = $number === null ? '' : ($task->getBoard()->getNumberPrefix() !== null ? $task->getBoard()->getNumberPrefix() . '-' . $number : '#' . $number) . ' ';
+
+        return $prefix . $task->getTitle();
+    }
+
+    /** Since 3.35.0: the number a picker's text names (`12`, `#12`, `PRJ-12`), null for any other text. */
+    private static function typedNumber(string $text): ?int
+    {
+        return preg_match('/^(?:#|[A-Za-z][A-Za-z0-9]{0,15}-)?(\d{1,9})$/', $text, $match) === 1 ? (int) $match[1] : null;
+    }
+
+    /** @param FormInterface<mixed> $form */
+    private function typedText(FormInterface $form, string $field): string
+    {
+        $text = $form->has($field) ? $form->get($field)->getData() : null;
+
+        return is_string($text) ? trim($text) : '';
+    }
+
+    /**
+     * Since 3.35.0 (TB-VIEWS-ALL-TASKS): the parent the add task form's remote picker names, checked like the 3.34
+     * choices (an active task of this board the user may edit); null for none. A parent that does not pass puts an error
+     * on the field (the post is refused).
+     *
+     * @param FormInterface<TaskFormData> $form
+     */
+    private function pickedParent(TaskBoard $board, UserInterface $user, FormInterface $form): ?Task
+    {
+        $id     = $form->has('parentId') ? $form->get('parentId')->getData() : null;
+        $picked = $this->pickedTask($board, $user, is_string($id) ? $id : null, $this->typedText($form, 'parentQuery'), self::PICK_PARENT);
+        if ($picked === false) {
+            $form->get('parentQuery')->addError(new FormError($this->translator->trans('task_board.form.task.parent_invalid', [], TaskBoardPages::DOMAIN)));
+
+            return null;
+        }
+
+        return $picked;
+    }
+
+    /**
+     * Since 3.35.0: the task a remote picker posted — its id (the combobox's pick) or, without JavaScript, the typed text
+     * (a number, or a whole title only one task has) — when it is an active task of `$board` other than `$for` that the
+     * user may pick ({@see self::pickDecider()}). null: nothing was picked; false: refused.
+     */
+    private function pickedTask(TaskBoard $board, UserInterface $user, ?string $id, string $typed, string $purpose, ?Task $for = null): Task|false|null
+    {
+        if ($id !== null && $id !== '') {
+            $task = $this->taskRepository->findById($id);
+        } elseif ($typed === '') {
+            return null;
+        } else {
+            // Only called with the remote pickers, which need the search port.
+            $number  = self::typedNumber($typed);
+            $matches = $number !== null
+                ? array_values(array_filter($this->choiceSearch?->search($board, $typed, $number, 2 * self::CHOICES_LIMIT) ?? [], static fn (Task $task): bool => $task->getNumber() === $number))
+                : $this->choiceSearch?->findByTitle($board, $typed, 2) ?? [];
+            $task = count($matches) === 1 ? $matches[0] : null;
+        }
+        if (!$task instanceof Task || $task->getBoard()->getId() !== $board->getId() || $task->isArchived() || $task->getId() === $for?->getId()) {
+            return false;
+        }
+
+        return $this->pickDecider($board, $user, $purpose, [$task])($task) ? $task : false;
     }
 
     /**
@@ -3553,7 +3763,8 @@ final class TaskBoardManageController extends AbstractController
 
             return $this->afterTaskWrite($request, $task, $user, TaskDrawerStay::SECTION_DEPENDENCIES);
         }
-        $form->get('taskId')->addError(new FormError($this->translator->trans($message, [], TaskBoardPages::DOMAIN)));
+        // Since 3.35.0: on the remote picker's text field (its hidden id would pass the error up to the form).
+        $form->get($form->getConfig()->getOption('remote') !== null ? 'search' : 'taskId')->addError(new FormError($this->translator->trans($message, [], TaskBoardPages::DOMAIN)));
 
         return $this->renderTaskDialog($request, $task, self::DIALOG_DEPENDENCY, ['dependencyForm' => $form->createView()], Response::HTTP_UNPROCESSABLE_ENTITY);
     }

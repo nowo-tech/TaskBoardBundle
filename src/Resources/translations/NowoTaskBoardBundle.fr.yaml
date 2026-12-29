@@ -1649,3 +1649,8 @@ task_board.form.board.votes_help: "Toute personne qui voit une carte peut voter 
 task_board.form.board.votes_off: "Désactivés"
 task_board.form.board.votes_on: "Activés"
 task_board.quick_add.requires_fields: "Cette colonne demande plus de détails : Entrée ouvre le formulaire complet."
+# Since 3.35.0 (TB-VIEWS-ALL-TASKS): the remote task pickers.
+task_board.form.task.parent_remote_help: "Saisissez un titre ou un #numéro ; la nouvelle tâche devient sa sous-tâche (facultatif)."
+task_board.form.task.parent_remote_placeholder: "Rechercher les tâches du tableau…"
+task_board.form.task.parent_invalid: "Choisissez une tâche parente dans la liste : une tâche active de ce tableau que vous pouvez modifier."
+task_board.dependency.form.remote_help: "Saisissez un titre ou un #numéro et choisissez la tâche."

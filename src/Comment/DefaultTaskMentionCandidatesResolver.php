@@ -4,10 +4,15 @@ declare(strict_types=1);
 
 namespace Nowo\TaskBoardBundle\Comment;
 
+use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\PersistentCollection;
 use Nowo\TaskBoardBundle\Entity\Task;
+use Nowo\TaskBoardBundle\Entity\TaskMember;
 use Nowo\TaskBoardBundle\Port\Internal\TaskAssigneeProviderInterface;
 use Nowo\TaskBoardBundle\Port\Internal\TaskMentionCandidatesResolverInterface;
 use Nowo\TaskBoardBundle\Support\UserLabel;
+use Nowo\TaskBoardBundle\Trash\TrashedRows;
+use Nowo\TaskBoardBundle\User\TaskBoardUsers;
 
 use function is_scalar;
 use function method_exists;
@@ -22,6 +27,10 @@ final readonly class DefaultTaskMentionCandidatesResolver implements TaskMention
 {
     public function __construct(
         private ?TaskAssigneeProviderInterface $assigneeProvider = null,
+        // Since 3.35.0 (TB-VIEWS-ALL-TASKS): the members of the board's tasks in one query when the board's tasks are not
+        // loaded (the task page no longer loads them); null walks the board's tasks as before.
+        private ?EntityManagerInterface $entityManager = null,
+        private TaskBoardUsers $users = new TaskBoardUsers(),
     ) {
     }
 
@@ -31,7 +40,24 @@ final readonly class DefaultTaskMentionCandidatesResolver implements TaskMention
         $users = $this->assigneeProvider?->assignableUsers($board);
         if ($users === null) {
             $users = $board->getCreator() === null ? [] : [$board->getCreator()]; // since 1.25: an erased creator is null
-            foreach ($board->getTasks() as $boardTask) {
+            $tasks = $board->getTasks();
+            if ($this->entityManager instanceof EntityManagerInterface && $tasks instanceof PersistentCollection && !$tasks->isInitialized()) {
+                $builder = $this->entityManager->createQueryBuilder()
+                    ->select('m')
+                    ->from(TaskMember::class, 'm')
+                    ->join('m.task', 't')
+                    ->where('t.board = :board')
+                    ->andWhere(TrashedRows::live($this->entityManager, 't'))
+                    ->setParameter('board', $board->getId());
+                $this->users->eager($builder, 'm.user', 'memberUser');
+                /** @var list<TaskMember> $members */
+                $members = $builder->getQuery()->getResult();
+                foreach ($members as $member) {
+                    $users[] = $member->getUser();
+                }
+                $tasks = [];
+            }
+            foreach ($tasks as $boardTask) {
                 // Since 3.15.0 (spec 274): the people of a task in the trash are not offered.
                 if ($boardTask->isTrashed()) {
                     continue;

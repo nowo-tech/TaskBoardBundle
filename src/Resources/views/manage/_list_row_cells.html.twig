@@ -2,11 +2,13 @@
     Since 2.0.0: the cells of one task of the list view, in a row of the kit's `table` partial. Variables: task, commentCounts; since 2.23.0 openQuestions; since 2.19.0 customFields, customValues;
     since 2.22.0 taskMenu (Menu\TaskMenu or null: the last cell holds the row's menu), taskMenuFormReady, taskContextMenu;
     since 3.16.0 treeFold / treeParent (the fold toggle of a row whose subtasks are rows of its group) and creatorOnList /
-    creators (the Created by cell: the remote creators who are no member here, by task id).
+    creators (the Created by cell: the remote creators who are no member here, by task id); since 3.35.0 loggedMinutes (task
+    id => minutes, the page's one query) and sharedRowMenu (the cell holds only the menu toggle, _task_menu_toggle.html.twig).
     The row's attributes (filter, sort, totals, panel) come from nowo_task_board_list_table().
 #}
 {% set _cell = nowo_ui_class('table_cell', 'NowoTaskBoardBundle') %}
-{% set _deviation = nowo_task_board_deviation(task) %}
+{#- Since 3.35.0 (TB-VIEWS-ALL-TASKS): loggedMinutes (task id => minutes, one query for the page) spares a query per row. -#}
+{% set _deviation = nowo_task_board_deviation(task, (loggedMinutes|default({}))[task.id] ?? null) %}
 {% if nowo_task_board_numbers_enabled() %}<td class="{{ _cell }} nowo-task-list__num"><span class="nowo-task-number">{{ nowo_task_board_number(task) }}</span></td>{% endif %}<td class="{{ _cell }}">
     <span class="nowo-task-list__title">
         {% if treeFold|default(false) %}{{ include('@NowoTaskBoardBundle/manage/_tree_toggle.html.twig', {taskId: task.id, title: task.title, parent: treeParent|default(false)}) }}{% endif %}
@@ -54,4 +56,5 @@
         <span class="nowo-task-list__none">—</span>
     {% endif %}
 </td>
-{% if taskMenu|default(null) %}<td class="{{ _cell }} nowo-task-list__actions">{{ include('@NowoTaskBoardBundle/manage/_task_menu.html.twig', {menu: taskMenu, taskMenuFormReady: taskMenuFormReady|default(false), taskContextMenu: taskContextMenu|default(false), menuFrom: 'list'}, with_context: false) }}</td>{% endif %}
+{#- Since 3.35.0 (TB-VIEWS-ALL-TASKS): with sharedRowMenu only the toggle; the page's one template holds the entries. -#}
+{% if taskMenu|default(null) %}<td class="{{ _cell }} nowo-task-list__actions">{% if sharedRowMenu|default(false) %}{{ include('@NowoTaskBoardBundle/manage/_task_menu_toggle.html.twig', {menu: taskMenu, task: task, taskMenuFormReady: taskMenuFormReady|default(false), menuFrom: 'list'}, with_context: false) }}{% else %}{{ include('@NowoTaskBoardBundle/manage/_task_menu.html.twig', {menu: taskMenu, taskMenuFormReady: taskMenuFormReady|default(false), taskContextMenu: taskContextMenu|default(false), menuFrom: 'list'}, with_context: false) }}{% endif %}</td>{% endif %}

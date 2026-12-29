@@ -180,7 +180,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Views of boards with many tasks** (TB-VIEWS-ALL-TASKS, Beacon 2026-12-29), `board.views.query: auto` (default;
+  `legacy` keeps 3.34). Measured with 510 and 650 tasks, queries per page: List 13 → 13 (3.34: 512), Gantt 10 → 10 (3.34:
+  1009), task page 20 → 20 (3.34: 28 → 168).
+  - The logged time of the List, Gantt and task page subtasks is one `SUM(minutes) … GROUP BY task_id` query
+    (`TaskTimeTotalsInterface`); the Gantt links one query (`TaskDependencyLinksInterface`).
+  - The task page and panel read the task's family with one recursive query and the board order as ids
+    (`TaskPageTreeInterface`): no load of the whole board.
+  - The Gantt day grid is a CSS background of each row, not one cell per day and task (200 tasks × 21 days: 4 200
+    elements fewer).
+  - Remote pickers (`board.views.pickers`): the Add task parent and the Add dependency task are searched as the user types
+    (UiKit combobox) on `nowo_task_board_task_choices` (`/api/taskboard/v1/board/{boardId}/task-choices`): session user,
+    GET, deny by default (the board in the user's scope; parents the user may edit, dependencies the user may view; at
+    most 20), `Cache-Control: private, no-store`, `nosniff`. The posted pick is checked again; without JavaScript the
+    typed number or unique title is resolved.
+  - The List's rows use the shared task menu (`board.cards.menu: shared`): one template per page, filled when it opens.
+  - `board.views.list.progressive` (off by default): each List group draws `first_batch` rows, the rest in batches.
+  - `security.access_batch`: a `TaskBoardAccessBatchInterface` (`canViewMany`, `canEditMany`) decides the page's tasks in
+    one call; the BOARD_ACCESS_CHECK view verdict is kept for the request (request attributes, dropped after a flush and
+    on a new token; worker-mode safe).
+
 ### Fixed
+
+- **The task page's @mention candidates were one query per task of the board**: `DefaultTaskMentionCandidatesResolver`
+  reads the board's members in one query when the tasks are not loaded.
 
 - **The task and column ⋮ menus open in the top layer** (TB-ROW-MENU-TOP-LAYER, Beacon AI Flow #542): the menu of the
   List's last rows was cut at the group card (only *Open* and half of *Edit* showed) and sat over the tags column.

@@ -5,6 +5,7 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 ## Table of contents
 
 - [Unreleased](#unreleased)
+- [To 3.35.0](#to-3350)
 - [To 3.34.0](#to-3340)
 - [To 3.33.0](#to-3330)
 - [To 3.32.0](#to-3320)
@@ -314,6 +315,41 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
   - [FormKitBundle (admin forms)](#formkitbundle-admin-forms)
 
 ## Unreleased
+
+## To 3.35.0
+
+From **3.34.0**:
+
+```bash
+composer update nowo-tech/task-board-bundle
+```
+
+**No schema change** (no DDL on any platform): the new queries use the existing indexes (the time entries' and the
+dependencies' task foreign keys, the parent foreign key and the 3.34 live-order indexes). No new required configuration.
+
+What changes by default (`board.views.query: auto`, see [CONFIGURATION.md](CONFIGURATION.md)):
+
+- The **Add task** dialog's parent and the **Add dependency** dialog's task are searched as the user types (UiKit
+  combobox, `js/nowo-ui-combobox.js`, which the bundle's pages now load) on the new route `nowo_task_board_task_choices`
+  (`routes.task_choices`, default `/api/taskboard/v1/board/{boardId}/task-choices`, session user, GET). The forms post
+  `task_form[parentId]` / `task_dependency[taskId]` as hidden ids and `task_form[parentQuery]` / `task_dependency[search]`
+  as text; the controller checks the pick again (same board, active, edit or view access). A host that overrides
+  `manage/_add_task_modal.html.twig` or `manage/_task_dependency_dialog.html.twig` keeps the 3.34 lists (`pickers: auto`);
+  set `board.views.pickers: remote` after updating the override (include `manage/_task_remote_picker.html.twig` when the
+  form has `parentQuery`), or `choices` to keep the lists. A host firewall that guards `/tools/task-board` only must also
+  cover the new path (or move it with `routes.task_choices.path`).
+- With `board.cards.menu` resolved to `shared`, the **List's rows** print only their ⋮ toggle (as the board cards since
+  3.34); a host override of `manage/_list_row_cells.html.twig` that prints `_task_menu.html.twig` keeps working.
+- The **Gantt** day grid is a CSS background of each row (`--gantt-grid-marks`) instead of one cell per day and task:
+  `.nowo-task-gantt__cell` is gone from the rows (the header keeps its day cells). Tokens
+  `--nowo-task-gantt-day-line`, `-week-line`, `-today-bg`, `-weekend-bg`.
+- The BOARD_ACCESS_CHECK `view` verdict is asked **once per request** per user and board (dropped after each flush and
+  on a new token). A listener whose answer changes inside one request without a flush must call
+  `TaskBoardAccessVerdicts::forget()`.
+
+New, optional: `TaskBoardAccessBatchInterface` (`security.access_batch`), `TaskTimeTotalsInterface`,
+`TaskDependencyLinksInterface`, `TaskPageTreeInterface`, `TaskChoiceSearchInterface` (Doctrine defaults), and
+`board.views.list.progressive`. `board.views.query: legacy` restores every 3.34 query and picker.
 
 ## To 3.34.0
 

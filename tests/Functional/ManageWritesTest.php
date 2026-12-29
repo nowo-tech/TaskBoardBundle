@@ -262,6 +262,10 @@ final class ManageWritesTest extends FunctionalTestCase
 
     public function testDependencyChoicesKeepTasksWithTheSameTitle(): void
     {
+        // The 3.34 pickers (a list of the board's tasks); the remote ones: TaskRemotePickersTest.
+        self::$taskBoardConfig = ['board' => ['views' => ['pickers' => 'choices']]];
+        self::ensureKernelShutdown();
+        $this->setUp();
         $board = $this->board();
         $task  = $this->task($board, 'Main');
         $this->task($board, 'Twin', position: 1);

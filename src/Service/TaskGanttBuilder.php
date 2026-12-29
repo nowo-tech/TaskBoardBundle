@@ -13,6 +13,8 @@ use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Enum\GanttScale;
 use Nowo\TaskBoardBundle\Enum\TaskDependencyType;
 use Nowo\TaskBoardBundle\Enum\WeekStart;
+use Nowo\TaskBoardBundle\Repository\TaskDependencyLinksInterface;
+use Nowo\TaskBoardBundle\Repository\TaskTimeTotalsInterface;
 use Nowo\TaskBoardBundle\Support\TaskDeviation;
 use Psr\Clock\ClockInterface;
 use Symfony\Component\Clock\NativeClock;
@@ -44,9 +46,15 @@ final readonly class TaskGanttBuilder
 
     /**
      * @param ClockInterface $clock Since 1.21: the current time when build() gets no `$now` (REQ-DI-001)
+     * @param TaskDependencyLinksInterface|null $links since 3.35.0 (TB-VIEWS-ALL-TASKS): the links of every drawn task in
+     *                                                 one query (null: each task's `outgoingDependencies`)
+     * @param TaskTimeTotalsInterface|null $timeTotals since 3.35.0: the logged minutes of every bar in one query (null:
+     *                                                 each task's `timeEntries`)
      */
     public function __construct(
         private ClockInterface $clock = new NativeClock(),
+        private ?TaskDependencyLinksInterface $links = null,
+        private ?TaskTimeTotalsInterface $timeTotals = null,
     ) {
     }
 
@@ -65,6 +73,8 @@ final readonly class TaskGanttBuilder
             return $this->timeline([], [], $scale, $weekStart, $now, $now, $now, false);
         }
 
+        // Since 3.35.0: every bar's logged minutes in one query (null: each task walks its time entries).
+        $logged = $this->timeTotals?->loggedMinutes(array_map(static fn (array $entry): Task => $entry['task'], $flat)) ?? [];
         // @igor-ignore - DateTimeImmutable::setTime() returns a new instance; the clock is not mutated.
         $today    = $now->setTime(0, 0);
         $entries  = [];
@@ -74,14 +84,14 @@ final readonly class TaskGanttBuilder
             $range     = $this->resolveRange($entry['task'], $today, $now, $scale);
             $minStart  = $minStart === null ? $range['start'] : min($minStart, $range['start']);
             $maxEnd    = $maxEnd === null ? $range['end'] : max($maxEnd, $range['end']);
-            $entries[] = $entry + $range;
+            $entries[] = $entry + $range + ['logged' => $logged[$entry['task']->getId()] ?? null];
         }
 
         return $this->timeline($entries, $this->collectLinks($tasks), $scale, $weekStart, $now, $minStart, $maxEnd, true);
     }
 
     /**
-     * @param list<array{task: Task, depth: int, start: DateTimeImmutable, end: DateTimeImmutable, startDay: DateTimeImmutable, endDay: DateTimeImmutable, timed: bool}> $entries
+     * @param list<array{task: Task, depth: int, start: DateTimeImmutable, end: DateTimeImmutable, startDay: DateTimeImmutable, endDay: DateTimeImmutable, timed: bool, logged: int|null}> $entries
      * @param list<TaskGanttLink> $links
      */
     private function timeline(array $entries, array $links, GanttScale $scale, WeekStart $weekStart, DateTimeImmutable $now, DateTimeImmutable $minStart, DateTimeImmutable $maxEnd, bool $hasTasks): TaskGanttTimeline
@@ -140,7 +150,7 @@ final readonly class TaskGanttBuilder
     }
 
     /**
-     * @param array{task: Task, depth: int, start: DateTimeImmutable, end: DateTimeImmutable, startDay: DateTimeImmutable, endDay: DateTimeImmutable, timed: bool} $entry
+     * @param array{task: Task, depth: int, start: DateTimeImmutable, end: DateTimeImmutable, startDay: DateTimeImmutable, endDay: DateTimeImmutable, timed: bool, logged: int|null} $entry
      * @param list<int> $starts Slot start timestamps
      */
     private function item(array $entry, array $starts, DateTimeImmutable $first, DateTimeImmutable $end): TaskGanttItem
@@ -151,7 +161,7 @@ final readonly class TaskGanttBuilder
         $clippedEnd   = $visible && $entry['end'] > $end;
         $startIndex   = $visible ? $this->indexOf($starts, $clippedStart ? $first : $entry['start']) : 0;
         $endIndex     = $visible ? $this->indexOf($starts, ($clippedEnd ? $end : $entry['end'])->modify('-1 second')) : 0;
-        $deviation    = TaskDeviation::of($task);
+        $deviation    = TaskDeviation::of($task, $entry['logged']);
 
         return new TaskGanttItem(
             id: $task->getId(),
@@ -432,6 +442,10 @@ final readonly class TaskGanttBuilder
      */
     private function collectLinks(array $tasks): array
     {
+        if ($this->links instanceof TaskDependencyLinksInterface) {
+            return $this->aggregatedLinks($tasks, $this->links);
+        }
+
         $links = [];
 
         foreach ($tasks as $task) {
@@ -462,5 +476,27 @@ final readonly class TaskGanttBuilder
         }
 
         return $links;
+    }
+
+    /**
+     * Since 3.35.0 (TB-VIEWS-ALL-TASKS): {@see self::collectLinks()} from one query over the drawn tasks' ids, the same links
+     * (a "blocked by" drawn as the other task's "blocks").
+     *
+     * @param list<Task> $tasks
+     *
+     * @return list<TaskGanttLink>
+     */
+    private function aggregatedLinks(array $tasks, TaskDependencyLinksInterface $source): array
+    {
+        $links = [];
+        foreach ($source->outgoingOf(array_map(static fn (Task $task): string => $task->getId(), $tasks)) as $link) {
+            $links[] = match ($link['type']) {
+                TaskDependencyType::Blocks    => new TaskGanttLink(fromId: $link['source'], toId: $link['target'], type: TaskDependencyType::Blocks->value),
+                TaskDependencyType::BlockedBy => new TaskGanttLink(fromId: $link['target'], toId: $link['source'], type: TaskDependencyType::Blocks->value),
+                default                       => null,
+            };
+        }
+
+        return array_values(array_filter($links));
     }
 }

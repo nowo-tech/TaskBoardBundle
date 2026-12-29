@@ -147,10 +147,15 @@ final class TaskMenuTest extends FunctionalTestCase
 
         $row = $crawler->filter('tr[data-task-id="' . $this->task->getId() . '"]');
         self::assertSame('0', $row->attr('tabindex'));
-        self::assertSame(['archive', 'assign', 'copy-link', 'duplicate', 'edit', 'move', 'open', 'tags'], $this->entries($row->filter('[data-testid="nowo-task-menu-panel"]')));
-        self::assertCount(1, $row->filter('[data-nowo-task-menu-shared]'));
+        // Since 3.35.0 (TB-VIEWS-ALL-TASKS, board.cards.menu shared): the row prints only the toggle (a link to the task
+        // page with from=list); the page prints the entries once and task-board.js builds the row's menu from them.
+        self::assertCount(0, $row->filter('[data-testid="nowo-task-menu-panel"]'));
+        self::assertStringContainsString('from=list', (string) $row->filter('[data-nowo-task-menu-lazy] a.nowo-task-menu__toggle')->attr('href'));
+        $menu = SharedCardMenu::of($crawler, $this->task->getId());
+        self::assertSame(['archive', 'assign', 'copy-link', 'duplicate', 'edit', 'move', 'open', 'tags'], $this->entries($menu->filter('[data-testid="nowo-task-menu-panel"]')));
+        self::assertCount(1, $menu->filter('[data-nowo-task-menu-shared]'));
         self::assertCount(1, $crawler->filter('template#nowo-task-menu-shared'));
-        self::assertStringContainsString('from=list', (string) $row->filter('[data-nowo-task-menu="open"]')->attr('href'));
+        self::assertStringContainsString('from=list', (string) $menu->filter('[data-nowo-task-menu="open"]')->attr('href'));
         self::assertCount(1, $crawler->filter('form#nowo-task-menu-form'));
         self::assertStringContainsString('_target_path=', (string) $crawler->filter('form#nowo-task-menu-form')->attr('action'));
     }

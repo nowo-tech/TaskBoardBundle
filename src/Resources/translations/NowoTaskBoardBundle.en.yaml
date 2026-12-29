@@ -1649,3 +1649,8 @@ task_board.form.board.votes_help: "People who can see a card can vote for it onc
 task_board.form.board.votes_off: "Off"
 task_board.form.board.votes_on: "On"
 task_board.quick_add.requires_fields: "This column asks for more details: Enter opens the full form."
+# Since 3.35.0 (TB-VIEWS-ALL-TASKS): the remote task pickers.
+task_board.form.task.parent_remote_help: "Type a title or #number; the new task becomes its subtask (optional)."
+task_board.form.task.parent_remote_placeholder: "Search the board’s tasks…"
+task_board.form.task.parent_invalid: "Choose a parent task from the list: one active task of this board that you may edit."
+task_board.dependency.form.remote_help: "Type a title or #number and pick the task."

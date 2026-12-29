@@ -1,0 +1,273 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Nowo\TaskBoardBundle\Tests\Functional;
+
+use Nowo\TaskBoardBundle\Entity\Task;
+use Nowo\TaskBoardBundle\Entity\TaskBoard;
+use Nowo\TaskBoardBundle\Entity\TaskDependency;
+use Nowo\TaskBoardBundle\Event\TaskAccessCheckEvent;
+use Nowo\TaskBoardBundle\Event\TaskBoardEvents;
+use Nowo\TaskBoardBundle\Tests\Functional\App\PredictableCsrfTokenManager;
+use Symfony\Component\EventDispatcher\EventDispatcherInterface;
+
+use function array_column;
+use function json_decode;
+use function preg_replace;
+
+use const JSON_THROW_ON_ERROR;
+
+/**
+ * Since 3.35.0 (TB-VIEWS-ALL-TASKS, Beacon 2026-12-29): the remote pickers (`board.views.pickers` auto → remote). The
+ * Add task dialog's parent and the Add dependency dialog's task are searched on the task_choices route
+ * (/api/taskboard/v1/board/{boardId}/task-choices) instead of a list of every task of the board; the posted pick is
+ * checked again (same board, active, the right access), and without JavaScript the typed text is resolved.
+ */
+final class TaskRemotePickersTest extends FunctionalTestCase
+{
+    private const BASE = '/tools/task-board';
+
+    private const DIALOG = ['HTTP_X_NOWO_DIALOG' => '1', 'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest', 'HTTP_ACCEPT' => 'text/html'];
+
+    private TaskBoard $board;
+
+    protected function setUp(): void
+    {
+        self::$taskBoardConfig = self::$taskBoardConfig !== [] ? self::$taskBoardConfig : ['task_numbers' => ['enabled' => true]];
+        parent::setUp();
+        $this->board = $this->board();
+    }
+
+    public function testTheDialogsHaveTheComboboxAndNoListOfTasks(): void
+    {
+        $task = $this->task($this->board, 'Main');
+        $this->task($this->board, 'Other');
+        $this->login($this->owner);
+
+        $crawler = $this->client->request('GET', self::BASE . '/board/' . $this->board->getId() . '/task/new', server: self::DIALOG);
+        self::assertResponseIsSuccessful();
+        self::assertCount(0, $crawler->filter('select[name="task_form[parentId]"]'));
+        $picker = $crawler->filter('[data-testid="nowo-task-remote-picker-parentId"] [data-nowo-ui-combobox]');
+        self::assertCount(1, $picker);
+        self::assertSame('/api/taskboard/v1/board/' . $this->board->getId() . '/task-choices?purpose=parent', $picker->attr('data-nowo-ui-combobox-url'));
+        self::assertSame('task_form_parentId', $picker->attr('data-nowo-ui-combobox-value-input'));
+        self::assertCount(1, $crawler->filter('input[type="hidden"][name="task_form[parentId]"]'));
+        self::assertCount(1, $crawler->filter('input[name="task_form[parentQuery]"]'));
+
+        $crawler = $this->client->request('GET', self::BASE . '/task/' . $task->getId() . '/dependency', server: self::DIALOG);
+        self::assertResponseIsSuccessful();
+        self::assertCount(0, $crawler->filter('select[name="task_dependency[taskId]"]'));
+        $picker = $crawler->filter('[data-testid="nowo-task-remote-picker-taskId"] [data-nowo-ui-combobox]');
+        self::assertSame('/api/taskboard/v1/board/' . $this->board->getId() . '/task-choices?purpose=dependency&task=' . $task->getId(), $picker->attr('data-nowo-ui-combobox-url'));
+        self::assertCount(1, $crawler->filter('input[name="task_dependency[search]"][autofocus]'));
+
+        // The pages load the combobox runtime.
+        $page = $this->client->request('GET', self::BASE . '/board/' . $this->board->getId() . '/list');
+        self::assertCount(1, $page->filter('script[src*="nowo-ui-combobox.js"]'));
+    }
+
+    public function testTheChoicesAreSearchedByTitleOrNumberAndNeverCached(): void
+    {
+        $main  = $this->task($this->board, 'Main');
+        $alpha = $this->task($this->board, 'Alpha 100% done', position: 1);
+        $this->task($this->board, 'Beta', position: 2);
+        $other = $this->board('Other');
+        $this->task($other, 'Alpha elsewhere');
+        $this->login($this->owner);
+
+        self::assertSame(['Alpha 100% done'], $this->labels($this->choices('parent', '100%')));
+        self::assertSame(['Alpha 100% done'], $this->labels($this->choices('parent', 'alpha')));
+        $response = $this->client->getResponse();
+        self::assertStringContainsString('no-store', (string) $response->headers->get('Cache-Control'));
+        self::assertStringContainsString('private', (string) $response->headers->get('Cache-Control'));
+        self::assertSame('nosniff', $response->headers->get('X-Content-Type-Options'));
+        // By number (#n), with the column as the description.
+        $options = $this->choices('parent', '#' . $alpha->getNumber());
+        self::assertSame([$alpha->getId()], array_column($options, 'value'));
+        self::assertSame('To do', $options[0]['description']);
+        // Everything for an empty term; the dependency's own task is left out.
+        self::assertCount(3, $this->choices('parent', ''));
+        self::assertSame(['Alpha 100% done', 'Beta'], $this->labels($this->choices('dependency', '', $main)));
+    }
+
+    public function testTheChoicesAreDeniedByDefault(): void
+    {
+        $main   = $this->task($this->board, 'Main');
+        $hidden = $this->task($this->board, 'Hidden', position: 1);
+        $locked = $this->task($this->board, 'Locked', position: 2);
+        $this->listen(static function (TaskAccessCheckEvent $event) use ($hidden, $locked): void {
+            if ($event->getTaskId() === $hidden->getId()) {
+                $event->deny();
+            } elseif ($event->getTaskId() === $locked->getId()) {
+                $event->grant();
+                $event->markReadOnly();
+            }
+        });
+        $stranger = $this->user('stranger@example.com');
+        $this->login($this->owner);
+
+        // Parents: only tasks the user may edit; dependencies: the tasks the user may view.
+        self::assertSame(['Main'], $this->labels($this->choices('parent', '')));
+        self::assertSame(['Locked'], $this->labels($this->choices('dependency', '', $main)));
+
+        // An unknown purpose, a task of another board, a missing task: not found.
+        $this->client->request('GET', '/api/taskboard/v1/board/' . $this->board->getId() . '/task-choices?purpose=everything');
+        self::assertResponseStatusCodeSame(404);
+        $foreign = $this->task($this->board('Other'), 'Foreign');
+        $this->client->request('GET', '/api/taskboard/v1/board/' . $this->board->getId() . '/task-choices?purpose=dependency&task=' . $foreign->getId());
+        self::assertResponseStatusCodeSame(404);
+        $this->client->request('GET', '/api/taskboard/v1/board/' . $this->board->getId() . '/task-choices?purpose=dependency');
+        self::assertResponseStatusCodeSame(404);
+
+        // A user who may not see the board gets nothing.
+        $this->login($stranger);
+        $this->client->request('GET', '/api/taskboard/v1/board/' . $this->board->getId() . '/task-choices?purpose=parent&q=Main');
+        self::assertContains($this->client->getResponse()->getStatusCode(), [403, 404]);
+    }
+
+    public function testThePickedParentIsCheckedAndTheTypedTextResolved(): void
+    {
+        $epic   = $this->task($this->board, 'Epic');
+        $denied = $this->task($this->board, 'Denied', position: 1);
+        $this->task($this->board, 'Twin', position: 2);
+        $this->task($this->board, 'Twin', position: 3);
+        $this->listen(static function (TaskAccessCheckEvent $event) use ($denied): void {
+            if ($event->getTaskId() === $denied->getId()) {
+                $event->deny();
+            }
+        });
+        $this->login($this->owner);
+
+        // The combobox's pick.
+        $this->create('Story', ['parentId' => $epic->getId()]);
+        self::assertResponseRedirects();
+        self::assertSame($epic->getId(), $this->taskNamed('Story')?->getParent()?->getId());
+        // Without JavaScript: a whole title only one task has, or a number.
+        $this->create('Chapter', ['parentQuery' => 'epic']);
+        self::assertResponseRedirects();
+        self::assertSame($epic->getId(), $this->taskNamed('Chapter')?->getParent()?->getId());
+        $this->create('Page', ['parentQuery' => '#' . $epic->getNumber()]);
+        self::assertResponseRedirects();
+        self::assertSame($epic->getId(), $this->taskNamed('Page')?->getParent()?->getId());
+        // No parent at all.
+        $this->create('Loose', []);
+        self::assertResponseRedirects();
+        self::assertNull($this->taskNamed('Loose')?->getParent());
+
+        // Refused: a denied task, a task of another board, an unknown id, two tasks with the typed title, an unknown text.
+        $foreign = $this->task($this->board('Other'), 'Foreign');
+        foreach ([['parentId' => $denied->getId()], ['parentId' => $foreign->getId()], ['parentId' => 'missing'], ['parentQuery' => 'Twin'], ['parentQuery' => 'Nothing like it'], ['parentQuery' => '#999']] as $i => $pick) {
+            $this->create('Refused ' . $i, $pick, self::DIALOG);
+            self::assertResponseStatusCodeSame(422);
+            self::assertStringContainsString('Choose a parent task from the list', (string) $this->client->getResponse()->getContent());
+            self::assertNull($this->taskNamed('Refused ' . $i));
+        }
+    }
+
+    public function testThePickedDependencyIsCheckedAndTheTypedTextResolved(): void
+    {
+        $main = $this->task($this->board, 'Main');
+        $this->task($this->board, 'Other', position: 1);
+        $hidden = $this->task($this->board, 'Hidden', position: 2);
+        $this->listen(static function (TaskAccessCheckEvent $event) use ($hidden): void {
+            if ($event->getTaskId() === $hidden->getId()) {
+                $event->deny();
+            }
+        });
+        $this->login($this->owner);
+
+        $this->depend($main, ['search' => 'other']);
+        self::assertResponseRedirects();
+        self::assertCount(1, $this->em->getRepository(TaskDependency::class)->findAll());
+
+        foreach ([['taskId' => $hidden->getId()], ['taskId' => $main->getId()], ['search' => ''], ['search' => 'Nobody']] as $pick) {
+            $this->depend($main, $pick, self::DIALOG);
+            self::assertResponseStatusCodeSame(422);
+            self::assertGreaterThan(0, $this->client->getCrawler()->filter('[data-testid="nowo-task-remote-picker-taskId"] .invalid-feedback, [data-testid="nowo-task-remote-picker-taskId"] ul li')->count());
+        }
+        self::assertCount(1, $this->em->getRepository(TaskDependency::class)->findAll());
+    }
+
+    public function testChoicesKeepsTheListAndTheRouteAnswersNotFound(): void
+    {
+        self::$taskBoardConfig = ['board' => ['views' => ['pickers' => 'choices']]];
+        self::ensureKernelShutdown();
+        $this->setUp();
+        $task = $this->task($this->board, 'Main');
+        $this->task($this->board, 'Other');
+        $this->login($this->owner);
+
+        $crawler = $this->client->request('GET', self::BASE . '/task/' . $task->getId() . '/dependency', server: self::DIALOG);
+        self::assertCount(1, $crawler->filter('select[name="task_dependency[taskId]"]'));
+        $this->client->request('GET', '/api/taskboard/v1/board/' . $this->board->getId() . '/task-choices?purpose=parent');
+        self::assertResponseStatusCodeSame(404);
+        $page = $this->client->request('GET', self::BASE . '/board/' . $this->board->getId() . '/list');
+        self::assertCount(0, $page->filter('script[src*="nowo-ui-combobox.js"]'));
+    }
+
+    /**
+     * @return list<array{value: string, label: string, description: string}>
+     */
+    private function choices(string $purpose, string $term, ?Task $for = null): array
+    {
+        $this->client->request('GET', '/api/taskboard/v1/board/' . $this->board->getId() . '/task-choices', ['purpose' => $purpose, 'q' => $term] + ($for instanceof Task ? ['task' => $for->getId()] : []));
+        self::assertResponseIsSuccessful();
+        $json = json_decode((string) $this->client->getResponse()->getContent(), true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($json);
+        self::assertIsArray($json['options'] ?? null);
+
+        /** @var list<array{value: string, label: string, description: string}> $options */
+        $options = $json['options'];
+
+        return $options;
+    }
+
+    /**
+     * @param list<array{value: string, label: string, description: string}> $options
+     *
+     * @return list<string>
+     */
+    private function labels(array $options): array
+    {
+        $labels = [];
+        foreach ($options as $option) {
+            $labels[] = (string) preg_replace('/^#\d+ /', '', $option['label']);
+        }
+
+        return $labels;
+    }
+
+    /**
+     * @param array<string, string> $fields
+     * @param array<string, string> $server
+     */
+    private function create(string $title, array $fields, array $server = []): void
+    {
+        $this->client->request('POST', self::BASE . '/board/' . $this->board->getId() . '/create', ['task_form' => ['title' => $title, 'priority' => 'normal', '_token' => PredictableCsrfTokenManager::value('task_form')] + $fields], server: $server);
+    }
+
+    /**
+     * @param array<string, string> $fields
+     * @param array<string, string> $server
+     */
+    private function depend(Task $task, array $fields, array $server = []): void
+    {
+        $this->client->request('POST', self::BASE . '/task/' . $task->getId() . '/dependency', ['task_dependency' => ['type' => 'blocks', '_token' => PredictableCsrfTokenManager::value('task_dependency')] + $fields], server: $server);
+    }
+
+    private function taskNamed(string $title): ?Task
+    {
+        $this->em->clear();
+        $task = $this->em->getRepository(Task::class)->findOneBy(['title' => $title]);
+
+        return $task instanceof Task ? $task : null;
+    }
+
+    private function listen(callable $listener): void
+    {
+        $dispatcher = self::getContainer()->get('event_dispatcher');
+        self::assertInstanceOf(EventDispatcherInterface::class, $dispatcher);
+        $dispatcher->addListener(TaskBoardEvents::TASK_ACCESS_CHECK, $listener);
+    }
+}

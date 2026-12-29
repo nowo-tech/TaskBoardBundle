@@ -6,6 +6,7 @@ import BoardController from './board-controller';
 import ColumnCardsController from './column-cards-controller';
 import AddTaskModalController from './add-task-modal-controller';
 import ListFilterController from './list-filter-controller';
+import ListRowsController from './list-rows-controller';
 import TaskNavController from './task-nav-controller';
 import SubtaskTreeController from './subtask-tree-controller';
 import TaskStatusController from './task-status-controller';
@@ -56,6 +57,8 @@ application.register('nowo-task-board-column-cards', ColumnCardsController);
 application.register('nowo-task-board-create-steps', BoardCreateStepsController);
 application.register('nowo-task-board-add-task-modal', AddTaskModalController);
 application.register('nowo-task-board-list-filter', ListFilterController);
+// Since 3.35.0 (TB-VIEWS-ALL-TASKS).
+application.register('nowo-task-board-list-rows', ListRowsController);
 // Since 2.0.0: the filter fold works with no host peer (a bundle identifier, so a host's own peer never toggles it twice).
 application.register('nowo-task-board-filter-fold', FilterFoldController);
 application.register('nowo-task-board-subtask-tree', SubtaskTreeController);

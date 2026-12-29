@@ -1,0 +1,25 @@
+{#
+    Since 3.35.0 (TB-VIEWS-ALL-TASKS): a task picker that searches the board as the user types (UiKit combobox on the
+    task_choices route: the tasks the user may pick, at most 20 per answer) instead of a list of every task of the board.
+    The text field is `query`; the picked task's id goes into the hidden `value` field (value_input). Without JavaScript
+    the field is a plain text input and the server resolves what was typed (a number such as #12, or a whole title that
+    only one task has).
+    Variables: query (FormView of the text field), value (FormView of the hidden id), url (the search URL), field (the
+    data-nowo-task-field name), autofocus (optional: the text field takes the focus).
+#}
+{%- set _b = 'NowoTaskBoardBundle' -%}
+<div class="nowo-task-field nowo-task-remote-picker" data-nowo-task-field="{{ field }}" data-testid="nowo-task-remote-picker-{{ field }}">
+    {{ form_label(query) }}
+    {{ include(nowo_ui_partial('combobox', _b), {
+        id: query.vars.id ~ '-combobox',
+        input: form_widget(query, autofocus|default(false) ? {attr: query.vars.attr|merge({autofocus: 'autofocus'})} : {}),
+        url: url,
+        min_length: 1,
+        value_input: value.vars.id,
+        bundle: _b,
+    }, false) }}
+    {{ form_help(query) }}
+    {{ form_errors(query) }}
+    {{ form_errors(value) }}
+    {{ form_widget(value) }}
+</div>

@@ -2916,6 +2916,25 @@ select.nowo-task-dependency-picker option {
     border-left: 1px solid color-mix(in srgb, var(--nowo-task-border, var(--nowo-ui-border)) 100%, var(--nowo-task-ink, #1d273b) 15%);
 }
 
+/* Since 3.35.0 (TB-VIEWS-ALL-TASKS): a track row holds only its bar; the day grid is its background. The page sets
+ * --gantt-grid-marks (week starts, today and weekends: TaskGanttTimeline::gridMarks()) on the grid, and the line between
+ * two columns repeats every --gantt-day-width. The row is as wide as its columns (it has no cells to size it). The
+ * nowo-task-gantt__cell rules above stay for host templates that still print cells. */
+.nowo-task-gantt {
+    --nowo-task-gantt-day-line: color-mix(in srgb, var(--nowo-task-border, var(--nowo-ui-border)) 60%, transparent);
+    --nowo-task-gantt-week-line: color-mix(in srgb, var(--nowo-task-border, var(--nowo-ui-border)) 100%, var(--nowo-task-ink, #1d273b) 15%);
+    --nowo-task-gantt-today-bg: color-mix(in srgb, var(--nowo-task-accent, var(--nowo-ui-primary)) 14%, transparent);
+    --nowo-task-gantt-weekend-bg: color-mix(in srgb, var(--nowo-task-muted, var(--nowo-ui-muted)) 7%, transparent);
+}
+
+.nowo-task-gantt__track-row {
+    width: calc(var(--gantt-days, 0) * var(--gantt-day-width));
+    background-image:
+        var(--gantt-grid-marks, none),
+        repeating-linear-gradient(to right, transparent 0 calc(var(--gantt-day-width) - 1px), var(--nowo-task-gantt-day-line) calc(var(--gantt-day-width) - 1px) var(--gantt-day-width));
+    background-repeat: no-repeat;
+}
+
 .nowo-task-gantt__bar-spent {
     position: absolute;
     inset: 0 auto 0 0;

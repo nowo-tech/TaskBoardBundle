@@ -205,6 +205,11 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
         private readonly string $boardCardsMenu = 'inline',
         // Since 3.34.0 (audit ZRO-v-L2): `board.cards.menu` was `auto` (see {@see self::cardsMenu()}).
         private readonly bool $boardCardsMenuAuto = false,
+        // Since 3.35.0 (TB-VIEWS-ALL-TASKS): `board.views.list` (progressive, first_batch, batch_size).
+        /** @var array{progressive: bool, first_batch: int, batch_size: int} */
+        private readonly array $listRows = ['progressive' => false, 'first_batch' => 100, 'batch_size' => 200],
+        // Since 3.35.0: the resolved `board.views.pickers` (remote: the pages load the combobox runtime of the pickers).
+        private readonly string $pickers = 'choices',
     ) {
     }
 
@@ -696,8 +701,10 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
      * @param list<TaskCustomField> $customFields since 2.19.0 (FR-028): a column per field, after the tags
      * @param bool $actions since 2.22.0: a last column for the row's menu (the template prints it)
      * @param array<string, int> $openQuestions since 2.23.0 (Beacon spec 242): open questions per task id (`data-waiting`)
+     * @param array<string, int> $loggedMinutes since 3.35.0 (TB-VIEWS-ALL-TASKS): logged minutes per task id, summed by
+     *                                          the page in one query (a task not in it walks its time entries)
      */
-    public function listTable(iterable $tasks, ?string $panelTargetPath = null, array $customFields = [], bool $actions = false, array $openQuestions = []): Table
+    public function listTable(iterable $tasks, ?string $panelTargetPath = null, array $customFields = [], bool $actions = false, array $openQuestions = [], array $loggedMinutes = []): Table
     {
         $tasks  = is_array($tasks) ? $tasks : iterator_to_array($tasks, false);
         $search = $this->syncSearchTexts($tasks);
@@ -727,8 +734,8 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
             $tasks,
             responsive: 'scroll',
             bundle: TaskBoardPages::BUNDLE,
-            rowAttributes: function (Task $task) use ($search, $panelTargetPath, $actions, $openQuestions, $creatorOnList, $external): array {
-                $deviation = TaskDeviation::of($task);
+            rowAttributes: function (Task $task) use ($search, $panelTargetPath, $actions, $openQuestions, $creatorOnList, $external, $loggedMinutes): array {
+                $deviation = TaskDeviation::of($task, $loggedMinutes[$task->getId()] ?? null);
                 $column    = $task->getColumn()?->getName() ?? '';
 
                 return [
@@ -1116,6 +1123,9 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
                 'board_description_placement' => $this->boardDescriptionPlacement,
                 // Since 3.34.0 (TB-BOARD-ALL-TASKS).
                 'board_cards' => ['progressive' => $this->boardCardsProgressive, 'prefetch' => $this->boardCardsPrefetch, 'model' => $this->boardCardsModel, 'menu' => $this->cardsMenu()],
+                // Since 3.35.0 (TB-VIEWS-ALL-TASKS).
+                'list_rows'      => $this->listRows,
+                'remote_pickers' => $this->pickers === 'remote',
             ],
             // Since 3.15.0 (spec 274): `trash.enabled`.
             'nowo_task_board_trash_enabled' => $this->trashEnabled,

@@ -30,6 +30,7 @@ use Symfony\Component\Form\FormBuilderInterface;
 use Symfony\Component\Form\FormEvent;
 use Symfony\Component\Form\FormEvents;
 use Symfony\Component\Form\FormInterface;
+use Symfony\Component\Form\FormView;
 use Symfony\Component\OptionsResolver\OptionsResolver;
 use Symfony\Component\Validator\Constraints\Callback;
 use Symfony\Component\Validator\Constraints\Length;
@@ -146,7 +147,19 @@ final class TaskFormType extends AbstractType
 
         // Since 3.11.0 (Beacon 2026-12-01): the add task dialog chooses a parent among the board's tasks (id => label:
         // two tasks may have the same title).
-        if (!$compact && $options['parent_choices'] !== []) {
+        // Since 3.35.0 (TB-VIEWS-ALL-TASKS): `parent_remote` — the parent is searched as the user types (UiKit combobox on
+        // the task_choices route): parentQuery is the text field, parentId the picked task's id (hidden). The controller
+        // resolves and checks it (same board, active, editable); without JavaScript the typed text is resolved.
+        if (!$compact && is_string($options['parent_remote'])) {
+            $this->addWithDefaults($builder, 'parentId', HiddenType::class, ['required' => false]);
+            $this->addWithDefaults($builder, 'parentQuery', TextType::class, [
+                'mapped'   => false,
+                'required' => false,
+                'label'    => 'task_board.form.task.parent',
+                'help'     => 'task_board.form.task.parent_remote_help',
+                'attr'     => ['placeholder' => 'task_board.form.task.parent_remote_placeholder', 'autocomplete' => 'off', 'maxlength' => self::TITLE_MAX],
+            ]);
+        } elseif (!$compact && $options['parent_choices'] !== []) {
             /** @var array<string, string> $parents */
             $parents = $options['parent_choices'];
             $this->addChoice($builder, 'parentId', [
@@ -272,6 +285,18 @@ final class TaskFormType extends AbstractType
         return rtrim(rtrim(number_format($rows * 1.5, 1, '.', ''), '0'), '.') . 'em';
     }
 
+    /**
+     * Since 3.35.0 (TB-VIEWS-ALL-TASKS): the remote parent picker's search URL for the template (`remote_url`, null without).
+     *
+     * @param FormView<mixed> $view
+     * @param FormInterface<mixed> $form
+     * @param array<string, mixed> $options
+     */
+    public function buildView(FormView $view, FormInterface $form, array $options): void
+    {
+        $view->vars['remote_url'] = $options['parent_remote'];
+    }
+
     public function configureOptions(OptionsResolver $resolver): void
     {
         $resolver->setDefaults([
@@ -294,6 +319,8 @@ final class TaskFormType extends AbstractType
             'wrap_title' => false,
             // Since 3.11.0: the parents the add task dialog offers, task id => label ([] = no parent field).
             'parent_choices' => [],
+            // Since 3.35.0 (TB-VIEWS-ALL-TASKS): the search URL of the remote parent picker (null: parent_choices).
+            'parent_remote' => null,
             // Since 3.27.0 (Beacon minor B): the start column's transition requires a reason / the `custom_fields` rows.
             'transition_reason'      => false,
             'required_custom_fields' => false,
@@ -307,6 +334,7 @@ final class TaskFormType extends AbstractType
         $resolver->setAllowedTypes('multi_line', 'bool');
         $resolver->setAllowedTypes('wrap_title', 'bool');
         $resolver->setAllowedTypes('parent_choices', 'array');
+        $resolver->setAllowedTypes('parent_remote', ['null', 'string']);
         $resolver->setAllowedTypes('custom_fields', 'array');
         $resolver->setAllowedTypes('shown_column', 'bool');
         $resolver->setAllowedTypes('base_digest', 'bool');

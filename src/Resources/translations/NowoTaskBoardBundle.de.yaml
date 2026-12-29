@@ -1649,3 +1649,8 @@ task_board.form.board.votes_help: "Wer eine Karte sehen kann, kann einmal dafür
 task_board.form.board.votes_off: "Aus"
 task_board.form.board.votes_on: "An"
 task_board.quick_add.requires_fields: "Diese Spalte verlangt weitere Angaben: Enter öffnet das vollständige Formular."
+# Since 3.35.0 (TB-VIEWS-ALL-TASKS): the remote task pickers.
+task_board.form.task.parent_remote_help: "Titel oder #Nummer eingeben; die neue Aufgabe wird ihre Unteraufgabe (optional)."
+task_board.form.task.parent_remote_placeholder: "Aufgaben des Boards suchen…"
+task_board.form.task.parent_invalid: "Wähle eine übergeordnete Aufgabe aus der Liste: eine aktive Aufgabe dieses Boards, die du bearbeiten darfst."
+task_board.dependency.form.remote_help: "Titel oder #Nummer eingeben und die Aufgabe wählen."

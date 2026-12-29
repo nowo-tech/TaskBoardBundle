@@ -33,6 +33,7 @@ use Nowo\TaskBoardBundle\Section\TaskHostSections;
 use Nowo\TaskBoardBundle\Section\TaskSection;
 use Nowo\TaskBoardBundle\Section\TaskSectionPosition;
 use Nowo\TaskBoardBundle\Section\TaskTab;
+use Nowo\TaskBoardBundle\Security\TaskBoardAccessBatchInterface;
 use Nowo\TaskBoardBundle\Service\TaskBoardDeleteContinuationInterface;
 use Nowo\TaskBoardBundle\Service\TaskTimeHostStoreInterface;
 use Nowo\TaskBoardBundle\Support\ChannelIcons;
@@ -400,6 +401,10 @@ final class Configuration implements ConfigurationInterface
                             ->scalarPrototype()->end()
                             ->defaultValue(['ROLE_ADMIN'])
                         ->end()
+                        ->scalarNode('access_batch')
+                            ->defaultNull()
+                            ->info('Since 3.35.0: service id of a ' . TaskBoardAccessBatchInterface::class . ' that decides the view / edit access to many tasks of a board in one call (the List and board menus, the remote pickers): its answer is final for the ids asked (deny by default). null = one TASK_ACCESS_CHECK per task, as before (the board verdict is kept for the request).')
+                        ->end()
                     ->end()
                 ->end()
             ->end();
@@ -583,6 +588,14 @@ final class Configuration implements ConfigurationInterface
                     ->children()
                         ->scalarNode('path')->defaultValue('/tools/task-board/board/{boardId}/column/{columnId}/cards')->end()
                         ->scalarNode('name')->defaultValue('nowo_task_board_board_column_cards')->end()
+                    ->end()
+                ->end()
+                // Since 3.35.0 (TB-VIEWS-ALL-TASKS): the tasks the remote pickers offer (board.views.query auto).
+                ->arrayNode('task_choices')
+                    ->addDefaultsIfNotSet()
+                    ->children()
+                        ->scalarNode('path')->defaultValue('/api/taskboard/v1/board/{boardId}/task-choices')->end()
+                        ->scalarNode('name')->defaultValue('nowo_task_board_task_choices')->end()
                     ->end()
                 ->end()
             ->end();
@@ -1650,7 +1663,24 @@ final class Configuration implements ConfigurationInterface
                         ->integerNode('batch_size')->defaultValue(100)->min(1)->max(500)->info('Cards per column per fragment request (progressive).')->end()
                         ->enumNode('prefetch')->values(['visible', 'eager'])->defaultValue('visible')->info('visible = load when the column end nears the viewport; eager = right away, in the background (at most 2 requests at a time).')->end()
                         ->enumNode('model')->values(['auto', 'view', 'entity'])->defaultValue('auto')->info('view = cards are ' . BoardCardView::class . ' read models (no Task entity, no description, no user row); entity = Task entities with members and users (3.33); auto = view unless the host overrides a card template (manage/_task_card, _task_member_avatar, _task_member_label, _task_menu, _board_column or board) or templates.board.')->end()
-                        ->enumNode('menu')->values(['auto', 'inline', 'shared'])->defaultValue('auto')->info('shared = the page prints the task menu entries once (<template id="nowo-task-menu-items">) and each card only its toggle; inline = every card prints its whole menu (3.33); auto = shared unless the host overrides manage/_task_menu or manage/_task_card.')->end()
+                        ->enumNode('menu')->values(['auto', 'inline', 'shared'])->defaultValue('auto')->info('shared = the page prints the task menu entries once (<template id="nowo-task-menu-items">) and each card only its toggle; inline = every card prints its whole menu (3.33); auto = shared unless the host overrides manage/_task_menu or manage/_task_card. Since 3.35.0 the List\'s rows follow it too.')->end()
+                    ->end()
+                ->end()
+                // Since 3.35.0 (TB-VIEWS-ALL-TASKS, Beacon perf): the List, Gantt and task page of a board with many tasks.
+                ->arrayNode('views')
+                    ->addDefaultsIfNotSet()
+                    ->info('Since 3.35.0: the List, Gantt and task page of a board with many tasks.')
+                    ->children()
+                        ->enumNode('query')->values(['auto', 'legacy'])->defaultValue('auto')->info('auto = the logged time of the List / Gantt / task page rows in one aggregate query, the Gantt links in one query, the task page reads its task\'s family and the board order as ids (no load of the whole board), and the add task / dependency dialogs search the tasks as the user types (task_choices route) instead of listing every task; legacy = the 3.34 queries and pickers.')->end()
+                        ->enumNode('pickers')->values(['auto', 'remote', 'choices'])->defaultValue('auto')->info('The parent field of the Add task dialog and the task field of the Add dependency dialog. remote = searched as the user types (UiKit combobox on the task_choices route, at most 20 tasks the user may pick per answer); choices = a list of every task of the board (3.34); auto = remote unless the host overrides manage/_add_task_modal or manage/_task_dependency_dialog. query: legacy always means choices.')->end()
+                        ->arrayNode('list')
+                            ->addDefaultsIfNotSet()
+                            ->children()
+                                ->booleanNode('progressive')->defaultFalse()->info('true = each List group draws first_batch rows; the others wait in an inert <template> and are drawn batch_size at a time (all at once on the first filter, sort or fold input). Off by default.')->end()
+                                ->integerNode('first_batch')->defaultValue(100)->min(1)->max(1000)->info('Rows per group in the first paint (progressive).')->end()
+                                ->integerNode('batch_size')->defaultValue(200)->min(1)->max(2000)->info('Rows per group per batch (progressive).')->end()
+                            ->end()
+                        ->end()
                     ->end()
                 ->end()
                 ->scalarNode('default_view_resolver')

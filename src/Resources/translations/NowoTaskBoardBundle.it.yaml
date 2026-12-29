@@ -1649,3 +1649,8 @@ task_board.form.board.votes_help: "Chi può vedere una scheda può votarla una v
 task_board.form.board.votes_off: "Disattivati"
 task_board.form.board.votes_on: "Attivati"
 task_board.quick_add.requires_fields: "Questa colonna chiede più dettagli: Invio apre il modulo completo."
+# Since 3.35.0 (TB-VIEWS-ALL-TASKS): the remote task pickers.
+task_board.form.task.parent_remote_help: "Scrivi un titolo o un #numero; la nuova attività diventa la sua sotto-attività (facoltativo)."
+task_board.form.task.parent_remote_placeholder: "Cerca le attività della bacheca…"
+task_board.form.task.parent_invalid: "Scegli un’attività padre dall’elenco: un’attività attiva di questa bacheca che puoi modificare."
+task_board.dependency.form.remote_help: "Scrivi un titolo o un #numero e scegli l’attività."

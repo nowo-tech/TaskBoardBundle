@@ -14,6 +14,8 @@
     the page-wide switches; Duplicate / Move, Start timer and Delete are printed only when some card may
     offer them, e.g. Duplicate and Move need move.enabled, whose routes exist only then), taskMenuFormReady (the write
     entries, as in the inline menu), taskContextMenu.
+    Since 3.35.0 (TB-VIEWS-ALL-TASKS): the List's rows use the same template (board.cards.menu: shared covers them too);
+    menuFrom (optional: `list` adds from=list to the task links, as the List's inline menus).
 #}
 {%- set _b = 'NowoTaskBoardBundle' -%}
 {%- set _item = nowo_ui_class('menu_item', _b) -%}
@@ -33,7 +35,8 @@
 {%- if menuItems ?? false %}
 {%- set _writes = taskMenuFormReady ?? false -%}
 {%- set _ctx = menuContext -%}
-{%- set _task_url = path(nowo_task_board_route('task'), {taskId: '__TASK__'}) -%}
+{%- set _from = menuFrom ?? null ? {from: menuFrom} : {} -%}
+{%- set _task_url = path(nowo_task_board_route('task'), {taskId: '__TASK__'}|merge(_from)) -%}
 {%- set _content -%}
 <ul class="nowo-ui-menu__panel nowo-task-menu__panel" data-testid="nowo-task-menu-panel">
     <li><a class="{{ _item }}" href="{{ _task_url }}" data-nowo-task-menu="open">{{ 'task_board.menu.open'|trans({}, _b) }}</a></li>
@@ -47,7 +50,7 @@
     <li hidden data-nowo-task-menu-shared="__TASK__" data-column="" data-priority="" data-nowo-task-menu-flag="s"></li>
     {%- endif %}
     <li data-nowo-task-menu-flag="tg"><a class="{{ _item }}" href="{{ _task_url }}#nowo-task-edit-form" data-nowo-task-menu="tags">{{ 'task_board.menu.tags'|trans({}, _b) }}</a></li>
-    <li data-nowo-task-menu-flag="q"><a class="{{ _item }}" href="{{ path(nowo_task_board_route('task'), {taskId: '__TASK__', ask: 1}) }}#nowo-task-question-ask" data-nowo-task-menu="ask-question">{{ 'task_board.menu.ask_question'|trans({}, _b) }}</a></li>
+    <li data-nowo-task-menu-flag="q"><a class="{{ _item }}" href="{{ path(nowo_task_board_route('task'), {taskId: '__TASK__', ask: 1}|merge(_from)) }}#nowo-task-question-ask" data-nowo-task-menu="ask-question">{{ 'task_board.menu.ask_question'|trans({}, _b) }}</a></li>
     {%- if _writes and _ctx.timerEnabled %}
     <li data-nowo-task-menu-flag="ti"><button type="submit" form="nowo-task-menu-form" name="action" value="__TASK__|timer" class="{{ _item }}" data-nowo-task-menu="timer">{{ 'task_board.menu.timer'|trans({}, _b) }}</button></li>
     {%- endif %}

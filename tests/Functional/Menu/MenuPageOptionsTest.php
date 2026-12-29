@@ -38,7 +38,8 @@ final class MenuPageOptionsTest extends FunctionalTestCase
 
         // One card menu and one menu per column header (three columns).
         self::assertCount(4, $crawler->filter('[data-nowo-ui-context-menu-source]'));
-        self::assertCount(1, $this->page('/list')->filter('tr [data-nowo-ui-context-menu-source]'));
+        // Since 3.35.0 the List's rows share the page's one menu (board.cards.menu shared), which carries the source.
+        self::assertCount(1, $this->page('/list')->filter('[data-nowo-ui-context-menu-source]'));
     }
 
     public function testTheBundleOptionForcesThemOnAndLoadsTheRuntime(): void

@@ -61,6 +61,9 @@ final readonly class TaskBoardResourceAccessChecker
         private bool $readersCanComment = true,
         // Since 2.29.0: `security.manage_roles` are the roles of the user asked about, not of the signed-in user.
         private ?TokenStorageInterface $tokenStorage = null,
+        // Since 3.35.0 (TB-VIEWS-ALL-TASKS): the BOARD_ACCESS_CHECK verdicts of the request (one event per user, board,
+        // action and default instead of one per card); null asks the event every time.
+        private ?TaskBoardAccessVerdicts $verdicts = null,
     ) {
     }
 
@@ -70,7 +73,7 @@ final readonly class TaskBoardResourceAccessChecker
      */
     public function canViewBoard(object $user, TaskBoard $board, bool $manageRoles = true): bool
     {
-        return $this->isBoardViewable($this->resolveBoardAccess($user, $board, $manageRoles));
+        return $this->resolveBoardAccess($user, $board, $manageRoles)[0];
     }
 
     /**
@@ -79,9 +82,9 @@ final readonly class TaskBoardResourceAccessChecker
      */
     public function canEditBoard(object $user, TaskBoard $board): bool
     {
-        $event = $this->resolveBoardAccess($user, $board);
+        [$viewable, $readOnly] = $this->resolveBoardAccess($user, $board);
 
-        return $this->isBoardViewable($event) && !$event->isReadOnly();
+        return $viewable && !$readOnly;
     }
 
     /**
@@ -97,11 +100,9 @@ final readonly class TaskBoardResourceAccessChecker
         }
 
         $default = !$this->scopingEnabled || $this->hasManageRole($user) || $this->sameUser($user, $board->getCreator());
-        $event   = new BoardAccessCheckEvent($user, $board, $default, BoardAccessCheckEvent::ACTION_MANAGE_CONNECTION);
-        $this->eventDispatcher?->dispatch($event, TaskBoardEvents::BOARD_ACCESS_CHECK);
 
         // Since 1.25: a connection imports tasks (and people and time), so the import decision applies too.
-        return $this->isBoardViewable($event) && $this->importDecision($user, $board);
+        return $this->boardAction($user, $board, BoardAccessCheckEvent::ACTION_MANAGE_CONNECTION, $default)[0] && $this->importDecision($user, $board);
     }
 
     /**
@@ -126,10 +127,7 @@ final readonly class TaskBoardResourceAccessChecker
 
     private function importDecision(object $user, TaskBoard $board): bool
     {
-        $event = new BoardAccessCheckEvent($user, $board, true, BoardAccessCheckEvent::ACTION_IMPORT_TASKS);
-        $this->eventDispatcher?->dispatch($event, TaskBoardEvents::BOARD_ACCESS_CHECK);
-
-        return $this->isBoardViewable($event);
+        return $this->boardAction($user, $board, BoardAccessCheckEvent::ACTION_IMPORT_TASKS, true)[0];
     }
 
     /**
@@ -144,10 +142,8 @@ final readonly class TaskBoardResourceAccessChecker
         }
 
         $default = !$this->scopingEnabled || $this->hasManageRole($user) || $this->sameUser($user, $board->getCreator());
-        $event   = new BoardAccessCheckEvent($user, $board, $default, BoardAccessCheckEvent::ACTION_MANAGE);
-        $this->eventDispatcher?->dispatch($event, TaskBoardEvents::BOARD_ACCESS_CHECK);
 
-        return $this->isBoardViewable($event);
+        return $this->boardAction($user, $board, BoardAccessCheckEvent::ACTION_MANAGE, $default)[0];
     }
 
     /**
@@ -163,11 +159,10 @@ final readonly class TaskBoardResourceAccessChecker
             return false;
         }
 
-        $event = new BoardAccessCheckEvent($user, $board, true, BoardAccessCheckEvent::ACTION_MANAGE_COLUMNS);
-        $this->eventDispatcher?->dispatch($event, TaskBoardEvents::BOARD_ACCESS_CHECK);
+        [$viewable, $readOnly] = $this->boardAction($user, $board, BoardAccessCheckEvent::ACTION_MANAGE_COLUMNS, true);
 
         // Audit IM-I2: markReadOnly() on this decision refuses it too.
-        return $this->isBoardViewable($event) && !$event->isReadOnly();
+        return $viewable && !$readOnly;
     }
 
     /**
@@ -273,7 +268,7 @@ final readonly class TaskBoardResourceAccessChecker
                 return !$event->isReadOnly();
             }
 
-            return ($this->isTaskParticipant($user, $task) || $this->isBoardViewable($boardAccess)) && !$boardAccess->isReadOnly();
+            return ($this->isTaskParticipant($user, $task) || $boardAccess[0]) && !$boardAccess[1];
         };
     }
 
@@ -315,10 +310,8 @@ final readonly class TaskBoardResourceAccessChecker
                 $team    = $board->getTeam();
                 $default = $reach->all || ($team instanceof Team && in_array($team->getId(), $reach->teamIds, true));
             }
-            $event = new BoardAccessCheckEvent($user, $board, $default);
-            $this->eventDispatcher?->dispatch($event, TaskBoardEvents::BOARD_ACCESS_CHECK);
 
-            return $this->isBoardViewable($event);
+            return $this->remember($user, $board, 'view-default:' . ($default ? '1' : '0'), fn (): array => $this->boardAction($user, $board, BoardAccessCheckEvent::ACTION_VIEW, $default))[0];
         };
     }
 
@@ -535,11 +528,11 @@ final readonly class TaskBoardResourceAccessChecker
             return $event;
         }
 
-        $boardAccess = $this->resolveBoardAccess($user, $task->getBoard());
-        if ($this->isTaskParticipant($user, $task) || $this->isBoardViewable($boardAccess)) {
+        [$viewable, $readOnly] = $this->resolveBoardAccess($user, $task->getBoard());
+        if ($this->isTaskParticipant($user, $task) || $viewable) {
             $event->grant();
             // A read-only board keeps its tasks read-only (participants included).
-            if ($boardAccess->isReadOnly()) {
+            if ($readOnly) {
                 $event->markReadOnly();
             }
         }
@@ -548,14 +541,50 @@ final readonly class TaskBoardResourceAccessChecker
     }
 
     /**
-     * Dispatches BOARD_ACCESS_CHECK with the default decision; the event carries grant / deny / read-only.
+     * Dispatches BOARD_ACCESS_CHECK (view) with the default decision: [viewable, read-only]. Since 3.35.0 once per request
+     * for the user, board and `$manageRoles` ({@see TaskBoardAccessVerdicts}).
+     *
+     * @return array{0: bool, 1: bool}
      */
-    private function resolveBoardAccess(object $user, TaskBoard $board, bool $manageRoles = true): BoardAccessCheckEvent
+    private function resolveBoardAccess(object $user, TaskBoard $board, bool $manageRoles = true): array
     {
-        $event = new BoardAccessCheckEvent($user, $board, $this->defaultBoardDecision($user, $board, $manageRoles));
+        return $this->remember($user, $board, 'view:' . ($manageRoles ? 'roles' : 'plain'), fn (): array => $this->dispatchBoardAccess(
+            new BoardAccessCheckEvent($user, $board, $this->defaultBoardDecision($user, $board, $manageRoles)),
+        ));
+    }
+
+    /**
+     * Since 3.35.0: BOARD_ACCESS_CHECK of `$action` with a default already known: [viewable, read-only]. Never kept: the
+     * manage, column, import and connection decisions are asked once per write and asked again under its lock.
+     *
+     * @return array{0: bool, 1: bool}
+     */
+    private function boardAction(object $user, TaskBoard $board, string $action, bool $default): array
+    {
+        return $this->dispatchBoardAccess(new BoardAccessCheckEvent($user, $board, $default, $action));
+    }
+
+    /**
+     * @param Closure(): array{0: bool, 1: bool} $decide
+     *
+     * @return array{0: bool, 1: bool}
+     */
+    private function remember(object $user, TaskBoard $board, string $what, Closure $decide): array
+    {
+        $userId = $this->userId($user);
+        if (!$this->verdicts instanceof TaskBoardAccessVerdicts || $userId === null) {
+            return $decide();
+        }
+
+        return $this->verdicts->remember($userId . "\0" . $board->getId() . "\0" . $what, $decide);
+    }
+
+    /** @return array{0: bool, 1: bool} */
+    private function dispatchBoardAccess(BoardAccessCheckEvent $event): array
+    {
         $this->eventDispatcher?->dispatch($event, TaskBoardEvents::BOARD_ACCESS_CHECK);
 
-        return $event;
+        return [$this->isBoardViewable($event), $event->isReadOnly()];
     }
 
     private function isBoardViewable(BoardAccessCheckEvent $event): bool

@@ -13,6 +13,8 @@
 
 {% block nowo_ui_scripts %}
     {{ parent() }}
+    {#- Since 3.35.0 (TB-VIEWS-ALL-TASKS): the remote task pickers of the add task and dependency dialogs (UiKit combobox). -#}
+    {% if nowo_task_board_ui.remote_pickers|default(false) %}<script src="{{ asset('js/nowo-ui-combobox.js', 'nowo_ui_kit') }}" defer></script>{% endif %}
     <script src="{{ asset('js/nowo-ui-tree.js', 'nowo_ui_kit') }}" defer></script>
     {% if nowo_task_board_numbers_enabled() %}<script src="{{ asset('js/nowo-ui-clipboard.js', 'nowo_ui_kit') }}" defer></script>{% endif %}<script src="{{ asset('js/task-board.js', 'nowo_task_board') }}" defer{% if nowo_task_board_ui.drawer_stay|default(false) %} data-nowo-task-drawer-stay{% endif %}></script>
 {% endblock %}

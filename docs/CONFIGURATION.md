@@ -573,6 +573,33 @@ nowo_task_board:
 With `trash.enabled: false` the live-order indexes `task_board_tasks_board_live_order_idx` and
 `task_board_tasks_column_live_order_idx` are created without `trashed_at`.
 
+Since 3.35 the List, the Gantt and the task page (TB-VIEWS-ALL-TASKS):
+
+```yaml
+nowo_task_board:
+    board:
+        views:
+            query: auto        # legacy = the 3.34 queries and pickers
+            pickers: auto      # remote | choices; auto = remote unless _add_task_modal / _task_dependency_dialog is overridden
+            list:
+                progressive: false  # true = first_batch rows per group, the rest drawn in batches (nothing fetched)
+                first_batch: 100
+                batch_size: 200
+    security:
+        access_batch: null     # service id of a TaskBoardAccessBatchInterface (many tasks in one call)
+```
+
+| Option | Default | Description |
+|--------|---------|-------------|
+| `board.views.query` | `auto` | `auto`: the logged time of the List, Gantt and task page rows is one `SUM … GROUP BY task_id` query (no time entry collection per row), the Gantt links one query, the task page reads its task's family with one recursive query and the board order as ids (prev / next load two tasks), and the pickers below are remote. Measured on 510 and 650 tasks: List 13 and 13 queries (legacy 512), Gantt 10 and 10 (legacy 1009), task page 20 and 20. `legacy`: the 3.34 queries. |
+| `board.views.pickers` | `auto` | `remote`: the Add task dialog's parent and the Add dependency dialog's task are searched as the user types (UiKit combobox on `routes.task_choices`, `/api/taskboard/v1/board/{boardId}/task-choices`, at most 20 tasks per answer, only tasks the user may pick); `choices`: a list of every task of the board (3.34). `auto` keeps `choices` when the host overrides one of the two dialog templates. |
+| `board.views.list.progressive` | `false` | `true`: each List group draws `first_batch` rows; the others wait in an inert `<template>` and are drawn `batch_size` at a time between frames. The first filter, sort or fold input draws every row first. |
+| `security.access_batch` | `null` | A `TaskBoardAccessBatchInterface` service: `canViewMany()` / `canEditMany()` decide many tasks of one board in one call (the List and board menus, the pickers). Its answer is final for the ids it gets; an id left out is refused. |
+
+The board view verdict (BOARD_ACCESS_CHECK `view`) is asked once per request for each user and board (kept in the
+request's attributes, dropped after every Doctrine flush and on a new security token); the manage, column, import and
+connection decisions are asked every time.
+
 ### Logging (since 1.21)
 
 REQ-OBS-001: the bundle logs through the autowired `Psr\Log\LoggerInterface` (a `NullLogger` when the container has

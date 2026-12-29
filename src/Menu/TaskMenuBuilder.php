@@ -8,6 +8,8 @@ use Nowo\TaskBoardBundle\Entity\BoardColumn;
 use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
 use Nowo\TaskBoardBundle\Enum\TaskPriority;
+use Nowo\TaskBoardBundle\Security\TaskAccessDeciders;
+use Nowo\TaskBoardBundle\Security\TaskBoardAccessBatchInterface;
 use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
 use Nowo\TaskBoardBundle\Support\ActorId;
 use Nowo\TaskBoardBundle\View\BoardCardView;
@@ -43,11 +45,18 @@ final readonly class TaskMenuBuilder
         private ?TaskTimerStarterInterface $timer = null,
         // Since 2.23.0 (Beacon spec 242): `task_questions.enabled` (the *Ask a question…* entry).
         private bool $questionsEnabled = false,
+        // Since 3.35.0 (TB-VIEWS-ALL-TASKS): the edit decisions of the page's tasks in one call of the host's hook.
+        private ?TaskAccessDeciders $deciders = null,
     ) {
     }
 
-    /** The decisions of one board page for the signed-in user; null without one (no menu at all). */
-    public function context(TaskBoard $board): ?TaskMenuContext
+    /**
+     * The decisions of one board page for the signed-in user; null without one (no menu at all).
+     *
+     * @param iterable<BoardCardView|Task> $tasks since 3.35.0 (TB-VIEWS-ALL-TASKS): the page's tasks, whose edit decisions
+     *                                            the host's {@see TaskBoardAccessBatchInterface} takes in one call
+     */
+    public function context(TaskBoard $board, iterable $tasks = []): ?TaskMenuContext
     {
         $user = $this->tokenStorage?->getToken()?->getUser();
         if (!$user instanceof UserInterface) {
@@ -61,7 +70,7 @@ final readonly class TaskMenuBuilder
             canEditBoard: $canEditBoard,
             canManageBoard: $canEditBoard && $this->access->canManageBoard($user, $board),
             canManageColumns: $canEditBoard && $this->access->canManageColumns($user, $board),
-            canEditTask: $this->access->taskEditDecider($user, $board),
+            canEditTask: $this->deciders?->edit($user, $board, $tasks) ?? $this->access->taskEditDecider($user, $board),
             copyEnabled: $this->moveEnabled,
             timerEnabled: $this->timer?->isAvailable() === true,
             canAskQuestion: $this->questionsEnabled ? $this->access->askQuestionDecider($user, $board) : null,
