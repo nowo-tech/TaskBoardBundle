@@ -44,7 +44,7 @@ use const PHP_VERSION_ID;
  */
 final class ForeignKeyIndexOrderTest extends TestCase
 {
-    private const array GROUPS = [
+    private const GROUPS = [
         'core'              => ['Entity', 'Nowo\\TaskBoardBundle\\Entity'],
         'sync'              => ['Sync/Entity', 'Nowo\\TaskBoardBundle\\Sync\\Entity'],
         'sync-diagnostics'  => ['Sync/Diagnostics/Entity', 'Nowo\\TaskBoardBundle\\Sync\\Diagnostics\\Entity'],

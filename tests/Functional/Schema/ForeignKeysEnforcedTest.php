@@ -51,7 +51,7 @@ use function substr;
  */
 final class ForeignKeysEnforcedTest extends FunctionalTestCase
 {
-    private const string BOGUS_ID = '00000000-0000-4000-8000-00000000dead';
+    private const BOGUS_ID = '00000000-0000-4000-8000-00000000dead';
 
     public function testEveryForeignKeyRefusesAMissingParentWithoutTheTrash(): void
     {
