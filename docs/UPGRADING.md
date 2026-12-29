@@ -5,6 +5,7 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 ## Table of contents
 
 - [Unreleased](#unreleased)
+- [To 3.34.1](#to-3341)
 - [To 3.34.0](#to-3340)
 - [To 3.33.0](#to-3330)
 - [To 3.32.0](#to-3320)
@@ -314,6 +315,46 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
   - [FormKitBundle (admin forms)](#formkitbundle-admin-forms)
 
 ## Unreleased
+
+## To 3.34.1
+
+From **3.34.0**:
+
+```bash
+composer update nowo-tech/task-board-bundle
+```
+
+**Schema.** None: the existing `context` column of the task history is used. No new configuration.
+
+**The activity.** From this version a row that names another task (a dependency added or removed, a new parent, the
+source of a copy) keeps that task's id, and shows its current title to a person who may read the task and "another task"
+to anybody else, and when the task was deleted or is in the trash.
+
+**Rows written before** hold only a title:
+
+| Row | Shown as |
+| --- | --- |
+| Dependency added | The title, when the task still has exactly one dependency with that relation, title and moment, and the person may read its task; else "another task" |
+| Dependency removed | "another task" |
+| New parent | The new parent as above (its id was already stored); the previous parent as "another task" |
+| Duplicated from | As above (the id was already stored) |
+
+When nothing hides a board or task from the person (no tenancy, no listener of `BOARD_ACCESS_CHECK` or
+`TASK_ACCESS_CHECK`, and every board open to them) the stored titles are shown as before. No row is rewritten.
+
+**Templates.** The variables of every template are unchanged. A host application that keeps a full copy of one of these
+takes the new version over: `manage/_task_dependencies_section.html.twig`, `manage/_task_history_section.html.twig` and
+`manage/task_move.html.twig`. In a copy of the history section, `entry.context` of a dependency row is now
+`<relation> task:<id>`: read `relation` from the row's reference (`nowo_task_board_task_relations(task).history[entry.id]`).
+A template that wraps or extends them needs no change.
+
+**Code that reads the history.** The `context` of `dependency_added` and `dependency_removed` rows starts with the
+relation, followed by ` task:<id>`; that of `parent` rows may end with ` from:<id>`. `Support\TaskReferenceContext` reads
+both the old and the new form. A `history.cause_labeler` and a direct reader of the table receive the stored values: apply
+your own access rules before showing them.
+
+**Code that previews a copy.** `TaskCopier::preview()` counts, with an actor, only the dependencies that person may read:
+give `preview()` the same actor as `copy()` when you pass its fingerprint on.
 
 ## To 3.34.0
 

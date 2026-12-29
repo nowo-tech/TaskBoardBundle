@@ -180,6 +180,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Planned as **3.34.1**. No schema change, no configuration change.
+
+### Fixed
+
+- The task page and panel (the Dependencies section, its Add and Remove actions and the activity), the *Move to another
+  board* and *Duplicate* previews and the AuditKit timeline source apply the view decision of every related task, the
+  same way as the Task API. A host application that hides no board or task sees no difference, except that the activity
+  shows the current title of a related task.
+- The activity rows that name another task store its id in `context`: `<relation> task:<id>` (`dependency_added`,
+  `dependency_removed`) and `task:<new parent> from:<previous parent>` (`parent`). Rows written before are shown as
+  UPGRADING, To 3.34.1, describes.
+- The Gantt draws a dependency only between two tasks of the chart.
+
+### Added
+
+- `Security\TaskRelationAccess` (which related tasks a person may read), the Twig function
+  `nowo_task_board_task_relations(task)` and the template variable `taskRelations`.
+- `TaskMovePlan::$unnamedDependencies`: the move also removes a dependency whose task the person may not read; the
+  preview says so in one line.
+- Translations `task_board.history.other_task` and `task_board.copy.dependency_removed_unnamed`, in the 7 languages.
+
 ## [3.34.0] - 2026-12-29
 
 TB-BOARD-ALL-TASKS, the board-card performance amendment and the member e-mail privacy decision (Beacon 2026-12-28),

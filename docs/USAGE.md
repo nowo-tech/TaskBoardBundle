@@ -278,7 +278,7 @@ From code, with no request: `TaskCopier::copy($task, new TaskCopyOptions(...), $
 | Members | Kept when assignable on the target, else removed (without an assignee provider, everyone is assignable) | Copied when assignable, by option |
 | Access | `canEditTask()` on every task that moves, else refused | Subtasks the user cannot view are left out |
 | Imported fields | Kept on the task, hidden on the target board (the panel, the list search and the Task API show only the fields of the task's own board); nothing is deleted, and the source board's erasure still reaches them | Never copied |
-| Dependencies | Kept inside the tree; with tasks that stay, removed | Never copied |
+| Dependencies | Kept inside the tree; with tasks that stay, removed (since 3.34.1 the preview names only the tasks the person may read, and says in one line that others go too) | Never copied |
 | Column | Same name, or chosen; completed tasks to the last column | The same rule, always open |
 | Provider link | Detached for good | Never copied |
 | Number | Kept in the scope; a new one with the old as alias across scopes | A new one |
@@ -319,7 +319,8 @@ On a DDD host the application service depends on the same interface and passes i
   changes on the same path run one after the other; two crossing changes (A under B, B under A) lock in opposite orders
   and the database aborts one, which is refused as `conflict` with nothing written. Called inside your own transaction,
   a lock error reaches you as the driver raised it, since your transaction owns the outcome.
-- **Effects:** one history row `parent` (old and new parent titles, `context` `task:<id>` of the new parent) with your
+- **Effects:** one history row `parent` (old and new parent titles, `context` `task:<id>` of the new parent and, since
+  3.34.1, `from:<id>` of the previous one) with your
   `write_provenance_provider`'s channel and label, a new revision, and `TASK_UPDATED` (changed field `parent`) after the
   commit. The same parent again writes nothing (`$result->changed` false).
 - **Worker mode:** the service and its store keep no state between calls (FrankenPHP, kernel reset false).
@@ -2040,6 +2041,8 @@ One new column (`task_board_tasks.start_at`, see UPGRADING); the dependencies (`
 The task detail and panel list the task's dependencies in both directions ("Blocks", "Blocked by", "Related to",
 "Duplicates", "Duplicated by"). Editors get **Add dependency** — a native dialog with the relation and a list of the
 board's other tasks filtered as you type (`nowo-task-board-option-filter` controller) — and a remove button per row.
+Since 3.34.1 the section, the dialog's list, the count and the remove action cover only the dependencies whose other task
+the person may read (`Security\TaskRelationAccess`: the decision of that task's own page).
 `TaskDependencyManager` refuses, with a flash message:
 
 | Refusal | Flash key |
@@ -2050,8 +2053,9 @@ board's other tasks filtered as you type (`nowo-task-board-option-filter` contro
 | A cycle of "blocks" links (A blocks B blocks … A) | `task_board.flash.dependency_cycle` |
 
 Writes need edit access (`TASK_ACCESS_CHECK`; read-only boards answer 403) and are recorded in the activity
-(`TaskChangeType::DependencyAdded` / `DependencyRemoved`, the relation in the entry's context). The Gantt draws the
-"blocks" links as before; a Gantt bar opens the task panel, where the dependency can be added.
+(`TaskChangeType::DependencyAdded` / `DependencyRemoved`, the relation and, since 3.34.1, the other task's id in the
+entry's context: `blocks task:<id>`). The activity names the other task only to a person who may read it. The Gantt draws
+the "blocks" links between two tasks of the chart; a Gantt bar opens the task panel, where the dependency can be added.
 
 ### Time tracking and deviation
 
@@ -2935,7 +2939,8 @@ $page = $timelineMerger->page(new TimelineSubject('task', $taskId), new Timeline
 - Filters: `kinds` (`[]` matches nothing), `since` / `until` (inclusive), `correlationId` (byte for byte; comments have
   no correlation id, so a correlation filter returns history rows only).
 - Visibility follows the **web task page** (audit ZDX-TB-I4): history rows show what its activity stream shows, including
-  the host's label of host-object links (`link_*` rows) — the client API's `link_visibility` port is not applied. Do not
+  (since 3.34.1) the title of another task only when the signed-in user may read it, else null, and the host's label of
+  host-object links (`link_*` rows) — the client API's `link_visibility` port is not applied. Do not
   serve this timeline through a client surface without filtering those rows. Comments are listed only while the comments
   repository is wired.
 - Rows are read as arrays (nothing enters the entity manager's identity map; ZDX-TB-I5). With a correlation filter the

@@ -379,7 +379,7 @@ PUT /v2/task/9c1f…   {"parent": null}          // to the top level
 - **Concurrency.** The task's row and then the new parent's and each ancestor's are locked (`SELECT … FOR UPDATE`) and read
   as committed before the check, inside the transaction; a concurrent change of the same path waits or, when the
   database aborts one of two crossing changes (deadlock, lock wait timeout), answers `PARENT_004`. Send it again.
-- **Effects.** One history row (`parent`: old and new parent titles, `context` `task:<id>` of the new parent; also between
+- **Effects.** One history row (`parent`: old and new parent titles, `context` `task:<id>` of the new parent, with `from:<id>` of the previous one since 3.34.1; also between
   two parents with the same title) with the write's provenance (`channel`, `token_name`), a new `revision` (ETag),
   `TASK_UPDATED` with the changed field `parent`, and `API_WRITE` `task.update` with `parent` among the changed fields and
   `{"parent": id}` as target (none on a detach). With other fields the update saves twice: the revision goes up by 2 and
