@@ -154,6 +154,9 @@ final class SnapshotsTest extends TestCase
         self::assertNull($snapshot->newValue);
         self::assertNull(Snapshots::change(new TaskChangeHistory($this->task(), $this->user(), TaskChangeType::MemberRemoved, 'bob@example.com', null))->oldValue);
 
+        // Audit ZRO-v-L1: a member left out of a copy is a label too (its context is the role).
+        self::assertNull(Snapshots::change(new TaskChangeHistory($this->task(), $this->user(), TaskChangeType::MemberNotCopied, null, 'bob@example.com', 'watcher'))->newValue);
+
         // Only member values are labels: an e-mail typed into a title stays.
         self::assertSame('bob@example.com', Snapshots::change(new TaskChangeHistory($this->task(), $this->user(), TaskChangeType::Title, 'a', 'bob@example.com'))->newValue);
     }

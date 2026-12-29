@@ -281,8 +281,8 @@ planned as **3.34.0**.
 - A move whose position is past the end of the column is clamped before it is written (a drop "at the end" sends
   `PHP_INT_MAX`, out of range for the integer column on PostgreSQL / MySQL / MariaDB when a sibling's save flushed it).
 - Cards a column adds after the page load can be dragged (drag listeners attach per card target).
-- Symfony 8.1+: the write-channel listener passes the replaced controller's attributes as a flat list
-  (`getAttributes('*')`), no longer the deprecated array grouped by class; 7.4 / 8.0 keep the grouped array.
+- Symfony 8.1+: the write-channel listener passes the replaced controller's attributes as a flat list (the grouped
+  array flattened, class by class), no longer the deprecated array grouped by class; 7.4 / 8.0 keep the grouped array.
 - The partial live-order index no longer shows up in every schema diff (audit ZRO-M1): DBAL compares the `WHERE` text,
   so its predicate is now mapped as PostgreSQL reports it back, and the index is mapped on PostgreSQL only (MySQL /
   MariaDB dropped and re-added it, SQLite rebuilt the table, on every `doctrine:schema:update` / `make:migration`).
@@ -294,6 +294,15 @@ planned as **3.34.0**.
   `fullName` (a computed name), as `model: entity` does; before it showed them as unnamed (audit ZRO-L4).
 - `board.cards.model` / `menu: auto` are resolved again when a host adds or removes a card template override (the
   files are container resources).
+- `board.cards.menu: auto` falls back to `inline` when the host's `task`, `task_duplicate` or `task_move_board` route
+  refuses `__TASK__` as its `taskId` (a requirement; an exception with `strict_requirements: true`, an empty path with
+  `false`), instead of a 500 from the shared menu (audit ZRO-v-L2).
+- A "left out of the copy" history row stored before 3.34 with the person's e-mail is masked on the task page (its own
+  line: the name and the role badge), `null` in the AuditKit timeline and in `TaskChangeSnapshot`, and cleared by
+  `nowo:task-board:redact-member-emails` (audit ZRO-v-L1).
+- The "unmatched columns" cleaner also locks the column's tasks before it counts them: on MySQL 9.7 the new live-order
+  index (led by `column_id`) let a concurrent move or insert into the column through the column row lock, so the
+  writer no longer waited for the delete (audit HI-M1 guarantee; MySQL 8.4, MariaDB and PostgreSQL were not affected).
 
 ## [3.33.0] - 2026-12-28
 

@@ -225,6 +225,7 @@ final class TaskTimelineSourceTest extends FunctionalTestCase
         $this->history(TaskChangeType::MemberAdded, '', 'old.member@example.com', 20);
         $this->history(TaskChangeType::MemberRemoved, 'gone@example.com', '', 21);
         $this->history(TaskChangeType::MemberAdded, '', 'Plain Name', 22);
+        $this->history(TaskChangeType::MemberNotCopied, '', 'left@example.com', 23);
         $this->em->createQuery('UPDATE ' . TaskChangeHistory::class . " h SET h.userName = 'owner@example.com'")->execute();
         $this->em->createQuery('UPDATE ' . TaskComment::class . " c SET c.authorName = 'owner@example.com'")->execute();
         $this->em->clear();
@@ -234,8 +235,8 @@ final class TaskTimelineSourceTest extends FunctionalTestCase
             self::assertNull($event->payload['actor_name'] ?? null, $event->kind);
             self::assertSame((string) $this->owner->getId(), $event->actorId);
         }
-        $changes = array_map(static fn (TimelineEvent $event): array => $event->changes, array_slice($events, 0, 3));
-        self::assertSame([['member_added' => ['from' => '', 'to' => 'Plain Name']], ['member_removed' => ['from' => null, 'to' => '']], ['member_added' => ['from' => '', 'to' => null]]], $changes);
+        $changes = array_map(static fn (TimelineEvent $event): array => $event->changes, array_slice($events, 0, 4));
+        self::assertSame([['member_not_copied' => ['from' => '', 'to' => null]], ['member_added' => ['from' => '', 'to' => 'Plain Name']], ['member_removed' => ['from' => null, 'to' => '']], ['member_added' => ['from' => '', 'to' => null]]], $changes);
     }
 
     private function history(TaskChangeType $type, string $old, string $new, int $second, ?string $correlation = null, ?WriteProvenance $provenance = null): void

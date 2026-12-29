@@ -53,6 +53,7 @@ use Nowo\UiKitBundle\View\Label;
 use Nowo\UiKitBundle\View\PageHeader;
 use Nowo\UiKitBundle\View\Table;
 use Symfony\Component\Routing\Exception\InvalidParameterException;
+use Symfony\Component\Routing\Exception\RouteNotFoundException;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
 use Symfony\Component\Security\Core\User\UserInterface;
@@ -114,6 +115,9 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
 
     /** Since 3.34.0: the task id placeholder of the URL templates a page prints once (the client puts the card's id in). */
     public const TASK_PLACEHOLDER = '__TASK__';
+
+    /** Since 3.34.0 (audit ZRO-v-L2): the task routes the shared card menu prints with {@see self::TASK_PLACEHOLDER}. */
+    public const SHARED_MENU_ROUTES = ['task', 'task_duplicate', 'task_move_board'];
 
     /**
      * @param array<string, array{path?: string, name?: string}> $routes Configured `routes` tree (logical key => path/name)
@@ -199,6 +203,8 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
         private readonly string $boardCardsPrefetch = 'visible',
         private readonly string $boardCardsModel = 'entity',
         private readonly string $boardCardsMenu = 'inline',
+        // Since 3.34.0 (audit ZRO-v-L2): `board.cards.menu` was `auto` (see {@see self::cardsMenu()}).
+        private readonly bool $boardCardsMenuAuto = false,
     ) {
     }
 
@@ -972,10 +978,37 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
     public function taskPathTemplate(string $key): ?string
     {
         try {
-            return $this->urls?->generate($this->routeName($key), ['taskId' => self::TASK_PLACEHOLDER]);
+            $path = $this->urls?->generate($this->routeName($key), ['taskId' => self::TASK_PLACEHOLDER]);
         } catch (InvalidParameterException) {
             return null;
         }
+
+        // Audit ZRO-v-L2: with `strict_requirements: false` the generator answers '' for a refused parameter.
+        return $path === '' ? null : $path;
+    }
+
+    /**
+     * Since 3.34.0 (audit ZRO-v-L2): the `board.cards.menu` the pages use. `auto` resolved to `shared` (no card template
+     * override) still becomes `inline` when one of the routes the shared menu builds with `__TASK__` (task, task_duplicate,
+     * task_move_board) refuses the placeholder; an explicit `shared` is kept. A route the host did not load (the copy
+     * routes off) refuses nothing.
+     */
+    public function cardsMenu(): string
+    {
+        if ($this->boardCardsMenu !== 'shared' || !$this->boardCardsMenuAuto) {
+            return $this->boardCardsMenu;
+        }
+        foreach (self::SHARED_MENU_ROUTES as $key) {
+            try {
+                if ($this->taskPathTemplateRefused($key)) {
+                    return 'inline';
+                }
+            } catch (RouteNotFoundException) {
+                continue;
+            }
+        }
+
+        return 'shared';
     }
 
     /** Since 3.34.0 (audit ZRO-L3): whether a task route refuses the placeholder as its `taskId`. */
@@ -1082,7 +1115,7 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
                 'board_description_lines'     => $this->boardDescriptionLines,
                 'board_description_placement' => $this->boardDescriptionPlacement,
                 // Since 3.34.0 (TB-BOARD-ALL-TASKS).
-                'board_cards' => ['progressive' => $this->boardCardsProgressive, 'prefetch' => $this->boardCardsPrefetch, 'model' => $this->boardCardsModel, 'menu' => $this->boardCardsMenu],
+                'board_cards' => ['progressive' => $this->boardCardsProgressive, 'prefetch' => $this->boardCardsPrefetch, 'model' => $this->boardCardsModel, 'menu' => $this->cardsMenu()],
             ],
             // Since 3.15.0 (spec 274): `trash.enabled`.
             'nowo_task_board_trash_enabled' => $this->trashEnabled,

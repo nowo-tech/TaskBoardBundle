@@ -293,7 +293,7 @@ final readonly class TaskTimelineSource implements TimelineSourceInterface
         $old  = $this->text($row['oldValue']);
         $new  = $this->text($row['newValue']);
         // Since 3.34.0 (audit ZRO-L2): a member value stored before 3.34.0 could be an e-mail.
-        if ($type === TaskChangeType::MemberAdded->value || $type === TaskChangeType::MemberRemoved->value) {
+        if (in_array($type, [TaskChangeType::MemberAdded->value, TaskChangeType::MemberRemoved->value, TaskChangeType::MemberNotCopied->value], true)) {
             $old = MemberLabelPrivacy::orNull($old);
             $new = MemberLabelPrivacy::orNull($new);
         }

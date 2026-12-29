@@ -76,6 +76,32 @@ final class MemberEmailRedactionTest extends FunctionalTestCase
         self::assertStringContainsString('Unnamed member', $html);
     }
 
+    /**
+     * Audit ZRO-v-L1: a "left out of the copy" row stored before 3.34.0 holds the person's e-mail (its context is the
+     * role, not a user): the page masks it and shows the role, and the command clears it at rest.
+     */
+    public function testAMemberLeftOutOfACopyStoredByEmailIsMaskedAndRedacted(): void
+    {
+        $task = $this->task($this->board(), 'Copied');
+        $this->em->persist(new TaskChangeHistory($task, $this->owner, TaskChangeType::MemberNotCopied, null, 'carl@example.com', 'watcher'));
+        $this->em->flush();
+
+        $this->login($this->owner);
+        $this->client->request('GET', '/tools/task-board/task/' . $task->getId());
+        self::assertResponseIsSuccessful();
+        $html = (string) $this->client->getResponse()->getContent();
+        self::assertStringNotContainsString('carl@example.com', $html);
+        self::assertStringContainsString('Unnamed member', $html);
+        self::assertStringContainsString('Watcher', $html);
+
+        self::assertSame(Command::SUCCESS, $this->tester()->execute([]));
+        $this->em->clear();
+        $rows = $this->history($task, TaskChangeType::MemberNotCopied);
+        self::assertCount(1, $rows);
+        self::assertNull($rows[0]->getNewValue());
+        self::assertSame('watcher', $rows[0]->getContext());
+    }
+
     public function testTheCommandRewritesStoredEmailsOnceAndResumes(): void
     {
         [$first, $second] = $this->seed();

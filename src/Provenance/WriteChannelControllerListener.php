@@ -10,6 +10,10 @@ use Symfony\Component\HttpKernel\Event\ControllerArgumentsEvent;
 use Symfony\Component\HttpKernel\Kernel;
 use Symfony\Component\HttpKernel\KernelEvents;
 
+use function array_merge;
+use function array_values;
+use function constant;
+
 /**
  * Since 3.7.0 (Beacon spec 235, FR-004): runs a controller that declares {@see AsWriteChannel} inside
  * {@see WriteChannelScope::run()}, so the writes of that one call carry the controller's channel. The last listener of
@@ -51,16 +55,18 @@ final readonly class WriteChannelControllerListener implements EventSubscriberIn
 
     /**
      * The attributes of the replaced controller, kept for the wrapper (#[IsGranted] and the like run after this
-     * listener): a flat list since Symfony 8.1 (`getAttributes('*')`; the grouped array is deprecated there), the
-     * array grouped by class on 7.4 / 8.0.
+     * listener), in the shape the running Symfony's setController() takes: a flat list since 8.1 (the grouped array is
+     * deprecated there), the array grouped by class on 7.4 / 8.0. The flat list is the grouped array flattened, class by
+     * class in declaration order (each class's attributes in their order).
      *
-     * @return list<object>
+     * `mixed` on purpose: the 7.4 and 8.1+ stubs declare setController()'s argument as two incompatible array shapes, so
+     * no array type passes PHPStan on both; the version is read at run time (`constant()`) for the same reason (a
+     * constant comparison is always true or false to the analysers of one version).
      */
-    private static function attributesOf(ControllerArgumentsEvent $event): array
+    private static function attributesOf(ControllerArgumentsEvent $event): mixed
     {
-        /** @var list<object> $attributes the grouped array on 7.4 / 8.0, which their setController() takes */
-        $attributes = Kernel::VERSION_ID >= 80100 ? $event->getAttributes('*') : $event->getAttributes();
+        $grouped = $event->getAttributes();
 
-        return $attributes;
+        return constant(Kernel::class . '::VERSION_ID') < 80100 ? $grouped : array_merge(...array_values($grouped));
     }
 }

@@ -18,13 +18,16 @@ use Nowo\TaskBoardBundle\History\TaskChangeCauseTextInterface;
 use Nowo\TaskBoardBundle\Import\Support\DelimitedTableParser;
 use Nowo\TaskBoardBundle\Import\Support\JsonImportGuard;
 use Nowo\TaskBoardBundle\Import\TaskImportOrchestrator;
+use Nowo\TaskBoardBundle\Member\DoctrineMemberCardDirectory;
 use Nowo\TaskBoardBundle\Member\MemberBadgeProviderInterface;
+use Nowo\TaskBoardBundle\Member\MemberCardDirectoryInterface;
 use Nowo\TaskBoardBundle\Move\TaskBoardTargetIdsInterface;
 use Nowo\TaskBoardBundle\MultiBoard\MultiBoardScopeProviderInterface;
 use Nowo\TaskBoardBundle\Provenance\WriteProvenanceProviderInterface;
 use Nowo\TaskBoardBundle\Question\TaskQuestionDecisionPublisherInterface;
 use Nowo\TaskBoardBundle\Question\TaskQuestionExternalAnswerInterface;
 use Nowo\TaskBoardBundle\Question\TaskQuestionRecipientResolverInterface;
+use Nowo\TaskBoardBundle\Repository\BoardCardRepositoryInterface;
 use Nowo\TaskBoardBundle\Search\TaskTextSearchInterface;
 use Nowo\TaskBoardBundle\Section\TaskHostSections;
 use Nowo\TaskBoardBundle\Section\TaskSection;
@@ -55,6 +58,7 @@ use Nowo\TaskBoardBundle\Transition\HumansOnlyColumnTransitionPolicy;
 use Nowo\TaskBoardBundle\Trash\TaskBoardTrashPurgePermissionInterface;
 use Nowo\TaskBoardBundle\Trash\TaskBoardTrashRetentionInterface;
 use Nowo\TaskBoardBundle\User\TaskBoardUserDirectoryInterface;
+use Nowo\TaskBoardBundle\View\BoardCardView;
 use Nowo\TaskBoardBundle\View\TaskBoardColumnWidthPreferenceInterface;
 use Nowo\TaskBoardBundle\View\TaskBoardDefaultViewPolicyInterface;
 use Nowo\UiKitBundle\Form\EmojiPickerType;
@@ -1544,7 +1548,7 @@ final class Configuration implements ConfigurationInterface
                 ->end()
                 ->scalarNode('member_card_directory')
                     ->defaultNull()
-                    ->info('Since 3.34.0: service id of a Nowo\\TaskBoardBundle\\Member\\MemberCardDirectoryInterface: the label and avatar of the people a board page shows, one call per page (never a credential column). null = Nowo\\TaskBoardBundle\\Member\\DoctrineMemberCardDirectory (entity user_reference: one scalar query over id, displayName, fullName), else (user_reference: id) one TaskBoardUserDirectoryInterface::find() per distinct user.')
+                    ->info('Since 3.34.0: service id of a ' . MemberCardDirectoryInterface::class . ': the label and avatar of the people a board page shows, one call per page (never a credential column). null = ' . DoctrineMemberCardDirectory::class . ' (entity user_reference: one scalar query over id, displayName, fullName), else (user_reference: id) one TaskBoardUserDirectoryInterface::find() per distinct user.')
                 ->end()
                 ->scalarNode('member_badge_provider')
                     ->defaultNull()
@@ -1639,13 +1643,13 @@ final class Configuration implements ConfigurationInterface
                     ->addDefaultsIfNotSet()
                     ->info('Since 3.34.0: the cards of the Kanban board page (every top-level card up to max, read as scalar rows).')
                     ->children()
-                        ->enumNode('query')->values(['auto', 'legacy'])->defaultValue('auto')->info('auto = the card query whenever the task repository implements Nowo\\TaskBoardBundle\\Repository\\BoardCardRepositoryInterface (no ?sort=votes limit, subtasks never use up the window); legacy = the 3.33 behaviour (findByBoardWithin + TaskTree, board.max_tasks).')->end()
+                        ->enumNode('query')->values(['auto', 'legacy'])->defaultValue('auto')->info('auto = the card query whenever the task repository implements ' . BoardCardRepositoryInterface::class . ' (no ?sort=votes limit, subtasks never use up the window); legacy = the 3.33 behaviour (findByBoardWithin + TaskTree, board.max_tasks).')->end()
                         ->integerNode('max')->defaultValue(5000)->min(1)->max(20000)->info('The most cards the board\'s first response renders (non-progressive), and the most cards one column auto-loads in progressive mode. A board with more shows task_board.board.cards_capped.')->end()
                         ->booleanNode('progressive')->defaultFalse()->info('true = each column renders first_batch cards and loads the rest in batches of batch_size (column_cards route); off by default.')->end()
                         ->integerNode('first_batch')->defaultValue(50)->min(1)->max(500)->info('Cards per column in the first response (progressive).')->end()
                         ->integerNode('batch_size')->defaultValue(100)->min(1)->max(500)->info('Cards per column per fragment request (progressive).')->end()
                         ->enumNode('prefetch')->values(['visible', 'eager'])->defaultValue('visible')->info('visible = load when the column end nears the viewport; eager = right away, in the background (at most 2 requests at a time).')->end()
-                        ->enumNode('model')->values(['auto', 'view', 'entity'])->defaultValue('auto')->info('view = cards are Nowo\\TaskBoardBundle\\View\\BoardCardView read models (no Task entity, no description, no user row); entity = Task entities with members and users (3.33); auto = view unless the host overrides a card template (manage/_task_card, _task_member_avatar, _task_member_label, _task_menu, _board_column or board) or templates.board.')->end()
+                        ->enumNode('model')->values(['auto', 'view', 'entity'])->defaultValue('auto')->info('view = cards are ' . BoardCardView::class . ' read models (no Task entity, no description, no user row); entity = Task entities with members and users (3.33); auto = view unless the host overrides a card template (manage/_task_card, _task_member_avatar, _task_member_label, _task_menu, _board_column or board) or templates.board.')->end()
                         ->enumNode('menu')->values(['auto', 'inline', 'shared'])->defaultValue('auto')->info('shared = the page prints the task menu entries once (<template id="nowo-task-menu-items">) and each card only its toggle; inline = every card prints its whole menu (3.33); auto = shared unless the host overrides manage/_task_menu or manage/_task_card.')->end()
                     ->end()
                 ->end()

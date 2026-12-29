@@ -98,6 +98,14 @@
                                     {% if entry.context %}
                                         <span class="{{ nowo_ui_class('badge_success', 'NowoTaskBoardBundle') }} nowo-task-badge">{{ ('task_board.member.' ~ entry.context|split(' ')|first)|trans({}, 'NowoTaskBoardBundle') }}</span>
                                     {% endif %}
+                                {% elseif entry.changeType.value == 'member_not_copied' %}
+                                    {#- Audit ZRO-v-L1: the person left out of a copy (an e-mail before 3.34.0, masked) and their role (the context is the role, not a user). -#}
+                                    {% if entry.newValue %}
+                                        <span>{{ entry.newValue|nowo_task_board_safe_label }}</span>
+                                    {% endif %}
+                                    {% if entry.context %}
+                                        <span class="{{ nowo_ui_class('badge_neutral', 'NowoTaskBoardBundle') }} nowo-task-badge">{{ ('task_board.member.' ~ entry.context)|trans({}, 'NowoTaskBoardBundle') }}</span>
+                                    {% endif %}
                                 {% elseif entry.changeType.value in ['dependency_added', 'dependency_removed'] %}
                                     {# Since 1.15: the relation and the other task. #}
                                     {% if entry.context %}

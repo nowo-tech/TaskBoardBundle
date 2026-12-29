@@ -23,6 +23,7 @@ use Nowo\TaskBoardBundle\ValueObject\TaskSyncDirectorySnapshot;
 use Nowo\TaskBoardBundle\View\BoardCardView;
 
 use function array_values;
+use function in_array;
 
 /**
  * Since 2.15.0: copies the bundle's entities into the snapshot value objects of the framework-free ports. Reads getters
@@ -146,7 +147,7 @@ final class Snapshots
     {
         $task = $entry->getTask();
         // Since 3.34.0 (audit ZRO-L2): a member value stored before 3.34.0 could be an e-mail.
-        $member = $entry->getChangeType() === TaskChangeType::MemberAdded || $entry->getChangeType() === TaskChangeType::MemberRemoved;
+        $member = in_array($entry->getChangeType(), [TaskChangeType::MemberAdded, TaskChangeType::MemberRemoved, TaskChangeType::MemberNotCopied], true);
 
         return new TaskChangeSnapshot(
             $entry->getId(),

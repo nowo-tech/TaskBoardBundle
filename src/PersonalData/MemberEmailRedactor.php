@@ -156,7 +156,7 @@ final readonly class MemberEmailRedactor
                 ->setParameter('after', $afterId)
                 ->setMaxResults($batch);
             if ($membersOnly) {
-                $builder->andWhere('x.changeType IN (:types)')->setParameter('types', [TaskChangeType::MemberAdded, TaskChangeType::MemberRemoved]);
+                $builder->andWhere('x.changeType IN (:types)')->setParameter('types', [TaskChangeType::MemberAdded, TaskChangeType::MemberRemoved, TaskChangeType::MemberNotCopied]);
             }
             /** @var list<array{id: mixed, label: mixed, owner: mixed}> $rows */
             $rows = $builder->getQuery()->getArrayResult();

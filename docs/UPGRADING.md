@@ -376,8 +376,10 @@ that adds `trashed_at`.
 - `board.cards.menu: auto` prints the menu once per page (`shared`) unless the host overrides `_task_menu` or
   `_task_card`. Scripts or tests that read card menu entries from the server HTML must build the menu first (hover,
   focus or right-click the card) or set `board.cards.menu: inline`. `shared` calls the task, task_move, task_duplicate
-  and task_move_board routes with `taskId: '__TASK__'`: hosts that remap them with a `taskId` requirement (digits or
-  UUID) must use `inline`. The move URL needs nothing: when the `task_move` route refuses `__TASK__` the board prints no
+  and task_move_board routes with `taskId: '__TASK__'`. With `auto` (the default) a host that remaps one of them with a
+  `taskId` requirement that refuses `__TASK__` (digits or UUID; an exception with `strict_requirements: true`, an
+  empty path with `false`) gets `inline` automatically (audit ZRO-v-L2); with an explicit `shared` such a host must
+  switch to `inline` itself. The move URL needs nothing: when the `task_move` route refuses `__TASK__` the board prints no
   `data-nowo-task-board-move-url-template` and every card its own `data-move-url`, in either mode (audit ZRO-L3). An
   overridden card that wants `shared` includes `_task_menu_toggle.html.twig` when
   `nowo_task_board_ui.board_cards.menu == 'shared'`, and prints `data-move-url` when

@@ -504,6 +504,8 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
         $container->setParameter('nowo_task_board.board.cards.prefetch', $config['board']['cards']['prefetch']);
         $container->setParameter('nowo_task_board.board.cards.model_resolved', $config['board']['cards']['model']);
         $container->setParameter('nowo_task_board.board.cards.menu_resolved', $config['board']['cards']['menu']);
+        // Since 3.34.0 (audit ZRO-v-L2): `auto` also falls back to `inline` at run time when a menu route refuses `__TASK__`.
+        $container->setParameter('nowo_task_board.board.cards.menu_auto', $config['board']['cards']['menu'] === 'auto');
         // Since 2.20.0 (Beacon spec 234, T004).
         $container->setParameter('nowo_task_board.max_subtask_depth', $config['max_subtask_depth'] ?? null);
         $container->setParameter('nowo_task_board.board.create_dialog_header', $config['board']['create_dialog_header']);
