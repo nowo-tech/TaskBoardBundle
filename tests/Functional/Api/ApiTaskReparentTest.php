@@ -110,7 +110,7 @@ final class ApiTaskReparentTest extends ApiTestCase
         self::assertSame($task->getId(), $this->parentInDatabase($child));
         $history = $this->parentHistory($task);
         self::assertCount(1, $history);
-        self::assertSame(['Epic', null, null], [$history[0]->getOldValue(), $history[0]->getNewValue(), $history[0]->getContext()]);
+        self::assertSame(['Epic', null, 'from:' . $parent->getId()], [$history[0]->getOldValue(), $history[0]->getNewValue(), $history[0]->getContext()]);
         $event = end($this->audit()->events);
         self::assertNotFalse($event);
         self::assertSame([[], ['parent']], [$event->targetIds, $event->changedFields]);

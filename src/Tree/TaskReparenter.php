@@ -7,6 +7,7 @@ namespace Nowo\TaskBoardBundle\Tree;
 use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Enum\TaskChangeType;
 use Nowo\TaskBoardBundle\Service\TaskChangeRecorder;
+use Nowo\TaskBoardBundle\Support\TaskReferenceContext;
 use Throwable;
 
 use function count;
@@ -55,7 +56,7 @@ final readonly class TaskReparenter implements TaskReparenterInterface
             $task->setParent($newParent);
             try {
                 // The ids differ (checked above), even when the titles do not (audit PX-L2): the row is always recorded.
-                $this->changeRecorder->record($task, $actor, TaskChangeType::Parent, $previousParent?->getTitle(), $newParent?->getTitle(), $newParent instanceof Task ? 'task:' . $newParent->getId() : null);
+                $this->changeRecorder->record($task, $actor, TaskChangeType::Parent, $previousParent?->getTitle(), $newParent?->getTitle(), TaskReferenceContext::parent($previousParent, $newParent));
                 $this->store->save($task);
             } catch (Throwable $failure) {
                 // The transaction rolls back: memory goes back to the old tree too (audit OG-1).

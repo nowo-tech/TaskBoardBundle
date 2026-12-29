@@ -50,7 +50,7 @@ final class TaskDependencyManagerTest extends TestCase
         self::assertNotFalse($entry);
         self::assertSame(TaskChangeType::DependencyAdded, $entry->getChangeType());
         self::assertSame('B', $entry->getNewValue());
-        self::assertSame('blocks', $entry->getContext());
+        self::assertSame('blocks task:' . $b->getId(), $entry->getContext());
     }
 
     public function testRefusesADependencyOnItself(): void
@@ -136,13 +136,13 @@ final class TaskDependencyManagerTest extends TestCase
         $entry = $a->getChangeHistory()->last();
         self::assertNotFalse($entry);
         self::assertSame(TaskChangeType::DependencyRemoved, $entry->getChangeType());
-        self::assertSame('blocks', $entry->getContext());
+        self::assertSame('blocks task:' . $b->getId(), $entry->getContext());
 
         self::assertTrue($manager->remove($a, $incoming->getId(), $this->user));
         self::assertTrue($c->getOutgoingDependencies()->isEmpty());
         $entry = $a->getChangeHistory()->last();
         self::assertNotFalse($entry);
-        self::assertSame('duplicated_by', $entry->getContext());
+        self::assertSame('duplicated_by task:' . $c->getId(), $entry->getContext());
         self::assertSame('C', $entry->getOldValue());
     }
 

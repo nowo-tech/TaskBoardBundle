@@ -110,7 +110,7 @@ final readonly class TaskDependencyManager
         $dependency = new TaskDependency($task, $other, $type);
         // @igor-ignore - Request data: the row the caller passed, or TaskBoard's own copy of it (own(), audit ZAS-1); not service state.
         $task->addOutgoingDependency($dependency);
-        $this->changeRecorder->record($task, $user, TaskChangeType::DependencyAdded, null, $other->getTitle(), $type->relation());
+        $this->changeRecorder->recordDependency($task, $user, TaskChangeType::DependencyAdded, $other, $type->relation());
         $this->taskRepository->save($task);
         $this->dispatchSaved(TaskDependencyAddedEvent::of($task, $dependency, $user, $this->changeRecorder->currentCause()), TaskBoardEvents::TASK_DEPENDENCY_ADDED);
 
@@ -135,7 +135,7 @@ final readonly class TaskDependencyManager
             $event = TaskDependencyRemovedEvent::of($task, $dependency, $user, $this->changeRecorder->currentCause());
             // @igor-ignore - Request data: the row the caller passed, or TaskBoard's own copy of it (own(), audit ZAS-1); not service state.
             $task->removeDependency($dependency);
-            $this->changeRecorder->record($task, $user, TaskChangeType::DependencyRemoved, $other->getTitle(), null, $relation);
+            $this->changeRecorder->recordDependency($task, $user, TaskChangeType::DependencyRemoved, $other, $relation);
             $this->taskRepository->save($task);
             $this->dispatchSaved($event, TaskBoardEvents::TASK_DEPENDENCY_REMOVED);
 
