@@ -206,7 +206,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **The task page's @mention candidates were one query per task of the board**: `DefaultTaskMentionCandidatesResolver`
   reads the board's members in one query when the tasks are not loaded.
-
 - **The task and column ⋮ menus open in the top layer** (TB-ROW-MENU-TOP-LAYER, Beacon AI Flow #542): the menu of the
   List's last rows was cut at the group card (only *Open* and half of *Edit* showed) and sat over the tags column.
   `manage/_task_menu.html.twig`, `_column_menu.html.twig` and the shared board menu (`_task_menu_shared.html.twig`) pass
@@ -219,8 +218,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   menu keyboard and the CSS (`.nowo-task-menu > .nowo-ui-popover`) are unchanged; a menu built on demand opens its panel
   (`openPopoverPanel()`), and *Rename* / *Hide / collapse* of a column menu close it (`closeMenuOf()`). Markup change for
   host CSS or tests: the toggle is a `<button popovertarget>` (`[data-nowo-ui-popover-trigger]`), not a `<summary>`, and
-  the root a `<div data-nowo-ui-popover-menu>`, not a `<details>`. Re-placing an open panel that grows when a submenu
-  unfolds is UiKit's (a later UiKit release).
+  the root a `<div data-nowo-ui-popover-menu>`, not a `<details>`. UiKit 2.95.0 places an open panel again when it
+  grows (a submenu unfolds); with an older UiKit the panel keeps the place it opened in.
 - **List view: the hover of a group header follows the card's rounded corners** (TB-LIST-GROUP-HOVER-RADIUS, Beacon AI Flow
   #582). `.nowo-task-list__group-header` rounds its top corners to the card's inner radius
   (`calc(var(--nowo-task-radius, var(--nowo-ui-radius)) - 1px)`), and a collapsed group its bottom corners too (was

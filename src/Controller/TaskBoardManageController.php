@@ -803,7 +803,7 @@ final class TaskBoardManageController extends AbstractController
             'parent_choices' => $this->parentChoices($parents),
             // Since 3.35.0 (TB-VIEWS-ALL-TASKS): the remote parent picker (null: the choices above).
             // As the 3.34 list: no parent field on a board without tasks (one bounded query).
-            'parent_remote'          => $inline || $this->choiceSearch?->search($board, '', null, 1) === [] ? null : $this->choicesUrl($board, self::PICK_PARENT),
+            'parent_remote'          => $inline || !$this->remotePickers() || $this->choiceSearch?->search($board, '', null, 1) === [] ? null : $this->choicesUrl($board, self::PICK_PARENT),
             'custom_fields'          => $rows,
             'required_custom_fields' => $rows !== [],
             'transition_reason'      => $reason,

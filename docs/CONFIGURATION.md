@@ -112,6 +112,7 @@ Each route has `path` and `name`. Optional `route_prefix` is prepended to every 
 | `routes.board` | `/tools/task-board/board/{boardId}` | `nowo_task_board_board` |
 | `routes.list` | `/tools/task-board/board/{boardId}/list` | `nowo_task_board_list` |
 | `routes.board_column_cards` | `/tools/task-board/board/{boardId}/column/{columnId}/cards` | `nowo_task_board_board_column_cards` (since 3.34) |
+| `routes.task_choices` | `/api/taskboard/v1/board/{boardId}/task-choices` | `nowo_task_board_task_choices` (since 3.35) |
 | `routes.gantt` | `/tools/task-board/board/{boardId}/gantt` | `nowo_task_board_gantt` |
 | `routes.task` | `/tools/task-board/task/{taskId}` | `nowo_task_board_task` |
 | `routes.board_create` | `/tools/task-board/create` | `nowo_task_board_board_create` |
@@ -592,7 +593,7 @@ nowo_task_board:
 | Option | Default | Description |
 |--------|---------|-------------|
 | `board.views.query` | `auto` | `auto`: the logged time of the List, Gantt and task page rows is one `SUM … GROUP BY task_id` query (no time entry collection per row), the Gantt links one query, the task page reads its task's family with one recursive query and the board order as ids (prev / next load two tasks), and the pickers below are remote. Measured on 510 and 650 tasks: List 13 and 13 queries (legacy 512), Gantt 10 and 10 (legacy 1009), task page 20 and 20. `legacy`: the 3.34 queries. |
-| `board.views.pickers` | `auto` | `remote`: the Add task dialog's parent and the Add dependency dialog's task are searched as the user types (UiKit combobox on `routes.task_choices`, `/api/taskboard/v1/board/{boardId}/task-choices`, at most 20 tasks per answer, only tasks the user may pick); `choices`: a list of every task of the board (3.34). `auto` keeps `choices` when the host overrides one of the two dialog templates. |
+| `board.views.pickers` | `auto` | `remote`: the Add task dialog's parent and the Add dependency dialog's task are searched as the user types (UiKit combobox on `routes.task_choices`, `/api/taskboard/v1/board/{boardId}/task-choices`, at most 20 tasks per answer, only tasks the user may pick, taken from the first 40 matches in board order: a user who may pick few tasks types more of the title or the number); `choices`: a list of every task of the board (3.34). `auto` keeps `choices` when the host overrides one of the two dialog templates. |
 | `board.views.list.progressive` | `false` | `true`: each List group draws `first_batch` rows; the others wait in an inert `<template>` and are drawn `batch_size` at a time between frames. The first filter, sort or fold input draws every row first. |
 | `security.access_batch` | `null` | A `TaskBoardAccessBatchInterface` service: `canViewMany()` / `canEditMany()` decide many tasks of one board in one call (the List and board menus, the pickers). Its answer is final for the ids it gets; an id left out is refused. |
 
