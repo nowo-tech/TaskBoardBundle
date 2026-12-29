@@ -29,12 +29,12 @@ use Nowo\TaskBoardBundle\Api\Value\TaskApiUser;
 use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
 use Nowo\TaskBoardBundle\Entity\TaskCustomField;
-use Nowo\TaskBoardBundle\Entity\TaskDependency;
 use Nowo\TaskBoardBundle\Field\TaskCustomFieldManager;
 use Nowo\TaskBoardBundle\Number\TaskNumberLedger;
 use Nowo\TaskBoardBundle\Number\TaskNumberScope;
 use Nowo\TaskBoardBundle\Port\Internal\TaskApiTimeEntriesInterface;
 use Nowo\TaskBoardBundle\Search\TaskTextSearchInterface;
+use Nowo\TaskBoardBundle\Security\TaskRelationAccess;
 use Nowo\TaskBoardBundle\Service\TaskVoteManager;
 use Nowo\TaskBoardBundle\Support\TextFold;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncField;
@@ -542,17 +542,9 @@ final readonly class TaskApiReadOperations
             }
         }
         // Audit IA-I7: a relation is shown only when the token may open the other task too.
-        $dependencies = array_values(array_filter($this->queries->dependenciesOf($ids), function (TaskDependency $dependency) use ($principal, $ids): bool {
-            foreach ([$dependency->getSourceTask(), $dependency->getTargetTask()] as $end) {
-                if (!in_array($end->getId(), $ids, true) && !$this->guard->canSeeTask($principal, $end)) {
-                    return false;
-                }
-            }
-
-            return true;
-        }));
-        $spaces = [];
-        $users  = [];
+        $dependencies = TaskRelationAccess::filter($this->queries->dependenciesOf($ids), $ids, fn (Task $end): bool => $this->guard->canSeeTask($principal, $end));
+        $spaces       = [];
+        $users        = [];
         foreach ($tasks as $task) {
             $board = $task->getBoard();
             $spaces[$board->getId()] ??= $this->spaceOf($principal, $board);

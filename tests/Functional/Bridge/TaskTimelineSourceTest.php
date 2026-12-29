@@ -13,9 +13,12 @@ use Nowo\AuditKitBundle\Timeline\TimelineSubject;
 use Nowo\CorrelationContract\CorrelationId;
 use Nowo\TaskBoardBundle\Bridge\AuditKit\TaskTimelineSource;
 use Nowo\TaskBoardBundle\Entity\Task;
+use Nowo\TaskBoardBundle\Entity\TaskBoard;
 use Nowo\TaskBoardBundle\Entity\TaskChangeHistory;
 use Nowo\TaskBoardBundle\Entity\TaskComment;
 use Nowo\TaskBoardBundle\Enum\TaskChangeType;
+use Nowo\TaskBoardBundle\Event\TaskAccessCheckEvent;
+use Nowo\TaskBoardBundle\Event\TaskBoardEvents;
 use Nowo\TaskBoardBundle\Provenance\WriteChannel;
 use Nowo\TaskBoardBundle\Provenance\WriteProvenance;
 use Nowo\TaskBoardBundle\Security\TaskBoardAccessCheckerInterface;
@@ -23,6 +26,7 @@ use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
 use Nowo\TaskBoardBundle\Tests\Functional\App\Entity\AppUser;
 use Nowo\TaskBoardBundle\Tests\Functional\FunctionalTestCase;
 use ReflectionProperty;
+use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
 use Symfony\Component\Security\Core\Authentication\Token\UsernamePasswordToken;
 
@@ -237,6 +241,51 @@ final class TaskTimelineSourceTest extends FunctionalTestCase
         }
         $changes = array_map(static fn (TimelineEvent $event): array => $event->changes, array_slice($events, 0, 4));
         self::assertSame([['member_not_copied' => ['from' => '', 'to' => null]], ['member_added' => ['from' => '', 'to' => 'Plain Name']], ['member_removed' => ['from' => null, 'to' => '']], ['member_added' => ['from' => '', 'to' => null]]], $changes);
+    }
+
+    /** Since 3.34.1: another task is named to its readers only, and the context hands out no id they may not read. */
+    public function testRowsThatNameAnotherTaskFollowItsReaders(): void
+    {
+        $seen   = $this->task($this->em->find(TaskBoard::class, $this->task->getBoard()->getId()) ?? $this->task->getBoard(), 'Seen');
+        $veiled = $this->task($seen->getBoard(), 'Veiled');
+        $this->reference(TaskChangeType::DependencyAdded, null, 'Before', 'blocks task:' . $seen->getId(), 20);
+        $this->reference(TaskChangeType::DependencyRemoved, 'Veiled', null, 'related task:' . $veiled->getId(), 21);
+        $this->reference(TaskChangeType::Parent, 'Veiled', 'Seen', 'task:' . $seen->getId() . ' from:' . $veiled->getId(), 22);
+        $this->reference(TaskChangeType::Duplicated, 'Veiled', null, 'task:' . $veiled->getId(), 23);
+        $this->reference(TaskChangeType::DependencyAdded, null, 'Older', 'blocks', 24);
+        $this->em->clear();
+        $dispatcher = self::getContainer()->get('event_dispatcher');
+        self::assertInstanceOf(EventDispatcherInterface::class, $dispatcher);
+        $dispatcher->addListener(TaskBoardEvents::TASK_ACCESS_CHECK, static function (TaskAccessCheckEvent $event) use ($veiled): void {
+            if ($event->getTaskId() === $veiled->getId()) {
+                $event->deny();
+            }
+        });
+
+        $container = self::getContainer();
+        $bare      = new TaskTimelineSource($this->em, $container->get('security.token_storage'), $container->get(TaskBoardAccessCheckerInterface::class), $container->get(TaskBoardResourceAccessChecker::class));
+        foreach ([$this->source(), $bare] as $source) {
+            $events = array_slice(array_values(array_filter($source->page($this->subject(), new TimelineCriteria(), null, 50), static fn (TimelineEvent $event): bool => $event->kind !== 'comment.added')), 0, 5);
+            // Without the lookup only the dependencies the task has now can be read again by id: the rest is not named.
+            $name = $source === $bare ? null : 'Seen';
+            self::assertSame([
+                [['dependency_added' => ['from' => null, 'to' => null]], 'blocks'],
+                [['duplicated' => ['from' => null, 'to' => null]], null],
+                [['parent' => ['from' => null, 'to' => $name]], $name === null ? null : 'task:' . $seen->getId()],
+                [['dependency_removed' => ['from' => null, 'to' => null]], 'related'],
+                [['dependency_added' => ['from' => null, 'to' => $name]], 'blocks'],
+            ], array_map(static fn (TimelineEvent $event): array => [$event->changes, $event->payload['context']], $events));
+        }
+    }
+
+    private function reference(TaskChangeType $type, ?string $old, ?string $new, string $context, int $second): void
+    {
+        $task  = $this->em->find(Task::class, $this->task->getId()) ?? $this->task;
+        $owner = $this->em->find(AppUser::class, $this->owner->getId()) ?? $this->owner;
+        $row   = new TaskChangeHistory($task, $owner, $type, $old, $new, $context);
+        (new ReflectionProperty(TaskChangeHistory::class, 'createdAt'))->setValue($row, $this->base->modify('+' . $second . ' seconds'));
+        $this->em->persist($row);
+        $this->em->flush();
     }
 
     private function history(TaskChangeType $type, string $old, string $new, int $second, ?string $correlation = null, ?WriteProvenance $provenance = null): void
