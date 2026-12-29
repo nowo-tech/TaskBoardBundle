@@ -9,8 +9,10 @@ use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
 use Nowo\TaskBoardBundle\Entity\TaskChangeHistory;
 use Nowo\TaskBoardBundle\Entity\TaskComment;
+use Nowo\TaskBoardBundle\Enum\TaskChangeType;
 use Nowo\TaskBoardBundle\Support\ActorId;
 use Nowo\TaskBoardBundle\Support\ColumnTypes;
+use Nowo\TaskBoardBundle\Support\MemberLabelPrivacy;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncDirectory;
 use Nowo\TaskBoardBundle\ValueObject\BoardColumnSnapshot;
 use Nowo\TaskBoardBundle\ValueObject\TaskBoardSnapshot;
@@ -18,12 +20,16 @@ use Nowo\TaskBoardBundle\ValueObject\TaskChangeSnapshot;
 use Nowo\TaskBoardBundle\ValueObject\TaskCommentSnapshot;
 use Nowo\TaskBoardBundle\ValueObject\TaskSnapshot;
 use Nowo\TaskBoardBundle\ValueObject\TaskSyncDirectorySnapshot;
+use Nowo\TaskBoardBundle\View\BoardCardView;
 
 use function array_values;
+use function in_array;
 
 /**
  * Since 2.15.0: copies the bundle's entities into the snapshot value objects of the framework-free ports. Reads getters
- * only (no lazy collection is initialised) and keeps no reference to the entity. Stateless.
+ * only (no lazy collection is initialised) and keeps no reference to the entity. Stateless. Since 3.34.0 (audit ZRO-L2) a
+ * name snapshot or member history value stored as an e-mail before 3.34.0 is handed out as null
+ * ({@see MemberLabelPrivacy::orNull()}); the person's id stays.
  *
  * @internal
  */
@@ -37,7 +43,7 @@ final class Snapshots
             $board->getName(),
             $board->getTenantKey(),
             ActorId::of($board->getCreator()),
-            $board->getCreatorName(),
+            MemberLabelPrivacy::orNull($board->getCreatorName()),
             $board->isArchived(),
             $board->getCreatedAt(),
         );
@@ -76,7 +82,7 @@ final class Snapshots
             $task->getColumn()?->getId(),
             $task->getParent()?->getId(),
             ActorId::of($task->getCreator()),
-            $task->getCreatorName(),
+            MemberLabelPrivacy::orNull($task->getCreatorName()),
             $task->getPriority(),
             $task->isCompleted(),
             $task->isArchived(),
@@ -89,6 +95,36 @@ final class Snapshots
         );
     }
 
+    /**
+     * Since 3.34.0: the snapshot of a read-model board card (the same values as {@see self::task()} for its task; the external
+     * id is not read for a card and is null).
+     */
+    public static function card(BoardCardView $card): TaskSnapshot
+    {
+        $board = $card->getBoard();
+
+        return new TaskSnapshot(
+            $card->getId(),
+            $board->getId(),
+            $board->getTenantKey(),
+            $card->getTitle(),
+            $card->getNumber(),
+            $card->getColumn()?->getId(),
+            $card->getParentId(),
+            $card->getCreatorId(),
+            MemberLabelPrivacy::orNull($card->getCreatorName()),
+            $card->getPriority(),
+            $card->isCompleted(),
+            $card->isArchived(),
+            $card->getStartAt(),
+            $card->getDueAt(),
+            $card->getTags(),
+            null,
+            $card->getCreatedAt(),
+            $card->getUpdatedAt(),
+        );
+    }
+
     public static function comment(TaskComment $comment): TaskCommentSnapshot
     {
         $task = $comment->getTask();
@@ -98,7 +134,7 @@ final class Snapshots
             $task->getId(),
             $task->getBoard()->getId(),
             ActorId::of($comment->getAuthor()),
-            $comment->getAuthorName(),
+            MemberLabelPrivacy::orNull($comment->getAuthorName()),
             $comment->getBody(),
             $comment->getCause(),
             $comment->isDeleted(),
@@ -110,16 +146,18 @@ final class Snapshots
     public static function change(TaskChangeHistory $entry): TaskChangeSnapshot
     {
         $task = $entry->getTask();
+        // Since 3.34.0 (audit ZRO-L2): a member value stored before 3.34.0 could be an e-mail.
+        $member = in_array($entry->getChangeType(), [TaskChangeType::MemberAdded, TaskChangeType::MemberRemoved, TaskChangeType::MemberNotCopied], true);
 
         return new TaskChangeSnapshot(
             $entry->getId(),
             $task->getId(),
             $task->getBoard()->getId(),
             ActorId::of($entry->getUser()),
-            $entry->getUserName(),
+            MemberLabelPrivacy::orNull($entry->getUserName()),
             $entry->getChangeType(),
-            $entry->getOldValue(),
-            $entry->getNewValue(),
+            $member ? MemberLabelPrivacy::orNull($entry->getOldValue()) : $entry->getOldValue(),
+            $member ? MemberLabelPrivacy::orNull($entry->getNewValue()) : $entry->getNewValue(),
             $entry->getContext(),
             $entry->getCause(),
             $entry->getCreatedAt(),

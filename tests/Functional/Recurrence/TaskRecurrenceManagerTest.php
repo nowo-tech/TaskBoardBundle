@@ -179,7 +179,7 @@ final class TaskRecurrenceManagerTest extends CopyTestCase
     {
         $today  = new DateTimeImmutable('today');
         $task   = $this->dated('Standup', $today->format('Y-m-d'));
-        $other  = $this->user('ana@example.com');
+        $other  = $this->user('ana@example.com')->setDisplayName('Ana Author');
         $series = $this->manager()->create($task, new TaskRecurrenceRule(TaskRecurrenceRule::MODE_FIXED, 'day', 1, $today), $this->owner, leadDays: 0);
         $next   = $today->modify('+1 day')->format('Y-m-d');
 
@@ -203,7 +203,7 @@ final class TaskRecurrenceManagerTest extends CopyTestCase
         $this->manager()->resume($series, $other);
         self::assertTrue($series->isActive());
         self::assertSame($other, $series->getAuthor(), 'who resumes becomes the author');
-        self::assertSame('ana@example.com', $series->getAuthorName());
+        self::assertSame('Ana Author', $series->getAuthorName());
         $this->manager()->resume($series, $this->owner);
         self::assertSame($other, $series->getAuthor(), 'an active series is not resumed');
 

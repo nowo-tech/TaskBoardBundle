@@ -44,7 +44,9 @@ final class TaskMemberAssignerTest extends TestCase
         self::assertCount(1, $task->getChangeHistory());
         $entry = $task->getChangeHistory()->first();
         self::assertSame(TaskChangeType::MemberRemoved, $entry->getChangeType());
-        self::assertSame('dev@example.com', $entry->getOldValue());
+        // Since 3.34.0 the activity label is UserLabel::display(): never the e-mail.
+        self::assertSame('#?', $entry->getOldValue());
+        self::assertStringNotContainsString('@', $entry->getOldValue());
     }
 
     public function testUnassignReturnsFalseWhenMemberIsMissing(): void

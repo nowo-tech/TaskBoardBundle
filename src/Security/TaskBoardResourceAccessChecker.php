@@ -20,6 +20,7 @@ use Nowo\TaskBoardBundle\Question\Entity\TaskQuestion;
 use Nowo\TaskBoardBundle\Question\Entity\TaskQuestionRecipient;
 use Nowo\TaskBoardBundle\Repository\TeamMemberRepositoryInterface;
 use Nowo\TaskBoardBundle\Service\TaskBoardEraser;
+use Nowo\TaskBoardBundle\View\BoardCardView;
 use Stringable;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface as SymfonyEventDispatcherInterface;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
@@ -192,7 +193,7 @@ final readonly class TaskBoardResourceAccessChecker
         return $event->isAllowed();
     }
 
-    public function canViewTask(object $user, Task $task): bool
+    public function canViewTask(object $user, Task|BoardCardView $task): bool
     {
         return $this->resolveTaskAccess($user, $task)->isGranted();
     }
@@ -225,7 +226,7 @@ final readonly class TaskBoardResourceAccessChecker
      * right, deny() refuses it even to an editor. With no answer (or a grant marked read-only) the edit right decides,
      * so a host that does not look at the action keeps the behaviour it had before. View access is always required.
      */
-    public function canTrackTime(object $user, Task $task): bool
+    public function canTrackTime(object $user, Task|BoardCardView $task): bool
     {
         if (!$this->canViewTask($user, $task)) {
             return false;
@@ -243,7 +244,7 @@ final readonly class TaskBoardResourceAccessChecker
         return $this->canEditTask($user, $task);
     }
 
-    public function canEditTask(object $user, Task $task): bool
+    public function canEditTask(object $user, Task|BoardCardView $task): bool
     {
         $event = $this->resolveTaskAccess($user, $task);
 
@@ -256,13 +257,13 @@ final readonly class TaskBoardResourceAccessChecker
      * canEditTask() answers for a task of `$board` (TASK_ACCESS_CHECK first, then a participant or the board's viewers; a
      * read-only board keeps its tasks read-only). Build it per page; it holds nothing beyond that call.
      *
-     * @return Closure(Task): bool
+     * @return Closure(BoardCardView|Task): bool
      */
     public function taskEditDecider(object $user, TaskBoard $board): Closure
     {
         $boardAccess = $this->resolveBoardAccess($user, $board);
 
-        return function (Task $task) use ($user, $boardAccess): bool {
+        return function (Task|BoardCardView $task) use ($user, $boardAccess): bool {
             $event = new TaskAccessCheckEvent($user, $task);
             $this->eventDispatcher?->dispatch($event, TaskBoardEvents::TASK_ACCESS_CHECK);
             if ($event->isDenied()) {
@@ -405,13 +406,13 @@ final readonly class TaskBoardResourceAccessChecker
      * *Ask a question…* entry), built on {@see self::taskEditDecider()}: the board's decision is taken once. Build it per
      * page; it holds nothing beyond that call. Every task it is asked about is one the page shows (view access).
      *
-     * @return Closure(Task): bool
+     * @return Closure(BoardCardView|Task): bool
      */
     public function askQuestionDecider(object $user, TaskBoard $board): Closure
     {
         $canEdit = $this->taskEditDecider($user, $board);
 
-        return fn (Task $task): bool => !$task->isArchived()
+        return fn (Task|BoardCardView $task): bool => !$task->isArchived()
             && ($this->questionDecision($user, $task, TaskAccessCheckEvent::ACTION_ASK_QUESTION, null) ?? ($this->readersCanComment || $canEdit($task)));
     }
 
@@ -471,7 +472,7 @@ final readonly class TaskBoardResourceAccessChecker
      * rule holds). Audit TE-M2: on the generic TASK_ACCESS_CHECK only `deny()` counts — a listener that grants every
      * action (written before 2.23) never widens the question rules; only TASK_QUESTION_ACCESS_CHECK may grant.
      */
-    private function questionDecision(object $user, Task $task, string $action, ?string $questionId): ?bool
+    private function questionDecision(object $user, Task|BoardCardView $task, string $action, ?string $questionId): ?bool
     {
         $generic = new TaskAccessCheckEvent($user, $task, $action, $questionId);
         $this->eventDispatcher?->dispatch($generic, TaskBoardEvents::TASK_ACCESS_CHECK);
@@ -521,7 +522,7 @@ final readonly class TaskBoardResourceAccessChecker
     /**
      * Returns an event whose isGranted() reflects the final decision and isReadOnly() the read-only flag.
      */
-    private function resolveTaskAccess(object $user, Task $task): TaskAccessCheckEvent
+    private function resolveTaskAccess(object $user, Task|BoardCardView $task): TaskAccessCheckEvent
     {
         $event = new TaskAccessCheckEvent($user, $task);
         $this->eventDispatcher?->dispatch($event, TaskBoardEvents::TASK_ACCESS_CHECK);
@@ -577,8 +578,22 @@ final readonly class TaskBoardResourceAccessChecker
         return $team instanceof Team && $this->isTeamMember($user, $team);
     }
 
-    private function isTaskParticipant(object $user, Task $task): bool
+    private function isTaskParticipant(object $user, Task|BoardCardView $task): bool
     {
+        // Since 3.34.0: a read-model board card holds the ids of its creator and members.
+        if ($task instanceof BoardCardView) {
+            $id = $this->userId($user);
+            if ($id === null) {
+                return false;
+            }
+            foreach ($task->getMembers() as $member) {
+                if ($member->userId === $id) {
+                    return true;
+                }
+            }
+
+            return $task->creatorId === $id;
+        }
         if ($this->sameUser($user, $task->getCreator())) {
             return true;
         }

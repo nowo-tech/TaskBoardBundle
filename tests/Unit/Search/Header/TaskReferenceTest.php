@@ -63,6 +63,7 @@ final class TaskReferenceTest extends TestCase
         self::assertSame('G', TaskSearchExtras::initials('grace@example.com'));
         self::assertSame('ÉM', TaskSearchExtras::initials('élodie martin'));
         self::assertSame('?', TaskSearchExtras::initials('@example.com'));
-        self::assertSame('#', TaskSearchExtras::initials('#5'));
+        // Since 3.34.0: a person without a name ("#5", UserLabel::display()) has no initials.
+        self::assertSame('?', TaskSearchExtras::initials('#5'));
     }
 }

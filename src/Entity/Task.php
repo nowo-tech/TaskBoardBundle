@@ -38,6 +38,19 @@ use function strtolower;
 #[ORM\Index(name: 'task_board_tasks_board_updated_idx', columns: ['board_id', 'updated_at'])]
 // Since 3.15.0 (spec 274): the tasks of one trash batch (restore and purge).
 #[ORM\Index(name: 'task_board_tasks_trash_batch_idx', columns: ['trash_batch_id'])]
+// Since 3.34.0 (audit ZRO-v2-M1): the column's foreign-key index, named and listed ahead of the live-order index below.
+// MySQL 9.x with foreign keys checked in the SQL layer (`innodb_native_foreign_keys=OFF`) checks a child row through the
+// first index led by the key's column and skips the check when that row has NULL in a later column of that index
+// (`archived_at`): a task could then point to a column that does not exist.
+#[ORM\Index(name: 'task_board_tasks_column_idx', columns: ['column_id'])]
+// Since 3.34.0: the live cards of a board / of a column in board order (board page, column cards, renumbering); without
+// the trash, TaskBoardMetadataListener drops `trashed_at` from both under the same names.
+#[ORM\Index(name: 'task_board_tasks_board_live_order_idx', columns: ['board_id', 'archived_at', 'trashed_at', 'position', 'created_at', 'id'])]
+#[ORM\Index(name: 'task_board_tasks_column_live_order_idx', columns: ['column_id', 'archived_at', 'trashed_at', 'position', 'created_at', 'id'])]
+// Since 3.34.0 (Q3, PostgreSQL EXPLAIN showed a Sort for a column's next cards): the live cards of a column in board
+// order as a partial index, PostgreSQL only (audit ZRO-M1: TaskBoardMetadataListener drops it elsewhere and writes the
+// predicate as PostgreSQL reports it, without `trashed_at` when the trash is off).
+#[ORM\Index(name: 'task_board_tasks_column_live_order_pg_idx', columns: ['column_id', 'position', 'created_at', 'id'], options: ['where' => '((archived_at IS NULL) AND (trashed_at IS NULL))'])]
 #[ORM\HasLifecycleCallbacks]
 class Task
 {
@@ -231,7 +244,7 @@ class Task
         $this->children             = new ArrayCollection();
         $this->documents            = new ArrayCollection();
         $this->timeEntries          = new ArrayCollection();
-        $this->creatorName          = $creator === null ? null : Text::cut(UserLabel::of($creator), self::USER_NAME_MAX);
+        $this->creatorName          = $creator === null ? null : Text::cut(UserLabel::display($creator), self::USER_NAME_MAX);
     }
 
     public function getId(): string
@@ -579,7 +592,7 @@ class Task
         // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
         $this->creator = $creator;
         // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
-        $this->creatorName = Text::cut(UserLabel::of($creator), self::USER_NAME_MAX);
+        $this->creatorName = Text::cut(UserLabel::display($creator), self::USER_NAME_MAX);
 
         return $this;
     }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\TaskBoardBundle\Avatar;
 
 use Nowo\TaskBoardBundle\EventListener\TaskBoardRequestBoundarySubscriber;
+use Nowo\TaskBoardBundle\Member\MemberCard;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use Symfony\Contracts\Service\ResetInterface;
@@ -42,6 +43,9 @@ final class TaskMemberAvatars implements ResetInterface
     {
         $missing = [];
         foreach ($users as $user) {
+            if ($user instanceof MemberCard) {
+                continue;
+            }
             $key = $user === null ? null : TaskMemberKey::of($user);
             if ($user !== null && $key !== null && !array_key_exists($key, $this->urls) && !isset($missing[$key])) {
                 $missing[$key] = $user;
@@ -64,6 +68,10 @@ final class TaskMemberAvatars implements ResetInterface
 
     public function urlOf(?object $user): ?string
     {
+        // Since 3.34.0: a board card's member already holds its (sanitized) URL from the member card directory.
+        if ($user instanceof MemberCard) {
+            return $user->avatarUrl;
+        }
         $key = $user === null ? null : TaskMemberKey::of($user);
         if ($user === null || $key === null) {
             return null;

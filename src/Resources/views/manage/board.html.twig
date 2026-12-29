@@ -80,7 +80,9 @@
     {% set taskContextMenu = _forcedContextMenus is same as(null) ? ((nowo_ui_theme|default(null)) and nowo_ui_theme.contextMenus is defined ? nowo_ui_theme.contextMenus() : false) : _forcedContextMenus %}
     {% set _taskMenuForm = taskMenuContext ? nowo_task_board_menu_form(path(nowo_task_board_route('task_menu'), {_target_path: path(nowo_task_board_route('board'), {boardId: board.id})})) : null %}
     {% set taskMenuFormReady = _taskMenuForm is not null %}
-    {% if _taskMenuForm %}{{ form_start(_taskMenuForm, {attr: {id: 'nowo-task-menu-form', hidden: 'hidden', 'data-testid': 'nowo-task-menu-form'}}) }}{{ form_end(_taskMenuForm) }}{{ include('@NowoTaskBoardBundle/manage/_task_menu_shared.html.twig', {board: board}, with_context: false) }}{% endif %}
+    {#- Since 3.34.0 (board.cards.menu: shared): the cards' menu entries, printed once (also for a reader, without the writes). -#}
+    {% set _sharedCardMenu = taskMenuContext and (nowo_task_board_ui.board_cards.menu ?? null) == 'shared' %}
+    {% if _taskMenuForm %}{{ form_start(_taskMenuForm, {attr: {id: 'nowo-task-menu-form', hidden: 'hidden', 'data-testid': 'nowo-task-menu-form'}}) }}{{ form_end(_taskMenuForm) }}{{ include('@NowoTaskBoardBundle/manage/_task_menu_shared.html.twig', {board: board, menuItems: _sharedCardMenu, menuContext: taskMenuContext, taskMenuFormReady: true, taskContextMenu: taskContextMenu}, with_context: false) }}{% elseif _sharedCardMenu %}{{ include('@NowoTaskBoardBundle/manage/_task_menu_shared.html.twig', {board: board, sharedLists: false, menuItems: true, menuContext: taskMenuContext, taskMenuFormReady: false, taskContextMenu: taskContextMenu}, with_context: false) }}{% endif %}
     {#- Since 3.21.0: the vote form and the sort link (nothing on a board with votes off). -#}
     {{ include('@NowoTaskBoardBundle/manage/_vote_controls.html.twig', {board: board, route: 'board'}) }}
     <div
@@ -117,7 +119,7 @@
         {% set _pan = nowo_task_board_ui.board_pan %}
         {% set _width = nowo_task_board_column_width(board) %}
         {#- Since 3.16.0 (TB-SYNC-CREATOR, sync.creator.on_cards): the remote creators of the cards, one query. -#}
-        {% set cardCreators = nowo_task_board_ui.sync_creator_on_cards|default(false) ? task_board_sync_creators(tasks|default([])) : {} %}
+        {% set cardCreators = nowo_task_board_ui.sync_creator_on_cards|default(false) and (cardModel ?? 'entity') == 'entity' ? task_board_sync_creators(tasks|default([])) : {} %}
         <div
             class="nowo-task-board{{ _fit ? ' is-viewport-fit' : '' }}{{ _pan ? ' is-pannable' : '' }}"
             data-controller="nowo-task-board"
@@ -135,6 +137,10 @@
             data-nowo-task-board-reorder-csrf-token-value="{{ csrf_token('task_board_column_reorder') }}"
             {% endif %}
             data-nowo-task-board-move-csrf-token-value="{{ csrf_token('task_board_task_move') }}"
+            {#- Since 3.34.0: one move URL for every card (`__TASK__` = the card's data-task-id), instead of data-move-url per card; none when the host's task_move route refuses the placeholder (a taskId requirement, audit ZRO-L3): the cards then carry data-move-url. #}
+            {% set _moveTemplate = nowo_task_board_task_path_template('task_move') %}
+            {% set moveUrlRefused = _moveTemplate is null and nowo_task_board_task_path_template_refused('task_move') %}
+            {% if _moveTemplate is not null %}data-nowo-task-board-move-url-template="{{ _moveTemplate }}"{% endif %}
         >
             {% block nowo_task_board_columns %}
                 {% for column in board.columns %}

@@ -85,6 +85,8 @@ test('ask from the task menu, answer, a late answer is refused, supersede, withd
   const board = await openBoard(page);
   const card = page.locator('.nowo-task-card--menu').first();
   const title = (await card.getAttribute('data-title')) ?? '';
+  // Since 3.34.0 (board.cards.menu: shared): the card prints only its toggle; a pointer over the card builds the menu.
+  await card.hover();
   await card.getByTestId('nowo-task-menu').locator('summary').first().click();
   await card.locator('[data-nowo-task-menu="ask-question"]').click();
   await page.waitForLoadState('load');

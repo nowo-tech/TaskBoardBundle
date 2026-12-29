@@ -171,6 +171,47 @@ does. The decisions of a page are taken once (`TaskBoardResourceAccessChecker::t
 `Text\ReservedAttributeStripper`: UiKit's `data-nowo-ui-context-menu*` and `data-nowo-ui-card` never reach the page from
 user content (see [SECURITY](SECURITY.md)).
 
+### Board cards (since 3.34)
+
+The board page shows every top-level card up to `board.cards.max` (5000). With `board.cards.model: view` (what `auto`
+resolves to when no card template is overridden) the cards are `View\BoardCardView` objects: the same getters as
+`Task` for what a card prints (title, column, priority, colour, dates, estimate, tags, number, members with
+`getUser().getDisplayName()`), no description and no entity. Template overrides of the card that need more than that
+keep `board.cards.model: entity`.
+
+- **Progressive columns** (`board.cards.progressive: true`): each column renders `first_batch` cards; "Show N more"
+  under a column is a real link to its cards page (works without JavaScript). With JavaScript the next cards are
+  appended in place, and the board's `?sort=` goes with every batch. Listen for `nowo-task-board:cards-complete` on
+  `.nowo-task-board` to know every card is on the page; `nowo-task-board-column-cards:loaded` / `:failed` per column.
+- After a create, the board opens at `#nowo-task-card-<id>`.
+- **Shared card menu** (`board.cards.menu: shared`): the card toggle carries `data-nowo-task-menu-flags`: `e` edit,
+  `am` assign me, `um` remove me, `ao` assign others, `s` status/priority/due, `tg` tags, `q` ask a question, `ti`
+  timer, `c` duplicate and move, `ar` archive, `d` delete. Write flags (`am`, `um`, `ao`, `s`, `ti`, `ar`, `d`) appear
+  only when the page printed the menu form; the server re-checks every write. The template placeholders are `__TASK__`
+  (task id) and `__TITLE__` (card title). Host scripts that need the built menu rely on the card's first focus, hover or
+  right-click.
+- **Own people source**: alias `member_card_directory` to a `Member\MemberCardDirectoryInterface` that returns a
+  `Member\MemberCard` (id, display name, avatar URL) per user; never select e-mail or credential columns.
+- **Own task repository**: a host repository that decorates the bundle's implements
+  `Repository\BoardCardRepositoryInterface` (four methods, delegate them) to keep the read-model board; without it the
+  board uses entities.
+
+### Member names and e-mail privacy (since 3.34)
+
+A member's e-mail is shown only to that member (owner decision 2026-12-28).
+
+- `UserLabel::display($user)` is the label for anything another person sees (display name, full name, a username
+  without "@", else `#id`); `UserLabel::of()` is for matching only (a dev PHPStan rule forbids it in output layers).
+  Pickers use `UserLabel::options()` / `choiceLabel()`: "Ana", "Ana (#2)".
+- In templates use `memberUi.member_label(user)`; pass stored names through
+  `|nowo_task_board_safe_label(user_or_id_or_context)`; `nowo_task_board_own_email(user)` returns the viewer's own
+  e-mail, or null.
+- Task API: `email` is only filled on the viewer's own profile.
+- `bin/console nowo:task-board:redact-member-emails [--dry-run] [--batch=N] [--after=<target>@<id>]` rewrites names
+  stored as e-mails before 3.34 (targets in `MemberEmailRedactor::TARGETS`). Idempotent; rerun with the last printed
+  cursor after an interruption.
+- Exception: the remote provider person's e-mail on the sync People mapping page, for board managers.
+
 ### Focus mode (since 2.22)
 
 The board, list, calendar and task pages include UiKit 2.55's focus mode toggle (`area: 'tasks'`), through
@@ -1251,7 +1292,10 @@ copies of the user's detached time entries, in batches; idempotent).
 `withArchived()`, `dueBetween($from, $to)`, `inColumn()`, `createdBy($userId)`, `topLevelOnly()`, `sortedBy(TaskSort)`
 and `page($offset, $limit)` (at most 500 per page; every order ends with the id, so pages are stable). Tenant keys and
 ids are matched **byte for byte**: the database selects candidates and PHP keeps only the rows whose key is `===` one
-you asked, so a case-insensitive collation never mixes `acme` and `ACME`; counts are summed per exact key.
+you asked, so a case-insensitive collation never mixes `acme` and `ACME`; counts are summed per exact key. Since 3.34
+`findTasks()` / `findTasksByIds()` read scalar rows (no entity hydrated; what the database holds, not unflushed
+changes), and `withoutDescription()` keeps the description out of the query for callers that never show it
+(automations, reminders): each `TaskView` then has `description` null and `descriptionLoaded` false.
 
 ```php
 $due = $query->findTasks(

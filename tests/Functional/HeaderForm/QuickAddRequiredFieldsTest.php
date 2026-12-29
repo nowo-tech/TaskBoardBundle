@@ -110,7 +110,10 @@ final class QuickAddRequiredFieldsTest extends FunctionalTestCase
             'columnId' => $todo->getId(),
             '_token'   => PredictableCsrfTokenManager::value('task_form'),
         ]]);
-        self::assertResponseRedirects(self::BASE . '/board/' . $this->board->getId());
+        // Since 3.34.0: back at the last card created.
+        $two = $this->em->getRepository(Task::class)->findOneBy(['title' => 'Two']);
+        self::assertInstanceOf(Task::class, $two);
+        self::assertResponseRedirects(self::BASE . '/board/' . $this->board->getId() . '#nowo-task-card-' . $two->getId());
         self::assertCount(2, $this->em->getRepository(Task::class)->findAll());
     }
 

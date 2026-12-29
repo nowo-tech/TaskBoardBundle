@@ -33,7 +33,7 @@ final class TaskQuestionPagesTest extends QuestionTestCase
         self::assertCount(1, $crawler->filter('[data-testid="nowo-task-questions"]'));
         self::assertCount(1, $crawler->filter('details#nowo-task-question-ask[open]'));
         self::assertCount(1, $crawler->filter('[data-testid="nowo-task-comment-ask-question"]'));
-        self::assertStringContainsString('bob@example.com', $crawler->filter('[data-testid="nowo-task-question-form"]')->text());
+        self::assertStringContainsString('Bob Q', $crawler->filter('[data-testid="nowo-task-question-form"]')->text());
 
         $this->client->request('POST', '/tools/task-board/task/' . $this->task->getId() . '/question', ['task_question' => [
             'text'               => 'Which hosting?',

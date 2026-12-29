@@ -12,6 +12,7 @@ use Nowo\TaskBoardBundle\Menu\TaskMenu;
 use Nowo\TaskBoardBundle\Menu\TaskMenuBuilder;
 use Nowo\TaskBoardBundle\Menu\TaskMenuContext;
 use Nowo\TaskBoardBundle\Menu\TaskMenuOperation;
+use Nowo\TaskBoardBundle\View\BoardCardView;
 use Symfony\Component\Form\FormFactoryInterface;
 use Symfony\Component\Form\FormView;
 use Twig\Extension\AbstractExtension;
@@ -72,7 +73,7 @@ final class TaskMenuTwigExtension extends AbstractExtension
         return $this->menus?->context($board);
     }
 
-    public function taskMenu(Task $task, ?TaskMenuContext $context): ?TaskMenu
+    public function taskMenu(Task|BoardCardView $task, ?TaskMenuContext $context): ?TaskMenu
     {
         return $context instanceof TaskMenuContext && $this->menus instanceof TaskMenuBuilder && $context->board->getId() === $task->getBoard()->getId()
             ? $this->menus->forTask($task, $context)

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\TaskBoardBundle\View;
 
 use DateTimeImmutable;
+use Nowo\TaskBoardBundle\Dto\TaskCriteria;
 use Nowo\TaskBoardBundle\Enum\TaskPriority;
 use Nowo\TaskBoardBundle\Service\TaskCommandsInterface;
 
@@ -14,6 +15,10 @@ use Nowo\TaskBoardBundle\Service\TaskCommandsInterface;
  *
  * `revision` is the task's revision as read (the Task API's ETag): pass it back as the expected revision of
  * {@see TaskCommandsInterface::update()} to refuse a save over a change made meanwhile (REQ-RUNTIME-003 rule 4).
+ *
+ * Since 3.34.0: `descriptionLoaded` is false when the query left the description out
+ * ({@see TaskCriteria::withoutDescription()}); `description` is then null whatever the task
+ * holds. True (the default) everywhere else.
  */
 final readonly class TaskView
 {
@@ -42,6 +47,8 @@ final readonly class TaskView
         public int $revision,
         public DateTimeImmutable $createdAt,
         public DateTimeImmutable $updatedAt,
+        // Since 3.34.0: false when the description was not read (TaskCriteria::withoutDescription()).
+        public bool $descriptionLoaded = true,
     ) {
     }
 

@@ -585,7 +585,7 @@ Pruning a directory deletes a person referenced only from JSON (an estimate or a
 
 **Tracked time (owner rule).** Deleting a task, a board **or a user** keeps all manual time. An entry whose user is gone keeps
 the name it was logged with (`user_name`) until it is forgotten: `detachUser(..., anonymise: true)`,
-`TaskTimeEntrySnapshotPurger::detachUser($user, true)` or `forgetUserName($name)`. That name is the user's label, which is their e-mail when they have no display name. The entry's own description is free text and stays; so does the task title snapshot unless it is purged. An entry is removed only by its author or a
+`TaskTimeEntrySnapshotPurger::detachUser($user, true)` or `forgetUserName($user)` (or `forgetUserName($name)`). Since 3.34.0 that name is the user's display label (never an e-mail); rows written before 3.34.0 may hold the e-mail of a user without a display name, which `forgetUserName($user)` clears too. The entry's own description is free text and stays; so does the task title snapshot unless it is purged. An entry is removed only by its author or a
 manager of the board, or by a manager alone when the author is gone; the removal is recorded in the task's history (GWd-M2).
 
 Accepted residuals (audit GW, all pre-existing unless noted):

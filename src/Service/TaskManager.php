@@ -539,7 +539,9 @@ final readonly class TaskManager implements TaskManagerInterface
             if ($enters && $column instanceof BoardColumn) {
                 $required = $this->assertTransition($task->getBoard(), $task, $column, $user, $via, null, $input, $counted ? count($siblings) : null);
             }
-            $at = $position ?? $next;
+            // Since 3.34.0: a renumbered move is clamped to the column first (a drop "at the end" sends PHP_INT_MAX), so no
+            // out-of-range position reaches the database when a sibling's save flushes.
+            $at = $renumberSiblings && $position !== null ? max(0, min($position, count($siblings))) : ($position ?? $next);
             $task
                 ->setColumn($column)
                 ->setPosition($at);

@@ -8,6 +8,7 @@ use Nowo\TaskBoardBundle\Controller\TaskMenuController;
 use Nowo\TaskBoardBundle\Entity\BoardColumn;
 use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Enum\TaskPriority;
+use Nowo\TaskBoardBundle\View\BoardCardView;
 
 /**
  * Since 2.22.0 (context menus): the entries of one task's menu (card or list row) the signed-in user may use, decided by
@@ -22,7 +23,8 @@ final readonly class TaskMenu
      * @param list<string> $dueChoices {@see TaskMenuOperation::DUE_CHOICES} (Due date submenu)
      */
     public function __construct(
-        public Task $task,
+        // Since 3.34.0 also a read-model board card.
+        public Task|BoardCardView $task,
         public bool $edit,
         public bool $assignMe,
         public bool $unassignMe,

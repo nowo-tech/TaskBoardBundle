@@ -56,6 +56,8 @@ use Nowo\TaskBoardBundle\Link\TaskObjectBadge;
 use Nowo\TaskBoardBundle\Link\TaskObjectLinkResolver;
 use Nowo\TaskBoardBundle\Link\TaskObjectLinkResolverInterface;
 use Nowo\TaskBoardBundle\Member\MemberBadge;
+use Nowo\TaskBoardBundle\Menu\TaskMenu;
+use Nowo\TaskBoardBundle\Menu\TaskMenuContext;
 use Nowo\TaskBoardBundle\Provenance\WriteChannel;
 use Nowo\TaskBoardBundle\Repository\TaskRepositoryInterface;
 use Nowo\TaskBoardBundle\Routing\TaskBoardRouteLoader;
@@ -68,6 +70,7 @@ use Nowo\TaskBoardBundle\Support\TaskTree;
 use Nowo\TaskBoardBundle\Tests\Stub\TestUser;
 use Nowo\TaskBoardBundle\Twig\TaskBoardTwigExtension;
 use Nowo\TaskBoardBundle\Twig\TaskHostSectionsTwigExtension;
+use Nowo\TaskBoardBundle\Twig\TaskMemberPrivacyTwigExtension;
 use Nowo\TaskBoardBundle\Twig\TaskMenuTwigExtension;
 use Nowo\TaskBoardBundle\Ui\TaskBoardPages;
 use Nowo\UiKitBundle\HeaderSlot\HeaderActionsRegistry;
@@ -80,6 +83,7 @@ use Nowo\UiKitBundle\View\FormPage;
 use Nowo\UiKitBundle\View\ListPage;
 use Nowo\UiKitBundle\View\PageHeader;
 use Nowo\UiKitBundle\View\ShowPage;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use Symfony\Bridge\Twig\AppVariable;
@@ -112,7 +116,11 @@ use Twig\Loader\FilesystemLoader;
 use Twig\RuntimeLoader\FactoryRuntimeLoader;
 use Twig\TwigFunction;
 
+use function array_unique;
+use function array_values;
 use function count;
+use function implode;
+use function sort;
 
 /**
  * Renders every full manage page with real entities and strict_variables (as in the dev
@@ -1309,6 +1317,79 @@ final class ManageTemplatesRenderingTest extends TestCase
     }
 
     /**
+     * Since 3.34.0: the board prints one move URL template and the cards none; audit ZRO-L3: a host whose task_move route
+     * has a `taskId` requirement that refuses `__TASK__` gets no template and a data-move-url on every card instead.
+     */
+    public function testTheMoveUrlIsTheBoardsTemplateUnlessTheRouteRefusesThePlaceholder(): void
+    {
+        $twig = $this->twig();
+        $ext  = $twig->getExtension(TaskBoardTwigExtension::class);
+        self::assertSame('/tools/task-board/task/__TASK__/move', $ext->taskPathTemplate('task_move'));
+        self::assertFalse($ext->taskPathTemplateRefused('task_move'));
+        self::assertStringNotContainsString('data-move-url', $twig->render('@NowoTaskBoardBundle/manage/_task_card.html.twig', ['task' => $this->task]));
+
+        $twig = $this->twig(taskMoveRequirement: '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}');
+        $ext  = $twig->getExtension(TaskBoardTwigExtension::class);
+        self::assertNull($ext->taskPathTemplate('task_move'));
+        self::assertTrue($ext->taskPathTemplateRefused('task_move'));
+        // A page that already asked passes the answer down (no per-card check).
+        self::assertStringNotContainsString('data-move-url', $twig->render('@NowoTaskBoardBundle/manage/_task_card.html.twig', ['task' => $this->task, 'moveUrlRefused' => false]));
+        self::assertStringContainsString('data-move-url="/tools/task-board/task/' . $this->task->getId() . '/move"', $twig->render('@NowoTaskBoardBundle/manage/_task_card.html.twig', ['task' => $this->task]));
+
+        // Without a URL generator there is no template (and nothing is refused).
+        $bare = new TaskBoardTwigExtension();
+        self::assertNull($bare->taskPathTemplate('task_move'));
+        self::assertFalse($bare->taskPathTemplateRefused('task_move'));
+    }
+
+    /**
+     * Since 3.34.0 (board.cards.menu: shared): the card toggle names the entries the user may use, and the page template
+     * leaves the write entries (and their flags) out when the page printed no menu form, exactly as the inline menu.
+     *
+     * @return iterable<string, array{bool, string, list<string>}>
+     */
+    public static function sharedMenuForms(): iterable
+    {
+        yield 'with the form' => [true, 'e,am,ao,s,tg,q,ti,c,ar,d', ['archive', 'ask-question', 'assign', 'copy-link', 'delete', 'due', 'edit', 'open', 'priority', 'status', 'tags', 'timer']];
+        yield 'without the form' => [false, 'e,tg,q,c', ['ask-question', 'copy-link', 'edit', 'open', 'tags']];
+    }
+
+    /**
+     * @param list<string> $entries
+     */
+    #[DataProvider('sharedMenuForms')]
+    public function testTheSharedCardMenuWritesOnlyWithTheMenuForm(bool $ready, string $flags, array $entries): void
+    {
+        $menu    = new TaskMenu($this->task, edit: true, assignMe: true, unassignMe: false, assignOthers: true, statuses: [$this->todo], priorities: [TaskPriority::Low], dueChoices: ['today'], tags: true, timer: true, copy: true, archive: true, delete: true, askQuestion: true);
+        $context = new TaskMenuContext($this->user, $this->board, canEditBoard: true, canManageBoard: true, canManageColumns: true, canEditTask: static fn (): bool => true, copyEnabled: false, timerEnabled: true);
+        $twig    = $this->twig();
+
+        $toggle = new Crawler($twig->render('@NowoTaskBoardBundle/manage/_task_menu_toggle.html.twig', ['menu' => $menu, 'task' => $this->task, 'taskMenuFormReady' => $ready]));
+        $root   = $toggle->filter('[data-nowo-task-menu-lazy]');
+        self::assertSame([$this->task->getId(), $flags], [$root->attr('data-nowo-task-menu-lazy'), $root->attr('data-nowo-task-menu-flags')]);
+        self::assertSame($ready ? [$this->todo->getId(), 'high'] : [null, null], [$root->attr('data-column'), $root->attr('data-priority')]);
+        self::assertSame('/tools/task-board/task/' . $this->task->getId(), $root->filter('a.nowo-task-menu__toggle')->attr('href'));
+        self::assertSame('task_board.menu.label', $root->filter('a.nowo-task-menu__toggle')->attr('aria-label'));
+
+        $page = $twig->render('@NowoTaskBoardBundle/manage/_task_menu_shared.html.twig', ['board' => $this->board, 'sharedLists' => $ready, 'menuItems' => true, 'menuContext' => $context, 'taskMenuFormReady' => $ready, 'taskContextMenu' => true]);
+        $html = (new Crawler($page))->filter('template#nowo-task-menu-items')->html();
+        $all  = (new Crawler($page))->filter('template')->each(static fn (Crawler $t): string => $t->html());
+        // The status / priority / due lists come from the other template, put in the slot by task-board.js.
+        $built = new Crawler('<div>' . implode('', $all) . '</div>');
+        $names = array_values(array_unique($built->filter('[data-nowo-task-menu]')->each(static fn (Crawler $n): string => (string) $n->attr('data-nowo-task-menu'))));
+        sort($names);
+        self::assertSame($entries, $names);
+        self::assertSame($ready ? 5 : 0, (new Crawler($html))->filter('button[form="nowo-task-menu-form"]')->count());
+        self::assertSame($ready ? 1 : 0, (new Crawler($html))->filter('[data-nowo-task-menu-shared="__TASK__"][data-nowo-task-menu-flag="s"]')->count());
+        self::assertStringContainsString('data-nowo-ui-context-menu-source', $html);
+        // Duplicate and Move need move.enabled (their routes exist only then): left out here, whatever the card's flags.
+        self::assertStringNotContainsString('data-nowo-task-menu="duplicate"', $html);
+        self::assertStringContainsString('href="/tools/task-board/task/__TASK__#nowo-task-edit-form"', $html);
+        self::assertStringContainsString('data-nowo-ui-clipboard-text="http://localhost/tools/task-board/task/__TASK__"', $html);
+        self::assertStringNotContainsString($this->task->getId(), $html);
+    }
+
+    /**
      * @return array<string, mixed>
      */
     private function taskContext(Task $task): array
@@ -1492,12 +1573,15 @@ final class ManageTemplatesRenderingTest extends TestCase
     /**
      * @param array<string, mixed> $extra named arguments of the Twig extension (e.g. `boardFitViewport: true`)
      */
-    private function twig(?TaskObjectLinkResolver $linkResolver = null, ?string $filtersCollapse = null, string $filtersFormClass = '', array $extra = []): Environment
+    private function twig(?TaskObjectLinkResolver $linkResolver = null, ?string $filtersCollapse = null, string $filtersFormClass = '', array $extra = [], ?string $taskMoveRequirement = null): Environment
     {
         $config = (new Processor())->processConfiguration(new Configuration(), [['user_class' => TestUser::class]]);
         /** @var array<string, array{path: string, name: string}> $routes */
         $routes     = $config['routes'];
         $collection = (new TaskBoardRouteLoader($routes, ''))->load('.', 'nowo_task_board');
+        if ($taskMoveRequirement !== null) {
+            $collection->get('nowo_task_board_task_move')?->setRequirement('taskId', $taskMoveRequirement);
+        }
 
         $filesystem = new FilesystemLoader([self::VENDOR . '/symfony/twig-bridge/Resources/views/Form']);
         $filesystem->addPath(self::VIEWS, 'NowoTaskBoardBundle');
@@ -1521,6 +1605,8 @@ final class ManageTemplatesRenderingTest extends TestCase
             FormRenderer::class => static fn (): FormRenderer => new FormRenderer($engine),
         ]));
         $twig->addExtension(new FormExtension());
+        // Since 3.34.0: the member privacy filter and function of the member label.
+        $twig->addExtension(new TaskMemberPrivacyTwigExtension());
         $twig->addExtension(new TaskBoardTwigExtension($routes, $linkResolver ?? new TaskObjectLinkResolver(), $filtersCollapse, $filtersFormClass, ...$extra, pages: new TaskBoardPages('layout.html.twig'), urls: new UrlGenerator($collection, new RequestContext())));
         $twig->addExtension(new ThemeExtension(new Theme()));
         // Since 3.20.0: UiKit 2.84's header actions slot (no provider here: nothing is printed).

@@ -406,7 +406,8 @@ final class SyncResidualsTest extends SyncPeopleFunctionalTestCase
         $reassigner->detachUser($bob, $this->owner);
         $row = $this->em->getRepository(TaskChangeHistory::class)->findOneBy(['changeType' => TaskChangeType::TimeRemoved]);
         self::assertInstanceOf(TaskChangeHistory::class, $row);
-        self::assertSame([null, 'bob@example.test'], [$row->getUser(), $row->getUserName()]);
+        // Since 3.34.0 the kept name is UserLabel::display(), never the e-mail.
+        self::assertSame([null, '#' . $bob->getId()], [$row->getUser(), $row->getUserName()]);
 
         $reassigner->detachUser($bob, $this->owner, anonymise: false);
         $this->em->clear();

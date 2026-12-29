@@ -63,7 +63,7 @@ final class TaskCreatorChoices
             $userId  = ActorId::of($creator);
             if ($creator !== null && $userId !== null) {
                 // A user reference (database.user_reference: id) reads the host user's name.
-                $choices[self::USER_PREFIX . $userId] ??= UserLabel::of($users?->resolve($creator) ?? $creator);
+                $choices[self::USER_PREFIX . $userId] ??= UserLabel::display($users?->resolve($creator) ?? $creator);
             }
             $person = $external[$task->getId()] ?? null;
             if ($person instanceof SyncPersonView) {

@@ -112,7 +112,7 @@ final readonly class TaskCopier
                 if ($this->members->canBeAssigned($target, $member->getUser())) {
                     ++$copied;
                 } else {
-                    $dropped[] = UserLabel::of($member->getUser());
+                    $dropped[] = UserLabel::display($member->getUser());
                 }
             }
         }
@@ -211,7 +211,7 @@ final readonly class TaskCopier
                     try {
                         $this->members->assign($copy, new TaskMemberFormData($member->getUser(), $member->getMemberRole()), $actor);
                     } catch (UnassignableUserException) {
-                        $label     = UserLabel::of($member->getUser());
+                        $label     = UserLabel::display($member->getUser());
                         $dropped[] = $label;
                         $this->changeRecorder->record($copy, $actor, TaskChangeType::MemberNotCopied, null, $label, $member->getMemberRole()->value);
                         $this->taskRepository->save($copy);

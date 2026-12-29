@@ -4,6 +4,7 @@
 #}
 {% if taskWindow is defined and taskWindow and taskWindow.capped %}
     <p class="nowo-task-board__window-notice" role="status" data-testid="task-board-window-notice">
-        {{ 'task_board.view.capped'|trans({'%shown%': taskWindow.shown, '%total%': taskWindow.total}, 'NowoTaskBoardBundle') }}
+        {#- Since 3.34.0: the board's read-model cards are capped by board.cards.max only. -#}
+        {{ ((cardModel ?? 'entity') == 'view' ? 'task_board.board.cards_capped' : 'task_board.view.capped')|trans({'%shown%': taskWindow.shown, '%total%': taskWindow.total}, 'NowoTaskBoardBundle') }}
     </p>
 {% endif %}

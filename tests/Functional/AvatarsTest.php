@@ -70,11 +70,11 @@ final class AvatarsTest extends FunctionalTestCase
         $this->login($this->owner);
 
         $crawler = $this->client->request('GET', '/tools/task-board/board/' . $board->getId());
-        self::assertSame('p1@example.com', $crawler->filter('.nowo-task-avatar')->first()->attr('title'));
+        self::assertSame('p1', $crawler->filter('.nowo-task-avatar')->first()->attr('title'));
         self::assertSame('P', $crawler->filter('.nowo-task-avatar')->first()->text());
         self::assertSame('<span class="nowo-task-avatar nowo-task-avatar--more">+2</span>', $this->html($crawler->filter('.nowo-task-avatar--more')));
         $crawler = $this->client->request('GET', '/tools/task-board/board/' . $board->getId() . '/list');
-        self::assertSame('p1@example.com', $crawler->filter('.nowo-task-avatar')->first()->attr('title'));
+        self::assertSame('p1', $crawler->filter('.nowo-task-avatar')->first()->attr('title'));
         self::assertSame('P', $crawler->filter('.nowo-task-avatar')->first()->text());
 
         $crawler = $this->client->request('GET', '/tools/task-board/task/' . $crowded->getId());
@@ -104,7 +104,7 @@ final class AvatarsTest extends FunctionalTestCase
 
         $crawler = $this->client->request('GET', '/tools/task-board/board/' . $board->getId());
         $first   = $crawler->filter('.nowo-task-avatars')->first()->filter('.nowo-task-avatar');
-        self::assertSame('p1@example.com', $first->eq(0)->attr('title'));
+        self::assertSame('p1', $first->eq(0)->attr('title'));
         self::assertSame('/files/p1/s64', $first->eq(0)->filter('img')->attr('src'));
         self::assertSame('', $first->eq(0)->filter('img')->attr('alt'));
         self::assertCount(0, $first->eq(1)->filter('img'), 'a rejected URL keeps the initial');
@@ -122,7 +122,8 @@ final class AvatarsTest extends FunctionalTestCase
     {
         $board = $this->board();
         $task  = $this->task($board, 'Escaped');
-        $evil  = $this->user('"><script>alert(1)</script>@example.com');
+        // Since 3.34.0 the label is the name (an e-mail is never shown to another person).
+        $evil = $this->user('"><script>alert(1)</script>@example.com')->setDisplayName('"><script>alert(1)</script>');
         $task->addMember(new TaskMember($task, $evil, TaskMemberRole::Assignee));
         $this->em->flush();
         CountingAvatarResolver::$urls = [$evil->getUserIdentifier() => '/files/evil/s64'];
@@ -131,10 +132,12 @@ final class AvatarsTest extends FunctionalTestCase
         $this->client->request('GET', '/tools/task-board/board/' . $board->getId());
         $html = (string) $this->client->getResponse()->getContent();
         self::assertStringNotContainsString('"><script>alert(1)</script>', $html);
-        self::assertStringContainsString('aria-label="&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;@example.com"', $html);
+        self::assertStringContainsString('aria-label="&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;"', $html);
     }
 
     /**
+     * Since 3.34.0 the people have names (the label never falls back to the e-mail).
+     *
      * A board with a card of 5 members (and comments and history by other people) and a card of its owner.
      *
      * @return array{0: TaskBoard, 1: Task}
@@ -144,13 +147,13 @@ final class AvatarsTest extends FunctionalTestCase
         $board   = $this->board();
         $crowded = $this->task($board, 'Crowded', position: 0);
         foreach (['p1', 'p2', 'p3', 'p4', 'p5'] as $name) {
-            $crowded->addMember(new TaskMember($crowded, $this->user($name . '@example.com'), TaskMemberRole::Assignee));
+            $crowded->addMember(new TaskMember($crowded, $this->user($name . '@example.com')->setDisplayName($name), TaskMemberRole::Assignee));
         }
         foreach (['c1', 'c2'] as $name) {
-            $this->em->persist(new TaskComment($crowded, $this->user($name . '@example.com'), 'Comment by ' . $name));
+            $this->em->persist(new TaskComment($crowded, $this->user($name . '@example.com')->setDisplayName($name), 'Comment by ' . $name));
         }
         foreach (['h1', 'h2'] as $name) {
-            (new TaskChangeRecorder())->record($crowded, $this->user($name . '@example.com'), TaskChangeType::Title, 'a', 'b');
+            (new TaskChangeRecorder())->record($crowded, $this->user($name . '@example.com')->setDisplayName($name), TaskChangeType::Title, 'a', 'b');
         }
         $own = $this->task($board, 'Own', position: 1);
         $own->addMember(new TaskMember($own, $this->owner, TaskMemberRole::Assignee));

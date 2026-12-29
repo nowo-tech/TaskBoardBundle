@@ -96,7 +96,7 @@ class TaskTimeEntry
         $this->id       = Uuid::generate()->toString();
         $this->task     = $task;
         $this->user     = $user;
-        $this->userName = Text::cut(UserLabel::of($user), Task::USER_NAME_MAX);
+        $this->userName = Text::cut(UserLabel::display($user), Task::USER_NAME_MAX);
         $this->refreshTaskSnapshot();
     }
 
@@ -198,7 +198,7 @@ class TaskTimeEntry
     {
         if ($this->user !== null) {
             // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
-            $this->userName ??= Text::cut(UserLabel::of($this->user), Task::USER_NAME_MAX);
+            $this->userName ??= Text::cut(UserLabel::display($this->user), Task::USER_NAME_MAX);
         }
 
         return $this;
@@ -212,7 +212,7 @@ class TaskTimeEntry
             $this->userName = null;
         } elseif ($this->user !== null) {
             // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
-            $this->userName ??= Text::cut(UserLabel::of($this->user), Task::USER_NAME_MAX);
+            $this->userName ??= Text::cut(UserLabel::display($this->user), Task::USER_NAME_MAX);
         }
         // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
         $this->user = null;

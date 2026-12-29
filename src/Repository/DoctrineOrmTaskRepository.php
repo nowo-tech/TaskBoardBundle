@@ -5,11 +5,15 @@ declare(strict_types=1);
 namespace Nowo\TaskBoardBundle\Repository;
 
 use DateTimeImmutable;
+use Doctrine\DBAL\Types\Type;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\QueryBuilder;
 use Doctrine\Persistence\ManagerRegistry;
 use Nowo\TaskBoardBundle\Doctrine\RecoveringFlusher;
+use Nowo\TaskBoardBundle\Dto\BoardCardCursor;
+use Nowo\TaskBoardBundle\Dto\BoardCardScope;
 use Nowo\TaskBoardBundle\Dto\TaskCalendarFilter;
+use Nowo\TaskBoardBundle\Entity\BoardColumn;
 use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
 use Nowo\TaskBoardBundle\Entity\TaskLink;
@@ -18,6 +22,7 @@ use Nowo\TaskBoardBundle\Entity\TeamMember;
 use Nowo\TaskBoardBundle\Enum\TaskLinkType;
 use Nowo\TaskBoardBundle\Enum\TaskMemberRole;
 use Nowo\TaskBoardBundle\Enum\TaskPriority;
+use Nowo\TaskBoardBundle\Member\MemberCard;
 use Nowo\TaskBoardBundle\Support\ActorId;
 use Nowo\TaskBoardBundle\Support\ExactKey;
 use Nowo\TaskBoardBundle\Support\Like;
@@ -25,7 +30,10 @@ use Nowo\TaskBoardBundle\Support\UserLabel;
 use Nowo\TaskBoardBundle\Trash\TrashedRows;
 use Nowo\TaskBoardBundle\User\TaskBoardUsers;
 use Nowo\TaskBoardBundle\ValueObject\TaskBoardUserRef;
+use Nowo\TaskBoardBundle\View\BoardCardMemberView;
+use Nowo\TaskBoardBundle\View\BoardCardView;
 use SortDirection;
+use Stringable;
 
 use function array_chunk;
 use function array_keys;
@@ -35,12 +43,14 @@ use function array_values;
 use function count;
 use function in_array;
 use function is_array;
+use function is_int;
 use function is_object;
+use function is_string;
 use function max;
 use function mb_strtolower;
 use function uksort;
 
-final readonly class DoctrineOrmTaskRepository implements TaskRepositoryInterface, BoundedTaskRepositoryInterface, ArchiveAwareTaskRepositoryInterface, TaskCalendarRepositoryInterface, ReloadableTaskRepositoryInterface
+final readonly class DoctrineOrmTaskRepository implements TaskRepositoryInterface, BoundedTaskRepositoryInterface, BoardCardRepositoryInterface, ArchiveAwareTaskRepositoryInterface, TaskCalendarRepositoryInterface, ReloadableTaskRepositoryInterface
 {
     /** Since 1.23: ids per query of {@see self::findImportedByExternalIds()}. */
     private const ID_CHUNK = 500;
@@ -497,6 +507,224 @@ final readonly class DoctrineOrmTaskRepository implements TaskRepositoryInterfac
         }
 
         return $ids;
+    }
+
+    public function findBoardCards(TaskBoard $board, BoardCardScope $scope, int $limit): array
+    {
+        return $this->cardsOf($board, $this->cardQuery($board, $scope)->setMaxResults(max(1, $limit)));
+    }
+
+    public function findFirstCardsPerColumn(TaskBoard $board, BoardCardScope $scope, int $perColumn): array
+    {
+        $cards = [];
+        foreach ($board->getColumns() as $column) {
+            foreach ($this->cardRows($board, $this->cardQuery($board, $scope)->andWhere('t.column = :column')->setParameter('column', $column->getId())->setMaxResults(max(1, $perColumn))) as $card) {
+                $cards[] = $card;
+            }
+        }
+
+        return $this->withMemberRows($cards);
+    }
+
+    public function findColumnCards(TaskBoard $board, BoardColumn $column, BoardCardScope $scope, ?BoardCardCursor $after, int $limit): array
+    {
+        $qb = $this->cardQuery($board, $scope)
+            ->andWhere('t.column = :column')
+            ->setParameter('column', $column->getId())
+            ->setMaxResults(max(1, $limit));
+
+        return $this->cardsOf($board, $after instanceof BoardCardCursor ? $this->afterCursor($qb, $after) : $qb);
+    }
+
+    /** Keyset, no OFFSET: the cards whose (position, createdAt, id) come after the cursor's. */
+    private function afterCursor(QueryBuilder $qb, BoardCardCursor $after): QueryBuilder
+    {
+        return $qb->andWhere('t.position > :afterPosition OR (t.position = :afterPosition AND t.createdAt > :afterCreated) OR (t.position = :afterPosition AND t.createdAt = :afterCreated AND t.id > :afterId)')
+            ->setParameter('afterPosition', $after->position)
+            ->setParameter('afterCreated', $after->createdAt, 'datetime_immutable')
+            ->setParameter('afterId', $after->id);
+    }
+
+    public function countCardsByColumn(TaskBoard $board, BoardCardScope $scope): array
+    {
+        /** @var list<array{columnId: mixed, cards: mixed}> $rows */
+        $rows = $this->cardQuery($board, $scope)
+            ->select('IDENTITY(t.column) AS columnId', 'COUNT(t.id) AS cards')
+            ->resetDQLPart('orderBy')
+            ->groupBy('t.column')
+            ->getQuery()
+            ->getArrayResult();
+        $counts = [];
+        foreach ($rows as $row) {
+            if (is_string($row['columnId']) || is_int($row['columnId'])) {
+                $counts[(string) $row['columnId']] = (int) $row['cards'];
+            }
+        }
+
+        return $counts;
+    }
+
+    /**
+     * Since 3.34.0: the card predicate — live tasks of the board in a column; with `topLevelOnly`, only those whose parent
+     * the board does not show (none, on another board, archived or in the trash). The OR is PostgreSQL's anti-join guard
+     * (as the multi-board query).
+     */
+    private function cardQuery(TaskBoard $board, BoardCardScope $scope): QueryBuilder
+    {
+        $qb = $this->entityManager->createQueryBuilder()
+            ->select(
+                't.id AS id',
+                't.title AS title',
+                'IDENTITY(t.column) AS columnId',
+                'IDENTITY(t.parent) AS parentId',
+                't.position AS position',
+                't.createdAt AS createdAt',
+                't.updatedAt AS updatedAt',
+                't.completedAt AS completedAt',
+                't.archivedAt AS archivedAt',
+                't.priority AS priority',
+                't.color AS color',
+                't.startAt AS startAt',
+                't.dueAt AS dueAt',
+                't.estimatedMinutes AS estimatedMinutes',
+                't.tags AS tags',
+                't.number AS number',
+                $this->userValue('t.creator') . ' AS creatorId',
+                't.creatorName AS creatorName',
+            )
+            ->from(Task::class, 't')
+            ->where('t.board = :board')
+            ->andWhere('t.column IS NOT NULL')
+            ->andWhere('t.archivedAt IS NULL')
+            ->andWhere(TrashedRows::live($this->entityManager, 't'))
+            ->setParameter('board', $board->getId())
+            ->orderBy('t.position', SortDirection::Ascending)
+            ->addOrderBy('t.createdAt', SortDirection::Ascending)
+            ->addOrderBy('t.id', SortDirection::Ascending);
+        if ($scope->topLevelOnly) {
+            $qb->leftJoin('t.parent', 'p', 'WITH', 'p.board = t.board AND p.archivedAt IS NULL AND ' . TrashedRows::live($this->entityManager, 'p'))
+                ->andWhere('t.parent IS NULL OR p.id IS NULL');
+        }
+        if (!$scope->includeCompleted) {
+            $qb->andWhere('t.completedAt IS NULL');
+        }
+
+        return $qb;
+    }
+
+    /**
+     * @return list<BoardCardView>
+     */
+    private function cardsOf(TaskBoard $board, QueryBuilder $qb): array
+    {
+        return $this->withMemberRows($this->cardRows($board, $qb));
+    }
+
+    /**
+     * The cards of the rows (array hydration; no entity), the column taken from the board already loaded.
+     *
+     * @return list<BoardCardView>
+     */
+    private function cardRows(TaskBoard $board, QueryBuilder $qb): array
+    {
+        $columns = [];
+        foreach ($board->getColumns() as $column) {
+            $columns[$column->getId()] = $column;
+        }
+        /** @var list<array{id: string, title: string, columnId: mixed, parentId: mixed, position: int, createdAt: DateTimeImmutable, updatedAt: DateTimeImmutable, completedAt: ?DateTimeImmutable, archivedAt: ?DateTimeImmutable, priority: TaskPriority, color: ?string, startAt: ?DateTimeImmutable, dueAt: ?DateTimeImmutable, estimatedMinutes: ?int, tags: mixed, number: ?int, creatorId: mixed, creatorName: ?string}> $rows */
+        $rows  = $qb->getQuery()->getArrayResult();
+        $cards = [];
+        foreach ($rows as $row) {
+            $columnId = $this->idOf($row['columnId']);
+            $cards[]  = new BoardCardView(
+                id: $row['id'],
+                board: $board,
+                title: $row['title'],
+                column: $columnId === null ? null : ($columns[$columnId] ?? null),
+                parentId: $this->idOf($row['parentId']),
+                position: (int) $row['position'],
+                createdAt: $row['createdAt'],
+                updatedAt: $row['updatedAt'],
+                completedAt: $row['completedAt'],
+                archivedAt: $row['archivedAt'],
+                priority: $row['priority'],
+                color: $row['color'],
+                startAt: $row['startAt'],
+                dueAt: $row['dueAt'],
+                estimatedMinutes: $row['estimatedMinutes'],
+                tags: is_array($row['tags']) ? array_values(array_map(static fn (mixed $tag): string => (string) $tag, $row['tags'])) : [],
+                number: $row['number'],
+                creatorId: $this->userIdOf($row['creatorId'], 'creator'),
+                creatorName: $row['creatorName'],
+            );
+        }
+
+        return $cards;
+    }
+
+    /**
+     * The member rows of the cards: one scalar query per 500 cards, no join to the user table (the caller adds the
+     * people's labels through the member card directory; here each row holds a neutral {@see MemberCard}).
+     *
+     * @param list<BoardCardView> $cards
+     *
+     * @return list<BoardCardView>
+     */
+    private function withMemberRows(array $cards): array
+    {
+        if ($cards === []) {
+            return [];
+        }
+        $members = [];
+        foreach (array_chunk(array_map(static fn (BoardCardView $card): string => $card->id, $cards), self::ID_CHUNK) as $chunk) {
+            /** @var list<array{id: string, taskId: mixed, userId: mixed, role: TaskMemberRole}> $rows */
+            $rows = $this->entityManager->createQueryBuilder()
+                ->select('m.id AS id', 'IDENTITY(m.task) AS taskId', $this->userValue('m.user') . ' AS userId', 'm.memberRole AS role')
+                ->from(TaskMember::class, 'm')
+                ->where('m.task IN (:ids)')
+                ->setParameter('ids', $chunk)
+                // No ORDER BY: the members in the order the database gives them, as the entity path's collection.
+                ->getQuery()
+                ->getArrayResult();
+            foreach ($rows as $row) {
+                $taskId = $this->idOf($row['taskId']);
+                $userId = $this->userIdOf($row['userId'], 'user', TaskMember::class);
+                if ($taskId !== null && $userId !== null) {
+                    $members[$taskId][] = new BoardCardMemberView($row['id'], $taskId, $userId, $row['role'], new MemberCard($userId, ''));
+                }
+            }
+        }
+
+        return array_map(static fn (BoardCardView $card): BoardCardView => isset($members[$card->id]) ? $card->withMembers($members[$card->id]) : $card, $cards);
+    }
+
+    private function idOf(mixed $value): ?string
+    {
+        return is_string($value) || is_int($value) ? (string) $value : null;
+    }
+
+    /**
+     * A user value read as a scalar: the reference object of `user_reference: id`, else the foreign key converted through
+     * the Doctrine type of the user's id (a binary uuid gives the same string as the entity's getId()).
+     *
+     * @param class-string $class
+     */
+    private function userIdOf(mixed $value, string $association, string $class = Task::class): ?string
+    {
+        if ($value === null) {
+            return null;
+        }
+        // An object (the reference of `user_reference: id`, converted by its Doctrine type), or the id-mode string as is.
+        if (is_object($value) || ($this->users instanceof TaskBoardUsers && $this->users->idMode())) {
+            return is_object($value) ? ActorId::of($value) : (is_string($value) && $value !== '' ? $value : null);
+        }
+        $users = $this->entityManager->getClassMetadata($this->entityManager->getClassMetadata($class)->getAssociationTargetClass($association));
+        $ids   = $users->getIdentifierFieldNames();
+        $type  = count($ids) === 1 ? $users->getTypeOfField($ids[0]) : null;
+        $id    = $type === null ? $value : Type::getType($type)->convertToPHPValue($value, $this->entityManager->getConnection()->getDatabasePlatform());
+        $id    = is_int($id) || $id instanceof Stringable ? (string) $id : $id;
+
+        return is_string($id) && $id !== '' ? $id : null;
     }
 
     /** Since 2.15.0: the DQL of a user field's value (`IDENTITY()` for a relation, the column itself with user_reference: id). */

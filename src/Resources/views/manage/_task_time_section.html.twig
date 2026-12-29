@@ -100,7 +100,7 @@
                     <strong class="nowo-task-time-entries__minutes">{{ entry.minutes|nowo_task_board_duration }}</strong>
                 {% endif %}
                 {# Since 1.27.0: the account may be gone; the entry keeps the name it was logged with, until it is forgotten. #}
-                <span class="nowo-task-time-entries__user">{% if entry.user %}{{ memberUi.member_label(entry.user)|trim }}{% else %}{{ entry.userName|default('task_board.time.former_user'|trans({}, 'NowoTaskBoardBundle')) }}{% endif %}</span>
+                <span class="nowo-task-time-entries__user">{% if entry.user %}{{ memberUi.member_label(entry.user)|trim }}{% else %}{{ entry.userName ? entry.userName|nowo_task_board_safe_label : 'task_board.time.former_user'|trans({}, 'NowoTaskBoardBundle') }}{% endif %}</span>
                 {% if entry.description %}<span class="nowo-task-time-entries__note">{{ entry.description }}</span>{% endif %}
                 {# Since 2.12.0: the billable flag (nothing while unset) and, for its author or a board manager, a switch. #}
                 {% if entry.billable is not null %}
@@ -120,7 +120,7 @@
                 {# Since 3.9.0: a voided entry says so — who, when and why; it counts in no total. #}
                 {% if entry.voided %}
                     <span class="{{ nowo_ui_class('badge_warning', 'NowoTaskBoardBundle') }} nowo-task-badge nowo-task-time-entries__voided" id="nowo-task-time-voided-{{ entry.id }}">{{ 'task_board.time.voided'|trans({}, 'NowoTaskBoardBundle') }}</span>
-                    <span class="nowo-task-time-entries__void-detail">{{ 'task_board.time.voided_detail'|trans({'%name%': entry.voidedByName|default('task_board.time.former_user'|trans({}, 'NowoTaskBoardBundle')), '%date%': entry.voidedAt|date('Y-m-d H:i'), '%reason%': entry.voidReason}, 'NowoTaskBoardBundle') }}</span>
+                    <span class="nowo-task-time-entries__void-detail">{{ 'task_board.time.voided_detail'|trans({'%name%': entry.voidedByName ? entry.voidedByName|nowo_task_board_safe_label : 'task_board.time.former_user'|trans({}, 'NowoTaskBoardBundle'), '%date%': entry.voidedAt|date('Y-m-d H:i'), '%reason%': entry.voidReason}, 'NowoTaskBoardBundle') }}</span>
                 {% endif %}
                 {% if _canEdit and entry.id in voidableTimeEntryIds|default([]) %}
                     {% set _voidRoute = entry.voided ? 'task_time_unvoid' : 'task_time_void' %}

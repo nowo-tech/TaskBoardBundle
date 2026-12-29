@@ -9,6 +9,7 @@ use Nowo\TaskBoardBundle\Api\Security\TaskApiRequestListener;
 use Nowo\TaskBoardBundle\Api\Serializer\TaskApiIdentitySerializer;
 use Nowo\TaskBoardBundle\Api\TaskApiPrincipal;
 use Nowo\TaskBoardBundle\Api\TaskApiRefusal;
+use Nowo\TaskBoardBundle\Api\Value\TaskApiMember;
 use Nowo\TaskBoardBundle\Routing\TaskBoardRouteLoader;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -38,9 +39,11 @@ final readonly class TaskApiIdentityController
     #[Route('/v2/team', name: 'nowo_task_board_api_team', methods: ['GET'])]
     public function teams(Request $request): JsonResponse
     {
-        $teams = $this->operations->teamsWithMembers($this->principal($request));
+        $principal = $this->principal($request);
+        $teams     = $this->operations->teamsWithMembers($principal);
+        $viewerId  = $this->operations->viewerId($principal);
 
-        return new JsonResponse(['teams' => array_map(fn (array $team): array => $this->serializer->team($team['team'], $team['members']), $teams)]);
+        return new JsonResponse(['teams' => array_map(fn (array $team): array => $this->serializer->team($team['team'], $team['members'], $viewerId), $teams)]);
     }
 
     /**
@@ -53,7 +56,9 @@ final readonly class TaskApiIdentityController
         $principal = $this->principal($request);
         $name      = $request->query->all()['name'] ?? null;
         if ($name === null) {
-            return new JsonResponse(['members' => array_map($this->serializer->member(...), $this->operations->teamMembers($principal, $teamId))]);
+            $viewerId = $this->operations->viewerId($principal);
+
+            return new JsonResponse(['members' => array_map(fn (TaskApiMember $member): array => $this->serializer->member($member, $viewerId), $this->operations->teamMembers($principal, $teamId))]);
         }
         if (!is_string($name)) {
             throw new TaskApiRefusal(400, 'INPUT_002', 'Invalid name');

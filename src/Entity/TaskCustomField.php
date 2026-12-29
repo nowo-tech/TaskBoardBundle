@@ -27,7 +27,10 @@ use function trim;
 #[ORM\Entity]
 #[ORM\Table(name: 'task_board_custom_fields')]
 #[ORM\Index(name: 'idx_task_board_custom_fields_tenant', columns: ['tenant_key'])]
-#[ORM\UniqueConstraint(name: 'uniq_task_board_custom_fields_source', columns: ['board_id', 'source_ref'])]
+// Since 3.34.0 (audit ZRO-v2-M1): `source_ref` first. MySQL lists every unique index ahead of the plain ones, and MySQL 9.x
+// with foreign keys checked in the SQL layer skipped the `board_id` check of a field without a `source_ref` (NULL in a
+// later column of the first index led by `board_id`); `board_id` keeps its own foreign-key index.
+#[ORM\UniqueConstraint(name: 'uniq_task_board_custom_fields_source', columns: ['source_ref', 'board_id'])]
 class TaskCustomField
 {
     public const NAME_MAX    = 128;

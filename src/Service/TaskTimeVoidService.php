@@ -139,7 +139,7 @@ final readonly class TaskTimeVoidService
             ? $this->entityManager->createQuery('UPDATE ' . TaskTimeEntry::class . ' e SET e.voidedAt = :at, e.voidedById = :actor, e.voidedByName = :name, e.voidReason = :reason WHERE e.id = :id AND e.voidedAt IS NULL')
                 ->setParameter('at', $now)
                 ->setParameter('actor', ActorId::of($actor))
-                ->setParameter('name', Text::cut(UserLabel::of($actor), Task::USER_NAME_MAX))
+                ->setParameter('name', Text::cut(UserLabel::display($actor), Task::USER_NAME_MAX))
                 ->setParameter('reason', $reason)
             : $this->entityManager->createQuery('UPDATE ' . TaskTimeEntry::class . ' e SET e.voidedAt = NULL, e.voidedById = NULL, e.voidedByName = NULL, e.voidReason = NULL WHERE e.id = :id AND e.voidedAt IS NOT NULL');
 

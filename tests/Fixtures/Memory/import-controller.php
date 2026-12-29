@@ -64,7 +64,9 @@ $path               = (string) tempnam(sys_get_temp_dir(), 'tb-import');
 file_put_contents($path, $content);
 unset($content);
 
-$kernel = new FunctionalKernel(str_ends_with($argv[1] ?? '', '-raised') ? ['import' => ['max_json_nodes' => 7_500_000]] : []);
+// Since 3.34.0 the board page (the redirect target) shows every top-level card up to board.cards.max (5000): the
+// progressive board (50 cards per column, the rest loaded by the browser) is what a 5000-task board runs with.
+$kernel = new FunctionalKernel(['board' => ['cards' => ['progressive' => true]]] + (str_ends_with($argv[1] ?? '', '-raised') ? ['import' => ['max_json_nodes' => 7_500_000]] : []));
 $kernel->boot();
 $container = $kernel->getContainer()->get('test.service_container');
 $client    = $container->get('test.client');

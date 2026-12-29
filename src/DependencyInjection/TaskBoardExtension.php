@@ -44,6 +44,8 @@ use Nowo\TaskBoardBundle\Api\Repository\TaskApiQueryRepository;
 use Nowo\TaskBoardBundle\Api\Security\TaskApiActors;
 use Nowo\TaskBoardBundle\Api\Security\TaskApiCommitWatermark;
 use Nowo\TaskBoardBundle\Api\Security\TaskApiConflictResponseFormatter;
+use Nowo\TaskBoardBundle\Avatar\TaskMemberAvatarResolverInterface;
+use Nowo\TaskBoardBundle\Avatar\TaskMemberAvatars;
 use Nowo\TaskBoardBundle\Bridge\AuditKit\TaskTimelineSource;
 use Nowo\TaskBoardBundle\Bridge\SearchKit\BoardSearchDefinition;
 use Nowo\TaskBoardBundle\Bridge\SearchKit\TaskSearchDefinition;
@@ -110,8 +112,10 @@ use Nowo\TaskBoardBundle\Gantt\ConfiguredWeekStartResolver;
 use Nowo\TaskBoardBundle\Gantt\WeekStartResolverInterface;
 use Nowo\TaskBoardBundle\Import\ImportHelpLinkResolver;
 use Nowo\TaskBoardBundle\Link\TaskObjectLinkResolverInterface;
+use Nowo\TaskBoardBundle\Member\DoctrineMemberCardDirectory;
 use Nowo\TaskBoardBundle\Member\MemberBadgeProviderInterface;
 use Nowo\TaskBoardBundle\Member\MemberBadges;
+use Nowo\TaskBoardBundle\Member\MemberCardDirectoryInterface;
 use Nowo\TaskBoardBundle\Member\NoMemberBadges;
 use Nowo\TaskBoardBundle\Menu\TaskMenuBuilder;
 use Nowo\TaskBoardBundle\Menu\TaskTimerStarterInterface;
@@ -156,6 +160,7 @@ use Nowo\TaskBoardBundle\Realtime\TaskBoardChangePublisherInterface;
 use Nowo\TaskBoardBundle\Recurrence\TaskRecurrenceBoardListener;
 use Nowo\TaskBoardBundle\Recurrence\TaskRecurrenceManager;
 use Nowo\TaskBoardBundle\Recurrence\TaskRecurrenceView;
+use Nowo\TaskBoardBundle\Repository\BoardCardRepositoryInterface;
 use Nowo\TaskBoardBundle\Repository\BoardColumnRepositoryInterface;
 use Nowo\TaskBoardBundle\Repository\BoardIndexSummaries;
 use Nowo\TaskBoardBundle\Repository\ColumnSetRepositoryInterface;
@@ -172,6 +177,8 @@ use Nowo\TaskBoardBundle\Repository\DoctrineOrmTaskRepository;
 use Nowo\TaskBoardBundle\Repository\DoctrineOrmTaskTimeEntryRepository;
 use Nowo\TaskBoardBundle\Repository\DoctrineOrmTaskTreeStore;
 use Nowo\TaskBoardBundle\Repository\DoctrineOrmTeamMemberRepository;
+use Nowo\TaskBoardBundle\Repository\DoctrineSubtaskCounts;
+use Nowo\TaskBoardBundle\Repository\SubtaskCountsInterface;
 use Nowo\TaskBoardBundle\Repository\TaskBoardRepositoryInterface;
 use Nowo\TaskBoardBundle\Repository\TaskCommentRepositoryInterface;
 use Nowo\TaskBoardBundle\Repository\TaskDependencyRepositoryInterface;
@@ -207,6 +214,7 @@ use Nowo\TaskBoardBundle\Security\NullTaskBoardTeamMembershipResolver;
 use Nowo\TaskBoardBundle\Security\TaskBoardAccessCheckerInterface;
 use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
 use Nowo\TaskBoardBundle\Security\TaskBoardTeamMembershipResolverInterface;
+use Nowo\TaskBoardBundle\Service\BoardCardsLoader;
 use Nowo\TaskBoardBundle\Service\OrderedRowLockInterface;
 use Nowo\TaskBoardBundle\Service\TaskBoardCreator;
 use Nowo\TaskBoardBundle\Service\TaskBoardDeleteContinuationInterface;
@@ -488,6 +496,16 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
             'humans_only_field' => $config['board']['column_humans_only_field'] ?? (is_string($config['column_transition_policy']) && $config['column_transition_policy'] !== ''),
         ]);
         $container->setParameter('nowo_task_board.board.max_tasks', $config['board']['max_tasks']);
+        // Since 3.34.0 (TB-BOARD-ALL-TASKS): board.cards; `auto` of model / menu is resolved by BoardCardTemplateOverridesPass.
+        $container->setParameter('nowo_task_board.board.cards', $config['board']['cards']);
+        $container->setAlias(MemberCardDirectoryInterface::class, $this->serviceOr($config['member_card_directory'] ?? null, DoctrineMemberCardDirectory::class));
+        $container->setParameter('nowo_task_board.board.cards.query', $config['board']['cards']['query']);
+        $container->setParameter('nowo_task_board.board.cards.progressive', $config['board']['cards']['progressive']);
+        $container->setParameter('nowo_task_board.board.cards.prefetch', $config['board']['cards']['prefetch']);
+        $container->setParameter('nowo_task_board.board.cards.model_resolved', $config['board']['cards']['model']);
+        $container->setParameter('nowo_task_board.board.cards.menu_resolved', $config['board']['cards']['menu']);
+        // Since 3.34.0 (audit ZRO-v-L2): `auto` also falls back to `inline` at run time when a menu route refuses `__TASK__`.
+        $container->setParameter('nowo_task_board.board.cards.menu_auto', $config['board']['cards']['menu'] === 'auto');
         // Since 2.20.0 (Beacon spec 234, T004).
         $container->setParameter('nowo_task_board.max_subtask_depth', $config['max_subtask_depth'] ?? null);
         $container->setParameter('nowo_task_board.board.create_dialog_header', $config['board']['create_dialog_header']);
@@ -527,6 +545,27 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
 
         $loader = new YamlFileLoader($container, new FileLocator(__DIR__ . '/../Resources/config'));
         $loader->load('services.yaml');
+        // Since 3.34.0: after services.yaml, whose resource scan would register these again with their defaults.
+        $container->setDefinition(DoctrineSubtaskCounts::class, (new Definition(DoctrineSubtaskCounts::class))
+            ->setAutowired(false)
+            ->setArgument('$entityManager', new Reference(sprintf('doctrine.orm.%s_entity_manager', $emName))));
+        $container->setAlias(SubtaskCountsInterface::class, DoctrineSubtaskCounts::class);
+        $container->setDefinition(DoctrineMemberCardDirectory::class, (new Definition(DoctrineMemberCardDirectory::class))
+            ->setAutowired(false)
+            ->setArgument('$entityManager', new Reference(sprintf('doctrine.orm.%s_entity_manager', $emName)))
+            ->setArgument('$users', new Reference(TaskBoardUsers::class))
+            ->setArgument('$avatars', new Reference(TaskMemberAvatars::class))
+            ->setArgument('$avatarResolver', new Reference(TaskMemberAvatarResolverInterface::class)));
+        $container->setDefinition(BoardCardsLoader::class, (new Definition(BoardCardsLoader::class))
+            ->setAutowired(false)
+            ->setArgument('$subtasks', new Reference(SubtaskCountsInterface::class))
+            ->setArgument('$directory', new Reference(MemberCardDirectoryInterface::class))
+            ->setArgument('$memberBadges', new Reference(MemberBadges::class))
+            ->setArgument('$topLevelOnly', $config['board']['top_level_only'])
+            ->setArgument('$max', $config['board']['cards']['max'])
+            ->setArgument('$progressive', $config['board']['cards']['progressive'])
+            ->setArgument('$firstBatch', $config['board']['cards']['first_batch'])
+            ->setArgument('$batchSize', $config['board']['cards']['batch_size']));
         // Since 3.3.0: the board's Custom fields page and its header action.
         $fieldsPage = (bool) $config['web_ui']['custom_fields_page'];
         $container->getDefinition(TaskBoardRouteLoader::class)->setArgument('$customFieldsEnabled', $fieldsPage);
@@ -2512,6 +2551,8 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
             $container->setAlias($interface, $implementation);
         }
 
+        // Since 3.34.0 (TB-BOARD-ALL-TASKS): the board cards port (the task repository) and the subtask counters.
+        $container->setAlias(BoardCardRepositoryInterface::class, DoctrineOrmTaskRepository::class);
         // Since 3.20.0 (Beacon 2026-12-15): the meta line of the board index, in a fixed number of queries.
         $container->setDefinition(BoardIndexSummaries::class, (new Definition(BoardIndexSummaries::class))
             ->setAutowired(false)

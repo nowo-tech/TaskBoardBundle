@@ -635,7 +635,8 @@ final class TaskBoardManageControllerAccessTest extends TestCase
 
         $unsafe   = Request::create('/create?inline=1&_target_path=//evil.example', 'POST');
         $response = $this->controller($this->owner, formData: new TaskFormData(title: 'Inline'), currentRequest: $unsafe)->createTask($this->board->getId(), $unsafe);
-        self::assertSame('/redirect', $response->getTargetUrl());
+        // Since 3.34.0 a create that goes back to the board opens it at the new card.
+        self::assertMatchesRegularExpression('~^/redirect#nowo-task-card-[0-9a-f-]{36}$~', $response->getTargetUrl());
     }
 
     public function testReadOnlyBoardHasNoColumnSetControls(): void

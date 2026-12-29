@@ -55,8 +55,9 @@ final class QuickAddAndParentTest extends FunctionalTestCase
             'columnId' => $column->getId(),
             '_token'   => PredictableCsrfTokenManager::value('task_form'),
         ]]);
-        self::assertResponseRedirects($target);
         $tasks = $this->tasksOf($board);
+        // Since 3.34.0: back at the last card created.
+        self::assertResponseRedirects($target . '#nowo-task-card-' . $tasks[2]->getId());
         self::assertSame(['Buy milk', 'Call Ana', 'Write report'], array_map(static fn (Task $task): string => $task->getTitle(), $tasks));
         foreach ($tasks as $task) {
             self::assertSame($column->getId(), $task->getColumn()?->getId());

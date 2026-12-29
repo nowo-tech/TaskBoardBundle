@@ -48,6 +48,9 @@ final readonly class TaskBoardPages
     /** Since 3.17.0 (TB-MODAL-ONLY): id of the add / edit field dialog of the Custom fields page. */
     public const FIELD_DIALOG = 'nowo-task-board-field-modal';
 
+    /** Since 3.34.0 (TB-BOARD-ALL-TASKS): the request header of a column's next cards as an HTML fragment. */
+    public const CARDS_FRAGMENT_HEADER = 'X-Nowo-Task-Board-Cards';
+
     /** A layout that defines this block renders the UiKit canonical blocks. */
     private const CANONICAL_BLOCK = 'nowo_ui_page_header';
 

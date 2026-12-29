@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\TaskBoardBundle\Support;
 
 use Nowo\TaskBoardBundle\Entity\Task;
+use Nowo\TaskBoardBundle\View\BoardCardView;
 
 use function array_pop;
 use function array_reverse;
@@ -13,7 +14,7 @@ use function array_reverse;
  * Parent / children lookup over tasks already loaded (e.g. every task of a board in one query), so a subtask tree of
  * any depth and its done / total counters render without a query per node (since 1.10).
  */
-final readonly class TaskTree
+final readonly class TaskTree implements SubtaskProgressSource
 {
     /**
      * @param array<string, list<Task>> $children Task id => its subtasks, in the given order
@@ -127,8 +128,12 @@ final readonly class TaskTree
     /**
      * Done / total of `$task`'s subtasks at any depth among the loaded tasks.
      */
-    public function progress(Task $task): SubtaskProgress
+    public function progress(Task|BoardCardView $task): SubtaskProgress
     {
+        // Since 3.34.0: a read-model card has no node in a tree of entities.
+        if (!$task instanceof Task) {
+            return new SubtaskProgress();
+        }
         $done  = 0;
         $total = 0;
         foreach ($this->descendantsOf($task) as $descendant) {

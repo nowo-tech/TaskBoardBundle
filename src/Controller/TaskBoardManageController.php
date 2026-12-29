@@ -26,6 +26,8 @@ use Nowo\TaskBoardBundle\Calendar\CalendarViewer;
 use Nowo\TaskBoardBundle\Comment\MentionCandidate;
 use Nowo\TaskBoardBundle\DependencyInjection\Configuration;
 use Nowo\TaskBoardBundle\Doctrine\LockConflictChain;
+use Nowo\TaskBoardBundle\Dto\BoardCardCursor;
+use Nowo\TaskBoardBundle\Dto\BoardCards;
 use Nowo\TaskBoardBundle\Dto\BoardColumnFormData;
 use Nowo\TaskBoardBundle\Dto\ColumnSetApplyFormData;
 use Nowo\TaskBoardBundle\Dto\ColumnSetFormData;
@@ -108,6 +110,7 @@ use Nowo\TaskBoardBundle\Provenance\Attribute\AsWriteChannel;
 use Nowo\TaskBoardBundle\Provenance\WriteChannel;
 use Nowo\TaskBoardBundle\Question\TaskQuestionView;
 use Nowo\TaskBoardBundle\Repository\ArchiveAwareTaskRepositoryInterface;
+use Nowo\TaskBoardBundle\Repository\BoardCardRepositoryInterface;
 use Nowo\TaskBoardBundle\Repository\BoardIndexSummaries;
 use Nowo\TaskBoardBundle\Repository\BoundedTaskRepositoryInterface;
 use Nowo\TaskBoardBundle\Repository\ReloadableTaskRepositoryInterface;
@@ -119,6 +122,7 @@ use Nowo\TaskBoardBundle\Routing\TaskBoardRouteLoader;
 use Nowo\TaskBoardBundle\Security\TaskBoardAccessCheckerInterface;
 use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
 use Nowo\TaskBoardBundle\Security\TenantAwareTaskBoardAccessCheckerInterface;
+use Nowo\TaskBoardBundle\Service\BoardCardsLoader;
 use Nowo\TaskBoardBundle\Service\BoardColumnManager;
 use Nowo\TaskBoardBundle\Service\ColumnSetManager;
 use Nowo\TaskBoardBundle\Service\NullTaskTimeBillableDefaultProvider;
@@ -163,6 +167,7 @@ use Nowo\TaskBoardBundle\Twig\TaskBoardTwigExtension;
 use Nowo\TaskBoardBundle\Ui\TaskBoardPages;
 use Nowo\TaskBoardBundle\Validation\TaskConstraints;
 use Nowo\TaskBoardBundle\ValueObject\ColumnTransitionVia;
+use Nowo\TaskBoardBundle\View\BoardCardView;
 use Nowo\TaskBoardBundle\View\BoardIndexSummary;
 use Nowo\TransactionDoctrine\Symfony\Conflict\ConflictResponsePolicy;
 use Nowo\UiKitBundle\Dialog\RemoteDialogContentMap;
@@ -209,6 +214,7 @@ use function array_slice;
 use function array_values;
 use function count;
 use function ctype_digit;
+use function explode;
 use function http_build_query;
 use function in_array;
 use function is_array;
@@ -231,7 +237,9 @@ use function trim;
 use function usort;
 
 use const ARRAY_FILTER_USE_KEY;
+use const PHP_INT_MAX;
 use const PHP_QUERY_RFC3986;
+use const PHP_URL_PATH;
 
 /**
  * Manage UI for task boards, kanban, list, and task detail.
@@ -424,6 +432,10 @@ final class TaskBoardManageController extends AbstractController
         // Since 3.33.0 (TB-HEADER-FORM): `column_transition_requirements` is set — a column whose create requires fields
         // sends its quick add to the Add task dialog.
         private readonly bool $quickAddRequirements = false,
+        // Since 3.34.0 (TB-BOARD-ALL-TASKS): `board.cards.query` / the resolved `board.cards.model` and the card loader.
+        private readonly ?BoardCardsLoader $boardCards = null,
+        private readonly string $cardsQuery = 'auto',
+        private readonly string $cardsModel = 'entity',
     ) {
     }
 
@@ -570,13 +582,35 @@ final class TaskBoardManageController extends AbstractController
         // Since 2.16.0 (FR-061): the Template picker; a chosen template pre-fills the form and opens the dialog.
         $templateView = $canEditBoard ? $this->templatePicker($user, $board, $taskData) : [];
 
-        [$allTasks, $taskWindow] = $this->boardTasks($board);
-        // Since 3.21.0: votes on the cards (and `?sort=votes`); nothing on a board with votes off.
-        $votes    = $this->voteView?->page($board, $user, $allTasks, $this->currentRequest()?->query->get(TaskVoteView::SORT_PARAMETER));
-        $allTasks = $votes['tasks'] ?? $allTasks;
-        $taskTree = TaskTree::fromTasks($allTasks);
-        $cards    = $this->topLevelOnly ? $taskTree->roots() : $allTasks;
-        $this->primeAvatars($cards);
+        $sort        = $this->currentRequest()?->query->get(TaskVoteView::SORT_PARAMETER);
+        $boardCards  = $this->boardCards($board, $sort === TaskVoteView::SORT_VOTES);
+        $cardsByView = [];
+        if ($boardCards instanceof BoardCards) {
+            // Since 3.34.0 (TB-BOARD-ALL-TASKS): read-model cards, every top-level card up to board.cards.max; the per-card
+            // data (comments, questions, votes) over the cards only.
+            $votes       = $this->voteView?->page($board, $user, $boardCards->cards, $sort);
+            $cards       = $votes['tasks'] ?? $boardCards->cards;
+            $allTasks    = $cards;
+            $taskTree    = $boardCards->subtasks;
+            $taskWindow  = $boardCards->window;
+            $cardsByView = [
+                'cardsByColumn'    => ($votes['view']['voteSort'] ?? false) === true ? null : $boardCards->byColumn,
+                'columnCounts'     => $boardCards->counts,
+                'columnCursors'    => $boardCards->cursors,
+                'subtaskCounts'    => $boardCards->subtasks,
+                'cardModel'        => 'view',
+                'cardsProgressive' => $boardCards->progressive,
+                'cardsMax'         => $this->boardCards?->max(),
+            ];
+        } else {
+            [$allTasks, $taskWindow] = $this->boardTasks($board, true);
+            // Since 3.21.0: votes on the cards (and `?sort=votes`); nothing on a board with votes off.
+            $votes    = $this->voteView?->page($board, $user, $allTasks, $sort);
+            $allTasks = $votes['tasks'] ?? $allTasks;
+            $taskTree = TaskTree::fromTasks($allTasks);
+            $cards    = $this->topLevelOnly ? $taskTree->roots() : $allTasks;
+            $this->primeAvatars($cards);
+        }
 
         return $this->render($this->templates['board'], [
             'board' => $board,
@@ -603,7 +637,74 @@ final class TaskBoardManageController extends AbstractController
             'openQuestions' => $this->questionView?->openCounts($allTasks) ?? [],
             // Since 1.21: "Showing N of M tasks" when the board has more than board.max_tasks.
             'taskWindow' => $taskWindow,
-        ] + ($votes['view'] ?? []) + $templateView + ($canManageColumns ? $this->columnSetViewData($board, $user) : []));
+        ] + $cardsByView + ($votes['view'] ?? []) + $templateView + ($canManageColumns ? $this->columnSetViewData($board, $user) : []));
+    }
+
+    /**
+     * Since 3.34.0 (TB-BOARD-ALL-TASKS, `board.cards.progressive`): the next cards of one column of the board. `?after=` is
+     * the opaque cursor of the last card the page has (none: from the first; a malformed one is a 400); the batch size
+     * is `board.cards.batch_size`, never a query parameter. With the {@see TaskBoardPages::CARDS_FRAGMENT_HEADER} header
+     * the cards' HTML fragment (headers: the next cursor, empty when the column is complete, and the column's count); any
+     * other request a page with the batch and a "Next cards" link (no JavaScript). The board read check applies; a column
+     * of another board is a 404. With the 3.33 path (no card port, `query: legacy`, `model: entity`) it is a 404 too.
+     */
+    #[Route('/tools/task-board/board/{boardId}/column/{columnId}/cards', name: 'nowo_task_board_board_column_cards', methods: ['GET'])]
+    public function columnCards(string $boardId, string $columnId, Request $request): Response
+    {
+        $user       = $this->requireUser();
+        $board      = $this->findBoard($boardId, $user);
+        $column     = $this->findColumn($board, $columnId);
+        $repository = $this->cardRepository();
+        if (!$repository instanceof BoardCardRepositoryInterface || !$this->boardCards instanceof BoardCardsLoader || $this->cardsModel !== 'view') {
+            throw new NotFoundHttpException('Column cards are not available.');
+        }
+        $token = $request->query->get('after');
+        $after = null;
+        if ($token !== null && $token !== '') {
+            $after = is_string($token) ? BoardCardCursor::fromToken($token) : null;
+            if (!$after instanceof BoardCardCursor) {
+                throw new BadRequestHttpException('Invalid cursor.');
+            }
+        }
+        $batch = $this->boardCards->column($repository, $board, $column, $after);
+        $votes = $this->voteView?->page($board, $user, $batch['cards'], null);
+        $vars  = [
+            'board'           => $board,
+            'column'          => $column,
+            'tasks'           => $batch['cards'],
+            'taskTree'        => $batch['subtasks'],
+            'canEditBoard'    => $this->resourceAccessChecker->canEditBoard($user, $board),
+            'panelTargetPath' => $this->generateUrl($this->routes['board']['name'], ['boardId' => $board->getId()]),
+            'commentCounts'   => $this->commentCounts($batch['cards']),
+            'openQuestions'   => $this->questionView?->openCounts($batch['cards']) ?? [],
+            'cardModel'       => 'view',
+            'columnTotal'     => $batch['total'],
+            'nextCursor'      => $batch['next'],
+            'sort'            => is_string($request->query->get('sort')) ? $request->query->get('sort') : null,
+        ] + ($votes['view'] ?? []);
+
+        if ($request->headers->get(TaskBoardPages::CARDS_FRAGMENT_HEADER) === '1') {
+            $response = $this->render('@NowoTaskBoardBundle/manage/_board_column_cards.html.twig', $vars, new Response(headers: ['X-Nowo-Task-Board-Next' => $batch['next'] ?? '', 'X-Nowo-Task-Board-Total' => (string) $batch['total']]));
+        } else {
+            $from     = $after instanceof BoardCardCursor ? null : 1;
+            $response = $this->render($this->templates['board_column_cards'], $vars + [
+                'page'  => new ShowPage(new PageHeader($this->translator->trans('task_board.board.column_cards_title', ['%column%' => $column->getName(), '%count%' => count($batch['cards']), '%total%' => $batch['total']], TaskBoardPages::DOMAIN)), bundle: TaskBoardPages::BUNDLE, layout: $this->pageLayout()),
+                'first' => $from !== null,
+            ]);
+        }
+
+        return $this->columnCardsUnstorable($response);
+    }
+
+    /** Since 3.34.0: a column's cards depend on the viewer and on the fragment header: `private, no-store`, `Vary`. */
+    private function columnCardsUnstorable(Response $response): Response
+    {
+        $response->setPrivate();
+        $response->headers->addCacheControlDirective('no-store');
+        $response->headers->set(AbstractSessionListener::NO_AUTO_CACHE_CONTROL_HEADER, 'true');
+        $response->setVary(TaskBoardPages::CARDS_FRAGMENT_HEADER, false);
+
+        return $response;
     }
 
     /**
@@ -1138,6 +1239,7 @@ final class TaskBoardManageController extends AbstractController
         // the hidden column, normal priority) — and comes back to `_target_path` (the board or the list).
         // Since 3.11.0 (Beacon 2026-12-01): the quick add takes one task per line; the dialog chooses a parent.
         $inline  = $request->query->getBoolean('inline');
+        $created = null;
         $parents = $inline ? [] : $this->parentTasks($board, $user);
         $form    = $this->createAddTaskForm($board, new TaskFormData(), $inline, $parents, []);
         $form->handleRequest($request);
@@ -1161,7 +1263,7 @@ final class TaskBoardManageController extends AbstractController
             try {
                 // The form accepts only the offered parents (an active task of this board the user may edit).
                 // Since 3.33.0 (TB-HEADER-FORM): a quick add refused for required fields comes here too (below).
-                $this->createTasks($board, $data, $inline ? TaskConstraints::quickAddLines($data->title) : [$data->title], $user, $parents[(string) $data->parentId][0] ?? null, $inline ? TransitionInput::none() : $this->addTaskInput($form, $required));
+                $created = $this->createTasks($board, $data, $inline ? TaskConstraints::quickAddLines($data->title) : [$data->title], $user, $parents[(string) $data->parentId][0] ?? null, $inline ? TransitionInput::none() : $this->addTaskInput($form, $required));
             } catch (ColumnTransitionRefusedException $refused) {
                 if ($inline) {
                     // Since 3.33.0 (TB-HEADER-FORM): the quick add of a column whose create requires fields (no JavaScript,
@@ -1188,7 +1290,22 @@ final class TaskBoardManageController extends AbstractController
         // Since 2.1.0 (spec 214, FR-030): the calendar's add dialog comes back to the calendar.
         $target = $inline || $request->query->getBoolean('calendar') ? $this->safeTargetPath($request) : null;
 
-        return $this->answerDialogWrite($request, $target !== null ? $this->redirect($target) : $this->redirectToRoute($this->routes['board']['name'], ['boardId' => $boardId]));
+        return $this->answerDialogWrite($request, $this->redirect($this->withCreatedCard($target ?? $this->generateUrl($this->routes['board']['name'], ['boardId' => $boardId]), $boardId, $created)));
+    }
+
+    /**
+     * Since 3.34.0 (board.cards.progressive): the board page after a create shows the new card (`#nowo-task-card-<id>`, the
+     * last one created; in progressive mode its column loads batches until it is there). Only the board page: another
+     * target (the list, the calendar) stays as it was.
+     */
+    private function withCreatedCard(string $url, string $boardId, ?Task $created): string
+    {
+        $board = $this->generateUrl($this->routes['board']['name'], ['boardId' => $boardId]);
+        if (!$created instanceof Task || parse_url($url, PHP_URL_PATH) !== parse_url($board, PHP_URL_PATH)) {
+            return $url;
+        }
+
+        return explode('#', $url, 2)[0] . '#nowo-task-card-' . $created->getId();
     }
 
     /**
@@ -1242,9 +1359,11 @@ final class TaskBoardManageController extends AbstractController
      * one quota check for all of them. The first refusal (the column transition policy, the subtask depth) stops the
      * rest; the tasks created before it stay, and the flash says how many were added.
      *
+     * Since 3.34.0: returns the last task created when it has a card of its own on the board (null: none).
+     *
      * @param list<string> $titles
      */
-    private function createTasks(TaskBoard $board, TaskFormData $data, array $titles, UserInterface $user, ?Task $parent, TransitionInput $input): void
+    private function createTasks(TaskBoard $board, TaskFormData $data, array $titles, UserInterface $user, ?Task $parent, TransitionInput $input): ?Task
     {
         // Since 3.11.1 (audit ZGN-L1): the subtask route's rule — the parent needs the per-task edit right, checked again
         // at the write (a host's TASK_ACCESS_CHECK may have changed its answer since the dialog was shown).
@@ -1252,15 +1371,16 @@ final class TaskBoardManageController extends AbstractController
             $this->logRefused('task_parent_not_editable');
             $this->addFlash('error', 'task_board.flash.parent_not_editable');
 
-            return;
+            return null;
         }
         $refusal = $this->quota->refusal(TaskBoardQuotaCheckEvent::ACTION_TASK_CREATE, $board->getTenantKey(), $board, count($titles), $user);
         if ($refusal !== null) {
             $this->addFlash('error', $refusal);
 
-            return;
+            return null;
         }
         $created = 0;
+        $last    = null;
         try {
             foreach ($titles as $title) {
                 $one        = clone $data;
@@ -1268,6 +1388,7 @@ final class TaskBoardManageController extends AbstractController
                 $task       = $this->taskManager->create($board, $one, $user, $parent, null, null, $input);
                 $this->logWrite('task_create', ['board_id' => $board->getId(), 'task_id' => $task->getId(), 'parent_id' => $parent?->getId()]);
                 ++$created;
+                $last = $task;
             }
         } catch (ColumnTransitionRefusedException $refused) {
             // Since 3.27.0 (Beacon minor B): empty required fields go back to the dialog; since 3.33.0 (TB-HEADER-FORM) the
@@ -1292,6 +1413,9 @@ final class TaskBoardManageController extends AbstractController
         if ($created > 1) {
             $this->addFlash('success', $this->translator->trans('task_board.flash.tasks_created', ['%count%' => $created], TaskBoardPages::DOMAIN));
         }
+
+        // A subtask has no card of its own with board.top_level_only: nothing to show on the board.
+        return $parent instanceof Task && $this->topLevelOnly ? null : $last;
     }
 
     /**
@@ -1618,11 +1742,11 @@ final class TaskBoardManageController extends AbstractController
         $date      = $this->calendarBuilder->day($query['date'] ?? null);
         $weekStart = $this->weekStartResolver?->resolve() ?? WeekStart::Monday;
         $columns   = $this->buildColumnChoices($board);
-        // Choices are label => id: two people with one name both stay, told apart by id.
+        // Choices are label => id: two people with one name both stay, told apart by a running number (since 3.34.0 the
+        // name only, never an e-mail: "Ana", "Ana (#2)", Q7).
         $assignees = [];
-        foreach ($repository->findCalendarAssignees($board) as $id => $person) {
-            $label                                                                                = UserLabel::of($person);
-            $assignees[array_key_exists($label, $assignees) ? $label . ' (' . $id . ')' : $label] = (string) $id;
+        foreach (UserLabel::options($repository->findCalendarAssignees($board)) as $id => $label) {
+            $assignees[$label] = (string) $id;
         }
 
         $filter      = TaskCalendarFilter::fromQuery($query, array_values($assignees), array_values($columns));
@@ -2145,6 +2269,11 @@ final class TaskBoardManageController extends AbstractController
         $task     = $this->findTask($taskId, $user, true);
         $columnId = $request->request->getString('columnId');
         $position = $request->request->getInt('position', $task->getPosition());
+        // Since 3.34.0: a drop on the board is "at the end of the column" (`placement=end`), whatever the browser knows of
+        // the column (subtasks without a card, cards not loaded yet); the renumbering clamps it to the last place.
+        if ($request->request->getString('placement') === 'end') {
+            $position = PHP_INT_MAX;
+        }
 
         try {
             $this->taskManager->move($task, $columnId !== '' ? $columnId : null, $position, $user);
@@ -2856,13 +2985,13 @@ final class TaskBoardManageController extends AbstractController
     /**
      * Comments per task id for the board cards and the list rows (one query; none without comments).
      *
-     * @param list<Task> $tasks
+     * @param list<BoardCardView|Task> $tasks
      *
      * @return array<string, int>
      */
     private function commentCounts(array $tasks): array
     {
-        return $this->commentRepository?->countByTasks(array_map(static fn (Task $task): string => $task->getId(), $tasks)) ?? [];
+        return $this->commentRepository?->countByTasks(array_map(static fn (Task|BoardCardView $task): string => $task->getId(), $tasks)) ?? [];
     }
 
     /**
@@ -4368,7 +4497,7 @@ final class TaskBoardManageController extends AbstractController
      *
      * @return array{0: list<Task>, 1: TaskWindow}
      */
-    private function boardTasks(TaskBoard $board): array
+    private function boardTasks(TaskBoard $board, bool $boardPage = false): array
     {
         if (!$this->taskRepository instanceof BoundedTaskRepositoryInterface) {
             $tasks = $this->taskRepository->findByBoard($board, true);
@@ -4376,10 +4505,31 @@ final class TaskBoardManageController extends AbstractController
             return [$tasks, new TaskWindow(count($tasks), count($tasks), count($tasks))];
         }
 
-        $tasks = $this->taskRepository->findByBoardWithin($board, true, $this->maxTasks);
-        $total = count($tasks) < $this->maxTasks ? count($tasks) : $this->taskRepository->countByBoard($board, true);
+        // Since 3.34.0: on the board page with board.cards.query auto (model entity), the window is board.cards.max.
+        $limit = $boardPage && $this->cardsQuery === 'auto' && $this->boardCards instanceof BoardCardsLoader ? $this->boardCards->max() : $this->maxTasks;
+        $tasks = $this->taskRepository->findByBoardWithin($board, true, $limit);
+        $total = count($tasks) < $limit ? count($tasks) : $this->taskRepository->countByBoard($board, true);
 
-        return [$tasks, new TaskWindow(count($tasks), $total, $this->maxTasks)];
+        return [$tasks, new TaskWindow(count($tasks), $total, $limit)];
+    }
+
+    /**
+     * Since 3.34.0 (TB-BOARD-ALL-TASKS): the read-model cards of the board page, or null for the 3.33 path — with
+     * `board.cards.query: legacy`, `board.cards.model: entity` (a host card template), or a task repository without
+     * {@see BoardCardRepositoryInterface} (a host decorator).
+     */
+    private function boardCards(TaskBoard $board, bool $sortByVotes): ?BoardCards
+    {
+        $repository = $this->cardRepository();
+
+        return $repository instanceof BoardCardRepositoryInterface && $this->boardCards instanceof BoardCardsLoader && $this->cardsModel === 'view'
+            ? $this->boardCards->board($repository, $board, $sortByVotes)
+            : null;
+    }
+
+    private function cardRepository(): ?BoardCardRepositoryInterface
+    {
+        return $this->cardsQuery === 'auto' && $this->taskRepository instanceof BoardCardRepositoryInterface ? $this->taskRepository : null;
     }
 
     /**

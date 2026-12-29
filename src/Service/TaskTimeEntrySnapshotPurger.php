@@ -19,7 +19,10 @@ use Nowo\TaskBoardBundle\Sync\People\SyncUser;
 use Nowo\TaskBoardBundle\User\TaskBoardUsers;
 
 use function array_chunk;
+use function array_unique;
+use function array_values;
 use function count;
+use function is_string;
 use function spl_object_id;
 
 /**
@@ -79,7 +82,7 @@ final readonly class TaskTimeEntrySnapshotPurger
 
     private function detachUserNow(object $user, bool $forgetName): int
     {
-        $label = Text::cut(UserLabel::of($user), Task::USER_NAME_MAX);
+        $label = Text::cut(UserLabel::display($user), Task::USER_NAME_MAX);
         // Since 2.15.0 (audit OC-M2, user_reference: id): the rows of exactly this id (refused when it cannot be matched
         // exactly), selected first and updated by primary key; a relation (the default) is matched as 2.14 did.
         // Since 2.15.1 (audit OC Low): the primary keys go 500 per statement, far below PostgreSQL's 65,535 parameters.
@@ -139,24 +142,32 @@ final readonly class TaskTimeEntrySnapshotPurger
     }
 
     /**
-     * Since 1.27.0: clears the kept name after the user is gone (the row no longer leads to them).
+     * Since 1.27.0: clears the kept name after the user is gone (the row no longer leads to them). Since 3.34.0 (audit
+     * ZRO-L5) it also takes the user object (read before the account is deleted): then both labels a row can hold are
+     * cleared, the name stored since 3.34.0 ({@see UserLabel::display()}) and the label stored before
+     * ({@see UserLabel::of()}, the e-mail of a user without a name). A string clears that name only.
      *
      * @return int the entries changed
      */
-    public function forgetUserName(string $name): int
+    public function forgetUserName(string|object $nameOrUser): int
     {
+        $names = is_string($nameOrUser) ? [$nameOrUser] : array_values(array_unique([Text::cut(UserLabel::display($nameOrUser), Task::USER_NAME_MAX), Text::cut(UserLabel::of($nameOrUser), Task::USER_NAME_MAX)]));
+
         // Since 2.15.0: in a savepoint inside the host's transaction with the private entity manager (no-op otherwise).
-        return TaskBoardSavepoint::write($this->entityManager, fn (): int => $this->forgetUserNameNow($name));
+        return TaskBoardSavepoint::write($this->entityManager, fn (): int => $this->forgetUserNameNow($names));
     }
 
-    private function forgetUserNameNow(string $name): int
+    /**
+     * @param list<string> $names
+     */
+    private function forgetUserNameNow(array $names): int
     {
         // Since 1.28.0: the task history keeps the same name.
-        $this->entityManager->createQuery('UPDATE ' . TaskChangeHistory::class . ' h SET h.userName = NULL WHERE h.user IS NULL AND h.userName = :name')
-            ->setParameter('name', $name)->execute();
+        $this->entityManager->createQuery('UPDATE ' . TaskChangeHistory::class . ' h SET h.userName = NULL WHERE h.user IS NULL AND h.userName IN (:names)')
+            ->setParameter('names', $names)->execute();
 
-        return (int) $this->entityManager->createQuery('UPDATE ' . TaskTimeEntry::class . ' e SET e.userName = NULL WHERE e.user IS NULL AND e.userName = :name')
-            ->setParameter('name', $name)->execute();
+        return (int) $this->entityManager->createQuery('UPDATE ' . TaskTimeEntry::class . ' e SET e.userName = NULL WHERE e.user IS NULL AND e.userName IN (:names)')
+            ->setParameter('names', $names)->execute();
     }
 
     /**

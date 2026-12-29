@@ -120,4 +120,11 @@ describe('task-board.css', () => {
     expect(name).not.toMatch(/(?:^|\s|;)color:\s*var\(--nowo-task-column-color\)/);
     expect(rules('.nowo-task-list__group-name::before')).toMatch(/background:\s*var\(--nowo-task-column-color\)/);
   });
+
+  it('styles the progressive column link and error, and lets a host skip off-screen cards (3.34.0)', () => {
+    expect(rules('.nowo-task-board__task')).toMatch(/content-visibility:\s*var\(--nowo-task-card-content-visibility,\s*visible\)/);
+    expect(rules('.nowo-task-board__task')).toMatch(/contain-intrinsic-size:\s*auto none auto 6rem/);
+    expect(rules('.nowo-task-column__more')).toMatch(/display:\s*block/);
+    expect(rules('.nowo-task-column__load-error')).toMatch(/color:\s*var\(--nowo-task-danger/);
+  });
 });

@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Recurrence\Entity\TaskRecurrence;
 use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
+use Nowo\TaskBoardBundle\View\BoardCardView;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
 use Symfony\Component\Security\Core\User\UserInterface;
 use Symfony\Contracts\Service\ResetInterface;
@@ -49,7 +50,7 @@ final class TaskRecurrenceView implements ResetInterface
         ];
     }
 
-    public function repeats(Task $task): bool
+    public function repeats(Task|BoardCardView $task): bool
     {
         $board = $task->getBoard()->getId();
         // @igor-ignore - Per-request cache, cleared by reset() between the requests of a worker.

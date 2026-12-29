@@ -294,7 +294,8 @@ final class RemainingCoverageTest extends TestCase
 
         (new TaskMemberAssigner($repo, new TaskChangeRecorder()))->unassign($task, $member->getId(), new stdClass());
 
-        self::assertSame('unknown', $task->getChangeHistory()->first()->getOldValue());
+        // Since 3.34.0 (UserLabel::display): an object without a name or an id is "#?".
+        self::assertSame('#?', $task->getChangeHistory()->first()->getOldValue());
     }
 
     public function testTaskManagerNavigationGuards(): void

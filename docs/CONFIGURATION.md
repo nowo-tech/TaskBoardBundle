@@ -111,6 +111,7 @@ Each route has `path` and `name`. Optional `route_prefix` is prepended to every 
 | `routes.index` | `/tools/task-board` | `nowo_task_board_index` |
 | `routes.board` | `/tools/task-board/board/{boardId}` | `nowo_task_board_board` |
 | `routes.list` | `/tools/task-board/board/{boardId}/list` | `nowo_task_board_list` |
+| `routes.board_column_cards` | `/tools/task-board/board/{boardId}/column/{columnId}/cards` | `nowo_task_board_board_column_cards` (since 3.34) |
 | `routes.gantt` | `/tools/task-board/board/{boardId}/gantt` | `nowo_task_board_gantt` |
 | `routes.task` | `/tools/task-board/task/{taskId}` | `nowo_task_board_task` |
 | `routes.board_create` | `/tools/task-board/create` | `nowo_task_board_board_create` |
@@ -445,6 +446,7 @@ nowo_task_board:
 | `task_panel.toolbar` | `true` | Since 2.0.0: `false` leaves the trail and actions out of the panel. The panel root keeps `data-nowo-task-can-edit` (since 2.6.0). |
 | `templates.index` | `@NowoTaskBoardBundle/manage/index.html.twig` | Boards index page. |
 | `templates.board` | `@NowoTaskBoardBundle/manage/board.html.twig` | Kanban board page. |
+| `templates.board_column_cards` | `@NowoTaskBoardBundle/manage/board_column_cards.html.twig` | Since 3.34: the next cards of a column without JavaScript (route `nowo_task_board_board_column_cards`). |
 | `templates.list` | `@NowoTaskBoardBundle/manage/list.html.twig` | List view page. |
 | `templates.gantt` | `@NowoTaskBoardBundle/manage/gantt.html.twig` | Gantt view page. |
 | `templates.task` | `@NowoTaskBoardBundle/manage/task.html.twig` | Task detail page. |
@@ -516,7 +518,16 @@ All optional; the defaults keep the 1.9 behaviour. See [Multi-tenant hosts](USAG
 | `board.column_icon_form_type` | `null` | Since 2.9.0: form type of the column icon in the add / edit column dialogs, e.g. `Nowo\UiKitBundle\Form\EmojiPickerType`. The bundle's constraint always applies (one emoji, or an id of `board.column_icons` / `board.default_columns`). `null` = the grid of `board.column_icons` |
 | `board.column_icon_form_options` | `{}` | Since 2.9.0: options of `column_icon_form_type` (e.g. `{max_bytes: 16}` for the emoji picker) |
 | `board.top_level_only` | `false` | The Kanban board shows top-level tasks only, with a done / total subtask counter on the card |
-| `board.max_tasks` | `500` | Since 1.21 ([REQ-PERF-001](#query-budget-since-121)): the most tasks the board, list, Gantt and task pages load per board |
+| `board.max_tasks` | `500` | Since 1.21 ([REQ-PERF-001](#query-budget-since-121)): the most tasks the list, Gantt and task pages load per board (since 3.34 the board page uses `board.cards.max`, unless `board.cards.query: legacy`) |
+| `board.cards.query` | `auto` | Since 3.34: `auto` = the board page reads its cards through `BoardCardRepositoryInterface` when the task repository implements it (else the legacy path); `legacy` = the 3.33 board (`board.max_tasks`) |
+| `board.cards.max` | `5000` | Since 3.34 (1-20000): the most top-level cards the board page shows (past it: "Showing N of M cards"); in progressive mode also the most one column auto-loads |
+| `board.cards.model` | `auto` | Since 3.34: `view` = read-model cards (`BoardCardView`, no entity hydrated); `entity` = `Task` entities (within `cards.max`); `auto` = `view` unless the host overrides `manage/board`, `_board_column`, `_task_card`, `_task_member_avatar`, `_task_member_label` or `_task_menu`, sets `templates.board`, or turns on `sync.creator.on_cards` |
+| `board.cards.menu` | `auto` | Since 3.34: `shared` = the task menu entries printed once per page (`<template id="nowo-task-menu-items">`), built per card in the browser; each card carries a toggle (a link to the task page without JavaScript); `inline` = the whole menu in every card (3.33); `auto` = `shared` unless the host overrides `manage/_task_menu` or `manage/_task_card`. Hosts whose task routes have a `taskId` requirement use `inline` |
+| `board.cards.progressive` | `false` | Since 3.34 (view model only): the board renders `first_batch` cards per column and the script loads the rest in batches of `batch_size` from `nowo_task_board_board_column_cards` |
+| `board.cards.first_batch` | `50` | Since 3.34 (1-500): cards per column on the first render, progressive mode |
+| `board.cards.batch_size` | `100` | Since 3.34 (1-500): cards per column request (and per page of the no-JavaScript cards page) |
+| `board.cards.prefetch` | `visible` | Since 3.34: `visible` loads when the column's end (or its scroller's end with `fit_viewport`) is within one viewport; `eager` loads in the background, 2 requests at a time per board, collapsed columns when expanded |
+| `member_card_directory` | `null` | Since 3.34: service id of a `Member\MemberCardDirectoryInterface` (the name and avatar of the people on read-model cards). `null` = `DoctrineMemberCardDirectory` (the `user_class` `displayName` / `fullName` columns only, or `TaskBoardUsers` in id mode); never reads an e-mail or credential column |
 | `board.default_view_resolver` | `null` | Since 1.24: service id of a `TaskBoardDefaultViewPolicyInterface` (the view a board opens in for a user: `board`, `list` or `gantt`). The plain board route redirects to the list / Gantt route; `?view=board`, XHR and links from the same board keep the board view. `null` = always the board view |
 | `board.create_dialog_header` | `null` | Since 1.24: request header of the host's dialogs (e.g. `X-Beacon-Dialog`). An invalid *New board* carrying it answers `422` with only `manage/_board_create_form.html.twig`; without it, `422` with the index page and the dialog open |
 | `board.delete_continuation` | `null` | Since 3.11.0: service id of a `Service\TaskBoardDeleteContinuationInterface` that finishes a *Delete board* of the web UI the first request could not finish (a big board), e.g. through Messenger. `null` = the bundle's `TerminateTaskBoardDeleteContinuation` (after the response, at `kernel.terminate`, same person, up to 15 eraser slices) |
@@ -529,7 +540,8 @@ REQ-PERF-001: a page never loads an unbounded number of tasks.
 
 | Page | Query | Bound |
 |------|-------|-------|
-| Board, list, Gantt | The board's tasks in position order (the first cards of every column), then their members and the members' users in one query | `board.max_tasks` (default **500**); above it the page says "Showing N of M tasks" (`manage/_task_window_notice.html.twig`, variable `taskWindow`) and counts the board's tasks with one `COUNT` query |
+| Board (since 3.34, `board.cards.model: view`) | The top-level cards as scalar rows (`board.cards.max`), their members (one query per 500 cards), the people of the first three members of each card (one query), the subtask counters (one recursive CTE per 500 cards), then comments / questions / recurrence counters; measured: 7 queries on the fixture board, test budget 9 | `board.cards.max` (default **5000**); progressive: `first_batch` per column, then `batch_size` per request |
+| List, Gantt (and the board with `model: entity` or `query: legacy`) | The board's tasks in position order (the first cards of every column), then their members and the members' users in one query | `board.max_tasks` (default **500**); above it the page says "Showing N of M tasks" (`manage/_task_window_notice.html.twig`, variable `taskWindow`) and counts the board's tasks with one `COUNT` query |
 | Task page and panel | The task with board, column and parent, then one query per relation the page shows (members + users, links, documents, dependencies + their tasks, history + users, time entries); navigation, subtasks and dependency choices reuse the bounded board tasks | Fixed number of queries per task |
 | Comments | One query per task (authors fetched with them); the board and list counters are one grouped query | — |
 
@@ -541,6 +553,25 @@ nowo_task_board:
     board:
         max_tasks: 1000   # very large boards; keep it bounded
 ```
+
+Since 3.34 the board page itself:
+
+```yaml
+nowo_task_board:
+    board:
+        top_level_only: true
+        cards:
+            max: 5000          # top-level cards on the board page
+            model: auto        # view unless a card template is overridden
+            menu: auto         # shared unless _task_menu / _task_card is overridden
+            progressive: true  # first_batch cards per column, the rest in batches
+            first_batch: 50
+            batch_size: 100
+            prefetch: visible  # or eager
+```
+
+With `trash.enabled: false` the live-order indexes `task_board_tasks_board_live_order_idx` and
+`task_board_tasks_column_live_order_idx` are created without `trashed_at`.
 
 ### Logging (since 1.21)
 

@@ -51,7 +51,8 @@ final class ConnectionPeopleFormType extends AbstractType
             $mapped = $row->person->getMappedUser();
             if ($row->currentUserId !== '' && !isset($labels[$row->currentUserId]) && $mapped !== null) {
                 // The mapped user is no longer listed (candidate limit, or no longer a candidate): keep it selectable.
-                $labels[$row->currentUserId] = UserLabel::option($mapped);
+                // Since 3.34.0: the name only, numbered when a listed candidate has the same one (Q7).
+                $labels[$row->currentUserId] = UserLabel::unique(UserLabel::display($mapped), $labels);
             }
             $this->addWithDefaults($builder, self::FIELD_PREFIX . $row->person->getId(), ChoiceType::class, [
                 'label'                     => false,

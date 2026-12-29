@@ -6,6 +6,7 @@ namespace Nowo\TaskBoardBundle\Tests\Functional\Search\SearchKit;
 
 use LogicException;
 use Nowo\SearchKitBundle\Model\SearchGroup;
+use Nowo\SearchKitBundle\Model\SearchItem;
 use Nowo\SearchKitBundle\Model\SearchQuery;
 use Nowo\SearchKitBundle\Model\SearchReference;
 use Nowo\SearchKitBundle\Provider\Entity\EntitySearchDefinition;
@@ -61,7 +62,7 @@ final class TaskBoardSearchDefinitionTest extends HeaderSearchTestCase
         $group = $this->provider($this->tasksDefinition())->search($this->query('report'));
 
         self::assertInstanceOf(SearchGroup::class, $group);
-        self::assertSame(['Report shown'], array_map(static fn ($item): string => $item->title, $group->items));
+        self::assertSame(['Report shown'], array_map(static fn (SearchItem $item): string => $item->title, $group->items));
         self::assertSame(1, $group->total);
         self::assertSame('Mine — With details here', $group->items[0]->subtitle);
         self::assertStringStartsWith('/tools/task-board/task/', $group->items[0]->url);
@@ -74,7 +75,8 @@ final class TaskBoardSearchDefinitionTest extends HeaderSearchTestCase
         $this->boot(['task_numbers' => ['enabled' => true]]);
         $board = $this->board('Ops', ['To do', 'Doing']);
         $board->setNumberPrefix('OPS');
-        $ada  = $this->user('ada.lovelace@example.com');
+        // Since 3.34.0 the initials come from the name (UserLabel::display()).
+        $ada  = $this->user('ada.lovelace@example.com')->setDisplayName('Ada Lovelace');
         $open = $this->task($board, 'Deploy script', 1);
         $open->addMember(new TaskMember($open, $ada, TaskMemberRole::Assignee));
         $done = $this->task($board, 'Deploy notes');
@@ -112,7 +114,7 @@ final class TaskBoardSearchDefinitionTest extends HeaderSearchTestCase
         $group = $this->provider($this->boardsDefinition())->search($this->query('launch'));
 
         self::assertInstanceOf(SearchGroup::class, $group);
-        self::assertSame(['Launch plan'], array_map(static fn ($item): string => $item->title, $group->items));
+        self::assertSame(['Launch plan'], array_map(static fn (SearchItem $item): string => $item->title, $group->items));
         self::assertSame(1, $group->total);
         self::assertStringStartsWith('/tools/task-board/board/', $group->items[0]->url);
     }

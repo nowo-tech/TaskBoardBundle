@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\TaskBoardBundle\Tests\Functional\Question;
 
+use Nowo\TaskBoardBundle\Api\Controller\TaskApiQuestionController;
 use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Entity\TaskMember;
 use Nowo\TaskBoardBundle\Enum\TaskMemberRole;
@@ -18,6 +19,7 @@ use Nowo\TaskBoardBundle\Question\TaskQuestionChoiceMode;
 use Nowo\TaskBoardBundle\Question\TaskQuestionInput;
 use Nowo\TaskBoardBundle\Question\TaskQuestionManager;
 use Nowo\TaskBoardBundle\Question\TaskQuestionRefusedException;
+use Nowo\TaskBoardBundle\Question\TaskQuestionSnapshot;
 use Nowo\TaskBoardBundle\Question\TaskQuestionView;
 use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
 use Nowo\TaskBoardBundle\Tests\Functional\App\Entity\AppUser;
@@ -59,6 +61,36 @@ final class TaskQuestionEdgeTest extends QuestionTestCase
         $connection->executeStatement('DELETE FROM task_board_task_question_recipients WHERE question_id = ?', [$second->getId()]);
         $connection->executeStatement('DELETE FROM task_board_task_questions WHERE id = ?', [$second->getId()]);
         $this->expectRefusal(TaskQuestionRefusedException::FORBIDDEN, fn (): TaskQuestionAnswer => $this->manager()->answer($this->bob, $second, new TaskQuestionAnswerInput([$second->getOptions()[0]->getId()])));
+    }
+
+    /**
+     * Audit ZRO-L2: an asker / answerer / withdrawer name stored as an e-mail before 3.34.0 is null in the snapshots the
+     * listeners and the host ports get, and in the API's `asked_by` / `answered_by` / `withdrawn.by` (the ids stay).
+     */
+    public function testEmailShapedNamesStoredBefore334AreNullInSnapshotsAndTheApi(): void
+    {
+        $question = $this->ask();
+        $this->manager()->answer($this->bob, $question, new TaskQuestionAnswerInput([$question->getOptions()[0]->getId()]));
+        $withdrawn = $this->ask($this->em->find(Task::class, $this->task->getId()));
+        $this->manager()->withdraw($this->owner, $withdrawn, 'Moot');
+        $this->em->createQuery('UPDATE ' . TaskQuestion::class . " q SET q.askedByName = 'owner@example.com', q.withdrawnByName = 'owner@example.com'")->execute();
+        $this->em->createQuery('UPDATE ' . TaskQuestionAnswer::class . " a SET a.answeredByName = 'bob@example.com'")->execute();
+        $this->em->clear();
+        $question = $this->em->find(TaskQuestion::class, $question->getId());
+        self::assertInstanceOf(TaskQuestion::class, $question);
+
+        $snapshot = TaskQuestionSnapshot::of($question);
+        self::assertNull($snapshot->askedByName);
+        self::assertNull($snapshot->answers[0]->answeredByName);
+        self::assertNotNull($snapshot->askedById);
+
+        $data = TaskApiQuestionController::question($snapshot);
+        self::assertSame(['id' => $snapshot->askedById, 'name' => null], $data['asked_by']);
+        self::assertSame(['id' => $snapshot->answers[0]->answeredById, 'name' => null], $data['answers'][0]['answered_by'] ?? null);
+        $withdrawn = $this->em->find(TaskQuestion::class, $withdrawn->getId());
+        self::assertInstanceOf(TaskQuestion::class, $withdrawn);
+        self::assertNull(TaskQuestionSnapshot::of($withdrawn)->withdrawnByName);
+        self::assertSame(['id' => TaskQuestionSnapshot::of($withdrawn)->withdrawnById, 'name' => null], TaskApiQuestionController::question(TaskQuestionSnapshot::of($withdrawn))['withdrawn']['by'] ?? null);
     }
 
     public function testAFailedAskLeavesNoRowInTheManager(): void

@@ -41,6 +41,8 @@ use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 
 use function array_keys;
 use function array_map;
+use function array_unique;
+use function array_values;
 use function count;
 use function max;
 
@@ -243,7 +245,7 @@ final readonly class TaskSyncPeopleReassigner
 
     private function detachContentNow(object $user, bool $forgetName): ReassignReport
     {
-        $label  = Text::cut(UserLabel::of($user), Task::USER_NAME_MAX);
+        $label  = Text::cut(UserLabel::display($user), Task::USER_NAME_MAX);
         $counts = [];
         foreach ([[Task::class, 'creator', 'creatorName'], [TaskComment::class, 'author', 'authorName'], [TaskBoard::class, 'creator', 'creatorName'], [TaskDocument::class, 'creator', 'creatorName'], [TaskChangeHistory::class, 'user', 'userName']] as [$class, $field, $name]) {
             // Since 2.15.0 (audit OC-M2, user_reference: id): the rows of exactly this id, by primary key.
@@ -323,8 +325,9 @@ final readonly class TaskSyncPeopleReassigner
                 ->setParameter('types', $types)->setParameter('contexts', $contexts)->execute();
         }
         foreach (['oldValue', 'newValue'] as $field) {
-            $this->entityManager->createQuery('UPDATE ' . TaskChangeHistory::class . ' h SET h.' . $field . ' = NULL WHERE h.changeType IN (:types) AND h.' . $field . ' = :label AND (h.context IS NULL OR h.context NOT LIKE :marked)')
-                ->setParameter('types', $types)->setParameter('label', UserLabel::of($user))->setParameter('marked', '% user:%')->execute();
+            // Since 3.34.0: the shown label, and the e-mail-first label older rows were written with (matching only).
+            $this->entityManager->createQuery('UPDATE ' . TaskChangeHistory::class . ' h SET h.' . $field . ' = NULL WHERE h.changeType IN (:types) AND h.' . $field . ' IN (:labels) AND (h.context IS NULL OR h.context NOT LIKE :marked)')
+                ->setParameter('types', $types)->setParameter('labels', array_values(array_unique([UserLabel::display($user), UserLabel::of($user)])))->setParameter('marked', '% user:%')->execute();
         }
     }
 

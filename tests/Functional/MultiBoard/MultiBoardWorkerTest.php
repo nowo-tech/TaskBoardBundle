@@ -76,7 +76,9 @@ final class MultiBoardWorkerTest extends MultiBoardTestCase
 
     public function testTwoUsersAlternateWithoutTheResetter(): void
     {
-        $users = ['alice' => $this->user('alice@example.com'), 'bob' => $this->user('bob@example.com')];
+        // Since 3.34.0 the people view names people (UserLabel::display()), never by e-mail.
+        $users = ['alice' => $this->user('alice@example.com')->setDisplayName('alice-name'), 'bob' => $this->user('bob@example.com')->setDisplayName('bob-name')];
+        $this->em->flush();
         foreach ($users as $name => $user) {
             $first  = $this->board(ucfirst($name) . ' one', creator: $user);
             $second = $this->board(ucfirst($name) . ' two', creator: $user);
@@ -94,7 +96,7 @@ final class MultiBoardWorkerTest extends MultiBoardTestCase
                 $other = $name === 'alice' ? 'bob' : 'alice';
                 foreach ([self::URL, self::URL . '?view=people&label=' . $name, self::URL . '/export.csv?status=all'] as $uri) {
                     $content = $this->request($http, $uri, $session);
-                    self::assertStringContainsString(str_contains($uri, 'people') ? $name . '@example.com' : $name . '-task-1', $content, 'iteration ' . $i . ': ' . $name . ' ' . $uri);
+                    self::assertStringContainsString(str_contains($uri, 'people') ? $name . '-name' : $name . '-task-1', $content, 'iteration ' . $i . ': ' . $name . ' ' . $uri);
                     self::assertStringNotContainsString($other . '-task', $content, 'iteration ' . $i . ': ' . $name . ' ' . $uri);
                     self::assertStringNotContainsString(ucfirst($other) . ' one', $content, 'iteration ' . $i . ': ' . $name . ' ' . $uri);
                     self::assertStringNotContainsString($other . '@example.com', $content, 'iteration ' . $i . ': ' . $name . ' ' . $uri);

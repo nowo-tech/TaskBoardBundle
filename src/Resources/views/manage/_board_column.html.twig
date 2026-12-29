@@ -9,7 +9,15 @@
     Since 2.22.0, with taskMenuContext (board page): the header's menu (_column_menu.html.twig) and the cards' menus; a
     column folded by its Hide / collapse entry gets `is-collapsed` (task-board.js, remembered per board in this browser).
 #}
-{% set columnTasks = tasks|filter(t => t.column and t.column.id == column.id) %}
+{#- Since 3.34.0 (TB-BOARD-ALL-TASKS): cardsByColumn / columnCounts / columnCursors of the board page when it has them (the
+    read-model cards), else the 3.33 filter over tasks (host board templates that pass only tasks). -#}
+{% set columnTasks = (cardsByColumn ?? null) is not null ? (cardsByColumn[column.id] ?? []) : tasks|filter(t => t.column and t.column.id == column.id) %}
+{% set _columnCount = (columnCounts ?? {})[column.id] ?? columnTasks|length %}
+{% set _columnCursor = (columnCursors ?? {})[column.id] ?? null %}
+{% set _progressive = (cardsProgressive ?? false) and _columnCursor is not null %}
+{#- The board's `sort` goes with every batch (the same server-side order). -#}
+{% set _cardsSort = _progressive and app.request is not null ? app.request.query.get('sort') : null %}
+{% set _cardsQuery = _cardsSort is not empty ? {sort: _cardsSort} : {} %}
 {% set columnColor = column.color|nowo_task_board_safe_color %}
 {% set _columnsLocked = (canEditBoard ?? true) and not (canManageColumns ?? true) %}
 <section
@@ -18,6 +26,17 @@
     data-column-id="{{ column.id }}"
     {% if columnColor %}data-nowo-task-vars="{{ {'--nowo-task-column-color': columnColor}|json_encode }}"{% endif %}
     aria-labelledby="nowo-task-column-{{ column.id }}-name"
+    {% if _progressive %}
+    data-controller="nowo-task-board-column-cards"
+    data-nowo-task-board-column-cards-url-value="{{ path(nowo_task_board_route('board_column_cards'), {boardId: column.board.id, columnId: column.id}|merge(_cardsQuery)) }}"
+    data-nowo-task-board-column-cards-cursor-value="{{ _columnCursor }}"
+    data-nowo-task-board-column-cards-total-value="{{ _columnCount }}"
+    data-nowo-task-board-column-cards-prefetch-value="{{ nowo_task_board_ui.board_cards.prefetch|default('visible') }}"
+    data-nowo-task-board-column-cards-max-value="{{ cardsMax|default(5000) }}"
+    data-nowo-task-board-column-cards-more-label-value="{{ 'task_board.board.column_more'|trans({'%count%': '%count%'}, 'NowoTaskBoardBundle') }}"
+    data-nowo-task-board-column-cards-loading-label-value="{{ 'task_board.board.column_loading'|trans({}, 'NowoTaskBoardBundle') }}"
+    data-nowo-task-board-column-complete="false"
+    {% endif %}
 >
     {#- Since 2.22.0: the header's menu (Rename, Add task, Hide / collapse) and its context menu scope. -#}
     {% set _menuContext = taskMenuContext ?? null %}
@@ -48,8 +67,8 @@
             {% endif %}
             <span
                 class="nowo-task-board__column-count nowo-task-column__count"
-                aria-label="{{ 'task_board.board.column_task_count'|trans({'%count%': columnTasks|length}, 'NowoTaskBoardBundle') }}"
-            >{{ columnTasks|length }}</span>
+                aria-label="{{ 'task_board.board.column_task_count'|trans({'%count%': _columnCount}, 'NowoTaskBoardBundle') }}"
+            >{{ _columnCount }}</span>
         </h3>
         {% if (canEditBoard ?? true) and not _columnsLocked %}
         <button
@@ -84,11 +103,18 @@
         {% endif %}
     </div>
 
-    <ul class="nowo-task-board__task-list nowo-task-column__tasks" data-nowo-task-board-target="taskList">
+    <ul class="nowo-task-board__task-list nowo-task-column__tasks" data-nowo-task-board-target="taskList"{% if _progressive %} data-nowo-task-board-column-cards-target="list"{% endif %}>
         {% for task in columnTasks %}
             {{ include('@NowoTaskBoardBundle/manage/_task_card.html.twig', {task: task}) }}
         {% endfor %}
     </ul>
+    {%- if _progressive %}
+    {#- Since 3.34.0 (board.cards.progressive): the next cards of the column — a link without JavaScript, the sentinel and the button of nowo-task-board-column-cards with it. -#}
+    <a class="nowo-task-column__more" href="{{ path(nowo_task_board_route('board_column_cards'), {boardId: column.board.id, columnId: column.id, after: _columnCursor}|merge(_cardsQuery)) }}" data-nowo-task-board-column-cards-target="more" data-action="nowo-task-board-column-cards#load" data-testid="nowo-task-column-more">
+        <span data-nowo-task-board-column-cards-target="status">{{ 'task_board.board.column_more'|trans({'%count%': _columnCount - columnTasks|length}, 'NowoTaskBoardBundle') }}</span>
+    </a>
+    <p class="nowo-task-column__load-error" role="alert" hidden data-nowo-task-board-column-cards-target="error">{{ 'task_board.board.column_load_failed'|trans({}, 'NowoTaskBoardBundle') }} <button type="button" class="{{ nowo_ui_class('btn_secondary', 'NowoTaskBoardBundle') }} {{ nowo_ui_class('btn_sm', 'NowoTaskBoardBundle') }}" data-action="nowo-task-board-column-cards#retry">{{ 'task_board.board.column_load_retry'|trans({}, 'NowoTaskBoardBundle') }}</button></p>
+    {%- endif %}
     {% if columnTasks is empty %}
         <p class="nowo-task-column__empty">{{ 'task_board.board.column_empty'|trans({}, 'NowoTaskBoardBundle') }}</p>
     {% endif %}

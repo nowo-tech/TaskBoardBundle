@@ -118,7 +118,7 @@ final class TaskMenuOutcomesTest extends FunctionalTestCase
         ScriptedTimerStarter::$outcome = $outcome;
         $this->login($this->owner);
         $crawler = $this->client->request('GET', '/tools/task-board/board/' . $this->board->getId() . '?view=board');
-        self::assertCount(1, $crawler->filter('button[value="' . $this->task->getId() . '|timer"]'), 'offered with a time tracker');
+        self::assertCount(1, SharedCardMenu::of($crawler, $this->task->getId())->filter('button[value="' . $this->task->getId() . '|timer"]'), 'offered with a time tracker');
 
         $this->post('timer');
 

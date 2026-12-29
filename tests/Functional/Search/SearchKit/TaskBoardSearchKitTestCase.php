@@ -174,7 +174,7 @@ abstract class TaskBoardSearchKitTestCase extends EntitySearchProviderTestCase
         $tokens->setToken($user !== null ? new UsernamePasswordToken($user, 'main', $feature ? $user->getRoles() : []) : null);
         $stack = $this->container()->get('request_stack');
         self::assertInstanceOf(RequestStack::class, $stack);
-        while ($stack->pop() !== null) {
+        while ($stack->pop() instanceof Request) {
         }
         // No tenant: a tenant page whose slug resolves for nobody.
         $stack->push(new Request(attributes: ['tenantSlug' => $tenant !== null ? (string) $tenant : 'no-such-tenant']));

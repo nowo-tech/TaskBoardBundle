@@ -8,6 +8,7 @@ use Closure;
 use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
 use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
+use Nowo\TaskBoardBundle\View\BoardCardView;
 
 /**
  * Since 2.22.0 (context menus): what one board page knows once about the signed-in user, for the menus of all its cards,
@@ -17,7 +18,7 @@ use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
 final readonly class TaskMenuContext
 {
     /**
-     * @param Closure(Task): bool $canEditTask the board's {@see TaskBoardResourceAccessChecker::taskEditDecider()}
+     * @param Closure(BoardCardView|Task): bool $canEditTask the board's {@see TaskBoardResourceAccessChecker::taskEditDecider()}
      */
     public function __construct(
         public object $user,
@@ -34,12 +35,12 @@ final readonly class TaskMenuContext
     }
 
     /** Since 2.23.0: whether the menu offers *Ask a question…* for the task (false with questions off). */
-    public function canAskQuestion(Task $task): bool
+    public function canAskQuestion(Task|BoardCardView $task): bool
     {
         return $this->canAskQuestion instanceof Closure && ($this->canAskQuestion)($task) === true;
     }
 
-    public function canEditTask(Task $task): bool
+    public function canEditTask(Task|BoardCardView $task): bool
     {
         return ($this->canEditTask)($task);
     }

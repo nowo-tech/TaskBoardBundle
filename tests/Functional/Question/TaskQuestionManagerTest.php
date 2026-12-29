@@ -53,7 +53,7 @@ final class TaskQuestionManagerTest extends QuestionTestCase
         self::assertSame($question, $question->getOptions()[0]->getQuestion());
         self::assertSame('EU, cheap', $question->getOptions()[0]->getDescription());
         self::assertSame([$this->subject($this->bob)], array_map(static fn (TaskQuestionRecipient $r): string => $r->getSubjectId(), $question->getRecipients()));
-        self::assertSame('bob@example.com', $question->getRecipients()[0]->getLabel());
+        self::assertSame('Bob Q', $question->getRecipients()[0]->getLabel());
         self::assertSame($this->owner, $question->getAskedBy());
         self::assertNull($question->getCurrentAnswer());
 
@@ -173,7 +173,7 @@ final class TaskQuestionManagerTest extends QuestionTestCase
         self::assertSame($first, $question->getCurrentAnswer());
         self::assertSame($this->subject($this->bob), $first->getAnsweredBySubject());
         self::assertSame('web', $first->getVia());
-        self::assertSame('bob@example.com', $first->getAnsweredByName());
+        self::assertSame('Bob Q', $first->getAnsweredByName());
         self::assertSame([$hetzner], $first->getSelectedOptions());
 
         // A second answer without the version read is a conflict (the race of two first answers).
@@ -288,7 +288,7 @@ final class TaskQuestionManagerTest extends QuestionTestCase
 
         $answer = $this->manager()->answerAsSubject($question->getId(), $bob, '  ', new TaskQuestionAnswerInput([], 'From the client portal'), null, 'weird');
         self::assertNull($answer->getAnsweredBy());
-        self::assertSame('bob@example.com', $answer->getAnsweredByName(), 'Without a label, the recipient\'s');
+        self::assertSame('Bob Q', $answer->getAnsweredByName(), 'Without a label, the recipient\'s');
         self::assertTrue($answer->isExternal());
         $second = $this->manager()->answerAsSubject($question->getId(), $bob, 'Bob (client)', new TaskQuestionAnswerInput([], 'Changed my mind'), 2, 'api');
         self::assertSame('Bob (client)', $second->getAnsweredByName());

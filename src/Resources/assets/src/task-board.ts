@@ -3,6 +3,7 @@
  */
 import { Application } from '@hotwired/stimulus';
 import BoardController from './board-controller';
+import ColumnCardsController from './column-cards-controller';
 import AddTaskModalController from './add-task-modal-controller';
 import ListFilterController from './list-filter-controller';
 import TaskNavController from './task-nav-controller';
@@ -50,6 +51,8 @@ createBundleLogger('task-board', {
 
 const application = Application.start();
 application.register('nowo-task-board', BoardController);
+// Since 3.34.0 (board.cards.progressive): the next cards of a column, in batches.
+application.register('nowo-task-board-column-cards', ColumnCardsController);
 application.register('nowo-task-board-create-steps', BoardCreateStepsController);
 application.register('nowo-task-board-add-task-modal', AddTaskModalController);
 application.register('nowo-task-board-list-filter', ListFilterController);

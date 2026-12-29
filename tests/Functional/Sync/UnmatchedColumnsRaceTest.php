@@ -17,6 +17,22 @@ use Nowo\TaskBoardBundle\Sync\Status\UnmatchedColumnsCleaner;
 use ReflectionMethod;
 use Throwable;
 
+use function array_filter;
+use function fgets;
+use function file_get_contents;
+use function is_scalar;
+use function json_encode;
+use function proc_close;
+use function proc_open;
+use function stream_get_contents;
+use function sys_get_temp_dir;
+use function tempnam;
+use function trim;
+use function usleep;
+
+use const JSON_THROW_ON_ERROR;
+use const PHP_BINARY;
+
 /**
  * Since 1.28.0 (audit HI-M1): a task written while a column is being deleted never loses its column. A second connection
  * writes at the moment between the cleaner's lock and its count. On PostgreSQL a no-op `UPDATE` did not stop it, so the
@@ -85,6 +101,52 @@ final class UnmatchedColumnsRaceTest extends SyncPeopleFunctionalTestCase
 
         self::assertTrue($failed);
         self::assertSame($spare->getId(), $writer->fetchOne('SELECT column_id FROM ' . $tasks->getTableName() . ' WHERE id = ?', [$taskId]));
+    }
+
+    /**
+     * Since 3.34.0 (audit ZRO-v2-M1): a writer whose wait outlasts the cleaner's commit (its own process, a 20 s lock wait)
+     * is refused by the foreign key once the column is gone, and the task keeps its column. On MySQL 9.7 with the
+     * live-order index listed ahead of the column's foreign-key index the key was not checked at all: the move went
+     * through at once, to a column about to be deleted.
+     */
+    public function testAMoveThatWaitsPastTheDeleteIsRefusedByTheForeignKey(): void
+    {
+        $this->assertALateWriterIsRefused('move');
+    }
+
+    public function testAnInsertThatWaitsPastTheDeleteIsRefusedByTheForeignKey(): void
+    {
+        $this->assertALateWriterIsRefused('insert');
+    }
+
+    private function assertALateWriterIsRefused(string $mode): void
+    {
+        [$other, $spare, $taskId]      = $this->scene();
+        $tasks                         = $this->em->getClassMetadata(Task::class)->getTableName();
+        $worker                        = null;
+        HookedConnection::$beforeCount = function () use ($mode, $tasks, $spare, $taskId, &$worker): void {
+            $params  = array_filter($this->em->getConnection()->getParams(), is_scalar(...));
+            $errors  = (string) tempnam(sys_get_temp_dir(), 'tb-column-race-');
+            $args    = [PHP_BINARY, __DIR__ . '/column-race-worker.php', json_encode($params, JSON_THROW_ON_ERROR), $mode, $tasks, $taskId, (string) $spare->getId()];
+            $process = proc_open($args, [1 => ['pipe', 'w'], 2 => ['file', $errors, 'w']], $pipes);
+            self::assertIsResource($process);
+            self::assertSame('ready', trim((string) fgets($pipes[1])), (string) file_get_contents($errors));
+            $worker = [$process, $pipes[1], $errors];
+            // The worker's write is now waiting on the column row the cleaner holds.
+            usleep(500_000);
+        };
+
+        $deleted = $this->delete($spare);
+        self::assertIsArray($worker);
+        [$process, $out, $errors] = $worker;
+        $result                   = trim((string) stream_get_contents($out));
+        proc_close($process);
+
+        self::assertTrue($deleted, 'the column is deleted: no write got in before the count');
+        self::assertSame('refused', $result, (string) file_get_contents($errors));
+        $db = $this->em->getConnection();
+        self::assertSame($other->getId(), $db->fetchOne('SELECT column_id FROM ' . $tasks . ' WHERE id = ?', [$taskId]));
+        self::assertSame(0, (int) $db->fetchOne('SELECT COUNT(*) FROM ' . $tasks . ' WHERE column_id IS NULL OR column_id NOT IN (SELECT id FROM ' . $this->em->getClassMetadata(BoardColumn::class)->getTableName() . ')'));
     }
 
     /**

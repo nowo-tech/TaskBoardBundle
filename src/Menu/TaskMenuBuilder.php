@@ -10,6 +10,7 @@ use Nowo\TaskBoardBundle\Entity\TaskBoard;
 use Nowo\TaskBoardBundle\Enum\TaskPriority;
 use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
 use Nowo\TaskBoardBundle\Support\ActorId;
+use Nowo\TaskBoardBundle\View\BoardCardView;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
 use Symfony\Component\Security\Core\User\UserInterface;
 
@@ -67,7 +68,7 @@ final readonly class TaskMenuBuilder
         );
     }
 
-    public function forTask(Task $task, TaskMenuContext $context): TaskMenu
+    public function forTask(Task|BoardCardView $task, TaskMenuContext $context): TaskMenu
     {
         $edit     = $context->canEditTask($task);
         $writable = $edit && !$task->isArchived();
@@ -92,7 +93,7 @@ final readonly class TaskMenuBuilder
     }
 
     /** Whether the user is one of the task's members (any role): "Remove me" instead of "Assign to me". */
-    public function isMember(Task $task, object $user): bool
+    public function isMember(Task|BoardCardView $task, object $user): bool
     {
         return $this->memberIdsOf($task, $user) !== [];
     }
@@ -102,10 +103,20 @@ final readonly class TaskMenuBuilder
      *
      * @return list<string>
      */
-    public function memberIdsOf(Task $task, object $user): array
+    public function memberIdsOf(Task|BoardCardView $task, object $user): array
     {
         $userId = ActorId::of($user);
         $ids    = [];
+        // Since 3.34.0: the member rows of a read-model card hold the user's id.
+        if ($task instanceof BoardCardView) {
+            foreach ($task->getMembers() as $member) {
+                if ($userId !== null && $member->userId === $userId) {
+                    $ids[] = $member->id;
+                }
+            }
+
+            return $ids;
+        }
         foreach ($task->getMembers() as $member) {
             if ($member->getUser() === $user || ($userId !== null && ActorId::of($member->getUser()) === $userId)) {
                 $ids[] = $member->getId();

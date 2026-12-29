@@ -205,7 +205,7 @@ final class TaskApiReadSerializer
             'date_closed'      => $this->ms($task->getCompletedAt()),
             'date_done'        => $this->ms($task->getCompletedAt()),
             'archived'         => $task->isArchived(),
-            'creator'          => $this->user($page->profileOf($task->getCreator())),
+            'creator'          => $this->user($page->profileOf($task->getCreator()), $page->viewerId),
             'assignees'        => $this->members($task, $page, TaskMemberRole::Assignee),
             'group_assignees'  => [],
             'watchers'         => $this->members($task, $page, TaskMemberRole::Watcher),
@@ -260,16 +260,17 @@ final class TaskApiReadSerializer
 
     /**
      * @param TaskApiUser|null $updatedBy since 2.18.0: who wrote or last edited it, as the viewer may see them
+     * @param string|null $viewerApiId since 3.34.0: the viewer's API id ({@see self::user()})
      *
      * @return array<string, mixed>
      */
-    public function comment(TaskComment $comment, ?TaskApiUser $author, ?TaskApiUser $updatedBy = null): array
+    public function comment(TaskComment $comment, ?TaskApiUser $author, ?TaskApiUser $updatedBy = null, ?string $viewerApiId = null): array
     {
         return [
             'id'           => $comment->getId(),
             'comment'      => [['text' => $comment->getBody()]],
             'comment_text' => $comment->getBody(),
-            'user'         => $this->user($author),
+            'user'         => $this->user($author, $viewerApiId),
             'resolved'     => false,
             'assignee'     => null,
             'assigned_by'  => null,
@@ -325,14 +326,17 @@ final class TaskApiReadSerializer
     }
 
     /**
+     * Since 3.34.0 (owner decision 2026-12-28): `email` only on the viewer's own profile (`$viewerApiId`), null for
+     * anybody else; the key stays for ClickUp-shaped clients (Q6).
+     *
      * @return array<string, string|null>|null
      */
-    public function user(?TaskApiUser $user): ?array
+    public function user(?TaskApiUser $user, ?string $viewerApiId = null): ?array
     {
         return $user instanceof TaskApiUser ? [
             'id'             => $user->id,
             'username'       => $user->username,
-            'email'          => $user->email,
+            'email'          => $viewerApiId !== null && $user->id === $viewerApiId ? $user->email : null,
             'color'          => $user->color,
             'initials'       => self::initials($user->username),
             'profilePicture' => $user->profilePicture,
@@ -387,7 +391,7 @@ final class TaskApiReadSerializer
     {
         $members = [];
         foreach ($task->getMembers() as $member) {
-            $profile = $member->getMemberRole() === $role ? $this->user($page->profileOf($member->getUser())) : null;
+            $profile = $member->getMemberRole() === $role ? $this->user($page->profileOf($member->getUser()), $page->viewerId) : null;
             if ($profile !== null) {
                 $members[] = $profile;
             }
