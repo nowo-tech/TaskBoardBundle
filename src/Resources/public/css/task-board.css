@@ -4896,7 +4896,8 @@ html[data-nowo-ui-sortable-active] .nowo-task-cal__chip {
 
 .nowo-task-menu > .nowo-ui-popover {
     min-width: 13rem;
-    max-height: min(70vh, 32rem);
+    /* Since 3.35.0: --nowo-task-menu-room (menu-room.ts) is the larger room beside the button; the panel never leaves the window. */
+    max-height: min(70vh, 32rem, var(--nowo-task-menu-room, 100vh));
     overflow-y: auto;
     padding: 0.25rem !important;
 }

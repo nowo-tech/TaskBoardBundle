@@ -35,6 +35,7 @@ import { installDrawerStay } from './drawer-stay';
 import { installFormConfirm } from './ask-confirm';
 import { installBoardOpeners } from './board-openers';
 import { installColumnCollapse } from './column-collapse';
+import { installMenuRoom } from './menu-room';
 import { installSharedMenus } from './task-menu-shared';
 import { installQuestionAsk } from './task-questions';
 import { observeCssVars } from './css-vars';
@@ -98,6 +99,8 @@ installBoardOpeners(document);
 installColumnCollapse(document);
 // Since 2.22.0: Status, Priority and Due date of the task menus, from the page's one template.
 installSharedMenus(document);
+// Since 3.35.0 (TB-ROW-MENU-TOP-LAYER): the task and column menus never leave the window.
+installMenuRoom(document);
 // Since 2.23.0 (Beacon spec 242): links to the ask form of a task's questions open it.
 installQuestionAsk(document);
 // Since 3.16.0 (TB-DRAWER-STAY, web_ui.drawer_stay): a dialog saved from the task panel keeps the panel open.

@@ -221,7 +221,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `manage/_task_menu.html.twig`, `_column_menu.html.twig` and the shared board menu (`_task_menu_shared.html.twig`) pass
   `popover: true` to UiKit's `menu` partial instead of `popover: false`: the panel is a native `[popover]` in the browser
   top layer, placed by UiKit's `popover` runtime (one of its default scripts) under the ⋮ (above it without room), never
-  clipped by the table scroller or a card. Each menu has its own panel id (`nowo-task-menu-<task id>-…`,
+  clipped by the table scroller or a card, nor taller than the larger of the two rooms (`--nowo-task-menu-room`, set
+  when it opens): in a low window it scrolls inside. Each menu has its own panel id (`nowo-task-menu-<task id>-…`,
   `nowo-task-column-menu-<column id>`; a shared-menu copy gets `nowo-task-menu-<task id>`). This holds whatever
   `nowo_ui_kit.theme.popover_menus` says (also `false`), as the board's manage actions already did; a host that removed
   UiKit's `popover` script still gets the browser's own popover, unplaced. The shared submenus, the context menus, the

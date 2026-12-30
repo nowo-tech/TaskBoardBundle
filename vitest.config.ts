@@ -13,6 +13,7 @@ export default defineConfig({
                 // Since 2.22.0 (audit SU-I6).
                 'src/Resources/assets/src/column-collapse.ts',
                 'src/Resources/assets/src/task-menu-shared.ts',
+                'src/Resources/assets/src/menu-room.ts',
                 'src/Resources/assets/src/calendar-utils.ts',
                 'src/Resources/assets/src/css-vars.ts',
                 'src/Resources/assets/src/storage.ts',
