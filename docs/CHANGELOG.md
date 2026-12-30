@@ -198,7 +198,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     (UiKit combobox) on `nowo_task_board_task_choices` (`/api/taskboard/v1/board/{boardId}/task-choices`): session user,
     GET, deny by default (the board in the user's scope; parents the user may edit, dependencies the user may view; at
     most 20), `Cache-Control: private, no-store`, `nosniff`. The posted pick is checked again; without JavaScript the
-    typed number, or the title only one of the tasks the user may pick has, is resolved.
+    typed text is resolved when one task alone has it as its number (with the board's own prefix) or its whole title.
+  - A host's own `TaskRepositoryInterface` (alias or decorator) keeps the 3.34 queries and lists, unless it implements the
+    new read ports.
   - The List's rows use the shared task menu (`board.cards.menu: shared`): one template per page, filled when it opens.
   - `board.views.list.progressive` (off by default): each List group draws `first_batch` rows, the rest in batches.
   - `security.access_batch`: a `TaskBoardAccessBatchInterface` (`canViewMany`, `canEditMany`) decides the page's tasks in

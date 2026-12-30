@@ -194,7 +194,10 @@ keep `board.cards.model: entity`.
   `Member\MemberCard` (id, display name, avatar URL) per user; never select e-mail or credential columns.
 - **Own task repository**: a host repository that decorates the bundle's implements
   `Repository\BoardCardRepositoryInterface` (four methods, delegate them) to keep the read-model board; without it the
-  board uses entities.
+  board uses entities. For the task page, the Gantt and the pickers (since 3.35) see
+  [CONFIGURATION.md](CONFIGURATION.md#your-own-task-repository-since-335).
+- **Host pages with the task panel or its dialogs** (since 3.35): load `asset('js/nowo-ui-combobox.js', 'nowo_ui_kit')`
+  with the panel's scripts, else the task pickers are plain text fields (a number or a whole title still works).
 
 ### Member names and e-mail privacy (since 3.34)
 

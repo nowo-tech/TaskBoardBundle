@@ -547,7 +547,7 @@ REQ-PERF-001: a page never loads an unbounded number of tasks.
 | Comments | One query per task (authors fetched with them); the board and list counters are one grouped query | — |
 
 A host that aliases `TaskRepositoryInterface` to its own repository without `BoundedTaskRepositoryInterface` keeps the
-1.20 behaviour (every task of the board).
+1.20 behaviour (every task of the board). Since 3.35 see also [your own task repository](#your-own-task-repository-since-335).
 
 ```yaml
 nowo_task_board:
@@ -592,14 +592,33 @@ nowo_task_board:
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `board.views.query` | `auto` | `auto`: the logged time of the List, Gantt and task page rows is one `SUM … GROUP BY task_id` query (no time entry collection per row), the Gantt links one query, the task page reads its task's family with one recursive query and the board order as ids (prev / next load two tasks), and the pickers below are remote. Measured on 510 and 650 tasks: List 13 and 13 queries (legacy 512), Gantt 10 and 10 (legacy 1008), task page 21 and 21 (a TASK_ACCESS_CHECK listener without `security.access_batch` is asked about every task of the board, loaded for it). `legacy`: the 3.34 queries. |
-| `board.views.pickers` | `auto` | `remote`: the Add task dialog's parent and the Add dependency dialog's task are searched as the user types (UiKit combobox on `routes.task_choices`, `/api/taskboard/v1/board/{boardId}/task-choices`, at most 20 tasks per answer, only tasks the user may pick, taken from the first 40 matches in board order: a user who may pick few tasks types more of the title or the number; the task with the typed number comes first; the parent field is left out when none of the first 40 may be picked); `choices`: a list of every task of the board (3.34). `auto` keeps `choices` when the host overrides one of the two dialog templates. |
+| `board.views.query` | `auto` | `auto`: the logged time of the List, Gantt and task page rows is one `SUM … GROUP BY task_id` query (no time entry collection per row), the Gantt links one query, the task page reads its task's family with one recursive query and the board order as ids (prev / next load two tasks), and the pickers below are remote. Measured on 510 and 650 tasks: List 13 and 13 queries (legacy 512), Gantt 10 and 10 (legacy 1008), task page 21 and 21 (a TASK_ACCESS_CHECK listener without `security.access_batch` is asked about every task of the board, loaded for it). `legacy`: the 3.34 queries and pickers; the @mention candidates (one query), the request's board verdicts and the List's shared menu are not part of this option. A host with its own task repository: see below. |
+| `board.views.pickers` | `auto` | `remote`: the Add task dialog's parent and the Add dependency dialog's task are searched as the user types (UiKit combobox on `routes.task_choices`, `/api/taskboard/v1/board/{boardId}/task-choices`, at most 20 tasks per answer, only tasks the user may pick, in board order, the task with the typed number first; the parent field is left out when there is none). The matches the user may not pick are stepped over, up to 2 040 matches per search (40, then 4 × 500, read only while the answer is not full): a task of theirs behind more than that many others needs more of its title, or its number. Text typed without picking (no JavaScript) names a task only when one task alone has it, as its number (`12`, `#12`, or `PRJ-12` with the board's own prefix) or as its whole title; letter case in titles is compared as the database does (SQLite folds ASCII letters only); `choices`: a list of every task of the board (3.34). `auto` keeps `choices` when the host overrides one of the two dialog templates. |
 | `board.views.list.progressive` | `false` | `true`: each List group draws `first_batch` rows; the others wait in an inert `<template>` and are drawn `batch_size` at a time between frames. The first filter, sort or fold input draws every row first. |
 | `security.access_batch` | `null` | A `TaskBoardAccessBatchInterface` service: `canViewMany()` / `canEditMany()` decide many tasks of one board in one call (the List and board menus, the pickers, the other tasks a task page names, the relations of a Task API page). Its answer is final for the ids it gets; an id left out is refused. It is asked only about boards the user may view, at most 500 ids per call. |
 
-The board view verdict (BOARD_ACCESS_CHECK `view`) is asked once per request for each user and board (kept in the
-request's attributes, dropped after every Doctrine flush and on a new security token); the manage, column, import and
-connection decisions are asked every time.
+The board view verdict (BOARD_ACCESS_CHECK `view`) is asked once per request for each user (class and id) and board. It is
+kept in the request's attributes and dropped after every Doctrine flush and on a new security token. A membership written
+without a flush (DBAL, a bulk DQL update) or a transaction rolled back after its flush does not drop it: call
+`TaskBoardAccessVerdicts::forget()` when the same request reads on. The manage, column, import and connection events are
+dispatched every time; the view and read-only verdict those decisions start from is the kept one.
+
+#### Your own task repository (since 3.35)
+
+`auto` never reads past a host's `TaskRepositoryInterface`. It is decided when the container is built: when that
+interface is aliased to, or decorated by, a class of the host, each new read port is used only when the host serves it.
+
+| Port | Without it |
+|------|------------|
+| `TaskPageTreeInterface` | The task page loads the board's tasks through the repository (3.34) |
+| `TaskChoiceSearchInterface` | `pickers: choices` (the 3.34 lists), also when `remote` is configured; the search route answers 404 |
+| `TaskTimeTotalsInterface` | Each task's time entries (3.34) |
+| `TaskDependencyLinksInterface` | Each task's dependencies (3.34) |
+
+The host serves a port when its repository implements it (every decorator of the chain, when there are several), or when it
+aliases or decorates the port itself. A repository built by a factory counts as one without the ports. The bundle's
+`DoctrineTaskPageTree`, `DoctrineTaskChoiceSearch`, `DoctrineTaskTimeTotals` and `DoctrineOrmTaskDependencyRepository` can
+be injected to delegate to; a repository that narrows the tasks must apply its rule to what they return.
 
 ### Logging (since 1.21)
 
