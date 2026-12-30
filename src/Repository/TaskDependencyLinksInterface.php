@@ -17,7 +17,7 @@ interface TaskDependencyLinksInterface
     /**
      * @param list<string> $sourceTaskIds
      *
-     * @return list<array{source: string, target: string, type: TaskDependencyType}> in no particular order
+     * @return list<array{source: string, target: string, type: TaskDependencyType}> in a fixed order (the same ids and data give the same list)
      */
     public function outgoingOf(array $sourceTaskIds): array;
 }

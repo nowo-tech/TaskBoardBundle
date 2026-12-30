@@ -238,6 +238,7 @@ use function sprintf;
 use function str_repeat;
 use function str_replace;
 use function str_starts_with;
+use function strcasecmp;
 use function strcmp;
 use function strval;
 use function trim;
@@ -288,6 +289,14 @@ final class TaskBoardManageController extends AbstractController
 
     /** Since 3.35.0: the most tasks one task_choices answer lists. */
     public const CHOICES_LIMIT = 20;
+
+    /**
+     * Since 3.35.0 (audit ZRZ-L2): how far a picker looks for tasks the person may pick behind those they may not: a first
+     * read of 2 × CHOICES_LIMIT matches, then up to CHOICES_READS - 1 of CHOICES_BATCH each.
+     */
+    public const CHOICES_READS = 5;
+
+    public const CHOICES_BATCH = 500;
 
     /** Since 3.9.0: the "Void time entry" dialog (the required reason). */
     public const DIALOG_TIME_VOID = 'time_void';
@@ -3383,13 +3392,12 @@ final class TaskBoardManageController extends AbstractController
             $board = $this->findBoard($boardId, $user, true);
         }
         $term    = trim(mb_substr($request->query->getString('q'), 0, TaskFormType::TITLE_MAX));
-        $tasks   = $search->search($board, $term, self::typedNumber($term), self::CHOICES_LIMIT * 2, $for instanceof Task ? [$for->getId()] : []);
-        $allowed = $this->pickDecider($board, $user, $purpose, $tasks);
+        $number  = $this->typedNumber($board, $term);
+        $exclude = $for instanceof Task ? [$for->getId()] : [];
+        [$tasks] = $this->pickable($board, $user, $purpose, self::CHOICES_LIMIT, static fn (int $limit, int $offset): array => $search->search($board, $term, $number, $limit, $exclude, $offset));
         $options = [];
         foreach ($tasks as $task) {
-            if (count($options) < self::CHOICES_LIMIT && $allowed($task)) {
-                $options[] = ['value' => $task->getId(), 'label' => $this->choiceLabel($task), 'description' => $task->getColumn()?->getName() ?? ''];
-            }
+            $options[] = ['value' => $task->getId(), 'label' => $this->choiceLabel($task), 'description' => $task->getColumn()?->getName() ?? ''];
         }
 
         $response = new JsonResponse(['options' => $options]);
@@ -3431,9 +3439,9 @@ final class TaskBoardManageController extends AbstractController
     }
 
     /**
-     * Since 3.35.0: whether the remote parent picker has a task to offer: one of the first tasks it would list. A board
-     * whose tasks the person may not edit has no parent field, as an empty one. A posted form has the field when it was
-     * posted: the pick itself is checked.
+     * Since 3.35.0: whether the remote parent picker has a task to offer. A board whose tasks the person may not
+     * edit has no parent field, as an empty one. A posted form has the field when it was posted: the pick itself is
+     * checked.
      */
     private function offersParent(TaskBoard $board, UserInterface $user): bool
     {
@@ -3443,9 +3451,47 @@ final class TaskBoardManageController extends AbstractController
 
             return is_array($posted) && (isset($posted['parentId']) || isset($posted['parentQuery']));
         }
-        $tasks = $this->choiceSearch?->search($board, '', null, self::CHOICES_LIMIT * 2) ?? [];
 
-        return array_filter($tasks, $this->pickDecider($board, $user, self::PICK_PARENT, $tasks)) !== [];
+        return $this->pickable($board, $user, self::PICK_PARENT, 1, fn (int $limit, int $offset): array => $this->choiceSearch?->search($board, '', null, $limit, [], $offset) ?? [])[0] !== [];
+    }
+
+    /**
+     * Since 3.35.0 (audit ZRZ-L2): the first `$wanted` of the tasks `$read` finds that the user may pick. The tasks they may
+     * not pick are stepped over, so they neither take a place nor end the list: it reads on until it has `$wanted`, there
+     * are no more matches, or {@see self::CHOICES_READS} reads are done.
+     *
+     * @param Closure(int, int): list<Task> $read `$limit` matches after the first `$offset`
+     *
+     * @return array{0: list<Task>, 1: bool} the tasks, and whether there are certainly no others (false: more were found
+     *                                       than wanted, or the reads ran out)
+     */
+    private function pickable(TaskBoard $board, UserInterface $user, string $purpose, int $wanted, Closure $read): array
+    {
+        $found  = [];
+        $offset = 0;
+        for ($i = 0; $i < self::CHOICES_READS; ++$i) {
+            $limit   = $i === 0 ? 2 * self::CHOICES_LIMIT : self::CHOICES_BATCH;
+            $tasks   = $read($limit, $offset);
+            $allowed = $this->pickDecider($board, $user, $purpose, $tasks);
+            foreach ($tasks as $task) {
+                if (!$allowed($task)) {
+                    continue;
+                }
+                if (count($found) === $wanted) {
+                    return [$found, false];
+                }
+                $found[] = $task;
+            }
+            if (count($tasks) < $limit) {
+                return [$found, true];
+            }
+            if (count($found) === $wanted) {
+                return [$found, false];
+            }
+            $offset += $limit;
+        }
+
+        return [$found, false];
     }
 
     /** Since 3.35.0: a task as the pickers list it — its number (when numbers are on), then its title. */
@@ -3457,10 +3503,17 @@ final class TaskBoardManageController extends AbstractController
         return $prefix . $task->getTitle();
     }
 
-    /** Since 3.35.0: the number a picker's text names (`12`, `#12`, `PRJ-12`), null for any other text. */
-    private static function typedNumber(string $text): ?int
+    /**
+     * Since 3.35.0: the number a picker's text names on `$board`: `12`, `#12`, or `PRJ-12` when PRJ is the board's prefix
+     * (any case); null for any other text (audit ZRZ-I4: another prefix is not this board's), and without task numbers.
+     */
+    private function typedNumber(TaskBoard $board, string $text): ?int
     {
-        return preg_match('/^(?:#|[A-Za-z][A-Za-z0-9]{0,15}-)?(\d{1,9})$/', $text, $match) === 1 ? (int) $match[1] : null;
+        if (!$this->taskNumbers instanceof TaskNumberLedger || preg_match('/^(?:#|([A-Za-z][A-Za-z0-9_-]{0,15})-)?(\d{1,9})$/', $text, $match) !== 1) {
+            return null;
+        }
+
+        return $match[1] === '' || strcasecmp($match[1], (string) $board->getNumberPrefix()) === 0 ? (int) $match[2] : null;
     }
 
     /** @param FormInterface<mixed> $form */
@@ -3492,28 +3545,38 @@ final class TaskBoardManageController extends AbstractController
     }
 
     /**
-     * Since 3.35.0: the task a remote picker posted — its id (the combobox's pick) or, without JavaScript, the typed text
-     * (a number, or a whole title only one of the tasks they may pick has) — when it is an active task of `$board` other
-     * than `$for` that the user may pick ({@see self::pickDecider()}). null: nothing was picked; false: refused.
+     * Since 3.35.0: the task a remote picker posted — its id (the combobox's pick) or, without JavaScript, the typed text —
+     * when it is an active task of `$board` other than `$for` that the user may pick ({@see self::pickDecider()}). The text
+     * names a task only when exactly one of the tasks they may pick has it as its number or as its whole title (audit
+     * ZRZ-I4). null: nothing was picked; false: refused.
      */
     private function pickedTask(TaskBoard $board, UserInterface $user, ?string $id, string $typed, string $purpose, ?Task $for = null): Task|false|null
     {
-        if ($id !== null && $id !== '') {
-            $matches = array_filter([$this->taskRepository->findById($id)]);
-        } elseif ($typed === '') {
+        if (($id === null || $id === '') && $typed === '') {
             return null;
-        } else {
-            // Only called with the remote pickers, which need the search port.
-            $number  = self::typedNumber($typed);
-            $matches = $number !== null
-                ? array_values(array_filter($this->choiceSearch?->search($board, $typed, $number, 2 * self::CHOICES_LIMIT) ?? [], static fn (Task $task): bool => $task->getNumber() === $number))
-                : $this->choiceSearch?->findByTitle($board, $typed, 2 * self::CHOICES_LIMIT) ?? [];
         }
-        $matches = array_values(array_filter($matches, static fn (Task $task): bool => $task->getBoard()->getId() === $board->getId() && !$task->isArchived() && !$task->isTrashed() && $task->getId() !== $for?->getId()));
-        // A task the person may not pick answers as one that is not there, also when another one has the same title.
-        $matches = array_values(array_filter($matches, $this->pickDecider($board, $user, $purpose, $matches)));
+        $pickable = static fn (Task $task): bool => $task->getBoard()->getId() === $board->getId() && !$task->isArchived() && !$task->isTrashed() && $task->getId() !== $for?->getId();
+        if ($id !== null && $id !== '') {
+            $task = $this->taskRepository->findById($id);
 
-        return count($matches) === 1 ? $matches[0] : false;
+            // A task the person may not pick answers as one that is not there.
+            return $task instanceof Task && $pickable($task) && $this->pickDecider($board, $user, $purpose, [$task])($task) ? $task : false;
+        }
+
+        // Only called with the remote pickers, which need the search port.
+        $search  = $this->choiceSearch;
+        $exclude = $for instanceof Task ? [$for->getId()] : [];
+        $number  = $this->typedNumber($board, $typed);
+        $matches = $number === null ? [] : array_values(array_filter($search?->search($board, $typed, $number, 1, $exclude) ?? [], static fn (Task $task): bool => $task->getNumber() === $number && $pickable($task)));
+        $matches = array_values(array_filter($matches, $this->pickDecider($board, $user, $purpose, $matches)));
+        // Two titles at most: the second one makes the text ambiguous. The task itself is no answer, but counts in the reads.
+        [$titled, $complete] = $this->pickable($board, $user, $purpose, 2, static fn (int $limit, int $offset): array => $search?->findByTitle($board, $typed, $limit, $offset) ?? []);
+        $byId                = [];
+        foreach ([...$matches, ...array_filter($titled, $pickable)] as $task) {
+            $byId[$task->getId()] = $task;
+        }
+
+        return $complete && count($byId) === 1 ? reset($byId) : false;
     }
 
     /**

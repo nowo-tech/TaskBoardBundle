@@ -88,6 +88,7 @@ final class ViewPortsTest extends FunctionalTestCase
 
         $links = $this->service(TaskDependencyLinksInterface::class);
         $found = array_map(static fn (array $link): string => $link['source'] . '>' . $link['target'] . ':' . $link['type']->value, $links->outgoingOf([$a->getId(), $b->getId(), $c->getId(), $a->getId()]));
+        self::assertSame($found, array_map(static fn (array $link): string => $link['source'] . '>' . $link['target'] . ':' . $link['type']->value, $links->outgoingOf([$c->getId(), $b->getId(), $a->getId()])), 'the same order each time');
         sort($found);
         $expected = [$a->getId() . '>' . $b->getId() . ':blocks', $a->getId() . '>' . $c->getId() . ':related', $c->getId() . '>' . $a->getId() . ':blocked_by'];
         sort($expected);
@@ -156,6 +157,10 @@ final class ViewPortsTest extends FunctionalTestCase
         self::assertSame(['alpha_beta', 'Gamma'], $titles($search->search($board, '', null, 10, [$a->getId()])));
         self::assertSame(['Alpha 50% off'], $titles($search->search($board, '', null, 1)));
         self::assertSame(['Alpha 50% off'], $titles($search->search($board, '', null, 0)));
+        // The next matches, in the same order; none after the last one.
+        self::assertSame(['alpha_beta', 'Gamma'], $titles($search->search($board, '', null, 5, [], 1)));
+        self::assertSame([], $search->search($board, 'alpha', null, 5, [], 2));
+        self::assertSame([], $search->findByTitle($board, 'alpha_beta', 2, 1));
         self::assertSame(['alpha_beta'], $titles($search->findByTitle($board, 'ALPHA_BETA', 2)));
         self::assertSame([], $search->findByTitle($board, 'alpha', 2));
         self::assertSame($b->getId(), $search->findByTitle($board, 'alpha_beta', 2)[0]->getId());

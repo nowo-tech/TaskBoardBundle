@@ -188,6 +188,54 @@ final class TaskRemotePickersTest extends FunctionalTestCase
         self::assertSame($last->getId(), $this->taskNamed('Under last')?->getParent()?->getId());
     }
 
+    /** Audit ZRZ-I4: a text names a task only when one task alone has it, as its number or as its title. */
+    public function testTheTypedTextNamesATaskOnlyWithoutAmbiguity(): void
+    {
+        $board = $this->em->find(TaskBoard::class, $this->board->getId());
+        self::assertInstanceOf(TaskBoard::class, $board);
+        $board->setNumberPrefix('PRJ-X');
+        $first = $this->task($board, 'First');
+        $year  = $this->task($board, '2026', position: 1);
+        $this->task($board, (string) $first->getNumber(), position: 2);
+        $other = $this->task($board, 'ABC-' . $year->getNumber(), position: 3);
+        $this->login($this->owner);
+
+        foreach (['2026' => $year, 'prj-x-' . $first->getNumber() => $first, '#' . $first->getNumber() => $first, 'ABC-' . $year->getNumber() => $other] as $typed => $parent) {
+            $this->create('Under ' . $typed, ['parentQuery' => (string) $typed]);
+            self::assertResponseRedirects();
+            self::assertSame($parent->getId(), $this->taskNamed('Under ' . $typed)?->getParent()?->getId(), (string) $typed);
+        }
+        // A number that is another task's title, and the number of another prefix.
+        foreach ([(string) $first->getNumber(), 'XYZ-' . $first->getNumber()] as $typed) {
+            $this->create('Refused', ['parentQuery' => $typed], self::DIALOG);
+            self::assertResponseStatusCodeSame(422);
+        }
+        self::assertSame([], $this->choices('parent', 'XYZ-' . $first->getNumber()));
+    }
+
+    /** The route has its copy under each tenant path, and serves only the boards of that tenant. */
+    public function testTheRouteServesTheBoardsOfItsTenantOnly(): void
+    {
+        self::$taskBoardConfig = ['tenancy' => ['enabled' => true, 'tenant_paths' => [['path' => '/t/{tenantSlug}', 'name_prefix' => 't_']]]];
+        self::ensureKernelShutdown();
+        parent::setUp();
+        $board = $this->board(tenantKey: 'acme');
+        $this->task($board, 'Main');
+        $this->login($this->owner);
+
+        $crawler = $this->client->request('GET', '/t/acme/board/' . $board->getId() . '/task/new', server: self::DIALOG);
+        self::assertResponseIsSuccessful();
+        $url = (string) $crawler->filter('[data-testid="nowo-task-remote-picker-parentId"] [data-nowo-ui-combobox]')->attr('data-nowo-ui-combobox-url');
+        self::assertStringStartsWith('/t/acme/api/taskboard/v1/board/', $url);
+        $this->client->request('GET', $url);
+        self::assertResponseIsSuccessful();
+        self::assertStringContainsString('Main', (string) $this->client->getResponse()->getContent());
+        foreach (['/t/other', ''] as $prefix) {
+            $this->client->request('GET', $prefix . '/api/taskboard/v1/board/' . $board->getId() . '/task-choices?purpose=parent');
+            self::assertResponseStatusCodeSame(404, $prefix);
+        }
+    }
+
     public function testThePickedParentIsCheckedAndTheTypedTextResolved(): void
     {
         $epic   = $this->task($this->board, 'Epic');

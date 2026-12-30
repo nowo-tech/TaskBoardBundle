@@ -26,9 +26,9 @@ final readonly class DoctrineTaskChoiceSearch implements TaskChoiceSearchInterfa
     {
     }
 
-    public function search(TaskBoard $board, string $term, ?int $number, int $limit, array $exclude = []): array
+    public function search(TaskBoard $board, string $term, ?int $number, int $limit, array $exclude = [], int $offset = 0): array
     {
-        $qb = $this->query($board, $limit);
+        $qb = $this->query($board, $limit, $offset);
         if ($term !== '' || $number !== null) {
             $qb->andWhere($number !== null ? "(LOWER(t.title) LIKE :term ESCAPE '!' OR t.number = :number)" : "LOWER(t.title) LIKE :term ESCAPE '!'")
                 ->setParameter('term', '%' . Like::literal(mb_strtolower($term)) . '%');
@@ -52,10 +52,10 @@ final readonly class DoctrineTaskChoiceSearch implements TaskChoiceSearchInterfa
         return $tasks;
     }
 
-    public function findByTitle(TaskBoard $board, string $title, int $limit): array
+    public function findByTitle(TaskBoard $board, string $title, int $limit, int $offset = 0): array
     {
         /** @var list<Task> $tasks */
-        $tasks = $this->query($board, $limit)
+        $tasks = $this->query($board, $limit, $offset)
             ->andWhere('LOWER(t.title) = :title')
             ->setParameter('title', mb_strtolower($title))
             ->getQuery()
@@ -64,7 +64,7 @@ final readonly class DoctrineTaskChoiceSearch implements TaskChoiceSearchInterfa
         return $tasks;
     }
 
-    private function query(TaskBoard $board, int $limit): QueryBuilder
+    private function query(TaskBoard $board, int $limit, int $offset): QueryBuilder
     {
         return $this->entityManager->createQueryBuilder()
             // The column is each option's description.
@@ -78,6 +78,7 @@ final readonly class DoctrineTaskChoiceSearch implements TaskChoiceSearchInterfa
             ->orderBy('t.position', SortDirection::Ascending)
             ->addOrderBy('t.createdAt', SortDirection::Ascending)
             ->addOrderBy('t.id', SortDirection::Ascending)
-            ->setMaxResults(max(1, $limit));
+            ->setMaxResults(max(1, $limit))
+            ->setFirstResult(max(0, $offset));
     }
 }

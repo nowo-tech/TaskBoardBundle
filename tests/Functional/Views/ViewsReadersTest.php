@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\TaskBoardBundle\Tests\Functional\Views;
 
+use Nowo\TaskBoardBundle\Controller\TaskBoardManageController;
 use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
 use Nowo\TaskBoardBundle\Entity\TaskDependency;
@@ -132,6 +133,63 @@ final class ViewsReadersTest extends FunctionalTestCase
         self::assertSame(['Main', 'Mine'], $this->labels($board, null, ''));
         self::assertSame(2, ListedTasksBatch::$calls);
         self::assertSame([$main->getId() => true], $asked, 'only the task whose dialog it is');
+    }
+
+    /** A hook that fails answers with an error, never with the tasks. */
+    public function testAHookThatFailsShowsNoTask(): void
+    {
+        $this->boot(['security' => ['access_batch' => ListedTasksBatch::class], '__register' => [ListedTasksBatch::class]]);
+        $board = $this->board();
+        $main  = $this->task($board, 'Main');
+        $this->task($board, 'Other', position: 1);
+        $this->login($this->owner);
+        ListedTasksBatch::$fails = true;
+        try {
+            foreach (['/api/taskboard/v1/board/' . $board->getId() . '/task-choices?purpose=parent', self::BASE . '/task/' . $main->getId()] as $url) {
+                $this->client->request('GET', $url);
+                self::assertResponseStatusCodeSame(500);
+            }
+        } finally {
+            ListedTasksBatch::$fails = false;
+        }
+    }
+
+    /** Audit ZRZ-L2: the tasks a person may not pick neither take the place of theirs nor end the list. */
+    public function testTheHiddenMatchesTakeNoPlaceInThePickers(): void
+    {
+        $this->boot([]);
+        $member = $this->user('member@example.com');
+        $board  = $this->board();
+        $main   = $this->joined($board, 'Main', $member, 0);
+        $mine   = $this->joined($board, 'Twin', $member, 9000);
+        $this->login($member);
+        self::assertSame(['Twin'], $this->labels($board, $main, 'twin'));
+
+        $this->many($board, 'Twin', 45);
+        self::assertSame(['Twin'], $this->labels($board, $main, 'twin'));
+        self::assertSame(['Twin'], $this->labels($board, $main, ''));
+        $this->client->request('POST', self::BASE . '/task/' . $main->getId() . '/dependency', ['task_dependency' => ['type' => 'blocks', 'search' => 'twin', '_token' => PredictableCsrfTokenManager::value('task_dependency')]]);
+        self::assertResponseRedirects();
+        self::assertSame($mine->getId(), $this->em->getRepository(TaskDependency::class)->findAll()[0]->getTargetTask()->getId());
+
+        // What remains: the search ends after a fixed number of matches.
+        $reach = 2 * TaskBoardManageController::CHOICES_LIMIT + (TaskBoardManageController::CHOICES_READS - 1) * TaskBoardManageController::CHOICES_BATCH;
+        $this->many($board, 'Twin', $reach - 46);
+        self::assertSame(['Twin'], $this->labels($board, $main, 'twin'));
+        $this->many($board, 'Twin', 1);
+        self::assertSame([], $this->labels($board, $main, 'twin'));
+    }
+
+    /** Tasks of the owner, before those of the member. */
+    private function many(TaskBoard $board, string $title, int $count): void
+    {
+        $board = $this->em->find(TaskBoard::class, $board->getId()) ?? $board;
+        $owner = $board->getCreator();
+        for ($i = 0; $i < $count; ++$i) {
+            $this->em->persist(new Task(board: $board, title: $title, creator: $owner, column: $board->getColumns()->get(0), position: 1));
+        }
+        $this->em->flush();
+        $this->em->clear();
     }
 
     private function joined(TaskBoard $board, string $title, AppUser $member, int $position): Task

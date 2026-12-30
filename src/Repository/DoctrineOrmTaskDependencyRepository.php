@@ -9,6 +9,7 @@ use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Entity\TaskDependency;
 use Nowo\TaskBoardBundle\Enum\TaskDependencyType;
 use Nowo\TaskBoardBundle\Trash\TrashedRows;
+use SortDirection;
 
 use function array_chunk;
 use function array_unique;
@@ -69,7 +70,7 @@ final readonly class DoctrineOrmTaskDependencyRepository implements TaskDependen
 
     /**
      * Since 3.35.0 (TB-VIEWS-ALL-TASKS): plain SELECTs of three scalars per 500 source ids (no task is hydrated), the target
-     * joined for its trash state.
+     * joined for its trash state; in the order of the dependencies' ids within each 500.
      */
     public function outgoingOf(array $sourceTaskIds): array
     {
@@ -83,6 +84,8 @@ final readonly class DoctrineOrmTaskDependencyRepository implements TaskDependen
                 ->where('d.sourceTask IN (:ids)')
                 ->andWhere(TrashedRows::live($this->entityManager, 't'))
                 ->setParameter('ids', $chunk)
+                // Audit ZRZ-I5: a fixed order (the page draws the same links in the same order).
+                ->orderBy('d.id', SortDirection::Ascending)
                 ->getQuery()
                 ->getArrayResult();
             foreach ($rows as $row) {
