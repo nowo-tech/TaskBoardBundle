@@ -17,6 +17,7 @@ use Nowo\TaskBoardBundle\Bridge\SearchKit\TaskSearchDefinition;
 use Nowo\TaskBoardBundle\Event\TaskBoardEvents;
 use Nowo\TaskBoardBundle\Import\TaskImportUserResolverInterface;
 use Nowo\TaskBoardBundle\Menu\TaskTimerStarterInterface;
+use Nowo\TaskBoardBundle\Repository\TaskRepositoryInterface;
 use Nowo\TaskBoardBundle\Search\Header\BoardHeaderSearch;
 use Nowo\TaskBoardBundle\Search\Header\TaskHeaderSearch;
 use Nowo\TaskBoardBundle\Service\TaskBoardEraser;
@@ -267,11 +268,21 @@ final class FunctionalKernel extends Kernel
         foreach (is_array($this->taskBoard['__register'] ?? null) ? $this->taskBoard['__register'] : [] as $class) {
             $container->services()->set((string) $class, (string) $class);
         }
+        // Since 3.35.0 (audit ZRZ-M1): the host's own task repository (`__task_repository`: decorate or alias, class).
+        if (is_array($this->taskBoard['__task_repository'] ?? null)) {
+            [$how, $class] = $this->taskBoard['__task_repository'];
+            $repository    = $container->services()->set('app.task_repository', (string) $class)->autowire();
+            if ($how === 'decorate') {
+                $repository->decorate(TaskRepositoryInterface::class)->arg('$inner', new ReferenceConfigurator('.inner'));
+            } else {
+                $container->services()->alias(TaskRepositoryInterface::class, 'app.task_repository');
+            }
+        }
         if (is_array($this->taskBoard['__time_track'] ?? null) && class_exists(TimeTrackBundle::class)) {
             $container->extension('nowo_time_track', ['user_class' => AppUser::class] + $this->taskBoard['__time_track']);
             $container->services()->set('app.timesheet_policy', ActivityTimesheetScopePolicy::class)->public();
         }
-        $taskBoard = PrivateEntityManagerReplay::configure(array_diff_key($this->taskBoard, ['__time_track' => true, '__ui_kit' => true, '__worker' => true, '__timer' => true, '__host_sections' => true, '__search_kit_counter' => true, '__autodiscover' => true, '__register' => true, '__plain_provider' => true, '__form_csrf_off' => true, '__twig_paths' => true, '__null_avatars' => true]));
+        $taskBoard = PrivateEntityManagerReplay::configure(array_diff_key($this->taskBoard, ['__time_track' => true, '__ui_kit' => true, '__worker' => true, '__timer' => true, '__host_sections' => true, '__search_kit_counter' => true, '__autodiscover' => true, '__register' => true, '__task_repository' => true, '__plain_provider' => true, '__form_csrf_off' => true, '__twig_paths' => true, '__null_avatars' => true]));
         PrivateEntityManagerReplay::alias($container);
         // Since 2.15.0: TASK_BOARD_TEST_PORTS=twin runs the suite through the framework-free twins of the host ports.
         $container->extension('nowo_task_board', ['user_class' => AppUser::class] + (TwinPortAdapters::enabled() ? TwinPortAdapters::rewrite($taskBoard) : $taskBoard));
