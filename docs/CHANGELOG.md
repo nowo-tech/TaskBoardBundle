@@ -213,8 +213,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   can do.
 - **The task page reads the provider data of its comments in one query**, with the comments they answer (it was one or two
   per comment).
-- **A custom field value is written with a field of the board the task is on when it is written.** A task that another
-  request moves meanwhile gets the value in a field its new board has too, or `not_found`.
+- A custom field value is always written with the field of the board the task is on.
 
 ### Added
 
