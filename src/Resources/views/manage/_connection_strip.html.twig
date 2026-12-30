@@ -9,6 +9,9 @@
 {% set _bundle = 'NowoTaskBoardBundle' %}
 {% set _provider = sync.providerLabelKey|trans({}, 'NowoTaskBoardBundle') %}
 {% set _running_label = 'task_board.sync.status.running_now'|trans({}, 'NowoTaskBoardBundle') %}
+{#- Since 3.35.1: the bar and the text of the running run (the step, the tasks done or the details left). -#}
+{% set _view = sync.view ?? null %}
+{% set _bar = _view ? _view.bar : (sync.total ? {value: min(sync.processed, sync.total), max: sync.total} : null) %}
 {% if sync.linked %}
     <div class="{{ nowo_ui_class('flash_info', _bundle) }} nowo-task-sync-strip{{ sync.running ? ' is-running' : '' }}" role="region" aria-label="{{ 'task_board.sync.page.title'|trans({}, 'NowoTaskBoardBundle') }}" data-testid="nowo-task-sync-badge" data-nowo-task-sync-style="strip">
         <span class="nowo-task-sync-strip__icon" aria-hidden="true">{{ include('@NowoTaskBoardBundle/manage/_icon.html.twig', {name: sync.running ? 'refresh' : 'plug-connected'}) }}</span>
@@ -20,23 +23,27 @@
                     data-controller="nowo-task-board-sync-progress"
                     data-nowo-task-board-sync-progress-url-value="{{ sync.progressUrl }}"
                     data-nowo-task-board-sync-progress-interval-value="{{ sync.pollInterval ?? 2000 }}"
+                    data-nowo-task-board-sync-progress-state-value="active"
                     data-testid="nowo-task-sync-badge-progress">
                     {{ include(nowo_ui_partial('progress', _bundle), {
                         id: 'nowo-task-sync-strip-bar-' ~ board.id,
                         label: _running_label,
                         label_visible: false,
-                        value: sync.total ? min(sync.processed, sync.total) : null,
-                        max: sync.total ?: null,
+                        value: _bar ? _bar.value : null,
+                        max: _bar ? _bar.max : null,
                         show_value: false,
                         bundle: _bundle,
                         meter_attr: {'data-nowo-task-board-sync-progress-target': 'bar'},
                     }, with_context: false) }}
+                    {{ include('@NowoTaskBoardBundle/manage/_sync_progress_line.html.twig', {view: _view}, with_context: false) }}
                     <p class="{{ nowo_ui_class('muted', _bundle) }} nowo-task-small" role="status" aria-live="polite" aria-atomic="true" data-nowo-task-board-sync-progress-target="status">{{ _running_label }}</p>
                     <a class="nowo-task-small" href="{{ path(nowo_task_board_route('board_connection'), {boardId: board.id}) }}" hidden data-nowo-task-board-sync-progress-target="done">{{ 'task_board.sync.progress.show_result'|trans({}, 'NowoTaskBoardBundle') }}</a>
                 </div>
             {% elseif sync.running %}
-                <p class="{{ nowo_ui_class('muted', _bundle) }} nowo-task-small" role="status" aria-live="polite">{{ _running_label }}</p>
+                <p class="{{ nowo_ui_class('muted', _bundle) }} nowo-task-small" role="status" aria-live="polite">{{ _view.line ?? _running_label }}</p>
                 {{ include(nowo_ui_partial('progress', _bundle), {id: 'nowo-task-sync-strip-bar-' ~ board.id, label: _running_label, label_visible: false, indeterminate: true, bundle: _bundle}, with_context: false) }}
+            {% elseif sync.refusal ?? null %}
+                <p class="nowo-task-small" data-testid="nowo-task-sync-refusal">{{ include('@NowoTaskBoardBundle/manage/_sync_refusal.html.twig', {code: sync.refusal}, with_context: false) }}</p>
             {% elseif sync.lastSuccessAt %}
                 <p class="{{ nowo_ui_class('muted', _bundle) }} nowo-task-small">{{ 'task_board.sync.status.last_sync'|trans({'%date%': sync.lastSuccessAt|date('Y-m-d H:i')}, 'NowoTaskBoardBundle') }}</p>
             {% else %}

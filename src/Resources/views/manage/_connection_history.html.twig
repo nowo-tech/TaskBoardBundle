@@ -28,7 +28,7 @@
                         <tr>
                             <td><time datetime="{{ run.startedAt|date('c') }}">{{ run.startedAt|date('Y-m-d H:i') }}</time></td>
                             <td>{{ ('task_board.sync.trigger.' ~ run.trigger)|trans({}, 'NowoTaskBoardBundle') }}{% if run.actor %} · {{ labels.member_label(run.actor) }}{% endif %}</td>
-                            <td>{{ ('task_board.sync.status.' ~ run.status.value)|trans({}, 'NowoTaskBoardBundle') }}{% if run.dryRun %} ({{ 'task_board.sync.history.dry_run'|trans({}, 'NowoTaskBoardBundle') }}){% endif %}</td>
+                            <td>{% if report and report.completingDetails %}{{ 'task_board.sync.progress.details'|trans({'%count%': report.detailsPending}, 'NowoTaskBoardBundle') }}{% else %}{{ ('task_board.sync.status.' ~ run.status.value)|trans({}, 'NowoTaskBoardBundle') }}{% endif %}{% if run.dryRun %} ({{ 'task_board.sync.history.dry_run'|trans({}, 'NowoTaskBoardBundle') }}){% endif %}</td>
                             <td>
                                 {{ summaries[loop.index0]|default('') }}
                                 {% if report and (report.conflicts is not empty or report.warnings is not empty or report.errors is not empty or report.refusalCode) %}
@@ -42,7 +42,7 @@
                                                 <li>{{ item.messageKey|trans(item.params, 'NowoTaskBoardBundle') }}</li>
                                             {% endfor %}
                                             {% if report.refusalCode %}
-                                                <li>{{ ('task_board.sync.refusal.' ~ report.refusalCode)|trans({}, 'NowoTaskBoardBundle') }}</li>
+                                                <li>{{ include('@NowoTaskBoardBundle/manage/_sync_refusal.html.twig', {code: report.refusalCode}, with_context: false) }}</li>
                                             {% endif %}
                                         </ul>
                                     </details>

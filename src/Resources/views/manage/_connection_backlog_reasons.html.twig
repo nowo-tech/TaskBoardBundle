@@ -1,0 +1,13 @@
+{#- Since 3.35.1: why backlog rows were not read — "<reason> (N), …": task_board.sync.backlog.reason.<code>, else the sync's own
+    task_board.sync.error.<code>, else a general text. Vars: reasons (code => rows). -#}
+{%- set _b = 'NowoTaskBoardBundle' -%}
+{%- for code, count in reasons -%}
+    {%- set _key = 'task_board.sync.backlog.reason.' ~ code -%}
+    {%- set _text = _key|trans({}, _b) -%}
+    {%- if _text == _key -%}
+        {%- set _key = 'task_board.sync.error.' ~ code -%}
+        {%- set _text = _key|trans({}, _b) -%}
+    {%- endif -%}
+    {%- set _text = _text == _key ? 'task_board.sync.backlog.reason.other'|trans({}, _b) : _text|trim('.', 'right') -%}
+    {{- loop.first ? '' : ', ' -}}{{- _text }} ({{ count }})
+{%- endfor -%}

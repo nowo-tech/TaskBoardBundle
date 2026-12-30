@@ -3,17 +3,27 @@
     nowo-task-board-sync-progress while the plan is active), one row per board with its state, Cancel / Resume, and once
     it ended the summary: counts, failed lists with *Retry failed lists*, *Re-import now* (update changed / add new
     only), *Download report (JSON)*, *Map people* and Delete. Vars: plan, items, progress, progressUrl, pollInterval,
-    cancelForm, resumeForm, deleteForm, restartForm, peopleUrl, failedItems.
+    cancelForm, resumeForm, deleteForm, restartForm, peopleUrl, failedItems; since 3.35.1 notice (the code that explains
+    the plan's present state, or null), progress.state and progress.view (SyncProgressPresenter).
+
+    Since 3.35.1 the region below is replaced by the script, with this page's own HTML, when `progress.state` changes (the
+    plan waits, goes on, ends, a board is done): its notices and buttons never need a reload. The announcer stays.
 #}
 {% set _b = 'NowoTaskBoardBundle' %}
+{% set _code = notice is defined ? notice : plan.errorCode %}
+{% set _view = progress.view|default(null) %}
+<p class="visually-hidden" role="status" aria-live="polite" aria-atomic="true" data-nowo-task-sync-announcer="plan"></p>
+<div data-nowo-task-sync-region="plan" tabindex="-1">
 {% if progressUrl %}
     <section class="nowo-task-sync__progress nowo-task-mb-3" aria-labelledby="nowo-task-plan-progress-title"
         data-controller="nowo-task-board-sync-progress"
         data-nowo-task-board-sync-progress-url-value="{{ progressUrl }}"
         data-nowo-task-board-sync-progress-interval-value="{{ max(pollInterval, 5000) }}"
+        data-nowo-task-board-sync-progress-state-value="{{ progress.state|default('') }}"
         data-testid="nowo-task-plan-progress">
         <h3 class="h4" id="nowo-task-plan-progress-title">{{ 'task_board.import_plan.run.progress'|trans({}, _b) }}</h3>
-        <progress class="nowo-task-sync__bar" max="{{ max(progress.total, 1) }}" value="{{ min(progress.processed, progress.total) }}" aria-labelledby="nowo-task-plan-progress-title" data-nowo-task-board-sync-progress-target="bar"></progress>
+        <progress class="nowo-task-sync__bar"{% if _view is null %} max="{{ max(progress.total, 1) }}" value="{{ min(progress.processed, progress.total) }}"{% elseif _view.bar %} max="{{ _view.bar.max }}" value="{{ _view.bar.value }}"{% endif %} aria-labelledby="nowo-task-plan-progress-title" data-nowo-task-board-sync-progress-target="bar"></progress>
+        {{ include('@NowoTaskBoardBundle/manage/_sync_progress_line.html.twig', {view: _view}, with_context: false) }}
         <p role="status" aria-live="polite" aria-atomic="true" class="nowo-task-mb-2" data-nowo-task-board-sync-progress-target="status">{{ progress.summary }}</p>
         <p class="nowo-task-mb-2" hidden data-nowo-task-board-sync-progress-target="done">
             <a href="{{ path(nowo_task_board_route('import_plan'), {planId: plan.id}) }}">{{ 'task_board.import_plan.run.show_summary'|trans({}, _b) }}</a>
@@ -31,10 +41,10 @@
     <p class="nowo-task-mb-3" data-testid="nowo-task-plan-summary">{{ progress.summary }}</p>
 {% endif %}
 
-{% if plan.errorCode %}
-    <p class="{{ nowo_ui_class(plan.status.value == 'failed' ? 'flash_error' : 'flash_warning', _b) }}" role="status" data-testid="nowo-task-plan-code">{{ include('@NowoTaskBoardBundle/manage/_import_plan_code.html.twig', {code: plan.errorCode}) }}</p>
+{% if _code %}
+    <p class="{{ nowo_ui_class(plan.status.value == 'failed' ? 'flash_error' : 'flash_warning', _b) }}" role="status" data-testid="nowo-task-plan-code">{{ include('@NowoTaskBoardBundle/manage/_import_plan_code.html.twig', {code: _code}) }}</p>
 {% endif %}
-{% if peopleUrl and plan.status.value == 'paused' and plan.errorCode == 'people_mapping_required' %}
+{% if peopleUrl and plan.status.value == 'paused' and _code == 'people_mapping_required' %}
     <p><a class="{{ nowo_ui_class('btn_secondary', _b) }}" href="{{ peopleUrl }}" data-testid="nowo-task-plan-map-people">{{ 'task_board.import_plan.run.map_people'|trans({}, _b) }}</a></p>
 {% endif %}
 {% if resumeForm %}
@@ -61,10 +71,10 @@
                 <tr data-testid="nowo-task-plan-item" data-status="{{ item.status.value }}">
                     <th scope="row">
                         {% if item.boardId %}<a href="{{ path(nowo_task_board_route('board'), {boardId: item.boardId}) }}">{{ item.boardName }}</a>{% else %}{{ item.boardName }}{% endif %}
-                        <span class="{{ nowo_ui_class('muted', _b) }} nowo-task-small">{{ item.sourceLabel }}</span>
+                        {% if item.sourceLabel != item.boardName %}<span class="{{ nowo_ui_class('muted', _b) }} nowo-task-small" data-testid="nowo-task-plan-item-source">{{ item.sourceLabel }}</span>{% endif %}
                     </th>
                     <td>
-                        {{ ('task_board.import_plan.item.' ~ item.status.value)|trans({}, _b) }}
+                        {% if item.status.value == 'running' and _r.details|default(0) > 0 %}<span data-testid="nowo-task-plan-item-details">{{ 'task_board.sync.progress.details'|trans({'%count%': _r.details}, _b) }}</span>{% else %}{{ ('task_board.import_plan.item.' ~ item.status.value)|trans({}, _b) }}{% endif %}
                         {% if item.errorCode %}<span class="{{ nowo_ui_class('badge_warning', _b) }} nowo-task-badge" data-testid="nowo-task-plan-item-error">{{ include('@NowoTaskBoardBundle/manage/_import_plan_code.html.twig', {code: item.errorCode}) }}</span>{% endif %}
                     </td>
                     <td>{{ _r.created ?? 0 }}</td>
@@ -113,4 +123,5 @@
             footer_attr: {class: 'nowo-task-dialog__footer nowo-task-dialog__actions'},
         }, false) }}
     {% endif %}
+</div>
 </div>

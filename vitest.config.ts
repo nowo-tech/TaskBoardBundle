@@ -50,6 +50,9 @@ export default defineConfig({
                 'src/Resources/assets/src/column-cards-controller.ts',
                 // Since 3.35.0 (board.views.list.progressive): the List's rows, in batches.
                 'src/Resources/assets/src/list-rows-controller.ts',
+                // Since 3.35.1: the running sync's numbers and the page's new state in place.
+                'src/Resources/assets/src/sync-region.ts',
+                'src/Resources/assets/src/sync-progress-controller.ts',
             ],
             thresholds: { lines: 100, functions: 100, branches: 100, statements: 100 },
             exclude: ['**/*.test.ts', '**/node_modules/**'],

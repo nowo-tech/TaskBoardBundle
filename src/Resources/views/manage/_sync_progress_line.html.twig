@@ -1,0 +1,12 @@
+{#
+    Since 3.35.1: what the running run is doing now — the step with the tasks done (or the details left) and the time of the
+    last advance. Kept up to date by nowo-task-board-sync-progress at each poll; not a live region (the status next to it
+    says the changes that matter). Vars: view (SyncProgressPresenter::present(), or null), tag (p; span inside a phrase).
+#}
+{% if view %}
+    {% set _b = 'NowoTaskBoardBundle' %}
+    <{{ tag|default('p') }} class="nowo-task-sync__line nowo-task-small nowo-task-mb-2" data-testid="nowo-task-sync-line">
+        <span data-nowo-task-board-sync-progress-target="line">{{ view.line }}</span>
+        <span class="{{ nowo_ui_class('muted', _b) }}" data-nowo-task-board-sync-progress-target="advance"{% if not view.at %} hidden{% endif %}>{{ 'task_board.sync.progress.last_advance'|trans({}, _b) }} <time{% if view.at %} datetime="{{ view.at|date('c') }}"{% endif %} data-nowo-task-board-sync-progress-target="time">{{ view.at ? view.at|date('H:i:s') }}</time></span>
+    </{{ tag|default('p') }}>
+{% endif %}

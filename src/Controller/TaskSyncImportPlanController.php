@@ -12,6 +12,8 @@ use Nowo\TaskBoardBundle\Provenance\WriteChannel;
 use Nowo\TaskBoardBundle\Security\TaskBoardAccessCheckerInterface;
 use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
 use Nowo\TaskBoardBundle\Security\TenantAwareTaskBoardAccessCheckerInterface;
+use Nowo\TaskBoardBundle\Sync\Dto\SyncProgress;
+use Nowo\TaskBoardBundle\Sync\Dto\SyncReport;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskBoardConnection;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncDirectory;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncImportPlan;
@@ -33,7 +35,9 @@ use Nowo\TaskBoardBundle\Sync\Provider\ContainerType;
 use Nowo\TaskBoardBundle\Sync\Provider\RemoteContainer;
 use Nowo\TaskBoardBundle\Sync\Provider\RemoteStatus;
 use Nowo\TaskBoardBundle\Sync\Repository\ImportPlanStore;
+use Nowo\TaskBoardBundle\Sync\Repository\SyncStore;
 use Nowo\TaskBoardBundle\Sync\Status\StatusColumns;
+use Nowo\TaskBoardBundle\Sync\View\SyncProgressPresenter;
 use Nowo\TaskBoardBundle\Tenancy\TaskBoardTenant;
 use Nowo\TaskBoardBundle\Tenancy\TaskBoardTenantContext;
 use Nowo\TaskBoardBundle\Ui\TaskBoardPages;
@@ -42,9 +46,11 @@ use Nowo\UiKitBundle\View\Crumb;
 use Nowo\UiKitBundle\View\Label;
 use Nowo\UiKitBundle\View\PageHeader;
 use Nowo\UiKitBundle\View\ShowPage;
+use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
+use Symfony\Component\Clock\NativeClock;
 use Symfony\Component\Form\FormError;
 use Symfony\Component\Form\FormInterface;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -72,6 +78,7 @@ use function count;
 use function explode;
 use function implode;
 use function in_array;
+use function is_array;
 use function is_object;
 use function is_string;
 use function json_encode;
@@ -127,8 +134,11 @@ final class TaskSyncImportPlanController extends AbstractController
     /** Since 3.26.0: the response header that marks a tree level fragment (value {@see self::FRAGMENT_LEVEL}). */
     public const FRAGMENT_HEADER = 'X-Nowo-Task-Plan-Fragment';
 
-    /** Since 3.26.0: the Tree step's refusals shown next to the tree (a form error), not as a flash. */
-    private const TREE_FORM_ERRORS = [ImportPlanException::NO_SOURCES, ImportPlanException::SINGLE_NEEDS_ONE, ImportPlanException::TOO_MANY_ITEMS];
+    /** Since 3.35.1: a plan due for longer than this (seconds) has no worker taking it. */
+    private const LATE_AFTER = 120;
+
+    /** Since 3.35.1: the Tree step's refusals that load the plan again; any other is shown next to the tree, with the ticks. */
+    private const TREE_RELOADS = [ImportPlanException::STALE, ImportPlanException::NOT_EDITABLE];
 
     /**
      * @param array<string, array{path: string, name: string}> $routes
@@ -151,6 +161,10 @@ final class TaskSyncImportPlanController extends AbstractController
         private readonly int $pollInterval = 2000,
         private readonly LoggerInterface $logger = new NullLogger(),
         private readonly TaskBoardPages $pages = new TaskBoardPages(),
+        // Since 3.35.1: the running boards' own progress, and how it is shown.
+        private readonly ?SyncStore $syncStore = null,
+        private readonly ?SyncProgressPresenter $presenter = null,
+        private readonly ClockInterface $clock = new NativeClock(),
     ) {
     }
 
@@ -186,7 +200,8 @@ final class TaskSyncImportPlanController extends AbstractController
         $plan            = $this->findPlan($planId, $tenant);
         $step            = $this->viewStep($plan, (string) $request->query->get('step', ''));
 
-        return $this->renderStep($plan, $step, $user, null, []);
+        // Since 3.35.1: the Lists step comes back as it was left, with the levels that hold its ticks.
+        return $this->renderStep($plan, $step, $user, null, $step === ImportPlanStep::Tree ? $this->chosen($plan, ImportPlanService::REPORT_OPENED) ?? [] : []);
     }
 
     #[Route('/tools/task-board/import-plans/{planId}/step/{step}', name: 'nowo_task_board_import_plan_step', requirements: ['planId' => self::PLAN_ID, 'step' => ImportPlanStep::REQUIREMENT], methods: ['POST'])]
@@ -231,8 +246,11 @@ final class TaskSyncImportPlanController extends AbstractController
 
             throw new NotFoundHttpException('Level not found.');
         }
+        $tree = null;
         try {
-            $form = $this->stepForm($plan, $current, $user, $opened);
+            // Since 3.35.1: read once — an error page shows these levels, with the ticks as posted.
+            $tree = $current === ImportPlanStep::Tree ? $this->tree($plan, $opened) : null;
+            $form = $this->stepForm($plan, $current, $user, $opened, null, $tree);
         } catch (ImportPlanException $exception) {
             return $this->refused($plan, $current, $exception);
         }
@@ -244,20 +262,20 @@ final class TaskSyncImportPlanController extends AbstractController
                 throw $this->createAccessDeniedException('Invalid CSRF token.');
             }
 
-            return $this->renderStep($plan, $current, $user, $form, $opened, Response::HTTP_UNPROCESSABLE_ENTITY);
+            return $this->renderStep($plan, $current, $user, $form, $opened, Response::HTTP_UNPROCESSABLE_ENTITY, null, $tree);
         }
         /** @var array<string, mixed> $data */
         $data    = $form->getData();
         $version = (int) $data['version'];
         try {
-            $this->apply($plan, $current, $version, $data, $user);
+            $this->apply($plan, $current, $version, $data, $user, $tree ?? []);
         } catch (ImportPlanException $exception) {
-            if ($current === ImportPlanStep::Tree && in_array($exception->reason, self::TREE_FORM_ERRORS, true)) {
-                // Since 3.26.0 (C9): shown next to the tree, the ticks kept.
+            if ($current === ImportPlanStep::Tree && !in_array($exception->reason, self::TREE_RELOADS, true)) {
+                // Since 3.26.0 (C9): shown next to the tree, the ticks kept (since 3.35.1 whatever the refusal).
                 $this->logRefused('import_plan_' . $exception->reason);
                 $form->get('containers')->addError(new FormError($this->translator->trans('task_board.import_plan.error.' . $exception->reason, ['%detail%' => (string) $exception->detail], 'NowoTaskBoardBundle')));
 
-                return $this->renderStep($plan, $current, $user, $form, $opened, Response::HTTP_UNPROCESSABLE_ENTITY);
+                return $this->renderStep($plan, $current, $user, $form, $opened, Response::HTTP_UNPROCESSABLE_ENTITY, null, $tree);
             }
 
             return $this->refused($plan, $current, $exception);
@@ -314,7 +332,9 @@ final class TaskSyncImportPlanController extends AbstractController
             'total'     => $view['total'],
             'summary'   => $view['summary'],
             'items'     => $view['items'],
-        ]);
+            // Since 3.35.1: a change of `state` means that the page's notices, buttons and rows are others.
+            'state' => $view['state'],
+        ] + ($this->presenter?->json($view['view'], $this->twig()) ?? []));
         $response->headers->set('Cache-Control', 'no-store');
 
         return $response;
@@ -393,8 +413,9 @@ final class TaskSyncImportPlanController extends AbstractController
 
     /**
      * @param array<string, mixed> $data
+     * @param array<string, list<RemoteContainer>> $tree since 3.35.1: the levels the Tree step's form was made of
      */
-    private function apply(TaskSyncImportPlan $plan, ImportPlanStep $step, int $version, array $data, UserInterface $user): void
+    private function apply(TaskSyncImportPlan $plan, ImportPlanStep $step, int $version, array $data, UserInterface $user, array $tree): void
     {
         switch ($step) {
             case ImportPlanStep::Connect:
@@ -412,7 +433,10 @@ final class TaskSyncImportPlanController extends AbstractController
                 }
                 /** @var list<string> $containers */
                 $containers = $data['containers'];
-                $this->plans->chooseSources($plan, $version, $containers, ImportPlanLayout::from((string) $data['layout']), $options + [TaskSyncImportPlan::OPTION_PEOPLE => $plan->option(TaskSyncImportPlan::OPTION_PEOPLE, false)]);
+                // Since 3.35.1: a ticked space or folder covers what is under it (ticked too or not).
+                $covered    = self::covered($tree, $containers);
+                $containers = array_values(array_filter($containers, static fn (string $id): bool => !isset($covered[$id])));
+                $this->plans->chooseSources($plan, $version, $containers, ImportPlanLayout::from((string) $data['layout']), $options + [TaskSyncImportPlan::OPTION_PEOPLE => $plan->option(TaskSyncImportPlan::OPTION_PEOPLE, false)], self::levelsOf($tree, $containers));
                 break;
             case ImportPlanStep::Boards:
                 $choices = [];
@@ -485,7 +509,7 @@ final class TaskSyncImportPlanController extends AbstractController
                 break;
             case ImportPlanStep::Tree:
                 $options['choices']      = $this->treeChoices($tree ?? $this->tree($plan, $opened));
-                $options['selected']     = array_values(array_filter($ticked ?? array_map(static fn (TaskSyncImportPlanItem $item): string => $item->getSourceId(), $this->store->items($plan)), static fn (string $id): bool => array_key_exists($id, $options['choices'])));
+                $options['selected']     = array_values(array_filter($ticked ?? $this->chosen($plan, ImportPlanService::REPORT_CHOSEN) ?? array_map(static fn (TaskSyncImportPlanItem $item): string => $item->getSourceId(), $this->store->items($plan)), static fn (string $id): bool => array_key_exists($id, $options['choices'])));
                 $options['opened']       = implode(',', $opened);
                 $options['layout']       = $plan->getLayout()->value;
                 $options['plan_options'] = $plan->getOptions();
@@ -575,6 +599,14 @@ final class TaskSyncImportPlanController extends AbstractController
             case ImportPlanStep::Tree:
                 $vars['tree']   = $tree ?? $this->tree($plan, $opened);
                 $vars['opened'] = $opened;
+                // Since 3.35.1: the nodes a ticked ancestor already covers (id => its name), shown as included, not counted.
+                $checked = [];
+                foreach ($vars['form']['containers'] as $box) {
+                    if ($box->vars['checked'] === true) {
+                        $checked[] = (string) $box->vars['value'];
+                    }
+                }
+                $vars['covered'] = self::covered($vars['tree'], $checked);
                 break;
             case ImportPlanStep::Boards:
                 $vars['listsAsTags'] = $this->plans->offersListsAsTags($plan);
@@ -641,29 +673,49 @@ final class TaskSyncImportPlanController extends AbstractController
         $peopleBoard = $plan->getReport()['people_board'] ?? null;
 
         return [
-            'form'         => null,
-            'progress'     => $view,
+            'form'     => null,
+            'progress' => $view,
+            // Since 3.35.1: the reason the plan waits for or ended with, never one that no longer holds.
+            'notice'       => !$plan->getStatus()->isActive() || $this->waits($plan) ? $plan->getErrorCode() : null,
             'progressUrl'  => $plan->getStatus()->isActive() ? $this->generateUrl($this->routes['import_plan_progress']['name'], ['planId' => $plan->getId()]) : null,
             'pollInterval' => $this->pollInterval,
             // Since 3.26.0 (Q-C-4): the inline runner advances only while this page polls, so the page asks to stay open.
             'advancesOnPoll' => $this->runner->advancesOnPoll(),
             'cancelForm'     => $plan->getStatus()->isActive() ? $this->csrfForm('task_board_import_plan_cancel')->createView() : null,
-            'resumeForm'     => in_array($plan->getStatus(), [ImportPlanStatus::Paused, ImportPlanStatus::RateLimited], true) ? $this->csrfForm('task_board_import_plan_resume')->createView() : null,
-            'deleteForm'     => !$plan->getStatus()->isActive() ? $this->csrfForm('task_board_import_plan_delete')->createView() : null,
-            'restartForm'    => $plan->getStatus()->isTerminal() ? $this->container->get('form.factory')->createNamed(ImportPlanStepFormType::NAME, ImportPlanStepFormType::class, null, ['step' => 'preview', 'version' => $plan->getVersion(), 'mode' => $plan->getReimportMode()->value, 'csrf_token_id' => 'task_board_import_plan_start'])->createView() : null,
-            'peopleUrl'      => is_string($peopleBoard) && $peopleBoard !== '' && isset($this->routes['board_connection_people']) ? $this->generateUrl($this->routes['board_connection_people']['name'], ['boardId' => $peopleBoard]) : null,
-            'failedItems'    => count(array_filter($this->store->items($plan), static fn (TaskSyncImportPlanItem $item): bool => $item->getStatus() === ImportPlanItemStatus::Failed)),
+            // Since 3.35.1: not between two slices (nothing to resume there), unless the next one is late.
+            'resumeForm'  => $this->waits($plan) ? $this->csrfForm('task_board_import_plan_resume')->createView() : null,
+            'deleteForm'  => !$plan->getStatus()->isActive() ? $this->csrfForm('task_board_import_plan_delete')->createView() : null,
+            'restartForm' => $plan->getStatus()->isTerminal() ? $this->container->get('form.factory')->createNamed(ImportPlanStepFormType::NAME, ImportPlanStepFormType::class, null, ['step' => 'preview', 'version' => $plan->getVersion(), 'mode' => $plan->getReimportMode()->value, 'csrf_token_id' => 'task_board_import_plan_start'])->createView() : null,
+            'peopleUrl'   => is_string($peopleBoard) && $peopleBoard !== '' && isset($this->routes['board_connection_people']) ? $this->generateUrl($this->routes['board_connection_people']['name'], ['boardId' => $peopleBoard]) : null,
+            'failedItems' => count(array_filter($this->store->items($plan), static fn (TaskSyncImportPlanItem $item): bool => $item->getStatus() === ImportPlanItemStatus::Failed)),
         ];
     }
 
     /**
-     * @return array{processed: int, total: int, summary: string, items: list<array{id: string, status: string, processed: int, total: int, errorCode: string|null}>}
+     * Since 3.35.1 the board being imported is read from its own run, which moves inside a page; `view` is what
+     * {@see SyncProgressPresenter} shows (of that board, or the boards done), `state` changes with the page's content.
+     *
+     * @return array{processed: int, total: int, summary: string, items: list<array{id: string, status: string, processed: int, total: int, errorCode: string|null}>, state: string, view: array{phase: string, phaseLabel: string, totalKind: string, bar: array{value: int, max: int}|null, details: array{pending: int, minutes: int|null}|null, at: DateTimeImmutable|null, line: string}}
      */
     private function progressView(TaskSyncImportPlan $plan): array
     {
+        $rows = $this->store->items($plan);
+        $live = $plan->getStatus()->isActive() ? $this->syncStore?->runningRuns(array_values(array_filter(array_map(static fn (TaskSyncImportPlanItem $item): ?string => $item->getStatus() === ImportPlanItemStatus::Running ? $item->getConnectionId() : null, $rows), is_string(...)))) ?? [] : [];
+
         $items = [];
-        foreach ($this->store->items($plan) as $item) {
-            $report  = $item->getReport();
+        $shown = null;
+        $known = $rows !== [];
+        $late  = 0;
+        foreach ($rows as $item) {
+            $report = $item->getReport();
+            $left   = $item->getStatus() === ImportPlanItemStatus::Running ? $report[TaskSyncImportPlanItem::REPORT_DETAILS] ?? 0 : 0;
+            $late += $left;
+            $run = $live[(string) $item->getConnectionId()] ?? null;
+            if ($run?->getReport() instanceof SyncReport) {
+                $shown  = ['name' => $item->getBoardName(), 'view' => $this->presenter?->present($run->getReport(), $run->getStatus())];
+                $report = ['processed' => $run->getReport()->processed(), 'total' => $run->getReport()->total ?? 0] + $report;
+            }
+            $known   = $known && ($left > 0 || $item->getStatus() === ImportPlanItemStatus::Succeeded || $item->getStatus() === ImportPlanItemStatus::Failed || ($report['total'] ?? 0) > ($report['processed'] ?? 0));
             $done    = $item->getStatus() === ImportPlanItemStatus::Succeeded || $item->getStatus() === ImportPlanItemStatus::Failed;
             $total   = max($report['total'] ?? 0, $report['processed'] ?? 0, 1);
             $items[] = ['id' => $item->getId(), 'status' => $item->getStatus()->value, 'processed' => $done ? $total : min($report['processed'] ?? 0, $total), 'total' => $total, 'errorCode' => $item->getErrorCode()];
@@ -675,14 +727,75 @@ final class TaskSyncImportPlanController extends AbstractController
             'processed' => $processed,
             'total'     => $total,
             'items'     => $items,
+            'state'     => $this->pageState($plan, $items),
+            'view'      => $this->view($items, $shown, $late, $known ? ['value' => $processed, 'max' => $total] : null),
             'summary'   => $this->translator->trans('task_board.import_plan.progress.summary', [
-                '%status%'  => $this->translator->trans('task_board.import_plan.status.' . $plan->getStatus()->value, [], 'NowoTaskBoardBundle'),
+                '%status%'  => $this->translator->trans('task_board.import_plan.status.' . ($plan->getStatus() === ImportPlanStatus::Paused && !$this->waits($plan) ? ImportPlanStatus::Running->value : $plan->getStatus()->value), [], 'NowoTaskBoardBundle'),
                 '%done%'    => (string) count(array_filter($items, static fn (array $item): bool => $item['status'] === ImportPlanItemStatus::Succeeded->value)),
+                '%count%'   => count($items),
                 '%boards%'  => (string) count($items),
                 '%created%' => (string) $plan->reportInt('created'),
                 '%updated%' => (string) $plan->reportInt('updated'),
             ], 'NowoTaskBoardBundle'),
         ];
+    }
+
+    /**
+     * Since 3.35.1: how the plan is shown while it runs — the board being imported by its own run, else the details left,
+     * else the boards done. The bar of several boards is of tasks when every total is known, else of boards.
+     *
+     * @param list<array{id: string, status: string, processed: int, total: int, errorCode: string|null}> $items
+     * @param array{name: string, view: array{phase: string, phaseLabel: string, totalKind: string, bar: array{value: int, max: int}|null, details: array{pending: int, minutes: int|null}|null, at: DateTimeImmutable|null, line: string}|null}|null $shown
+     * @param array{value: int, max: int}|null $tasks
+     *
+     * @return array{phase: string, phaseLabel: string, totalKind: string, bar: array{value: int, max: int}|null, details: array{pending: int, minutes: int|null}|null, at: DateTimeImmutable|null, line: string}
+     */
+    private function view(array $items, ?array $shown, int $details, ?array $tasks): array
+    {
+        $done = count(array_filter($items, static fn (array $item): bool => $item['status'] === ImportPlanItemStatus::Succeeded->value || $item['status'] === ImportPlanItemStatus::Failed->value));
+        $view = $shown['view'] ?? null;
+        if ($view === null) {
+            $view = ['phase' => $details > 0 ? SyncProgress::DETAILS : SyncProgress::TASKS, 'phaseLabel' => '', 'totalKind' => 'unknown', 'bar' => null, 'details' => $details > 0 ? ['pending' => $details, 'minutes' => null] : null, 'at' => null, 'line' => $details > 0 ? $this->presenter?->details($details, null) ?? '' : ''];
+        } else {
+            $view['line'] = ($shown['name'] ?? '') . ' · ' . $view['line'];
+        }
+        if (count($items) !== 1) {
+            $view['totalKind'] = $tasks === null ? 'unknown' : ($done === count($items) ? 'exact' : 'estimated');
+            $view['bar']       = $tasks ?? ['value' => $done, 'max' => max(1, count($items))];
+        }
+
+        return $view;
+    }
+
+    /**
+     * Since 3.35.1: whether the plan waits for something said on the page (its code), or its next slice is late (no worker
+     * took it): *Resume* then asks for one. Between two slices a plan is paused for a moment and goes on by itself.
+     */
+    private function waits(TaskSyncImportPlan $plan): bool
+    {
+        return in_array($plan->getStatus(), [ImportPlanStatus::Paused, ImportPlanStatus::RateLimited], true)
+            && ($plan->getErrorCode() !== null || !$plan->getResumeAt() instanceof DateTimeImmutable || $plan->getResumeAt()->getTimestamp() < $this->clock->now()->getTimestamp() - self::LATE_AFTER);
+    }
+
+    /**
+     * Since 3.35.1: what the page shows depends on it: why the plan waits or how it ended, else the boards done.
+     *
+     * @param list<array{id: string, status: string, processed: int, total: int, errorCode: string|null}> $items
+     */
+    private function pageState(TaskSyncImportPlan $plan, array $items): string
+    {
+        if (!$plan->getStatus()->isActive() || $this->waits($plan)) {
+            return $plan->getStatus()->value . ':' . $plan->getErrorCode();
+        }
+
+        return 'active:' . count(array_filter($items, static fn (array $item): bool => $item['status'] === ImportPlanItemStatus::Succeeded->value || $item['status'] === ImportPlanItemStatus::Failed->value));
+    }
+
+    private function twig(): ?Environment
+    {
+        $twig = $this->container->get('twig');
+
+        return $twig instanceof Environment ? $twig : null;
     }
 
     /**
@@ -861,6 +974,71 @@ final class TaskSyncImportPlanController extends AbstractController
 
         // Audit ZPY-v2 L2: a level whose boxes hold ticks never goes (its ticks would be dropped unseen).
         return null;
+    }
+
+    /**
+     * Since 3.35.1: what the draft keeps of the Tree step ({@see ImportPlanService::chooseSources()}); null for a draft
+     * that keeps nothing of it.
+     *
+     * @return list<string>|null
+     */
+    private function chosen(TaskSyncImportPlan $plan, string $key): ?array
+    {
+        $ids = $plan->getReport()[$key] ?? null;
+
+        return is_array($ids) ? $ids : null;
+    }
+
+    /**
+     * Since 3.35.1: the nodes under a ticked one, with the name of the nearest ticked ancestor.
+     *
+     * @param array<string, list<RemoteContainer>> $tree
+     * @param list<string> $ticked
+     *
+     * @return array<string, string> node id => the ancestor's name
+     */
+    private static function covered(array $tree, array $ticked): array
+    {
+        $covered = [];
+        $walk    = static function (string $parent, ?string $by) use (&$walk, &$covered, $tree, $ticked): void {
+            foreach ($tree[$parent] ?? [] as $node) {
+                if ($by !== null) {
+                    $covered[$node->id] = $by;
+                }
+                if (isset($tree[$node->id])) {
+                    $walk($node->id, in_array($node->id, $ticked, true) ? $node->name : $by);
+                }
+            }
+        };
+        $walk('', null);
+
+        return $covered;
+    }
+
+    /**
+     * Since 3.35.1: the opened levels (not the first) on the way to a ticked node, parents first.
+     *
+     * @param array<string, list<RemoteContainer>> $tree
+     * @param list<string> $ticked
+     *
+     * @return list<string>
+     */
+    private static function levelsOf(array $tree, array $ticked): array
+    {
+        $levels = [];
+        $walk   = static function (string $parent, array $path) use (&$walk, &$levels, $tree, $ticked): void {
+            foreach ($tree[$parent] ?? [] as $node) {
+                if (in_array($node->id, $ticked, true)) {
+                    $levels = [...$levels, ...$path];
+                }
+                if (isset($tree[$node->id])) {
+                    $walk($node->id, [...$path, $node->id]);
+                }
+            }
+        };
+        $walk('', []);
+
+        return array_values(array_unique($levels));
     }
 
     /**

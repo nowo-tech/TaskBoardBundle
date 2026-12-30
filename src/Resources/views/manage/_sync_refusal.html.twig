@@ -1,0 +1,4 @@
+{#- Since 3.35.1: why a limit stopped a run — task_board.sync.refusal.<code>, else the general text (a host's own code). Vars: code. -#}
+{%- set _key = 'task_board.sync.refusal.' ~ code -%}
+{%- set _text = _key|trans({}, 'NowoTaskBoardBundle') -%}
+{{- _text == _key ? 'task_board.sync.refusal.limit'|trans({}, 'NowoTaskBoardBundle') : _text -}}

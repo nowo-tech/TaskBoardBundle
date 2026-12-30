@@ -106,7 +106,7 @@
                         {% if form %}
                             {#- Since 3.26.0 (A): the server's count of the ticked nodes; the script keeps it current. -#}
                             {% set _counts = {space: 0, folder: 0, list: 0} %}
-                            {% for _level in tree %}{% for _node in _level %}{% set _n = 'c_' ~ _node.id|replace({':': '_'}) %}{% if _node.type.value in ['space', 'folder', 'list'] and form.containers[_n] is defined and form.containers[_n].vars.checked %}{% set _counts = _counts|merge({(_node.type.value): _counts[_node.type.value] + 1}) %}{% endif %}{% endfor %}{% endfor %}
+                            {% for _level in tree %}{% for _node in _level %}{% set _n = 'c_' ~ _node.id|replace({':': '_'}) %}{% if _node.type.value in ['space', 'folder', 'list'] and form.containers[_n] is defined and form.containers[_n].vars.checked and (covered ?? {})[_node.id] is not defined %}{% set _counts = _counts|merge({(_node.type.value): _counts[_node.type.value] + 1}) %}{% endif %}{% endfor %}{% endfor %}
                             {% set _parts = [] %}
                             {% for _type, _count in _counts %}{% if _count > 0 %}{% set _parts = _parts|merge([('task_board.import_plan.tree.summary.' ~ _type ~ '.' ~ (_count == 1 ? 'one' : 'other'))|trans({'%count%': _count}, _b)]) %}{% endif %}{% endfor %}
                             {% set _invalid = form.containers.vars.errors|length > 0 %}

@@ -62,6 +62,7 @@ use Nowo\TaskBoardBundle\Sync\Repository\SyncStore;
 use Nowo\TaskBoardBundle\Sync\SyncTaskDetailsWriter;
 use Nowo\TaskBoardBundle\Sync\TaskBoardSyncService;
 use Nowo\TaskBoardBundle\Sync\Time\TimeEntryPhase;
+use Nowo\TaskBoardBundle\Sync\View\SyncProgressPresenter;
 use Nowo\TaskBoardBundle\Tenancy\TaskBoardTenantContext;
 use Nowo\TaskBoardBundle\Twig\TaskBoardTwigExtension;
 use Nowo\TaskBoardBundle\Ui\TaskBoardPages;
@@ -185,6 +186,8 @@ final class TaskBoardConnectionController extends AbstractController
         private readonly ?SyncDiagnostics $diagnostics = null,
         // Since 3.31.0 (ClickUp P1): the report's "Still pending" section (`sync.backlog.enabled`).
         private readonly ?SyncBacklogDrainer $backlog = null,
+        // Since 3.35.1: how a run that is going is shown.
+        private readonly ?SyncProgressPresenter $presenter = null,
     ) {
     }
 
@@ -433,7 +436,9 @@ final class TaskBoardConnectionController extends AbstractController
             'summary'   => $report instanceof SyncReport ? $this->summary($report) : '',
             // Since 1.27.0 (TB-SYNC-2): people of the connection nobody mapped or decided yet.
             'unmappedPeople' => $this->peopleSummary($board, $connection)['unreviewed'] ?? 0,
-        ]);
+            // Since 3.35.1: a change of `state` means that the page's notices and buttons are others.
+            'state' => $this->pageState($run),
+        ] + ($report instanceof SyncReport ? $this->presenter?->json($this->presenter->present($report, $run->getStatus()), $this->twig()) ?? [] : []));
         $response->headers->set('Cache-Control', 'no-store');
 
         return $response;
@@ -730,6 +735,19 @@ final class TaskBoardConnectionController extends AbstractController
         ]);
     }
 
+    private function twig(): ?Environment
+    {
+        $twig = $this->container->get('twig');
+
+        return $twig instanceof Environment ? $twig : null;
+    }
+
+    /** Since 3.35.1: what the page shows depends on it: `active` while the run goes on by itself, else how it ended. */
+    private function pageState(TaskSyncRun $run): string
+    {
+        return $run->getStatus()->isTerminal() ? $run->getStatus()->value : 'active';
+    }
+
     /** The one-line summary of a report, in the user's language (also the live region text). */
     public function summary(SyncReport $report): string
     {
@@ -773,20 +791,23 @@ final class TaskBoardConnectionController extends AbstractController
      */
     private function linkedView(TaskBoard $board, TaskBoardConnection $connection): array
     {
-        $backlog = $this->backlog instanceof SyncBacklogDrainer ? $this->backlog->summary($connection) : [];
         $runs    = $this->store->latestRuns($connection, $this->historyShown);
         $latest  = $runs[0] ?? null;
         $report  = $latest?->getReport();
+        $backlog = $this->backlog instanceof SyncBacklogDrainer ? $this->backlog->summary($connection, $report) : [];
         $active  = $latest instanceof TaskSyncRun && !$latest->getStatus()->isTerminal() ? $latest : null;
 
         return [
-            'board'            => $board,
-            'connection'       => $connection,
-            'provider'         => $this->providers->has($connection->getProvider()) ? $this->providers->get($connection->getProvider()) : null,
-            'runs'             => $runs,
-            'latestReport'     => $report,
-            'latestSummary'    => $report instanceof SyncReport ? $this->summary($report) : null,
-            'activeRun'        => $active,
+            'board'         => $board,
+            'connection'    => $connection,
+            'provider'      => $this->providers->has($connection->getProvider()) ? $this->providers->get($connection->getProvider()) : null,
+            'runs'          => $runs,
+            'latestReport'  => $report,
+            'latestSummary' => $report instanceof SyncReport ? $this->summary($report) : null,
+            'activeRun'     => $active,
+            // Since 3.35.1: the step, the tasks done and the details left; why a refused run stopped (it can be resumed).
+            'progressView'     => $active instanceof TaskSyncRun && $report instanceof SyncReport ? $this->presenter?->present($report, $active->getStatus()) : null,
+            'refusal'          => $latest instanceof TaskSyncRun && $latest->getStatus() === SyncStatus::Refused ? $report->refusalCode ?? 'limit' : null,
             'refreshForm'      => $this->createForm(ConnectionRefreshFormType::class)->createView(),
             'massArchiveForm'  => $report?->massArchiveHeld() === true ? $this->createForm(ConnectionRefreshFormType::class, null, ['allow_mass_archive' => true])->createView() : null,
             'massArchiveCount' => $this->heldCount($report),

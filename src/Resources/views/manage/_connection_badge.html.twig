@@ -20,19 +20,24 @@
                     data-controller="nowo-task-board-sync-progress"
                     data-nowo-task-board-sync-progress-url-value="{{ sync.progressUrl }}"
                     data-nowo-task-board-sync-progress-interval-value="{{ sync.pollInterval ?? 2000 }}"
+                    data-nowo-task-board-sync-progress-state-value="active"
                     data-testid="nowo-task-sync-badge-progress">
-                    {% if sync.total %}
-                        <progress class="nowo-task-sync__bar" max="{{ sync.total }}" value="{{ min(sync.processed, sync.total) }}" aria-label="{{ 'task_board.sync.status.running_now'|trans({}, 'NowoTaskBoardBundle') }}" data-nowo-task-board-sync-progress-target="bar"></progress>
+                    {% set _bar = (sync.view ?? null) is null ? (sync.total ? {value: min(sync.processed, sync.total), max: sync.total} : null) : sync.view.bar %}
+                    {% if _bar %}
+                        <progress class="nowo-task-sync__bar" max="{{ _bar.max }}" value="{{ _bar.value }}" aria-label="{{ 'task_board.sync.status.running_now'|trans({}, 'NowoTaskBoardBundle') }}" data-nowo-task-board-sync-progress-target="bar"></progress>
                     {% else %}
                         <progress class="nowo-task-sync__bar" aria-label="{{ 'task_board.sync.status.running_now'|trans({}, 'NowoTaskBoardBundle') }}" data-nowo-task-board-sync-progress-target="bar"></progress>
                     {% endif %}
+                    {{ include('@NowoTaskBoardBundle/manage/_sync_progress_line.html.twig', {view: sync.view ?? null, tag: 'span'}, with_context: false) }}
                     <span class="{{ nowo_ui_class('muted', 'NowoTaskBoardBundle') }} nowo-task-small" role="status" aria-live="polite" aria-atomic="true" data-nowo-task-board-sync-progress-target="status">{{ 'task_board.sync.status.running_now'|trans({}, 'NowoTaskBoardBundle') }}</span>
                     <a class="nowo-task-small" href="{{ path(nowo_task_board_route('board_connection'), {boardId: board.id}) }}" hidden data-nowo-task-board-sync-progress-target="done">{{ 'task_board.sync.progress.show_result'|trans({}, 'NowoTaskBoardBundle') }}</a>
                 </span>
             {% else %}
             <span class="{{ nowo_ui_class('muted', 'NowoTaskBoardBundle') }} nowo-task-small">
                 {% if sync.running %}
-                    {{ 'task_board.sync.status.running_now'|trans({}, 'NowoTaskBoardBundle') }}
+                    {{ (sync.view.details ?? null) ? sync.view.line : 'task_board.sync.status.running_now'|trans({}, 'NowoTaskBoardBundle') }}
+                {% elseif sync.refusal ?? null %}
+                    <span data-testid="nowo-task-sync-refusal">{{ include('@NowoTaskBoardBundle/manage/_sync_refusal.html.twig', {code: sync.refusal}, with_context: false) }}</span>
                 {% elseif sync.lastSuccessAt %}
                     {{ 'task_board.sync.status.last_sync'|trans({'%date%': sync.lastSuccessAt|date('Y-m-d H:i')}, 'NowoTaskBoardBundle') }}
                 {% else %}

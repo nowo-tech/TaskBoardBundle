@@ -20,7 +20,9 @@
 
     {% if connection %}
         {% block nowo_task_board_connection_linked %}
-            <div class="nowo-task-grid nowo-task-sync" data-testid="nowo-task-sync-linked">
+            {#- Since 3.35.1: replaced by the script with this page's own HTML when the run ends (the announcer stays). -#}
+            <p class="visually-hidden" role="status" aria-live="polite" aria-atomic="true" data-nowo-task-sync-announcer="connection"></p>
+            <div class="nowo-task-grid nowo-task-sync" data-testid="nowo-task-sync-linked" data-nowo-task-sync-region="connection" tabindex="-1">
                 <div class="nowo-task-grid__cell nowo-task-grid__main">
                     <section class="{{ nowo_ui_class('card', 'NowoTaskBoardBundle') }}" aria-labelledby="nowo-task-sync-status-title">
                         <div class="{{ nowo_ui_class('card_header', 'NowoTaskBoardBundle') }}">
@@ -51,6 +53,9 @@
                                 {{ include(templates.connection_progress) }}
                             {% elseif latestSummary %}
                                 <p class="nowo-task-sync__summary" data-testid="nowo-task-sync-summary">{{ latestSummary }}</p>
+                            {% endif %}
+                            {% if refusal|default(null) %}
+                                <p class="{{ nowo_ui_class('flash_warning', 'NowoTaskBoardBundle') }}" role="note" data-testid="nowo-task-sync-refusal">{{ include('@NowoTaskBoardBundle/manage/_sync_refusal.html.twig', {code: refusal}, with_context: false) }} {{ 'task_board.sync.refusal.resume_help'|trans({'%provider%': (provider ? provider.labelKey : 'task_board.sync.provider.unknown')|trans({}, 'NowoTaskBoardBundle')}, 'NowoTaskBoardBundle') }}</p>
                             {% endif %}
 
                             {# Since 1.27.0 (TB-SYNC-2): mapped / unmapped people and the People page. #}

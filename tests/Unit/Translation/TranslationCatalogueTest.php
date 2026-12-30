@@ -9,14 +9,18 @@ use PHPUnit\Framework\TestCase;
 use Symfony\Component\Yaml\Yaml;
 
 use function array_diff;
+use function array_intersect;
 use function array_keys;
 use function array_values;
+use function array_walk_recursive;
 use function basename;
+use function file_get_contents;
 use function glob;
 use function in_array;
 use function is_array;
 use function mb_strlen;
 use function preg_match;
+use function preg_match_all;
 use function preg_replace;
 use function sort;
 use function sprintf;
@@ -353,6 +357,28 @@ final class TranslationCatalogueTest extends TestCase
             'task_board.sync.fields.rating',
         ],
     ];
+
+    /**
+     * Since 3.35.1: a notice is for whoever reads the page: it says what they can do, never the name of a setting of the
+     * configuration (`board.max_tasks`, `sync.comments.max_per_task`…).
+     */
+    public function testNoTextNamesAConfigurationKey(): void
+    {
+        preg_match_all("/Node\\('([a-z]+(?:_[a-z]+)+)'/", (string) file_get_contents(__DIR__ . '/../../../src/DependencyInjection/Configuration.php'), $matches);
+        $settings = $matches[1];
+        self::assertContains('max_tasks', $settings);
+        $named = [];
+        foreach (glob(self::DIR . '/*.yaml') ?: [] as $file) {
+            $catalogue = (array) Yaml::parseFile($file);
+            array_walk_recursive($catalogue, static function (mixed $text, int|string $key) use (&$named, $settings, $file): void {
+                preg_match_all('/[a-z]+(?:_[a-z]+)+/', (string) preg_replace('/%\w+%/', '', (string) $text), $words);
+                foreach (array_intersect($words[0], $settings) as $setting) {
+                    $named[] = basename($file) . ' ' . $key . ': ' . $setting;
+                }
+            });
+        }
+        self::assertSame([], $named);
+    }
 
     /** @return iterable<string, array{string, string}> */
     public static function catalogues(): iterable
