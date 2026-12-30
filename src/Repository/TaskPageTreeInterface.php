@@ -11,7 +11,8 @@ use Nowo\TaskBoardBundle\Support\TaskTree;
 
 /**
  * Since 3.35.0 (TB-VIEWS-ALL-TASKS): what the task page and panel need of the board, without loading every task of it.
- * Default: {@see DoctrineTaskPageTree}.
+ * Default: {@see DoctrineTaskPageTree}. A host's own {@see TaskRepositoryInterface} that implements this interface is used
+ * instead; one that does not keeps the 3.34 queries (every task of the board, through the repository).
  */
 interface TaskPageTreeInterface
 {

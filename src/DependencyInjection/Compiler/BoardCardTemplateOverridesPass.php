@@ -23,7 +23,8 @@ use function rtrim;
  * `board` is overridden (under `templates/bundles/NowoTaskBoardBundle/` or another Twig path of the bundle's namespace) or
  * `templates.board` is not the bundle's, or `sync.creator.on_cards` is on (the remote creator line reads task entities); menu `inline` when `_task_menu` or `_task_card` is overridden. Otherwise `view` and
  * `shared`. Since 3.35.0 also `board.views.pickers: auto` — `choices` when `manage/_add_task_modal` or
- * `_task_dependency_dialog` is overridden, else `remote`. Explicit values are kept.
+ * `_task_dependency_dialog` is overridden, else `remote`. Explicit values are kept (but {@see TaskViewPortsPass}, which
+ * runs before, sets `choices` when the host's own task repository cannot be searched).
  */
 final class BoardCardTemplateOverridesPass implements CompilerPassInterface
 {

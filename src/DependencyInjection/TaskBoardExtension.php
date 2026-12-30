@@ -2699,7 +2699,8 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
         $em    = new Reference(sprintf('doctrine.orm.%s_entity_manager', $emName));
         $container->setParameter('nowo_task_board.board.views.query', $views['query']);
         $container->setParameter('nowo_task_board.board.views.list', $views['list']);
-        // `auto` is resolved by BoardCardTemplateOverridesPass (remote unless the dialogs' templates are overridden).
+        // `auto` is resolved by BoardCardTemplateOverridesPass (remote unless the dialogs' templates are overridden). With the
+        // host's own TaskRepositoryInterface TaskViewPortsPass takes back the ports that repository does not implement.
         $container->setParameter('nowo_task_board.board.views.pickers_resolved', $views['query'] === 'auto' ? $views['pickers'] : 'choices');
         $container->setDefinition(DoctrineTaskTimeTotals::class, (new Definition(DoctrineTaskTimeTotals::class))->setAutowired(false)->setArgument('$entityManager', $em));
         $container->setAlias(TaskTimeTotalsInterface::class, DoctrineTaskTimeTotals::class);
