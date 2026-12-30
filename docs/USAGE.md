@@ -1960,6 +1960,39 @@ breaks kept, `board.description|e|nl2br`), full width and folded the same way, a
 the header then has no intro. The wrapper says the format (`data-nowo-task-board-description-format="text|markdown"`);
 token `--nowo-task-board-description-max-width` (`none`).
 
+**In a place of your own** (since 3.35.0). `board.description_placement: none` prints no description on the board, List,
+Gantt and Calendar pages; it is still edited in the board form and shown in the boards index. Print it with
+`nowo_task_board_description(board, true)`, which is safe HTML for both formats: a text one is escaped and its line breaks
+become `<br>`; a Markdown one goes through your `TaskTextRendererInterface`. Without the second argument a text keeps its
+newline characters, as before 3.35 (`white-space: pre-line` shows them).
+
+Show it only to whoever may open the board: the function checks nothing. A page or tab of the host asks what the board page
+asks, the tenant and the view right:
+
+```php
+#[Route('/tools/task-board/board/{boardId}/description', name: 'app_board_description', methods: ['GET'])]
+public function description(
+    string $boardId,
+    TaskBoardRepositoryInterface $boards,
+    TaskBoardTenantContext $tenants,
+    TaskBoardResourceAccessChecker $access,
+    #[CurrentUser] UserInterface $user,
+): Response {
+    $board = $boards->findById($boardId);
+    if (!$board instanceof TaskBoard || !$tenants->owns($board, $user) || !$access->canViewBoard($user, $board)) {
+        throw $this->createNotFoundException();
+    }
+
+    return $this->render('board/description.html.twig', ['board' => $board]);
+}
+```
+
+```twig
+{% if board.description %}
+    <div class="nowo-task-board-description nowo-task-text">{{ nowo_task_board_description(board, true) }}</div>
+{% endif %}
+```
+
 ### Manage actions without the page header
 
 `nowo_task_board_manage_actions(board, targetPath = null)` is stable public API: a list of

@@ -84,6 +84,7 @@ use function json_decode;
 use function json_encode;
 use function max;
 use function mb_strlen;
+use function nl2br;
 use function parse_url;
 use function preg_match;
 use function spl_object_id;
@@ -876,14 +877,20 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
 
     /**
      * Since 1.30.0 (spec 211): a board's description as HTML, by its format. Markdown goes through the host's text renderer,
-     * which must escape what the user typed; plain text is escaped here.
+     * which must escape what the user typed; plain text is escaped here. Since 3.35.0 `$lineBreaks` puts a `<br>` at each
+     * line break of a plain text (Markdown is not touched); without it the text keeps its newline characters, as before.
      */
-    public function boardDescription(TaskBoard $board): string
+    public function boardDescription(TaskBoard $board, bool $lineBreaks = false): string
     {
         $text = (string) $board->getDescription();
 
         // Since 2.22.0: without UiKit's context-menu attributes (ReservedAttributeStripper).
-        return $board->getDescriptionFormat() === TaskBoard::FORMAT_MARKDOWN ? ReservedAttributeStripper::strip($this->textRenderer->render($text)) : htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        if ($board->getDescriptionFormat() === TaskBoard::FORMAT_MARKDOWN) {
+            return ReservedAttributeStripper::strip($this->textRenderer->render($text));
+        }
+        $escaped = htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+
+        return $lineBreaks ? nl2br($escaped, false) : $escaped;
     }
 
     /** Since 1.30.0 (spec 211): "🚀 Roadmap" as text, for a host's breadcrumbs and search. Escape it as any text. */

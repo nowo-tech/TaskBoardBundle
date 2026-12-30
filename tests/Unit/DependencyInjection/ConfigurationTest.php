@@ -85,6 +85,9 @@ final class ConfigurationTest extends TestCase
         self::assertSame('icon_text', $config['board']['add_column_display']);
         self::assertSame(6, $config['board']['description_lines']);
         self::assertSame('content', $config['board']['description_placement']);
+
+        $config = (new Processor())->processConfiguration(new Configuration(), [['user_class' => User::class, 'board' => ['description_placement' => 'none']]]);
+        self::assertSame('none', $config['board']['description_placement']);
     }
 
     /**

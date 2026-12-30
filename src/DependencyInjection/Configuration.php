@@ -124,8 +124,8 @@ final class Configuration implements ConfigurationInterface
     /** Since 3.33.0 (TB-HEADER-FORM): the values of `board.add_column_display` (UiKit's `display` vocabulary). */
     public const ADD_COLUMN_DISPLAYS = ['icon', 'icon_text'];
 
-    /** Since 3.33.0 (TB-HEADER-FORM): the values of `board.description_placement`. */
-    public const DESCRIPTION_PLACEMENTS = ['header', 'content'];
+    /** Since 3.33.0 (TB-HEADER-FORM): the values of `board.description_placement` (`none` since 3.35.0, TB-DESC-NONE). */
+    public const DESCRIPTION_PLACEMENTS = ['header', 'content', 'none'];
 
     /** @var list<string> Curated Tabler icons of `board.column_icons` (since 1.11). */
     public const DEFAULT_COLUMN_ICONS = [
@@ -1696,7 +1696,7 @@ final class Configuration implements ConfigurationInterface
                 // Since 3.33.0 (TB-HEADER-FORM).
                 ->enumNode('add_column_display')->values(self::ADD_COLUMN_DISPLAYS)->defaultValue('icon')->info('Since 3.33.0: icon (default) = the round Add column button of 3.32 (its name in aria-label and title). icon_text = a column-wide slot with the icon and the visible text "Add column", which is its accessible name (no aria-label, no title); tokens --nowo-task-add-column-width, -min-height, -border, -radius.')->end()
                 ->integerNode('description_lines')->defaultValue(3)->min(1)->max(6)->info('Since 3.33.0: the lines of the board description shown before Show more (UiKit show_more, 1-6). Default 3, as before.')->end()
-                ->enumNode('description_placement')->values(self::DESCRIPTION_PLACEMENTS)->defaultValue('header')->info('Since 3.33.0: header (default, as before) = a text description is the page header\'s intro and a Markdown one sits at the top of the content. content = both formats at the top of the content, full width, folded with Show more after description_lines (shown with templates.page_header false too); the header has no intro.')->end()
+                ->enumNode('description_placement')->values(self::DESCRIPTION_PLACEMENTS)->defaultValue('header')->info('Since 3.33.0: header (default, as before) = a text description is the page header\'s intro and a Markdown one sits at the top of the content. content = both formats at the top of the content, full width, folded with Show more after description_lines (shown with templates.page_header false too); the header has no intro. Since 3.35.0 none = the board pages print no description; the host prints it with nowo_task_board_description().')->end()
                 // Since 1.30.0 (spec 211).
                 ->booleanNode('icon')->defaultFalse()->info('Since 1.30.0: true = the New board form asks for an icon, one emoji of at most 16 bytes. An icon a board already has always shows.')->end()
                 ->scalarNode('icon_form_type')->defaultNull()->info('Since 1.30.0: form type of the icon field, e.g. an emoji picker. The bundle\'s constraints always apply. null = a text input.')->end()

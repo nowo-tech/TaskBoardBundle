@@ -207,6 +207,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     one call (menus, pickers, the other tasks a task page names, and the parents, subtasks and dependencies of a page of
     the Task API); the BOARD_ACCESS_CHECK view verdict is kept for the request (request attributes, dropped after a flush and
     on a new token; worker-mode safe).
+- **`board.description_placement: none`** (TB-DESC-NONE): the board pages print no description, text or Markdown, on any
+  view, and the board page leaves the script of *Show more* out. `header` (default) and `content` are unchanged; the boards
+  index and the edit form keep the description. `nowo_task_board_description(board, true)`: the new optional argument
+  gives a text description its line breaks as `<br>`; without it the output is as before.
 
 ### Fixed
 

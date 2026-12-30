@@ -1,0 +1,5 @@
+{% extends '@NowoTaskBoardBundle/manage/board.html.twig' %}
+{# Since 3.35.0 (TB-DESC-NONE): a host that prints the board's description itself (board.description_placement none). #}
+{% block nowo_task_board_manage_actions %}
+    {% if board.description %}<div data-testid="host-description">{{ nowo_task_board_description(board, true) }}</div>{% endif %}
+{% endblock %}
