@@ -371,7 +371,8 @@ PUT /v2/task/9c1f…   {"parent": null}          // to the top level
   the new parent (403 `ACCESS_002`), exactly as `parent` on create. In Beacon that is `project.tasks.manage` on project
   boards, `organization.tasks.edit` on organization boards, and the owner on a personal board. A parent the task
   already has needs no right on it (a client that echoes the task back changes nothing). Since 3.34.1 a task's `parent` is
-  null when the token may not open it; sending that null back changes nothing either. A parent out of reach is 404
+  null when the token may not open it; sending that null back changes nothing while that is so, but it detaches the
+  task once the token may open the parent, so send `parent` only to change it. A parent out of reach is 404
   `ACCESS_001`, the same answer as an unknown id; a value that is not a string or null is 400 `INPUT_002`.
 - **Rules**, one domain service for every caller (`Tree\TaskReparenterInterface`; the Task API, imports and provider
   syncs): the same board only; never the task itself; never one of its subtasks at any depth; with

@@ -349,7 +349,9 @@ the whole board sees a difference.
 
 **Task API v2.** `parent` is null for a parent the token may not open (before: its id), so a *My tasks* token gets null
 when the parent is not one of its own tasks. A client that rebuilds a tree from `parent` treats such a task as a top-level
-one. Sending that null back changes nothing: the task stays under its parent. The id of such a parent in an update is
+one. Sending that null back changes nothing while the token may not open the parent: the task
+stays under it. Once the token may open the parent, or with another token that may, the same null detaches the task: send
+`parent` only to change it. The id of such a parent in an update is
 answered as an unknown id (404 `ACCESS_001`). To detach the task, use a token that may open the parent.
 
 **Templates.** No variable is removed. The task page and panel get two new ones, `taskRelations` (the dependencies and
