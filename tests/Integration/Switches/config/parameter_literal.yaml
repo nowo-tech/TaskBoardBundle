@@ -1,0 +1,10 @@
+parameters:
+    app.open: false
+
+nowo_task_board:
+    security:
+        allow_unauthenticated: '%app.open%'
+
+when@on:
+    parameters:
+        app.open: true

@@ -317,6 +317,24 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 
 ## Unreleased
 
+**`security.allow_unauthenticated` as an environment variable** (`%env(bool:NAME)%`), directly or through a parameter: the
+build now stops with `"nowo_task_board.security.allow_unauthenticated" must be a literal true or false`. The option counted as
+`true` whatever the variable said, also when `security.access_checker` was set: your roles and your checker were not asked, and
+`security.resource_scoping` was off, so every signed-in user saw and changed every board. Remove the option, or write the value
+in the environment that needs it:
+
+```yaml
+when@dev:
+    nowo_task_board:
+        security:
+            allow_unauthenticated: true # local demos only
+```
+
+**From now on users see only the boards they may reach, and get 403 elsewhere:** access follows `security.access_checker` or
+`security.access_roles`, and `security.resource_scoping` (`true` by default) limits boards and tasks to their creator, members,
+teams and `security.manage_roles`. Check the members of your boards before you deploy, and clear and warm up the cache of each
+environment. Nothing to do when the option is unset, a literal or a `%parameter%` that holds a literal.
+
 ## To 3.35.0
 
 From **3.34.1**:

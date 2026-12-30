@@ -358,6 +358,7 @@ use function defined;
 use function in_array;
 use function interface_exists;
 use function is_array;
+use function is_bool;
 use function is_string;
 use function rtrim;
 use function sprintf;
@@ -435,6 +436,8 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
     {
         $configuration = new Configuration();
         $config        = $this->processConfiguration($configuration, $configs);
+
+        self::assertLiteralBooleans(['security.allow_unauthenticated' => $config['security']['allow_unauthenticated']]);
 
         $prefix = rtrim((string) $config['table_prefix'], '_');
         $emName = (string) $config['database']['entity_manager'];
@@ -543,7 +546,7 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
         $container->setParameter('nowo_task_board.comments.readers_can_comment', $config['comments']['readers_can_comment']);
 
         if (
-            !$config['security']['allow_unauthenticated']
+            $config['security']['allow_unauthenticated'] !== true
             && !$this->isSecurityBundleAvailable($container)
         ) {
             throw new LogicException('TaskBoardBundle manage UI requires symfony/security-bundle when security.allow_unauthenticated is false.');
@@ -732,7 +735,7 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
         if (!is_string($api['hooks']['authenticator']) || $api['hooks']['authenticator'] === '') {
             throw new LogicException('nowo_task_board.api.enabled needs api.hooks.authenticator: the service id of a ' . TaskApiRequestAuthenticatorInterface::class . ' (the host keeps the tokens).');
         }
-        if ($config['security']['allow_unauthenticated']) {
+        if ($config['security']['allow_unauthenticated'] !== false) {
             throw new LogicException('nowo_task_board.api.enabled cannot be used with security.allow_unauthenticated: every board would be open to every token.');
         }
         if (!$config['security']['resource_scoping'] && !$api['host_decides_access']) {
@@ -2642,10 +2645,25 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
             ->addTag('doctrine.event_listener', ['event' => 'postRemove']));
     }
 
+    /**
+     * Switches that decide what the container holds: an environment variable is a placeholder string here, so its value is
+     * not known.
+     *
+     * @param array<string, mixed> $switches path below the root key => processed value
+     */
+    private static function assertLiteralBooleans(array $switches): void
+    {
+        foreach ($switches as $path => $value) {
+            if (!is_bool($value)) {
+                throw new InvalidConfigurationException(sprintf('"%s.%s" must be a literal true or false (or a %%parameter%% that holds one): it is read while the container is built, so an environment variable such as "%%env(bool:NAME)%%" cannot change it. To set it per environment, use when@<env> or config/packages/<env>/.', Configuration::ALIAS, $path));
+            }
+        }
+    }
+
     /** @param array<string, mixed> $security */
     private function registerAccessChecker(ContainerBuilder $container, array $security): void
     {
-        if ($security['allow_unauthenticated']) {
+        if ($security['allow_unauthenticated'] === true) {
             $accessCheckerId = 'nowo_task_board.access_checker.allow_all';
             $container->setDefinition($accessCheckerId, new Definition(AllowAllTaskBoardAccessChecker::class));
             $container->setAlias(TaskBoardAccessCheckerInterface::class, $accessCheckerId);
@@ -2678,7 +2696,7 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
             ->setArgument('$eventDispatcher', new Reference('event_dispatcher', ContainerInterface::NULL_ON_INVALID_REFERENCE))
             ->setArgument('$manageRoles', $security['manage_roles'])
             // Demo/dev mode (allow_unauthenticated) keeps the historical "every board visible" behaviour.
-            ->setArgument('$scopingEnabled', $security['resource_scoping'] && !$security['allow_unauthenticated'])
+            ->setArgument('$scopingEnabled', $security['resource_scoping'] && $security['allow_unauthenticated'] !== true)
             // Since 2.23.0 (Beacon spec 242): the default of who may ask a question.
             ->setArgument('$readersCanComment', '%nowo_task_board.comments.readers_can_comment%')
             // Since 2.29.0: manage roles of the user asked about (the token only for the signed-in user).

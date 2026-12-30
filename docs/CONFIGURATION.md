@@ -341,9 +341,14 @@ Default role configuration:
 | `security.list_roles` | `[ROLE_USER]` | List boards |
 | `security.resource_scoping` | `true` | Per-board/per-task authorization (see below). `false` restores the legacy "every user sees every board" behaviour — not recommended |
 | `security.manage_roles` | `[ROLE_ADMIN]` | Roles that can view and edit **every** board regardless of ownership or team |
-| `security.allow_unauthenticated` | `false` | DEV/DEMO only — wires AllowAll checker and disables resource scoping; production MUST keep `false` |
+| `security.allow_unauthenticated` | `false` | DEV/DEMO only — wires AllowAll checker and disables resource scoping; production MUST keep `false`. Configuration file only, literal `true` or `false`, or a `%parameter%` that holds one: it is read while the container is built, so `%env(bool:NAME)%` is refused, also when `access_checker` is set. Use `when@dev` or `config/packages/dev/` to set it per environment |
 
 When `allow_unauthenticated` is `false`, `symfony/security-bundle` is required (compile-time `LogicException` otherwise).
+
+**Configuration file only.** The switches that decide which services and routes exist are read while the container is built: write
+`true` or `false`, not an environment variable. Among them: `api.enabled`,
+`api.machine_may_tighten_humans_only`, `sync.*`, `trash.*`, `recurrence.enabled`, `calendar.enabled` and `task_questions.enabled`. With a variable the build stops, or the switch counts as `true` whatever the variable
+says. `security.resource_scoping` as a variable also counts as `true`.
 
 ### Per-board / per-task authorization
 
@@ -1260,7 +1265,8 @@ nowo_task_board:
 The header search services (`Search\Header\*`) are always registered. The SearchKit groups `tasks` and `boards` are
 registered only when `nowo-tech/search-kit-bundle` 1.9 or later is installed (suggested and tested: ^1.11, which reports a bounded search as partial; it needs PHP 8.3; it is a `suggest`) and
 `enabled` is true. SearchKit's own `nowo_search_kit.groups.tasks` / `.boards` (`enabled`, `priority`) switch or reorder
-them as well. With `tenancy.enabled`, a search outside a tenant page (SearchKit's own route, for instance) finds nothing
+them as well. `enabled`, `tasks` and `boards` are read while the container is built: write `true` or `false`, not an environment
+variable. With `tenancy.enabled`, a search outside a tenant page (SearchKit's own route, for instance) finds nothing
 until a `TaskBoardEvents::SEARCH_SCOPE` listener names the viewer's current tenant (see
 [USAGE](USAGE.md#header-search-since-225)). A search that stops at `max_boards` or `max_scanned_boards` is partial. Since 2.26, with `search.fulltext` on MySQL /
 MariaDB the task search matches description words through the FULLTEXT index (`search.min_token_length` applies); the
