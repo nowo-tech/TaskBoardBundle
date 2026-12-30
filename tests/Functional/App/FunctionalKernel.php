@@ -282,7 +282,7 @@ final class FunctionalKernel extends Kernel
             $container->extension('nowo_time_track', ['user_class' => AppUser::class] + $this->taskBoard['__time_track']);
             $container->services()->set('app.timesheet_policy', ActivityTimesheetScopePolicy::class)->public();
         }
-        $taskBoard = PrivateEntityManagerReplay::configure(array_diff_key($this->taskBoard, ['__time_track' => true, '__ui_kit' => true, '__worker' => true, '__timer' => true, '__host_sections' => true, '__search_kit_counter' => true, '__autodiscover' => true, '__register' => true, '__task_repository' => true, '__plain_provider' => true, '__form_csrf_off' => true, '__twig_paths' => true, '__null_avatars' => true]));
+        $taskBoard = PrivateEntityManagerReplay::configure(array_diff_key($this->taskBoard, ['__time_track' => true, '__ui_kit' => true, '__worker' => true, '__timer' => true, '__host_sections' => true, '__search_kit_counter' => true, '__autodiscover' => true, '__register' => true, '__task_repository' => true, '__plain_provider' => true, '__memory_provider' => true, '__form_csrf_off' => true, '__twig_paths' => true, '__null_avatars' => true]));
         PrivateEntityManagerReplay::alias($container);
         // Since 2.15.0: TASK_BOARD_TEST_PORTS=twin runs the suite through the framework-free twins of the host ports.
         $container->extension('nowo_task_board', ['user_class' => AppUser::class] + (TwinPortAdapters::enabled() ? TwinPortAdapters::rewrite($taskBoard) : $taskBoard));
@@ -325,7 +325,8 @@ final class FunctionalKernel extends Kernel
             $services->set('app.sync_credentials', TestCredentialResolver::class)->public();
             $services->set('app.sync_storage', RecordingAttachmentStorage::class)->public();
             $services->set('app.sync_limits', TestSyncLimitChecker::class)->public();
-            $services->set('app.memory_provider', InMemoryTaskProvider::class)->public()->tag('nowo_task_board.task_provider');
+            // Since 3.35.1: another in-memory provider (`__memory_provider`: a subclass).
+            $services->set('app.memory_provider', is_string($this->taskBoard['__memory_provider'] ?? null) ? $this->taskBoard['__memory_provider'] : InMemoryTaskProvider::class)->public()->tag('nowo_task_board.task_provider');
             // Since 1.25: the host's tracked-time sink (used when a test sets sync.time_entries.sink).
             $services->set('app.time_sink', RecordingTimeSink::class)->public();
             // Since 1.27.0: the host's people candidates and inviter (used when a test sets sync.people.resolver / inviter).
@@ -335,6 +336,7 @@ final class FunctionalKernel extends Kernel
             $services->set('app.time_sink_ownerless', RecordingOwnerlessTimeSink::class)->public();
             // Since 3.2.0: a plan runner that records (used when a test sets sync.plans.runner).
             $services->set('app.plan_runner', RecordingPlanRunner::class)->public();
+            $services->set('app.sync_runner', QueuedSyncRunner::class)->public();
             // Since 3.31.0 (ClickUp P5): the host's raw archive (used when a test sets sync.raw_archive.service).
             $services->set('app.raw_archive', RecordingRawArchive::class)->public();
             if (($this->taskBoard['__plain_provider'] ?? false) === true) {

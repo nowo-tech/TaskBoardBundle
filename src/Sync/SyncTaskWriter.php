@@ -47,6 +47,7 @@ use Nowo\TaskBoardBundle\Sync\Content\RemoteContentSanitizer;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncConflict;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncMode;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncOptions;
+use Nowo\TaskBoardBundle\Sync\Dto\SyncProgress;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncAttachment;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncComment;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncDirectory;
@@ -197,6 +198,8 @@ final readonly class SyncTaskWriter
         private ?SyncNativeFieldWriter $nativeFieldWriter = null,
         // Since 3.31.0 (ClickUp P5): texts over the size limits go whole to the host's optional raw archive.
         private ?SyncRawArchiver $archiver = null,
+        // Since 3.35.1: says, by time, how many tasks of the page are done while their files and comments are read.
+        private ?SyncProgressRecorder $progress = null,
     ) {
     }
 
@@ -381,10 +384,14 @@ final readonly class SyncTaskWriter
         $this->events?->commit(false);
 
         // Files, inline images, comments and the fields document of the tasks this page created or changed.
+        $ctx->step     = SyncProgress::CONTENTS;
+        $ctx->pageLeft = count($post);
         try {
             foreach ($post as $index => [$item, $task, $remote, $descriptionWritten]) {
                 try {
                     $this->afterWrite($ctx, $item, $task, $remote, $descriptionWritten, $assignees, $session);
+                    $ctx->pageLeft = count($post) - $index - 1;
+                    $this->progress?->advance($ctx);
                 } catch (Throwable $exception) {
                     // Audit GW-L2: the tasks not reached keep nothing of this write: all are read again next time.
                     foreach (array_slice($post, $index) as [$deferred]) {
@@ -395,6 +402,9 @@ final readonly class SyncTaskWriter
                 }
             }
         } finally {
+            // The error of a page that stopped is the run's: its tasks are written, and counted as before.
+            $ctx->pageLeft = 0;
+            $ctx->step     = SyncProgress::TASKS;
             $this->finishWrite($ctx, $session);
         }
     }
@@ -437,8 +447,8 @@ final readonly class SyncTaskWriter
     public function budgetSpent(SyncRunContext $ctx, SyncBacklogKind $kind): bool
     {
         return match ($kind) {
-            SyncBacklogKind::Replies           => $this->maxReplyCalls - $ctx->stat('comments.reply_calls') <= 0,
-            SyncBacklogKind::AttachmentsDetail => $ctx->filesBlocked || $ctx->bytes >= $ctx->budgetBytes,
+            SyncBacklogKind::Replies           => $this->maxReplyCalls - $ctx->spent('comments.reply_calls') <= 0,
+            SyncBacklogKind::AttachmentsDetail => $ctx->filesBlocked || $ctx->spent('bytes') >= $ctx->budgetBytes,
             SyncBacklogKind::ChecklistItems    => $this->checklistWriter?->budgetSpent($ctx) ?? false,
             default                            => false,
         };
@@ -1105,7 +1115,7 @@ final readonly class SyncTaskWriter
             return null;
         }
         try {
-            $file = $this->fetcher->fetch($ctx->provider->capabilities()->attachmentHosts, $url, $attachment->name, $attachment->size, max(0, $ctx->budgetBytes - $ctx->bytes), $imagesOnly);
+            $file = $this->fetcher->fetch($ctx->provider->capabilities()->attachmentHosts, $url, $attachment->name, $attachment->size, max(0, $ctx->budgetBytes - $ctx->spent('bytes')), $imagesOnly);
         } catch (UnsafeRemoteFileException $exception) {
             ++$ctx->filesRefused;
             $ctx->warn('file_refused', ['%name%' => $name, '%reason%' => $exception->reason]);
@@ -1156,7 +1166,7 @@ final readonly class SyncTaskWriter
         $provider = $ctx->provider;
         // Audit GWd-L3: threads already read for this version spend nothing, so the budget reaches the next tasks.
         $done    = $this->read($item, $remoteTask, SyncTaskDetailsWriter::META_REPLIES_READ);
-        $left    = max(0, $this->maxReplyCalls - $ctx->stat('comments.reply_calls'));
+        $left    = max(0, $this->maxReplyCalls - $ctx->spent('comments.reply_calls'));
         $replies = $done ? ReplyBudget::alreadyReadExcept($this->storedReplies($existing), $left) : new ReplyBudget($left);
         // Since 3.31.0 (ClickUp P1): a backlog drain resumes the task's older comments where the last read stopped.
         $replies->from = $ctx->commentCursors[$item->getExternalId()] ?? null;
@@ -1500,7 +1510,7 @@ final readonly class SyncTaskWriter
         if (!$missing || !$provider instanceof TaskDetailProviderInterface || (!$reread && $this->read($item, $remote, SyncTaskDetailsWriter::META_DETAIL_READ))) {
             return $remote;
         }
-        if (($ctx->stats['detail.calls'] ?? 0) >= $this->maxDetailCalls) {
+        if ($ctx->spent('detail.calls') >= $this->maxDetailCalls) {
             $item->setPendingRead(TaskSyncItem::PENDING_DETAIL, true);
             // Since 3.31.0 (ClickUp P1): read by the backlog, not only when the task changes again.
             $ctx->defer(SyncBacklogKind::Detail, $item->getExternalId(), remoteMarker: (string) $remote->remoteUpdatedAt->getTimestamp());

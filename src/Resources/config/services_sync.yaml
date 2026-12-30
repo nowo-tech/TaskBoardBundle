@@ -54,6 +54,9 @@ services:
 
     Nowo\TaskBoardBundle\Sync\Repository\SyncStore: ~
 
+    # Since 3.35.1: the progress of a run while a page or a drain is going on, by time.
+    Nowo\TaskBoardBundle\Sync\SyncProgressRecorder: ~
+
     Nowo\TaskBoardBundle\Sync\Hook\NullTaskAttachmentStorage: ~
     Nowo\TaskBoardBundle\Sync\Hook\MapInlineImageRewriter: ~
     Nowo\TaskBoardBundle\Sync\Hook\NullSyncLimitChecker: ~
@@ -87,6 +90,9 @@ services:
     Nowo\TaskBoardBundle\Sync\Hook\InlineSyncRunner:
         arguments:
             $slicePages: '%nowo_task_board.sync.inline_slice_pages%'
+
+    # Since 3.35.1: how a run that is going is shown (pages and JSON).
+    Nowo\TaskBoardBundle\Sync\View\SyncProgressPresenter: ~
 
     Nowo\TaskBoardBundle\Sync\View\ConnectionBadgeProvider:
         arguments:

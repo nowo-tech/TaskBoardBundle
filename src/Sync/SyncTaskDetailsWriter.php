@@ -188,12 +188,12 @@ final readonly class SyncTaskDetailsWriter
         }
         // Since 3.31.0 (ClickUp P1): with the backlog, a bulk provider is asked 100 tasks per request at the end of the run,
         // and a task past the per-run budget waits in the backlog instead of being left out.
-        if ($ctx->backlogOn && ($provider instanceof BulkStatusHistoryProviderInterface || ($ctx->stats[self::STAT_STATUS_CALLS] ?? 0) >= $this->maxStatusCalls)) {
+        if ($ctx->backlogOn && ($provider instanceof BulkStatusHistoryProviderInterface || $ctx->spent(self::STAT_STATUS_CALLS) >= $this->maxStatusCalls)) {
             $ctx->defer(SyncBacklogKind::StatusHistory, $item->getExternalId());
 
             return $last;
         }
-        if (($ctx->stats[self::STAT_STATUS_CALLS] ?? 0) >= $this->maxStatusCalls) {
+        if ($ctx->spent(self::STAT_STATUS_CALLS) >= $this->maxStatusCalls) {
             return $last;
         }
         $ctx->count(self::STAT_STATUS_CALLS);

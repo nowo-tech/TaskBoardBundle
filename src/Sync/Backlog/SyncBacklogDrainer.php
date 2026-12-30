@@ -5,8 +5,11 @@ declare(strict_types=1);
 namespace Nowo\TaskBoardBundle\Sync\Backlog;
 
 use Closure;
+use Nowo\TaskBoardBundle\Sync\Dto\SyncProgress;
+use Nowo\TaskBoardBundle\Sync\Dto\SyncReport;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskBoardConnection;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncItem;
+use Nowo\TaskBoardBundle\Sync\Exception\ProviderAnswerException;
 use Nowo\TaskBoardBundle\Sync\Exception\ProviderBadRequestException;
 use Nowo\TaskBoardBundle\Sync\Exception\ProviderErrorCode;
 use Nowo\TaskBoardBundle\Sync\Exception\ProviderException;
@@ -18,6 +21,7 @@ use Nowo\TaskBoardBundle\Sync\Provider\RemoteTask;
 use Nowo\TaskBoardBundle\Sync\Provider\StatusHistoryProviderInterface;
 use Nowo\TaskBoardBundle\Sync\Provider\TaskDetailProviderInterface;
 use Nowo\TaskBoardBundle\Sync\Repository\SyncStore;
+use Nowo\TaskBoardBundle\Sync\SyncProgressRecorder;
 use Nowo\TaskBoardBundle\Sync\SyncRunContext;
 use Nowo\TaskBoardBundle\Sync\SyncTaskDetailsWriter;
 use Nowo\TaskBoardBundle\Sync\SyncTaskWriter;
@@ -31,6 +35,7 @@ use Throwable;
 use function array_chunk;
 use function array_diff;
 use function array_filter;
+use function array_intersect_key;
 use function array_keys;
 use function array_map;
 use function array_values;
@@ -39,6 +44,7 @@ use function count;
 use function in_array;
 use function log;
 use function max;
+use function min;
 use function usort;
 
 /**
@@ -61,6 +67,12 @@ final readonly class SyncBacklogDrainer
     public const STAT_DRAINED = 'backlog.drained';
 
     public const STAT_REMAINING = 'backlog.remaining';
+
+    /** Since 3.35.1: the run reads time in status task by task (the bulk answer could not be used). */
+    public const STAT_ONE_BY_ONE = 'statusHistory.oneByOne';
+
+    /** Since 3.35.1: the provider refused the request (HTTP 400). */
+    public const BAD_REQUEST = 'bad_request';
 
     /** Since audit ZQU-M2: the error code of a task the bulk answer left out. */
     public const NOT_ANSWERED = 'not_answered';
@@ -92,6 +104,8 @@ final readonly class SyncBacklogDrainer
         private int $retrySeconds = 3600,
         // Since 3.32.0 (audit ZQU-v3, info): picks the probe of each refused half (null: a secure randomizer).
         ?Randomizer $randomizer = null,
+        // Since 3.35.1: says how many details are left while the drain runs.
+        private ?SyncProgressRecorder $progress = null,
     ) {
         $this->randomizer = $randomizer ?? new Randomizer();
     }
@@ -113,21 +127,41 @@ final readonly class SyncBacklogDrainer
      * @param (Closure(): void)|null $heartbeat since audit ZQU-M3: the run's heartbeat (lock and progress), every
      *                                          {@see self::HEARTBEAT_EVERY} units
      * @param int|null $deadline since audit ZQU-M3: the Unix time the drain stops at (the rows left stay pending)
+     *
+     * @return SyncBacklogDrain|null since 3.35.1: what the drain did; null when there was none to do (a dry run, no backlog)
      */
-    public function drain(SyncRunContext $ctx, Closure $clear, ?Closure $heartbeat = null, ?int $deadline = null): void
+    public function drain(SyncRunContext $ctx, Closure $clear, ?Closure $heartbeat = null, ?int $deadline = null): ?SyncBacklogDrain
     {
         if ($ctx->options->dryRun || !$ctx->backlogOn) {
-            return;
+            return null;
         }
         $this->flush($ctx);
-        $drain = new SyncBacklogDrain(max(0, $this->maxItemsPerRun), $heartbeat, $deadline);
+        $ctx->withdraw('backlog_rate_limited', 'backlog_failed', 'backlog_pending', 'backlog_unavailable');
+        $drain        = new SyncBacklogDrain(max(0, $this->maxItemsPerRun), $heartbeat, $deadline);
+        $connectionId = $ctx->connection->getId();
+        $start        = $this->clock->now();
+        // Since 3.35.1: once per row; no version since then writes this code for a time in status.
+        $this->backlog->forgive($connectionId, SyncBacklogKind::StatusHistory, ProviderErrorCode::InvalidResponse->value, $start);
+        if ($this->measure($ctx, $drain) > 0) {
+            $ctx->stats[SyncReport::DETAILS_SINCE] ??= $start->getTimestamp();
+            $this->progress?->enter($ctx, SyncProgress::DETAILS);
+        }
         try {
+            // Since 3.35.1: neither kind of work waits for the other to end: with both due, the time in status gets half of
+            // the slice first (100 tasks per request), the revisits the rest, and what they leave goes back to the former.
+            $shared = $drain->units > 1 && $this->backlog->due($connectionId, [SyncBacklogKind::StatusHistory], $start, 1) !== []
+                && $this->backlog->due($connectionId, $this->revisitKinds(), $start, 1) !== [];
+            if ($shared) {
+                $drain->halve($start->getTimestamp());
+                $this->statusHistories($ctx, $drain);
+                $drain->whole();
+            }
             $this->revisitTasks($ctx, $drain, $clear);
             // What the revisits deferred (a task's threads past the run's budget) is written before the next step.
             $this->flush($ctx);
             $this->statusHistories($ctx, $drain);
-        } catch (RateLimitedException) {
-            $ctx->warn('backlog_rate_limited');
+        } catch (RateLimitedException $exception) {
+            $drain->retryAfter = $exception->retryAfterSeconds;
         } catch (Throwable $exception) {
             // Audit ZQU-L4: whatever else goes wrong ends the drain, never the run; the rows stay as they were.
             $ctx->warn('backlog_failed');
@@ -137,27 +171,98 @@ final readonly class SyncBacklogDrainer
         }
         $ctx->commentCursors = [];
         $this->flush($ctx);
-        $remaining                        = $this->backlog->remaining($ctx->connection->getId());
-        $ctx->stats[self::STAT_REMAINING] = $remaining;
-        if ($remaining > 0) {
-            // Nothing is reported as imported while the backlog still holds rows (the report's "Still pending").
-            $ctx->warn('backlog_pending', ['%count%' => (string) $remaining]);
+        $this->measure($ctx, $drain);
+
+        return $drain;
+    }
+
+    /**
+     * Since 3.35.1: what the run says when it ends (or waits for nobody) with rows left. Nothing is reported as imported
+     * while the backlog still holds rows, and "the next runs continue" is said only of rows a run will read: not of those
+     * the provider refuses.
+     */
+    public function conclude(SyncRunContext $ctx, bool $rateLimited): void
+    {
+        $unavailable = 0;
+        foreach ($this->backlog->waiting($ctx->connection->getId(), $this->clock->now()) as $entry) {
+            $unavailable += $entry['unavailable'] ? $entry['count'] : 0;
         }
+        $pending = $ctx->stat(self::STAT_REMAINING) - $unavailable;
+        if ($rateLimited) {
+            $ctx->warn('backlog_rate_limited');
+        }
+        if ($pending > 0) {
+            $ctx->warn('backlog_pending', ['%count%' => (string) $pending]);
+        }
+        if ($unavailable > 0) {
+            $ctx->warn('backlog_unavailable', ['%count%' => (string) $unavailable]);
+        }
+    }
+
+    /** Since 3.35.1: the counters the progress is read from. Returns the rows due now. */
+    private function measure(SyncRunContext $ctx, ?SyncBacklogDrain $drain = null): int
+    {
+        $now          = $this->clock->now();
+        $connectionId = $ctx->connection->getId();
+        $revisits     = $this->backlog->load($connectionId, $this->revisitKinds(), $now);
+        $histories    = $this->backlog->load($connectionId, [SyncBacklogKind::StatusHistory], $now)['rows'];
+
+        $ctx->stats[self::STAT_REMAINING]          = $this->backlog->remaining($connectionId);
+        $ctx->stats[SyncReport::DETAILS_DUE]       = $revisits['rows'] + $histories;
+        $ctx->stats[SyncReport::DETAILS_DUE_UNITS] = $revisits['tasks'] + (int) ceil($histories / ($ctx->stat(self::STAT_ONE_BY_ONE) > 0 ? 1 : SyncBacklogKind::StatusHistory->itemsPerRequest()));
+        if ($drain instanceof SyncBacklogDrain && $drain->spent > 0) {
+            $ctx->count(SyncReport::DETAILS_UNITS, $drain->spent - $drain->counted);
+            $drain->counted                        = $drain->spent;
+            $ctx->stats[SyncReport::DETAILS_UNTIL] = $now->getTimestamp();
+        }
+
+        return $ctx->stats[SyncReport::DETAILS_DUE];
+    }
+
+    /**
+     * Since 3.35.1: the kinds read by revisiting their task.
+     *
+     * @return list<SyncBacklogKind>
+     */
+    private function revisitKinds(): array
+    {
+        return array_values(array_filter(SyncBacklogKind::live(), static fn (SyncBacklogKind $kind): bool => $kind->revisitsTask()));
     }
 
     /**
      * The report's "Still pending" section: per kind, the rows not read yet, the oldest one and the minutes the drain
-     * needs at the token's rate.
+     * needs at the token's rate. Since 3.35.1 also how many wait for their next attempt and when that is, the reasons, and
+     * with the latest run's `$report` the minutes at the pace it measured.
      *
      * @return list<SyncBacklogSummary>
      */
-    public function summary(TaskBoardConnection $connection): array
+    public function summary(TaskBoardConnection $connection, ?SyncReport $report = null): array
     {
+        $waiting = [];
+        foreach ($this->backlog->waiting($connection->getId(), $this->clock->now()) as $entry) {
+            $of = $waiting[$entry['kind']->value] ?? ['waiting' => 0, 'nextAt' => null, 'pending' => [], 'unavailable' => []];
+            $of['waiting'] += $entry['unavailable'] ? 0 : $entry['count'];
+            $of['nextAt']                                                          = $of['nextAt'] === null ? $entry['nextAt'] : min($of['nextAt'], $entry['nextAt']);
+            $of[$entry['unavailable'] ? 'unavailable' : 'pending'][$entry['code']] = $entry['count'];
+            $waiting[$entry['kind']->value]                                        = $of;
+        }
         $perMinute = $this->budget instanceof ProviderRateBudget ? $this->budget->allowed($connection->getProvider() . ':' . $connection->getConnectionRef()) : 90;
         $lines     = [];
         foreach ($this->backlog->counts($connection->getId()) as $entry) {
             $requests = (int) ceil($entry['count'] / $entry['kind']->itemsPerRequest());
-            $lines[]  = new SyncBacklogSummary($entry['kind'], $entry['count'], $entry['unavailable'], $entry['oldestItem'], $entry['oldestAt'], max(1, (int) ceil($requests / max(1, $perMinute))));
+            $lines[]  = new SyncBacklogSummary(
+                $entry['kind'],
+                $entry['count'],
+                $entry['unavailable'],
+                $entry['oldestItem'],
+                $entry['oldestAt'],
+                max(1, (int) ceil($requests / max(1, $perMinute))),
+                waiting: $waiting[$entry['kind']->value]['waiting'] ?? 0,
+                nextAttemptAt: $waiting[$entry['kind']->value]['nextAt'] ?? null,
+                waitingReasons: $waiting[$entry['kind']->value]['pending'] ?? [],
+                unavailableReasons: $waiting[$entry['kind']->value]['unavailable'] ?? [],
+                measuredMinutes: $report?->detailsMinutes($this->unitsOf($entry['kind'], max(0, $entry['count'] - $entry['unavailable'] - ($waiting[$entry['kind']->value]['waiting'] ?? 0)), $report)),
+            );
         }
         usort($lines, static fn (SyncBacklogSummary $a, SyncBacklogSummary $b): int => [$a->oldestAt, $a->kind->value] <=> [$b->oldestAt, $b->kind->value]);
 
@@ -170,9 +275,14 @@ final readonly class SyncBacklogDrainer
     public function hasDue(SyncRunContext $ctx): bool
     {
         $this->flush($ctx);
-        $kinds = array_values(array_filter(SyncBacklogKind::live(), static fn (SyncBacklogKind $kind): bool => $kind->revisitsTask() || $kind === SyncBacklogKind::StatusHistory));
 
-        return $this->backlog->due($ctx->connection->getId(), $kinds, $this->clock->now(), 1) !== [];
+        return $this->measure($ctx) > 0;
+    }
+
+    /** Since 3.35.1: the requests `$rows` rows of a kind take, as the run reads them. */
+    private function unitsOf(SyncBacklogKind $kind, int $rows, SyncReport $report): int
+    {
+        return (int) ceil($rows / ($report->stat(self::STAT_ONE_BY_ONE) > 0 ? 1 : $kind->itemsPerRequest()));
     }
 
     /**
@@ -180,8 +290,7 @@ final readonly class SyncBacklogDrainer
      */
     private function revisitTasks(SyncRunContext $ctx, SyncBacklogDrain $drain, Closure $clear): void
     {
-        $kinds = array_values(array_filter(SyncBacklogKind::live(), static fn (SyncBacklogKind $kind): bool => $kind->revisitsTask()));
-        $rows  = $drain->units > 0 ? $this->backlog->due($ctx->connection->getId(), $kinds, $this->clock->now(), $drain->units * 5) : [];
+        $rows = $drain->units > 0 ? $this->backlog->due($ctx->connection->getId(), $this->revisitKinds(), $this->clock->now(), $drain->units * 5) : [];
         /** @var array<string, list<SyncBacklogRow>> $byTask */
         $byTask = [];
         foreach ($rows as $row) {
@@ -198,7 +307,7 @@ final readonly class SyncBacklogDrainer
                 continue;
             }
             $drain->spend();
-            $this->revisit($ctx, (string) $taskId, $taskRows);
+            $this->revisit($ctx, $drain, (string) $taskId, $taskRows);
             if (++$done % self::CLEAR_EVERY === 0) {
                 $clear();
             }
@@ -209,14 +318,20 @@ final readonly class SyncBacklogDrainer
     /** Whether one more unit may be spent: units left, no cancel asked, before the deadline (heartbeats on the way). */
     private function next(SyncRunContext $ctx, SyncBacklogDrain $drain): bool
     {
-        if ($drain->units <= 0 || $this->store->isCancelRequested($ctx->runId)) {
+        if ($drain->available() <= 0 || $this->store->isCancelRequested($ctx->runId)) {
             return false;
         }
-        if ($drain->deadline !== null && $this->clock->now()->getTimestamp() >= $drain->deadline) {
+        if ($drain->isOver($this->clock->now()->getTimestamp())) {
             return false;
+        }
+        // Since 3.35.1: between two heartbeats, how many are left, by time.
+        if ($drain->spent > 0 && $this->progress?->isDue($ctx) === true) {
+            $this->measure($ctx, $drain);
+            $this->progress->write($ctx);
         }
         if ($drain->spent > 0 && $drain->spent % self::HEARTBEAT_EVERY === 0 && $drain->beatAt !== $drain->spent) {
             $drain->beatAt = $drain->spent;
+            $this->measure($ctx, $drain);
             $drain->heartbeat?->__invoke();
         }
 
@@ -242,18 +357,18 @@ final readonly class SyncBacklogDrainer
      *
      * @throws RateLimitedException
      */
-    private function revisit(SyncRunContext $ctx, string $taskId, array $rows): void
+    private function revisit(SyncRunContext $ctx, SyncBacklogDrain $drain, string $taskId, array $rows): void
     {
         $provider = $ctx->provider;
         $item     = $this->store->itemsByExternalIds($ctx->connection, [$taskId])[$taskId] ?? null;
         if (!$item instanceof TaskSyncItem || $item->isTombstone()) {
             // The task left the board (or was never kept): nothing to read for it.
-            $this->settle($ctx, $rows);
+            $this->settle($ctx, $drain, $rows);
 
             return;
         }
         if (!$provider instanceof TaskDetailProviderInterface) {
-            $this->failAll($rows, 'not_supported', true);
+            $this->failAll($drain, $rows, 'not_supported', true);
 
             return;
         }
@@ -273,7 +388,7 @@ final readonly class SyncBacklogDrainer
         } catch (RateLimitedException $exception) {
             throw $exception;
         } catch (ProviderException $exception) {
-            $this->failAll($rows, $exception->errorCode->value, $this->refused($exception));
+            $this->failAll($drain, $rows, $exception->errorCode->value, $this->refused($exception));
 
             return;
         } finally {
@@ -282,7 +397,7 @@ final readonly class SyncBacklogDrainer
         $ctx->count('backlog.revisited', $detail instanceof RemoteTask ? 1 : 0);
         // Audit ZQU-L3: a read of older comments (from a cursor) did not read the newest threads: the task's replies row
         // stays as it is, for a revisit from the newest comments.
-        $this->settle($ctx, $resuming ? array_values(array_filter($rows, static fn (SyncBacklogRow $row): bool => $row->kind !== SyncBacklogKind::Replies || isset($ctx->deferred[$row->key()]))) : $rows, $this->progressMark($ctx) !== $before);
+        $this->settle($ctx, $drain, $resuming ? array_values(array_filter($rows, static fn (SyncBacklogRow $row): bool => $row->kind !== SyncBacklogKind::Replies || isset($ctx->deferred[$row->key()]))) : $rows, $this->progressMark($ctx) !== $before);
     }
 
     /**
@@ -302,9 +417,10 @@ final readonly class SyncBacklogDrainer
      *
      * @param list<SyncBacklogRow> $rows
      */
-    private function settle(SyncRunContext $ctx, array $rows, bool $moved = false): void
+    private function settle(SyncRunContext $ctx, SyncBacklogDrain $drain, array $rows, bool $moved = false): void
     {
-        $now = $this->clock->now();
+        $now             = $this->clock->now();
+        $ctx->progressAt = $now;
         foreach ($rows as $row) {
             $again = $ctx->deferred[$row->key()] ?? null;
             if ($again instanceof SyncBacklogRequest) {
@@ -313,10 +429,11 @@ final readonly class SyncBacklogDrainer
                     $this->backlog->fail($row, self::NO_PROGRESS, $now, $this->maxAttempts, $this->retrySeconds);
                     continue;
                 }
-                $this->backlog->advance($row, $again->cursor, $now);
+                $drain->settled += $this->backlog->advance($row, $again->cursor, $now) ? 1 : 0;
                 continue;
             }
             if ($this->backlog->complete($row, $now)) {
+                ++$drain->settled;
                 $ctx->count(self::STAT_DRAINED);
             }
         }
@@ -338,11 +455,13 @@ final readonly class SyncBacklogDrainer
     private function statusHistories(SyncRunContext $ctx, SyncBacklogDrain $drain): void
     {
         $provider = $ctx->provider;
-        if ($drain->units <= 0 || !$provider instanceof StatusHistoryProviderInterface) {
+        if ($drain->available() <= 0 || !$provider instanceof StatusHistoryProviderInterface) {
             return;
         }
-        $batch = $provider instanceof BulkStatusHistoryProviderInterface ? BulkStatusHistoryProviderInterface::MAX_TASKS : 1;
-        $rows  = $this->backlog->due($ctx->connection->getId(), [SyncBacklogKind::StatusHistory], $this->clock->now(), $drain->units * $batch);
+        // Since 3.35.1: task by task once the run found that it cannot use the bulk answer.
+        $oneByOne = $provider instanceof BulkStatusHistoryProviderInterface && $ctx->stat(self::STAT_ONE_BY_ONE) > 0;
+        $batch    = $provider instanceof BulkStatusHistoryProviderInterface && !$oneByOne ? BulkStatusHistoryProviderInterface::MAX_TASKS : 1;
+        $rows     = $this->backlog->due($ctx->connection->getId(), [SyncBacklogKind::StatusHistory], $this->clock->now(), $drain->available() * $batch);
         // At most `$units` chunks: the read above is capped at `$units * $batch` rows.
         foreach (array_chunk($rows, $batch) as $chunk) {
             if (!$this->next($ctx, $drain)) {
@@ -361,21 +480,35 @@ final readonly class SyncBacklogDrainer
                 }
             }
             // The task left the board (or was never kept): nothing to read for it.
-            $this->settle($ctx, $gone);
+            $this->settle($ctx, $drain, $gone);
             if ($live === []) {
                 continue;
             }
             $ids = array_map(strval(...), array_keys($live));
             try {
-                [$histories, $failures, $stopped] = $this->histories($ctx, $provider, $ids, $drain);
+                [$histories, $failures, $stopped] = $oneByOne ? $this->history($ctx, $provider, $ids[0]) : $this->histories($ctx, $provider, $ids, $drain);
+                if ($batch > 1 && array_intersect_key($histories, $live) === [] && $failures === [] && $stopped === []) {
+                    // None of the tasks asked for: not an answer to this request.
+                    throw new ProviderAnswerException(ProviderAnswerException::NOTHING_ASKED_FOR);
+                }
             } catch (RateLimitedException $exception) {
                 throw $exception;
             } catch (ProviderException $exception) {
+                if ($batch > 1 && $exception instanceof ProviderAnswerException) {
+                    $this->logger->warning('TaskBoard sync bulk time in status not usable', ['bundle' => 'nowo_task_board', 'board_id' => $ctx->board->getId(), 'run_id' => $ctx->runId, 'reason' => $exception->reason, 'http_status' => $exception->status ?? '2xx', 'answer' => $exception->shape, 'tasks' => count($live)]);
+                    if ($this->answersOneByOne($ctx, $provider, $ids[0], $drain, $live)) {
+                        // The due rows, this chunk's included, go on one request each, within the units left.
+                        $this->statusHistories($ctx, $drain);
+
+                        return;
+                    }
+                    continue;
+                }
                 if ($exception->errorCode === ProviderErrorCode::Forbidden || $exception instanceof ProviderBadRequestException) {
                     // The token may not read it, or the Time in Status ClickApp is off: said on the connection.
                     $ctx->connection->setStatusHistoryUnavailable(true);
                 }
-                $this->failAll(array_values($live), $exception->errorCode->value, $this->refused($exception));
+                $this->failAll($drain, array_values($live), $this->codeOf($exception), $this->refused($exception));
                 $this->store->entityManager()->flush();
                 continue;
             }
@@ -392,20 +525,15 @@ final readonly class SyncBacklogDrainer
                     $ctx->count('details.updated');
                 }
             }
-            if ($answered === [] && $failures === [] && $stopped === []) {
-                // None of the tasks asked for: not an answer to this request.
-                $this->failAll(array_values($live), ProviderErrorCode::InvalidResponse->value, false);
-                $this->store->entityManager()->flush();
-                continue;
-            }
             $ctx->connection->setStatusHistoryUnavailable(false);
             $this->store->entityManager()->flush();
-            $this->settle($ctx, $answered);
+            $this->settle($ctx, $drain, $answered);
             $now = $this->clock->now();
             foreach ($live as $taskId => $row) {
                 $failure = $failures[(string) $taskId] ?? null;
                 if ($failure instanceof ProviderException) {
-                    $this->backlog->fail($row, $failure->errorCode->value, $now, $this->maxAttempts, $this->retrySeconds, $this->refused($failure));
+                    $this->backlog->fail($row, $this->codeOf($failure), $now, $this->maxAttempts, $this->retrySeconds, $this->refused($failure));
+                    $drain->settled += $this->refused($failure) ? 1 : 0;
                 } elseif (in_array((string) $taskId, $stopped, true)) {
                     $this->backlog->fail($row, self::NARROW_STOPPED, $now, $this->maxAttempts, $this->retrySeconds);
                 } elseif (!in_array($row, $answered, true)) {
@@ -414,6 +542,70 @@ final readonly class SyncBacklogDrainer
                 }
             }
         }
+    }
+
+    /**
+     * Since 3.35.1: the bulk answer cannot be used: whether ONE task's own request can. If it can, the run reads the rest
+     * that way. If the provider refuses it, the feature is off (or out of the token's reach): the chunk is unavailable and
+     * the connection says so. Any other error leaves the chunk for a later attempt.
+     *
+     * @param array<array-key, SyncBacklogRow> $live
+     *
+     * @throws RateLimitedException
+     */
+    private function answersOneByOne(SyncRunContext $ctx, StatusHistoryProviderInterface $provider, string $taskId, SyncBacklogDrain $drain, array $live): bool
+    {
+        $drain->spend();
+        $ctx->count(SyncTaskDetailsWriter::STAT_STATUS_CALLS);
+        $code    = ProviderErrorCode::NotFound->value;
+        $refused = true;
+        try {
+            if ($provider->fetchStatusHistory($ctx->credential, $taskId) !== null) {
+                $ctx->count(self::STAT_ONE_BY_ONE);
+
+                return true;
+            }
+        } catch (RateLimitedException $exception) {
+            throw $exception;
+        } catch (ProviderException $exception) {
+            $code    = $this->codeOf($exception);
+            $refused = $this->refused($exception);
+        }
+        if ($refused) {
+            $ctx->connection->setStatusHistoryUnavailable(true);
+        }
+        $this->failAll($drain, array_values($live), $code, $refused);
+        $this->store->entityManager()->flush();
+
+        return false;
+    }
+
+    /**
+     * Since 3.35.1: one task's history, in the shape of {@see self::histories()}.
+     *
+     * @throws ProviderException
+     *
+     * @return array{0: array<array-key, list<RemoteStatusTime>>, 1: array<string, ProviderException>, 2: list<string>}
+     */
+    private function history(SyncRunContext $ctx, StatusHistoryProviderInterface $provider, string $taskId): array
+    {
+        $history = $provider->fetchStatusHistory($ctx->credential, $taskId);
+
+        return $history === null ? [[], [$taskId => new ProviderException(ProviderErrorCode::NotFound)], []] : [[$taskId => $history], [], []];
+    }
+
+    /**
+     * Since 3.35.1: what is kept as the reason of a time in status that was not read. Never `invalid_response`: one code
+     * for four different things, and what {@see SyncBacklog::forgive()} looks for in the rows of an older version.
+     */
+    private function codeOf(ProviderException $exception): string
+    {
+        return match (true) {
+            $exception instanceof ProviderAnswerException                => $exception->reason,
+            $exception instanceof ProviderBadRequestException            => self::BAD_REQUEST,
+            $exception->errorCode === ProviderErrorCode::InvalidResponse => ProviderAnswerException::UNREADABLE,
+            default                                                      => $exception->errorCode->value,
+        };
     }
 
     /**
@@ -584,8 +776,10 @@ final readonly class SyncBacklogDrainer
     /**
      * @param list<SyncBacklogRow> $rows
      */
-    private function failAll(array $rows, string $code, bool $unavailable): void
+    private function failAll(SyncBacklogDrain $drain, array $rows, string $code, bool $unavailable): void
     {
+        // Since 3.35.1: a final refusal is an answer; an error to try again is not progress.
+        $drain->settled += $unavailable ? count($rows) : 0;
         $now = $this->clock->now();
         foreach ($rows as $row) {
             $this->backlog->fail($row, $code, $now, $this->maxAttempts, $this->retrySeconds, $unavailable);

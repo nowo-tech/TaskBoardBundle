@@ -10,6 +10,7 @@ use Nowo\TaskBoardBundle\Form\ConnectionRefreshFormType;
 use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncCursor;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncReport;
+use Nowo\TaskBoardBundle\Sync\Dto\SyncStatus;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskBoardConnection;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncRun;
 use Nowo\TaskBoardBundle\Sync\Provider\TaskProviderRegistry;
@@ -42,11 +43,16 @@ final readonly class ConnectionBadgeProvider
         private array $routes = [],
         private bool $showProgress = false,
         private int $pollInterval = 2000,
+        // Since 3.35.1: the step, the tasks done and the details left of the running run.
+        private ?SyncProgressPresenter $presenter = null,
     ) {
     }
 
     /**
-     * @return array{linked: bool, canManage: bool, providerLabelKey: string|null, containerLabel: string|null, lastSuccessAt: DateTimeImmutable|null, running: bool, refreshForm: FormView|null, activeRunId: string|null, progressUrl: string|null, total: int|null, processed: int, progress: bool, pollInterval: int}|null
+     * Since 3.35.1: a refused run is not running (nothing happens until someone resumes it): `refusal` is the code of its
+     * reason; `view` is how the active run is shown ({@see SyncProgressPresenter::present()}).
+     *
+     * @return array{linked: bool, canManage: bool, providerLabelKey: string|null, containerLabel: string|null, lastSuccessAt: DateTimeImmutable|null, running: bool, refreshForm: FormView|null, activeRunId: string|null, progressUrl: string|null, total: int|null, processed: int, progress: bool, pollInterval: int, view: array<string, mixed>|null, refusal: string|null}|null
      */
     public function forBoard(TaskBoard $board): ?array
     {
@@ -59,7 +65,9 @@ final readonly class ConnectionBadgeProvider
         if (!$connection instanceof TaskBoardConnection) {
             return $canManage ? ['linked' => false, 'canManage' => true, 'providerLabelKey' => null, 'containerLabel' => null, 'lastSuccessAt' => null, 'running' => false, 'refreshForm' => null] + $this->runData(null, false) : null;
         }
-        $runId = $connection->getRunningRunId() ?? $connection->getCursor()?->runId;
+        $runId   = $connection->getRunningRunId() ?? $connection->getCursor()?->runId;
+        $run     = $runId !== null ? $this->store->findRun($runId) : null;
+        $refused = $run instanceof TaskSyncRun && $run->getStatus() === SyncStatus::Refused && $connection->getRunningRunId() === null;
 
         return [
             'linked'           => true,
@@ -67,15 +75,15 @@ final readonly class ConnectionBadgeProvider
             'providerLabelKey' => $this->providers->has($connection->getProvider()) ? $this->providers->get($connection->getProvider())->labelKey() : 'task_board.sync.provider.unknown',
             'containerLabel'   => $connection->getContainerLabel(),
             'lastSuccessAt'    => $connection->getLastSuccessAt(),
-            'running'          => $connection->getRunningRunId() !== null || $connection->getCursor() instanceof SyncCursor,
+            'running'          => $connection->getRunningRunId() !== null || ($connection->getCursor() instanceof SyncCursor && !$refused),
             'refreshForm'      => $canManage ? $this->formFactory->create(ConnectionRefreshFormType::class, null, ['with_full' => false])->createView() : null,
-        ] + $this->runData($runId !== null ? $this->store->findRun($runId) : null, $canManage);
+        ] + $this->runData($run, $canManage);
     }
 
     /**
      * Since 1.26.3: the running run of the header — its id, the progress endpoint for managers, its counters.
      *
-     * @return array{activeRunId: string|null, progressUrl: string|null, total: int|null, processed: int, progress: bool, pollInterval: int}
+     * @return array{activeRunId: string|null, progressUrl: string|null, total: int|null, processed: int, progress: bool, pollInterval: int, view: array<string, mixed>|null, refusal: string|null}
      */
     private function runData(?TaskSyncRun $run, bool $canManage): array
     {
@@ -92,6 +100,8 @@ final readonly class ConnectionBadgeProvider
             'processed'    => $report instanceof SyncReport ? $report->processed() : 0,
             'progress'     => $this->showProgress,
             'pollInterval' => $this->pollInterval,
+            'view'         => $active instanceof TaskSyncRun && $report instanceof SyncReport ? $this->presenter?->present($report, $active->getStatus()) : null,
+            'refusal'      => $run instanceof TaskSyncRun && $run->getStatus() === SyncStatus::Refused ? $run->getReport()->refusalCode ?? 'limit' : null,
         ];
     }
 }

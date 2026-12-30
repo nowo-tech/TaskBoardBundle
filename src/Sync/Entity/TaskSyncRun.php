@@ -174,10 +174,9 @@ class TaskSyncRun
         $this->heartbeatAt = $now;
         // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
         $this->mode = $report->mode->value;
-        if ($report->status->isTerminal()) {
-            // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
-            $this->finishedAt = $now;
-        }
+        // Since 3.35.1: a refused run ends, and goes on (without an end date) when someone resumes it.
+        // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
+        $this->finishedAt = $report->status->isTerminal() ? $now : null;
 
         return $this;
     }

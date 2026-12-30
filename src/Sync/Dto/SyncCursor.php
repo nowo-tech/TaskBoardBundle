@@ -47,9 +47,12 @@ final readonly class SyncCursor
         public int $timeSplitSeconds = 0,
         /**
          * Since 3.31.1 (audit ZQU-v2-L3): the slice ended before the backlog drain (its time was spent): the next slice
-         * drains without scanning for deletions again.
+         * drains without scanning for deletions again. Since 3.35.1 also with the phase `done`: the run's tasks and
+         * tracked time are in, and the next slice goes on with the details left.
          */
         public bool $drainPending = false,
+        /** Since 3.35.1: slices in a row the provider's limit stopped before any pending detail was read. */
+        public int $drainStalls = 0,
     ) {
     }
 
@@ -75,6 +78,7 @@ final readonly class SyncCursor
             'timeSplitStart'      => $this->timeSplitStart?->format(DateTimeInterface::ATOM),
             'timeSplitSeconds'    => $this->timeSplitSeconds,
             'drainPending'        => $this->drainPending,
+            'drainStalls'         => $this->drainStalls,
         ];
     }
 
@@ -108,6 +112,7 @@ final readonly class SyncCursor
             timeSplitStart: SyncValues::date($data['timeSplitStart'] ?? null),
             timeSplitSeconds: SyncValues::int($data['timeSplitSeconds'] ?? 0),
             drainPending: ($data['drainPending'] ?? false) === true,
+            drainStalls: SyncValues::int($data['drainStalls'] ?? 0),
         );
     }
 }

@@ -143,7 +143,7 @@ final class SyncBacklogTest extends SyncFunctionalTestCase
         $this->login($this->owner);
         $crawler = $this->client->request('GET', self::$base . 'board/' . $board->getId() . '/connection');
         self::assertStringContainsString('3 unavailable', $crawler->filter('tr[data-backlog-kind="status_history"]')->text());
-        self::assertSame(3, (int) $this->em->getConnection()->fetchOne("SELECT COUNT(*) FROM task_board_sync_backlog WHERE state = 'unavailable' AND last_error_code = 'invalid_response'"));
+        self::assertSame(3, (int) $this->em->getConnection()->fetchOne("SELECT COUNT(*) FROM task_board_sync_backlog WHERE state = 'unavailable' AND last_error_code = 'bad_request'"));
     }
 
     public function testFailuresCountAttemptsRateLimitsStopAndNothingBreaksTheRun(): void

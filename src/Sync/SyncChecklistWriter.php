@@ -146,7 +146,7 @@ final readonly class SyncChecklistWriter
     /** Since 3.31.0 (audit ZQU-v-L6): whether this run already created as many checklist subtasks as it may. */
     public function budgetSpent(SyncRunContext $ctx): bool
     {
-        return $ctx->stat('checklist.created') >= $this->maxItemsPerRun;
+        return $ctx->spent('checklist.created') >= $this->maxItemsPerRun;
     }
 
     /**
@@ -158,7 +158,7 @@ final readonly class SyncChecklistWriter
         if ($new === 0) {
             return 0;
         }
-        $allowed = min($new, max(0, $this->maxItemsPerRun - $ctx->stat('checklist.created')));
+        $allowed = min($new, max(0, $this->maxItemsPerRun - $ctx->spent('checklist.created')));
         if ($allowed < $new) {
             $ctx->warn('checklist_items_capped');
             // Since 3.31.0 (ClickUp P1): the rest comes with the backlog, not only when the task changes again.

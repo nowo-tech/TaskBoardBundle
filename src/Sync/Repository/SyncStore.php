@@ -6,12 +6,15 @@ namespace Nowo\TaskBoardBundle\Sync\Repository;
 
 use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\Query;
 use Nowo\TaskBoardBundle\Doctrine\TaskBoardSavepoint;
 use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
 use Nowo\TaskBoardBundle\Support\ExactKey;
 use Nowo\TaskBoardBundle\Sync\Backlog\Entity\TaskSyncBacklogItem;
 use Nowo\TaskBoardBundle\Sync\Diagnostics\Entity\TaskSyncCapture;
+use Nowo\TaskBoardBundle\Sync\Dto\SyncReport;
+use Nowo\TaskBoardBundle\Sync\Dto\SyncStatus;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskBoardConnection;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncAttachment;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncComment;
@@ -79,6 +82,45 @@ final readonly class SyncStore
             ->setParameter('id', $connectionId)
             ->setParameter('run', $runId)
             ->execute();
+    }
+
+    /**
+     * Since 3.35.1: the report of a running run, as one statement of its own (no unit of work, so nothing else the caller
+     * has pending is written). A run that ended or was taken over meanwhile keeps what it has.
+     */
+    public function recordProgress(string $runId, SyncReport $report, DateTimeImmutable $now): void
+    {
+        $this->entityManager->createQuery('UPDATE ' . TaskSyncRun::class . ' r SET r.report = :report, r.heartbeatAt = :now WHERE r.id = :id AND r.status = :running')
+            ->setParameter('report', $report->toArray(), 'json')
+            ->setParameter('now', $now, 'datetime_immutable')
+            ->setParameter('id', $runId)
+            ->setParameter('running', SyncStatus::Running->value)
+            ->execute();
+    }
+
+    /**
+     * Since 3.35.1: the run each of these connections is running now, by connection id, as the database holds it.
+     *
+     * @param list<string> $connectionIds
+     *
+     * @return array<string, TaskSyncRun>
+     */
+    public function runningRuns(array $connectionIds): array
+    {
+        if ($connectionIds === []) {
+            return [];
+        }
+        /** @var list<TaskSyncRun> $runs */
+        $runs = $this->entityManager->createQuery('SELECT r FROM ' . TaskSyncRun::class . ' r JOIN r.connection c WHERE c.id IN (:ids) AND r.id = c.runningRunId')
+            ->setParameter('ids', $connectionIds)
+            ->setHint(Query::HINT_REFRESH, true)
+            ->getResult();
+        $running = [];
+        foreach ($runs as $run) {
+            $running[$run->getConnection()->getId()] = $run;
+        }
+
+        return $running;
     }
 
     public function releaseLock(string $connectionId, string $runId): void

@@ -124,7 +124,7 @@ final readonly class ImportPlanStore
     {
         $token   = Uuid::generate()->toString();
         $updated = $this->entityManager->createQuery(
-            'UPDATE ' . TaskSyncImportPlan::class . ' p SET p.status = :running, p.heartbeatAt = :now, p.runToken = :token
+            'UPDATE ' . TaskSyncImportPlan::class . ' p SET p.status = :running, p.heartbeatAt = :now, p.runToken = :token, p.errorCode = NULL
              WHERE p.id = :id AND (p.status IN (:waiting) OR (p.status = :running AND (p.heartbeatAt IS NULL OR p.heartbeatAt < :stale)))',
         )
             ->setParameter('running', ImportPlanStatus::Running->value)
@@ -215,10 +215,13 @@ final readonly class ImportPlanStore
         });
     }
 
-    /** *Resume*: a paused or rate-limited plan is due now (a compare-and-set on its status). */
+    /**
+     * *Resume*: a paused or rate-limited plan is due now (a compare-and-set on its status). Since 3.35.1 the reason it waited
+     * for goes with the wait, here and when a slice claims the plan.
+     */
     public function makeDue(string $planId, DateTimeImmutable $now): bool
     {
-        return $this->update('p.resumeAt = :now', 'p.id = :id AND p.status IN (:held)', ['now' => [$now, 'datetime_immutable'], 'id' => [$planId, null], 'held' => [[ImportPlanStatus::Paused->value, ImportPlanStatus::RateLimited->value], null]], true);
+        return $this->update('p.resumeAt = :now, p.errorCode = NULL', 'p.id = :id AND p.status IN (:held)', ['now' => [$now, 'datetime_immutable'], 'id' => [$planId, null], 'held' => [[ImportPlanStatus::Paused->value, ImportPlanStatus::RateLimited->value], null]], true);
     }
 
     /** The plan as the database holds it now (the conditional updates bypass the identity map). */

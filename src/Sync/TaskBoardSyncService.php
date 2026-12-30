@@ -22,6 +22,7 @@ use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
 use Nowo\TaskBoardBundle\Service\BoardColumnManager;
 use Nowo\TaskBoardBundle\Support\Text;
 use Nowo\TaskBoardBundle\Sync\Archive\SyncRawArchiver;
+use Nowo\TaskBoardBundle\Sync\Backlog\SyncBacklogDrain;
 use Nowo\TaskBoardBundle\Sync\Backlog\SyncBacklogDrainer;
 use Nowo\TaskBoardBundle\Sync\Diagnostics\SyncDiagnostics;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncCursor;
@@ -29,6 +30,7 @@ use Nowo\TaskBoardBundle\Sync\Dto\SyncError;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncMode;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncOptions;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncPhase;
+use Nowo\TaskBoardBundle\Sync\Dto\SyncProgress;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncReport;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncStatus;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskBoardConnection;
@@ -95,6 +97,15 @@ final readonly class TaskBoardSyncService
     /** The incremental window starts this long before the watermark (clock skew; the upsert is idempotent). */
     private const OVERLAP_SECONDS = 120;
 
+    /**
+     * Since 3.35.1: a run that only has details left reads what changed at the provider again after this long, so the
+     * board does not wait for the last detail.
+     */
+    private const CATCH_UP_AFTER = 'PT15M';
+
+    /** Since 3.35.1: slices in a row the provider's limit may stop before one detail was read. */
+    private const MAX_DRAIN_STALLS = 3;
+
     /** The page size the safety cap counts with (contract §4). */
     private const PAGE_SIZE = 100;
 
@@ -140,6 +151,8 @@ final readonly class TaskBoardSyncService
         private ?SyncRawArchiver $archiver = null,
         // Since 3.31.0 (audit ZQU-M1): linking or unlinking a ClickUp connection forgets its "feature off" flags.
         private ?ClickUpReadInterface $reader = null,
+        // Since 3.35.1: says which step the run is in.
+        private ?SyncProgressRecorder $progress = null,
     ) {
     }
 
@@ -283,7 +296,7 @@ final readonly class TaskBoardSyncService
     public function requestCancel(TaskBoard $board, string $runId): bool
     {
         $run = $this->store->findRun($runId);
-        if (!$run instanceof TaskSyncRun || $run->getBoardId() !== $board->getId() || $run->getStatus()->isTerminal()) {
+        if (!$run instanceof TaskSyncRun || $run->getBoardId() !== $board->getId() || ($run->getStatus()->isTerminal() && !$run->getStatus()->isResumable())) {
             return false;
         }
         $run->requestCancel();
@@ -441,7 +454,7 @@ final readonly class TaskBoardSyncService
     {
         $watermark = $connection->getWatermark();
         $mode      = $resume->mode ?? ($options->full ? SyncMode::Full : ($watermark instanceof DateTimeImmutable ? SyncMode::Incremental : SyncMode::Initial));
-        $since     = $resume instanceof SyncCursor ? $resume->updatedSince : ($mode === SyncMode::Incremental && $watermark instanceof DateTimeImmutable ? $watermark->sub(new DateInterval('PT' . self::OVERLAP_SECONDS . 'S')) : null);
+        $since     = $resume instanceof SyncCursor ? $resume->updatedSince : ($mode === SyncMode::Incremental ? $this->since($connection) : null);
         $ctx       = new SyncRunContext($runId, $board, $connection, $provider, $credential, $options, $options->actor, $mode, $since, $now, $connection->getImportScope(), $this->maxBytesPerRun);
         if ($resume instanceof SyncCursor) {
             $ctx->phase            = $resume->phase;
@@ -457,6 +470,7 @@ final readonly class TaskBoardSyncService
             $ctx->timeSplitSeconds = $resume->timeSplitSeconds;
             $ctx->timeMode         = $resume->timeMode;
             $ctx->drainPending     = $resume->drainPending;
+            $ctx->drainStalls      = $resume->drainStalls;
         }
         // Since 1.25: people (and so tracked time) go through the directory only when the run asks for them.
         $ctx->directoryId = $options->people ? $connection->getDirectory()?->getId() : null;
@@ -474,11 +488,25 @@ final readonly class TaskBoardSyncService
         // Audit ZQU-v-L4: one deadline for the whole slice (task pages, backlog drain, time phase).
         $deadline = $ctx->options->timeBudgetSeconds !== null ? $this->clock->now()->getTimestamp() + $ctx->options->timeBudgetSeconds : null;
         try {
+            // Since 3.35.1: a slice of a run whose tasks are in reads details with the budgets of a new run (each later run
+            // would get them). Only such a slice, with nothing else to do first, can be one that made no progress.
+            $wasPending  = $ctx->drainPending;
+            $detailsOnly = false;
+            $drained     = null;
+            if ($wasPending) {
+                $ctx->renewBudgets();
+                if ($this->catchUpIsDue($ctx, $deadline)) {
+                    $this->catchUp($ctx);
+                }
+                $detailsOnly = $ctx->phase === SyncPhase::Deletions || $ctx->phase === SyncPhase::Done;
+            }
             if ($ctx->phase === SyncPhase::Tasks && $ctx->pagesDone === 0) {
+                $this->progress?->enter($ctx, SyncProgress::PEOPLE);
                 $this->refreshPeople($ctx);
             }
-            $source = $this->source($ctx);
+            $source = $detailsOnly ? null : $this->source($ctx);
             if ($ctx->phase === SyncPhase::Tasks) {
+                $ctx->step  = SyncProgress::TASKS;
                 $slicePages = 0;
                 $sliceSeen  = $ctx->tasksSeen;
                 // Audit EG-L2 (contract §4): a slice reads at most ceil(max_tasks_per_run / 100) + 1 pages, and the
@@ -524,6 +552,7 @@ final readonly class TaskBoardSyncService
                 $ctx->providerCursor = null;
             }
             if ($ctx->phase === SyncPhase::Deletions && $ctx->options->archiveRemoteDeletions && !$ctx->drainPending) {
+                $this->progress?->enter($ctx, SyncProgress::DELETIONS);
                 try {
                     $ids      = [];
                     $existing = $source instanceof RemoteSource && $ctx->provider instanceof SourceProviderInterface
@@ -548,30 +577,51 @@ final readonly class TaskBoardSyncService
                 // drains (with its own time) without scanning for deletions again.
                 if ($ctx->backlogOn && !$ctx->drainPending && $deadline !== null && $this->clock->now()->getTimestamp() >= $deadline && $this->backlog?->hasDue($ctx) === true) {
                     $ctx->drainPending = true;
+                    $ctx->step         = SyncProgress::DETAILS;
 
                     return SyncStatus::Paused;
                 }
-                $ctx->drainPending = false;
-                $this->backlog?->drain(
-                    $ctx,
-                    fn () => $this->reload($ctx),
-                    fn () => $this->progress($ctx),
-                    $deadline,
-                );
+                $drained    = $this->drain($ctx, $deadline, $detailsOnly);
                 $ctx->phase = SyncPhase::TimeEntries;
             }
-            if ($ctx->phase === SyncPhase::TimeEntries && !$ctx->options->dryRun && $this->timePhase instanceof TimeEntryPhase && $this->timePhase->supports($ctx)) {
-                if (!$this->timePhase->run($ctx, $deadline)) {
-                    return $this->store->isCancelRequested($ctx->runId) ? SyncStatus::Cancelled : SyncStatus::Paused;
+            // Since 3.35.1: whatever the first drain left, the tracked time comes next and the run's tasks count as synced
+            // (`$ctx->completed`): neither waits for the slices the rest of the details may need.
+            if ($ctx->phase === SyncPhase::TimeEntries) {
+                if (!$ctx->options->dryRun && $this->timePhase instanceof TimeEntryPhase && $this->timePhase->supports($ctx)) {
+                    $detailsOnly = false;
+                    $this->progress?->enter($ctx, SyncProgress::TIME);
+                    if (!$this->timePhase->run($ctx, $deadline)) {
+                        return $this->store->isCancelRequested($ctx->runId) ? SyncStatus::Cancelled : SyncStatus::Paused;
+                    }
                 }
+                // Since 1.28.0: the end of the whole first import (every slice, the time phase included), without error.
+                if ($ctx->connection->createdColumns() !== [] || !$ctx->connection->getLastSuccessAt() instanceof DateTimeImmutable) {
+                    $this->createdColumns?->finish($ctx);
+                }
+                if ($this->unmatchedColumns?->isDue($ctx) === true) {
+                    $this->unmatchedColumns->resolve($ctx);
+                }
+                $ctx->phase     = SyncPhase::Done;
+                $ctx->completed = true;
             }
-            $ctx->phase = SyncPhase::Done;
-            // Since 1.28.0: the end of the whole first import (every slice, the time phase included), without error.
-            if ($ctx->connection->createdColumns() !== [] || !$ctx->connection->getLastSuccessAt() instanceof DateTimeImmutable) {
-                $this->createdColumns?->finish($ctx);
+            if ($ctx->drainPending) {
+                $drained ??= $this->drain($ctx, $deadline, $detailsOnly);
             }
-            if ($this->unmatchedColumns?->isDue($ctx) === true) {
-                $this->unmatchedColumns->resolve($ctx);
+            if ($deadline !== null && ($wasPending || $ctx->drainPending) && $this->store->isCancelRequested($ctx->runId)) {
+                return SyncStatus::Cancelled;
+            }
+            if ($ctx->drainPending) {
+                $ctx->step = SyncProgress::DETAILS;
+                if ($drained?->retryAfter !== null) {
+                    $ctx->retryAfter = $drained->retryAfter;
+
+                    return SyncStatus::RateLimited;
+                }
+
+                return SyncStatus::Paused;
+            }
+            if ($ctx->backlogOn) {
+                $this->backlog?->conclude($ctx, $drained?->retryAfter !== null);
             }
 
             return SyncStatus::Succeeded;
@@ -595,6 +645,56 @@ final readonly class TaskBoardSyncService
         }
     }
 
+    /**
+     * Since 3.35.1: one drain of the backlog, and whether the run goes on with another slice for what it left
+     * (`$ctx->drainPending`). Only a slice with a time budget leaves work to the next one: without it a run ends here, as
+     * before, and the next run goes on. The run ends too when nothing is due (rows waiting for their next attempt do not
+     * hold it), when a slice that had nothing else to do made no progress, and when the provider's limit stopped
+     * {@see self::MAX_DRAIN_STALLS} slices in a row before their first detail.
+     */
+    private function drain(SyncRunContext $ctx, ?int $deadline, bool $detailsOnly): ?SyncBacklogDrain
+    {
+        $ctx->drainPending = false;
+        $drain             = $this->backlog?->drain($ctx, fn () => $this->reload($ctx), fn () => $this->progress($ctx), $deadline);
+        if (!$drain instanceof SyncBacklogDrain || $deadline === null || $this->backlog?->hasDue($ctx) !== true) {
+            $ctx->drainStalls = 0;
+
+            return $drain;
+        }
+        $limited           = $drain->retryAfter !== null;
+        $ctx->drainStalls  = $limited && $drain->settled === 0 ? $ctx->drainStalls + 1 : 0;
+        $ctx->drainPending = $limited ? $ctx->drainStalls < self::MAX_DRAIN_STALLS : ($drain->settled > 0 || !$detailsOnly);
+
+        return $drain;
+    }
+
+    /** Since 3.35.1: the tasks of a run that only has details left were read a while ago. */
+    private function catchUpIsDue(SyncRunContext $ctx, ?int $deadline): bool
+    {
+        $last = $ctx->connection->getLastSuccessAt();
+
+        return $deadline !== null && $ctx->phase === SyncPhase::Done && $ctx->connection->getWatermark() instanceof DateTimeImmutable
+            && $last instanceof DateTimeImmutable && $last <= $this->clock->now()->sub(new DateInterval(self::CATCH_UP_AFTER));
+    }
+
+    /**
+     * Since 3.35.1: the same run reads the tasks changed since the watermark, then the tracked time since its last window,
+     * and goes on with the details (the deletions wait for the next run: their scan reads every id).
+     */
+    private function catchUp(SyncRunContext $ctx): void
+    {
+        $ctx->phase          = SyncPhase::Tasks;
+        $ctx->providerCursor = null;
+        $ctx->pagesDone      = 0;
+        $ctx->updatedSince   = $this->since($ctx->connection);
+    }
+
+    /** The start of an incremental read: the watermark less the overlap. */
+    private function since(TaskBoardConnection $connection): ?DateTimeImmutable
+    {
+        return $connection->getWatermark()?->sub(new DateInterval('PT' . self::OVERLAP_SECONDS . 'S'));
+    }
+
     private function finish(SyncRunContext $ctx, SyncStatus $status): SyncReport
     {
         $now    = $this->clock->now();
@@ -603,7 +703,8 @@ final readonly class TaskBoardSyncService
             $this->reload($ctx);
             if (!$ctx->options->dryRun) {
                 $ctx->connection->setCursor($status->isResumable() ? $ctx->cursor() : null);
-                if ($status === SyncStatus::Succeeded) {
+                // Since 3.35.1: once, when the tasks and the tracked time are in, whatever details are left.
+                if ($ctx->completed) {
                     // Audit EG-I11: a list that stopped advancing keeps the previous watermark (the next run reads again
                     // what this one may have missed). Audit ZCFv2-L1: so does a run that deferred tasks because a native
                     // field's definition changed under it (their values come with the next run), and an incremental run
@@ -698,7 +799,9 @@ final readonly class TaskBoardSyncService
     /** Progress of a running run: heartbeat, the history row, SYNC_PAGE_DONE. */
     private function progress(SyncRunContext $ctx): void
     {
-        $now = $this->clock->now();
+        $now                    = $this->clock->now();
+        $ctx->progressAt        = $now;
+        $ctx->progressWrittenAt = $now->getTimestamp();
         $this->store->heartbeat($ctx->connection->getId(), $ctx->runId, $now);
         $report = $ctx->report(SyncStatus::Running);
         $this->store->findRun($ctx->runId)?->record($report, $now);

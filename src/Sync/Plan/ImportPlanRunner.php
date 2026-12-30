@@ -16,6 +16,7 @@ use Nowo\TaskBoardBundle\Port\Internal\SyncActorResolverInterface;
 use Nowo\TaskBoardBundle\Repository\TaskBoardRepositoryInterface;
 use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncOptions;
+use Nowo\TaskBoardBundle\Sync\Dto\SyncPhase;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncReport;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncStatus;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncTrigger;
@@ -54,6 +55,7 @@ use function is_int;
 use function max;
 use function min;
 use function random_int;
+use function usort;
 
 /**
  * Since 3.2.0 (CU-2, design §9.2, §13, §14, §15, §19): one slice of a started import plan. The plan is claimed with a
@@ -143,8 +145,11 @@ final readonly class ImportPlanRunner
 
     private function work(string $planId, string $token, int $deadline): void
     {
-        $plan    = $this->plan($planId);
-        $itemIds = array_map(static fn (TaskSyncImportPlanItem $item): string => $item->getId(), $this->store->items($plan));
+        $plan  = $this->plan($planId);
+        $items = $this->store->items($plan);
+        // Since 3.35.1: a board whose tasks are in waits with its details until the other boards have their tasks.
+        usort($items, static fn (TaskSyncImportPlanItem $a, TaskSyncImportPlanItem $b): int => [self::readsDetails($a), $a->getPosition()] <=> [self::readsDetails($b), $b->getPosition()]);
+        $itemIds = array_map(static fn (TaskSyncImportPlanItem $item): string => $item->getId(), $items);
         foreach ($itemIds as $itemId) {
             // Read again at each item: the board's run clears the private manager; the plan row may have changed.
             $plan = $this->plan($planId);
@@ -169,8 +174,14 @@ final readonly class ImportPlanRunner
             }
             BundleEntityDetacher::detach($this->entityManager);
         }
-        $plan   = $this->plan($planId);
-        $items  = $this->store->items($plan);
+        $plan  = $this->plan($planId);
+        $items = $this->store->items($plan);
+        if (array_filter($items, static fn (TaskSyncImportPlanItem $item): bool => $item->getStatus() === ImportPlanItemStatus::Running) !== []) {
+            // Since 3.35.1: only details are left, and time of the slice too: the next slice goes on with them.
+            $this->hold($planId, $token, ImportPlanStatus::Paused, $this->clock->now(), null, $plan->getReport());
+
+            return;
+        }
         $failed = count(array_filter($items, static fn (TaskSyncImportPlanItem $item): bool => $item->getStatus() === ImportPlanItemStatus::Failed));
         $this->end($plan, $token, $failed === count($items) && $items !== [] ? ImportPlanStatus::Failed : ImportPlanStatus::Succeeded, $failed === count($items) && $items !== [] ? 'items_failed' : null);
     }
@@ -352,7 +363,9 @@ final readonly class ImportPlanRunner
         if ($report->runId !== '') {
             $item->setRunId($report->runId);
         }
-        $item->setReport($this->counts($report) + $item->getReport());
+        // Since 3.35.1: the board's tasks and tracked time are in; its run goes on with the details left.
+        $details = $report->status->isResumable() && $report->cursor?->phase === SyncPhase::Done;
+        $item->setReport([TaskSyncImportPlanItem::REPORT_DETAILS => $details ? $report->detailsPending() : 0] + $this->counts($report) + $item->getReport());
         $code = $report->errors[0]->code ?? $report->refusalCode;
         if ($report->status === SyncStatus::Succeeded) {
             $item->advance(ImportPlanItemStatus::Succeeded, ImportPlanPhase::Done);
@@ -364,6 +377,9 @@ final readonly class ImportPlanRunner
         $now = $this->clock->now();
         switch ($report->status) {
             case SyncStatus::Paused:
+                if ($details) {
+                    return $this->store->saveReport($planId, $token, ['transient_retries' => 0] + $plan->getReport());
+                }
                 $this->hold($planId, $token, ImportPlanStatus::Paused, $now, null, $plan->getReport());
 
                 return false;
@@ -492,6 +508,12 @@ final readonly class ImportPlanRunner
             'processed' => $report->processed(),
             'total'     => $report->total ?? 0,
         ];
+    }
+
+    /** Since 3.35.1: 1 when the item's board has only details left to read. */
+    private static function readsDetails(TaskSyncImportPlanItem $item): int
+    {
+        return ($item->getReport()[TaskSyncImportPlanItem::REPORT_DETAILS] ?? 0) > 0 ? 1 : 0;
     }
 
     /** The plan row as the database holds it now (the store's conditional updates bypass the identity map). */

@@ -26,6 +26,9 @@ use function array_values;
 #[ORM\Index(name: 'idx_task_board_sync_import_plan_items_board', columns: ['board_id'])]
 class TaskSyncImportPlanItem
 {
+    /** Since 3.35.1: the count of the board's details still to read once its tasks are in (0: none, or its tasks come first). */
+    public const REPORT_DETAILS = 'details';
+
     #[ORM\Id]
     #[ORM\Column(type: 'string', length: 36)]
     private string $id;
