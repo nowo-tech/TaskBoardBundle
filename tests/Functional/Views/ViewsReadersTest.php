@@ -180,7 +180,24 @@ final class ViewsReadersTest extends FunctionalTestCase
         self::assertSame([], $this->labels($board, $main, 'twin'));
     }
 
-    /** Tasks of the owner, before those of the member. */
+    /** Two tasks the person may pick share the typed title: it names neither, whatever follows them. */
+    public function testATitleOfTwoReadableTasksNamesNoneBeforeManyOthers(): void
+    {
+        $this->boot([]);
+        $member = $this->user('member@example.com');
+        $board  = $this->board();
+        $main   = $this->joined($board, 'Main', $member, 0);
+        $this->joined($board, 'Twin', $member, 0);
+        $this->joined($board, 'Twin', $member, 0);
+        $this->many($board, 'Twin', 45);
+        $this->login($member);
+
+        self::assertSame(['Twin', 'Twin'], $this->labels($board, $main, 'twin'));
+        $this->client->request('POST', self::BASE . '/task/' . $main->getId() . '/dependency', ['task_dependency' => ['type' => 'blocks', 'search' => 'twin', '_token' => PredictableCsrfTokenManager::value('task_dependency')]]);
+        self::assertSame([], $this->em->getRepository(TaskDependency::class)->findAll());
+    }
+
+    /** Tasks of the owner, at position 1. */
     private function many(TaskBoard $board, string $title, int $count): void
     {
         $board = $this->em->find(TaskBoard::class, $board->getId()) ?? $board;

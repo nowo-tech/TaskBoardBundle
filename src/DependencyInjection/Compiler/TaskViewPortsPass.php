@@ -18,6 +18,7 @@ use Nowo\TaskBoardBundle\Repository\TaskTimeTotalsInterface;
 use Nowo\TaskBoardBundle\Service\TaskGanttBuilder;
 use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\Definition;
 
 use function in_array;
 use function is_a;
@@ -116,7 +117,7 @@ final class TaskViewPortsPass implements CompilerPassInterface
     private function classOf(ContainerBuilder $container, string $id): ?string
     {
         $definition = $container->hasDefinition($id) ? $container->getDefinition($id) : null;
-        if ($definition === null || $definition->getFactory() !== null || $definition->isSynthetic()) {
+        if (!$definition instanceof Definition || $definition->getFactory() !== null || $definition->isSynthetic()) {
             return null;
         }
         $class = $container->getParameterBag()->resolveValue($definition->getClass() ?? $id);
