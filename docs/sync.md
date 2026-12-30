@@ -778,6 +778,15 @@ A run:
 5. compares a complete list of the remote ids with the linked tasks (deletions, below);
 6. records the run (history: one row per run, kept `history_keep` per board), the watermark and `SYNC_FINISHED`.
 
+While a page is being read the run says how far it is (since 3.35.1): `SyncReport::$progress` has the step
+(`people`, `tasks`, `contents`, `deletions`, `details`, `time_entries`, `done`), the tasks of the page not finished yet and the time of the
+last advance. It is written by time, every 4 s at most, with one `UPDATE` of the run and one of the heartbeat after the page's
+transaction: never per task, never through the unit of work. `totalKind()` says what the total is worth: `exact`, `estimated`
+or `unknown` (no bar value is shown).
+
+A run the host's `limit_checker` refuses is over (`terminal`) until someone resumes it: `isResumable()` stays true and the
+next `runLinked()` goes on from its cursor.
+
 `SyncOptions::$maxPages` / `$timeBudgetSeconds` (and `sync.max_tasks_per_run`) end a slice with status `paused` and a
 cursor; a 429 that asks to wait longer than `sync.http.max_inline_wait` ends it with `rate_limited`. The next
 `runLinked()` resumes from the cursor under the same run id. Every run clears the entity manager after each page, so
@@ -1322,8 +1331,8 @@ registered (enum `SyncBacklogKind`, labels in the 7 locales) for the next minors
   rate limit stops the drain; the rows stay pending (`backlog_rate_limited`). Any other error ends the drain with
   `backlog_failed` (its class is logged): the drain never fails the run.
 - **Bulk status history.** Tasks that left the board are settled before the request. Only the tasks the answer holds are
-  done; one it leaves out counts an attempt (`not_answered`), and an answer with none of the tasks asked is an invalid
-  response (nothing done). A `400` / `404` on a chunk is narrowed down by halves; when both halves are refused the first
+  done; one it leaves out counts an attempt (`not_answered`), and an answer with none of the tasks asked settles
+  nothing (`nothing_asked_for`, below). A `400` / `404` on a chunk is narrowed down by halves; when both halves are refused the first
   task of each half is asked alone (since 3.31.1): both refused, the feature is off (the whole chunk, the connection
   marked); otherwise a refused probe is that task and the rest of its half is asked again, and a half whose probe was
   read is narrowed down. A failing half is split again until the task that fails. Narrowing makes at most 2·⌈log2 n⌉ + 4
@@ -1338,6 +1347,25 @@ registered (enum `SyncBacklogKind`, labels in the 7 locales) for the next minors
   again and deferred with the same cursor and remote date made no progress: it counts an attempt (`no_progress`), so
   `max_attempts` ends it. A row without a cursor (`replies`, `checklist_items`…) counts it only when the revisit moved
   nothing (no reply request, no subtask created, no file bytes) — since 3.31.1.
+- **Until the details are read (since 3.35.1).** With a time budget the run goes on after its tasks:
+  tasks → deletions → a first drain → tracked time → the run counts as synced (`lastSuccessAt`, the watermark,
+  created columns) → if rows are still due, the cursor is `phase: done`, `drainPending: true` and the status `paused`. Each later slice only drains,
+  with the per-run budgets of a new run, and the run ends `succeeded` when nothing is due. The watermark and the tracked time
+  so never wait for the details, and are not set again by those slices.
+  - *Shares.* With both kinds due, time in status gets half of the units and of the time first, the revisits the rest, and what
+    they leave goes back to the time in status.
+  - *End without progress.* A slice that only had details to read and settled no row ends the run (`backlog_pending` when rows are left
+    for later runs). Rows waiting for their next attempt do not count as due. A rate limit pauses the run as
+    `rate_limited`; the third slice in a row that a limit stops before its first detail ends it.
+  - *Changes meanwhile.* When the last success is 15 minutes old, the next slice first reads the tasks changed since the watermark and
+    the tracked time (no deletions scan), and sets both again.
+  - *Without a time budget* a run drains once and ends, as before.
+  - *Plans.* A board with only details left lets the other boards of the plan import their tasks first.
+- **An unusable bulk answer (since 3.35.1).** `unexpected_status` (an HTTP status nobody expects), `unreadable_answer` (no JSON
+  object or list) and `nothing_asked_for` (none of the tasks) are told apart. The log has the status, whether the answer is a list or an
+  object, its number of entries and which of a fixed list of key names it has: never an id or a value. One task is then
+  asked alone: if it is served, the rest of the run reads task by task, one unit each; if it is refused, the feature is off; any other
+  error counts an attempt. Rows an older version left with `invalid_response` are due at once.
 - **Replies and older comments.** A revisit that reads older comments from a cursor does not settle the task's
   `replies` row and does not mark its threads read. `sync.max_comments_per_task` is a total per task (comments and
   replies): a thread it leaves out is reported (`comments_capped`, stat `comments.replies_capped`) and never deferred,
@@ -1345,7 +1373,9 @@ registered (enum `SyncBacklogKind`, labels in the 7 locales) for the next minors
   (`comments.replies_unread`) and queue a `replies` row.
 - **Report.** While rows remain the run warns `backlog_pending` (with the count) and the connection page shows **Still
   pending** (`manage/_connection_backlog.html.twig`, variable `backlog`: per kind, how many rows, how many are
-  unavailable, the oldest item and the minutes the drain needs at the token's request rate). In the completeness table
+  unavailable, the oldest item; since 3.35.1 how many wait for a retry and when, the reasons, what to turn on
+  in ClickUp, and the minutes at the pace the latest run measured, or none). `backlog_pending` counts the rows a run will
+  read; those the provider refuses are said apart (`backlog_unavailable`). In the completeness table
   a key the backlog still has rows for reads *Still pending*, never *Imported*. The `PENDING_*` bits of each task are
   kept as before.
 - **Tenancy and erasure.** Rows hold remote ids and cursors only (no text, no person, no token), hang off

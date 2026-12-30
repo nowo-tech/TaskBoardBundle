@@ -317,6 +317,29 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 
 ## Unreleased
 
+From **3.35.0**: no schema change, no new configuration.
+
+- **`SyncStatus::isTerminal()` is `true` for `Refused`**, and so is `terminal` in the JSON of
+  `…/connection/progress/{runId}`. A host that reads `terminal` stops polling a refused run, as it should: nothing happens
+  until someone resumes it. `isResumable()` is still `true`: to know that a run is over for good, ask
+  `isTerminal() && !isResumable()`.
+- **A sync with a time budget may stay `paused` for longer** when `sync.backlog.enabled` is on: the tasks are in and
+  `lastSuccessAt` and the watermark are set, and the run goes on with the details left. Whoever chains the slices (the
+  bundle's message handler and import plans do; a host's own loop on `SyncOptions::$timeBudgetSeconds`, as it already
+  must) goes on until the report is not resumable. `SyncReport::completingDetails()` tells that state.
+- **Reports**: new keys `progress` (`phase`, `left`, `at`) and `drainStalls` in the cursor, new counters `backlog.due`,
+  `backlog.dueUnits`, `backlog.units`, `backlog.since`, `backlog.until`, and `processed()` leaves out the tasks of the page whose
+  files and comments are still being read.
+- **Backlog rows of time in status** no longer carry `invalid_response`: the codes are `unexpected_status`,
+  `unreadable_answer`, `nothing_asked_for` and `bad_request`.
+- **Overridden templates keep working.** `_connection_progress`, `_connection_strip`, `_connection_badge` and
+  `_import_plan_run` of a host that copied them show the numbers as before, and the link at the end instead of the new
+  notices. To get them, wrap the content in `data-nowo-task-sync-region="…"` with its announcer and pass the `state` value (see
+  `manage/connection.html.twig`). A copy of `_import_plan_preview` keeps its texts (`import_plan.preview.eta`, `total` and
+  `confirm` are still there; the bundle's own template uses new keys with plural forms).
+- **Overridden translations**: `import_plan.progress.summary` and `sync.error.backlog_pending` have plural forms on `%count%`; a
+  text of your own without forms still works.
+
 ## To 3.35.0
 
 From **3.34.1**:

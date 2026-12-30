@@ -181,6 +181,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed (import and sync, after 3.35.0)
+
+- **The numbers of a running import move while a page is being read.** The step (tasks, files and comments, deletions,
+  details, tracked time), the tasks done and the time of the last advance are written every 4 s at most, by one statement
+  of their own after the page's transaction, on the connection page, the plan page and the board strip. Without a total from
+  the provider the bar has no value and the text says "N tasks so far".
+- **The pages of a running import follow it without a reload**: a pause, a resume, a failure and the end bring their own
+  notices and buttons (JSON key `state`; the region `data-nowo-task-sync-region` is replaced by the page's own HTML, the
+  focus stays, one polite announcement). The notice of a wait goes when the plan is resumed. Between two slices a plan
+  reads *Importing*, and *Resume* is offered when it waits for a reason or when the next slice is two minutes late.
+- **A run that a limit of the host stopped (`refused`) is no longer shown as running.** The connection page and the strip
+  say why, *Refresh* is available and goes on where it stopped, and the run can be cancelled. See
+  [UPGRADING](UPGRADING.md#unreleased).
+- **A run with a time budget reads its pending details to the end**, slice after slice, instead of leaving them for the next
+  sync (`sync.backlog.enabled`). The pages say "Tasks imported; completing details (N pending)", with the time left at the
+  pace the run measured. The board counts as synced, and its tracked time is read, before those slices. Task details and time
+  in status both advance in each slice. A slice that makes no progress ends the run; rows waiting for a retry do not hold it.
+  Without a time budget a run ends as before.
+- **"Still pending" says why**: how many rows wait for a retry and when it is, how many are unavailable and the reason, and
+  what to turn on in ClickUp. "The next runs continue" is said only of rows a run will read (new warning
+  `backlog_unavailable` for the others).
+- **ClickUp's bulk time in status**: a request that cannot be used is told apart (`unexpected_status`,
+  `unreadable_answer`, `nothing_asked_for`) and logged with the HTTP status and the shape of the answer, never an id or a
+  value; the run then asks one task, and if that works reads the rest task by task within its budget. The diagnostic run
+  tries the bulk request too (`status_history_bulk`). Rows given up on with `invalid_response` are read on the first sync.
+- **The import wizard**: a board with its source's name shows it once; the Lists step keeps the exact ticks after an error
+  and when you come back, and a ticked space or folder shows what it already includes; the preview says "at least N tasks"
+  when the provider gives no count, and its texts agree in number.
+- **Notices without configuration names**: the capped board, list and comments, and the subtask level, say what the person
+  can do.
+- **The task page reads the provider data of its comments in one query**, with the comments they answer (it was one or two
+  per comment).
+- **A custom field value is written with a field of the board the task is on when it is written.** A task that another
+  request moves meanwhile gets the value in a field its new board has too, or `not_found`.
+
 ### Added
 
 - **Views of boards with many tasks** (TB-VIEWS-ALL-TASKS, Beacon 2026-12-29), `board.views.query: auto` (default;
