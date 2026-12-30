@@ -8,6 +8,9 @@
     "Show the content of <name>", aria-expanded), the checkbox, the name and the type badge outside the label; children
     indented with a guide line. With script (nowo-task-board-plan-tree) the same POST carries the fragment marker and
     only this level comes back (the server answers with this template).
+
+    Since 3.35.1: covered (node id => name of the ticked ancestor): a node a ticked space or folder already includes says so
+    and does not count; the script keeps it current (the box is ticked and disabled while its ancestor is ticked).
 #}
 {% set _b = 'NowoTaskBoardBundle' %}
 {% set _nodes = tree[parent] ?? [] %}
@@ -19,7 +22,8 @@
             {% set _name = 'c_' ~ node.id|replace({':': '_'}) %}
             {% set _open = tree[node.id] is defined %}
             {% set _groupId = 'nowo-task-plan-tree-' ~ node.id|replace({':': '-'}) %}
-            <li class="nowo-task-plan-tree__node" data-testid="nowo-task-plan-node">
+            {% set _by = (covered ?? {})[node.id] ?? null %}
+            <li class="nowo-task-plan-tree__node" data-testid="nowo-task-plan-node"{% if _by is not null %} data-covered="1"{% endif %}>
                 <div class="nowo-task-plan-tree__row">
                     {% if node.type.value != 'list' %}
                         <button type="submit" class="nowo-task-plan-tree__toggle"
@@ -40,11 +44,12 @@
                         <span class="nowo-task-plan-tree__label">{{ node.name }}</span>
                     {% endif %}
                     <span class="{{ nowo_ui_class('badge_neutral', _b) }} nowo-task-plan-tree__type" data-testid="nowo-task-plan-node-type">{{ ('task_board.import_plan.tree.type.' ~ node.type.value)|trans({}, _b) }}</span>
+                    <span class="{{ nowo_ui_class('muted', _b) }} nowo-task-small nowo-task-plan-tree__included" data-testid="nowo-task-plan-node-included"{% if _by is null %} hidden{% endif %}>{{ 'task_board.import_plan.tree.included'|trans({}, _b) }}</span>
                 </div>
                 {% if node.type.value != 'list' %}
                     <div id="{{ _groupId }}" class="nowo-task-plan-tree__children" aria-busy="false" data-loaded="{{ _open ? '1' : '0' }}"{% if not _open %} hidden{% endif %}>
                         {% if _open %}
-                            {{ include('@NowoTaskBoardBundle/manage/_import_plan_tree.html.twig', {tree: tree, parent: node.id, depth: depth + 1, form: form}) }}
+                            {{ include('@NowoTaskBoardBundle/manage/_import_plan_tree.html.twig', {tree: tree, parent: node.id, depth: depth + 1, form: form, covered: covered ?? {}}) }}
                         {% endif %}
                     </div>
                 {% endif %}

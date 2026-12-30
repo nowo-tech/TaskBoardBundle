@@ -86,6 +86,11 @@ use function trim;
  */
 final readonly class ImportPlanService
 {
+    /** Since 3.35.1: a draft's containers as ticked, and the levels open around them (the start clears both). */
+    public const REPORT_CHOSEN = 'chosen';
+
+    public const REPORT_OPENED = 'chosen_in';
+
     /** A container id of the provider's tree ("s:<id>", "f:<id>" or a list id). */
     public const CONTAINER_ID = '/^(?:[sf]:)?[A-Za-z0-9_-]{1,64}$/D';
 
@@ -262,8 +267,10 @@ final readonly class ImportPlanService
      *
      * @param list<string> $containerIds
      * @param array<string, bool> $options comments, attachments, checklists, timeEntries, deleteUnusedColumns
+     * @param list<string> $opened since 3.35.1: the levels the page had open around the chosen containers; kept with the
+     *                             containers in the draft, so the step comes back as it was left
      */
-    public function chooseSources(TaskSyncImportPlan $plan, int $version, array $containerIds, ImportPlanLayout $layout, array $options): void
+    public function chooseSources(TaskSyncImportPlan $plan, int $version, array $containerIds, ImportPlanLayout $layout, array $options, array $opened = []): void
     {
         $ids = [];
         foreach ($containerIds as $id) {
@@ -294,7 +301,7 @@ final readonly class ImportPlanService
                 }
             }
         }
-        $this->step($plan, $version, function (TaskSyncImportPlan $plan) use ($sources, $layout, $options): void {
+        $this->step($plan, $version, function (TaskSyncImportPlan $plan) use ($sources, $layout, $options, $ids, $opened): void {
             // @igor-ignore - Request data: the plan / item row read by id for this call, or a database write through the store; not service state.
             $this->store->removeItems($plan);
             $position = 0;
@@ -307,6 +314,8 @@ final readonly class ImportPlanService
             $plan->setLayout($layout);
             // @igor-ignore - Request data: the plan / item row read by id for this call, or a database write through the store; not service state.
             $plan->setOptions($options);
+            // @igor-ignore - Request data: the plan / item row read by id for this call, or a database write through the store; not service state.
+            $plan->setReport([self::REPORT_CHOSEN => array_map(strval(...), array_keys($ids)), self::REPORT_OPENED => $opened] + $plan->getReport());
             $plan->rewindTo(ImportPlanStep::Boards);
             $plan->reach(ImportPlanStep::Tree);
         });

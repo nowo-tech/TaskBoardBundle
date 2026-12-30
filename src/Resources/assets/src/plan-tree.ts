@@ -27,12 +27,47 @@ export type Fetcher = (url: string, init: RequestInit) => Promise<Response>;
 const TYPES: NodeType[] = ['space', 'folder', 'list'];
 const CHECK = '.nowo-task-plan-tree__check';
 
-/** The ticked boxes of the tree, per node type. */
+/** Since 3.35.1: a box whose space or folder is ticked: it is included, not a choice of its own. */
+const isCovered = (box: HTMLInputElement): boolean => box.dataset.own !== undefined;
+
+/** Since 3.35.1: whether the person ticked the box (a covered one keeps its own tick aside). */
+const isOwn = (box: HTMLInputElement): boolean => (isCovered(box) ? box.dataset.own === '1' : box.checked);
+
+/**
+ * Since 3.35.1: a ticked space or folder covers what is under it: those boxes are shown ticked and disabled, with the
+ * word "included", and are not posted. Unticked again, each one gets its own tick back.
+ */
+export function cover(root: ParentNode): void {
+    root.querySelectorAll<HTMLElement>('.nowo-task-plan-tree__node').forEach((node) => {
+        const box = node.querySelector<HTMLInputElement>(`:scope > .nowo-task-plan-tree__row ${CHECK}`);
+        if (box === null) {
+            return;
+        }
+        // Parents come first in the document, so theirs is settled.
+        const parent = node.parentElement?.closest<HTMLElement>('.nowo-task-plan-tree__node')?.querySelector<HTMLInputElement>(`:scope > .nowo-task-plan-tree__row ${CHECK}`);
+        const covered = parent?.checked === true;
+        if (covered && !isCovered(box)) {
+            box.dataset.own = box.checked ? '1' : '0';
+            box.checked = true;
+            box.disabled = true;
+        } else if (!covered && isCovered(box)) {
+            box.checked = box.dataset.own === '1';
+            box.disabled = false;
+            delete box.dataset.own;
+        }
+        const included = node.querySelector<HTMLElement>(':scope > .nowo-task-plan-tree__row .nowo-task-plan-tree__included');
+        if (included !== null) {
+            included.hidden = !covered;
+        }
+    });
+}
+
+/** The ticked boxes of the tree, per node type (since 3.35.1 without the covered ones). */
 export function countTicked(root: ParentNode): Record<NodeType, number> {
     const counts: Record<NodeType, number> = { space: 0, folder: 0, list: 0 };
     root.querySelectorAll<HTMLInputElement>(CHECK).forEach((box) => {
         const type = box.dataset.type as NodeType | undefined;
-        if (box.checked && type !== undefined && TYPES.includes(type)) {
+        if (box.checked && !isCovered(box) && type !== undefined && TYPES.includes(type)) {
             counts[type] += 1;
         }
     });
@@ -77,7 +112,7 @@ interface ReadLevel {
     group: HTMLElement | null;
 }
 
-const ticked = (group: HTMLElement | null): boolean => group !== null && group.querySelector(`${CHECK}:checked`) !== null;
+const ticked = (group: HTMLElement | null): boolean => group !== null && Array.from(group.querySelectorAll<HTMLInputElement>(CHECK)).some(isOwn);
 
 /**
  * The read level that may go to keep `keep`: no ancestor of another read level or of `keep`, and (audit ZPY-v2 L2)
@@ -268,11 +303,13 @@ export async function toggleLevel(
     }
 }
 
-/** Ticks (or unticks) every box of the tree; returns the boxes changed. */
+/** Ticks (or unticks) every box of the tree; returns the boxes changed (since 3.35.1 a covered one keeps it for later). */
 export function setAll(root: ParentNode, checked: boolean): number {
     let changed = 0;
     root.querySelectorAll<HTMLInputElement>(CHECK).forEach((box) => {
-        if (box.checked !== checked && !box.disabled) {
+        if (isCovered(box)) {
+            box.dataset.own = checked ? '1' : '0';
+        } else if (box.checked !== checked && !box.disabled) {
             box.checked = checked;
             changed += 1;
         }

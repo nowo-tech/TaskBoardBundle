@@ -1,5 +1,5 @@
 import { Controller } from '@hotwired/stimulus';
-import { countTicked, setAll, summaryText, toggleLevel, type PluralForms } from './plan-tree';
+import { countTicked, cover, setAll, summaryText, toggleLevel, type PluralForms } from './plan-tree';
 
 /**
  * Unreleased (import-plan wizard §3/§4): the Lists step's form. Opens a level in place (the fragment protocol, the plain
@@ -44,6 +44,7 @@ export default class PlanTreeController extends Controller<HTMLFormElement> {
         this.bulkTargets.forEach((button) => {
             button.hidden = false;
         });
+        this.refresh();
     }
 
     toggle(event: Event): void {
@@ -59,7 +60,7 @@ export default class PlanTreeController extends Controller<HTMLFormElement> {
             this.hasStatusTarget ? this.statusTarget : null,
             { loaded: this.loadedValue, loading: this.loadingValue },
             (url, init) => fetch(url, init),
-        );
+        ).then(() => cover(this.element));
     }
 
     selectAll(): void {
@@ -73,14 +74,18 @@ export default class PlanTreeController extends Controller<HTMLFormElement> {
     }
 
     refresh(): void {
+        cover(this.element);
         if (!this.hasSummaryTarget) {
             return;
         }
-        this.summaryTarget.textContent = summaryText(countTicked(this.element), {
+        const text = summaryText(countTicked(this.element), {
             none: this.noneValue,
             selected: this.selectedValue,
             forms: this.formsValue,
             locale: document.documentElement.lang || undefined,
         });
+        if (this.summaryTarget.textContent !== text) {
+            this.summaryTarget.textContent = text;
+        }
     }
 }

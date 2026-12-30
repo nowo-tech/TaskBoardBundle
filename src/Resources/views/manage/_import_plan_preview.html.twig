@@ -4,7 +4,7 @@
     and *Start import* behind a confirm dialog. Vars: preview (PlanPreview), form, plan, step, timeSink.
 #}
 {% set _b = 'NowoTaskBoardBundle' %}
-<p data-testid="nowo-task-plan-eta">{{ 'task_board.import_plan.preview.eta'|trans({'%requests%': preview.requests, '%minutes%': preview.minutes, '%rate%': preview.perMinute}, _b) }}</p>
+<p data-testid="nowo-task-plan-eta">{{ (preview.atLeast ? 'task_board.import_plan.preview.eta_at_least' : 'task_board.import_plan.preview.eta_about')|trans({'%count%': preview.minutes, '%requests%': preview.requests, '%minutes%': preview.minutes, '%rate%': preview.perMinute}, _b) }}</p>
 {% if preview.refusal %}
     <p class="{{ nowo_ui_class('flash_error', _b) }}" role="alert" data-testid="nowo-task-plan-refusal">{{ 'task_board.import_plan.preview.refusal'|trans({'%reason%': preview.refusal}, _b) }}</p>
 {% endif %}
@@ -32,7 +32,7 @@
                         <span class="{{ nowo_ui_class(row.newBoard ? 'badge_info' : 'badge_neutral', _b) }} nowo-task-badge">{{ (row.newBoard ? 'task_board.import_plan.preview.new_board' : 'task_board.import_plan.preview.existing_board')|trans({}, _b) }}</span>
                         {% if row.error %}<span class="{{ nowo_ui_class('badge_warning', _b) }} nowo-task-badge" data-testid="nowo-task-plan-preview-error">{{ include('@NowoTaskBoardBundle/manage/_import_plan_code.html.twig', {code: row.error}) }}</span>{% endif %}
                     </th>
-                    <td>{{ row.estimated ? '≈ ' }}{{ row.tasks }}</td>
+                    <td>{% if row.atLeast|default(false) %}{{ 'task_board.import_plan.preview.at_least'|trans({'%count%': row.tasks}, _b) }}{% else %}{{ row.estimated ? '≈ ' }}{{ row.tasks }}{% endif %}</td>
                     <td>{{ row.subtasks }}</td>
                     <td>{{ row.closed }}</td>
                     <td>{{ row.attachments }}</td>
@@ -42,8 +42,8 @@
         </tbody>
         <tfoot>
             <tr>
-                <th scope="row">{{ 'task_board.import_plan.preview.total'|trans({'%boards%': preview.boardsToCreate}, _b) }}</th>
-                <td>{{ preview.total('tasks') }}</td>
+                <th scope="row">{{ 'task_board.import_plan.preview.total_new'|trans({'%count%': preview.boardsToCreate, '%boards%': preview.boardsToCreate}, _b) }}</th>
+                <td data-testid="nowo-task-plan-preview-total">{{ preview.atLeast ? 'task_board.import_plan.preview.at_least'|trans({'%count%': preview.total('tasks')}, _b) : preview.total('tasks') }}</td>
                 <td>{{ preview.total('subtasks') }}</td>
                 <td>{{ preview.total('closed') }}</td>
                 <td>{{ preview.total('attachments') }}</td>
@@ -81,7 +81,7 @@
     {{ form_end(form) }}
     {% set _body %}
         <div class="nowo-task-dialog__body">
-            <p>{{ 'task_board.import_plan.preview.confirm'|trans({'%boards%': preview.items|length, '%new%': preview.boardsToCreate, '%minutes%': preview.minutes}, _b) }}</p>
+            <p>{{ 'task_board.import_plan.preview.confirm_boards'|trans({'%count%': preview.items|length}, _b) }} {{ 'task_board.import_plan.preview.confirm_new'|trans({'%count%': preview.boardsToCreate}, _b) }} {{ (preview.atLeast ? 'task_board.import_plan.preview.confirm_minutes_at_least' : 'task_board.import_plan.preview.confirm_minutes')|trans({'%count%': preview.minutes}, _b) }} {{ 'task_board.import_plan.preview.confirm_leave'|trans({}, _b) }}</p>
         </div>
     {% endset %}
     {% set _footer %}

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { FRAGMENT_HEADER, MAX_OPEN, ancestorsOf, countTicked, fetchLevel, groupOf, hasRoom, setAll, summaryText, toggleLevel, trimOpened, withOpened, type Fetcher } from './plan-tree';
+import { FRAGMENT_HEADER, MAX_OPEN, ancestorsOf, countTicked, cover, fetchLevel, groupOf, hasRoom, setAll, summaryText, toggleLevel, trimOpened, withOpened, type Fetcher } from './plan-tree';
 
 function level(body: string, status = 200, marked = true): Response {
     return new Response(body, { status, headers: marked ? { [FRAGMENT_HEADER]: 'level' } : {} });
@@ -122,6 +122,21 @@ describe('plan tree: no room without dropping a tick (audit ZPY-v2 L2)', () => {
         expect(hasRoom(form, opened, chevron('f:2'), 3), 'a level read already takes no room').toBe(true);
     });
 
+    it('lets a level go whose boxes are only covered, not one that holds a tick of its own under them (3.35.1)', () => {
+        const { form, opened, chevron, group } = deep(3);
+        opened.value = 's:1,f:1,f:2';
+        const covered = (id: string, own: string): void => {
+            const box = group(id).querySelector('input') as HTMLInputElement;
+            box.checked = true;
+            box.dataset.own = own;
+        };
+        covered('f:1', '1');
+        covered('f:2', '1');
+        expect(hasRoom(form, opened, chevron('f:3'), 3)).toBe(false);
+        covered('f:2', '0');
+        expect(hasRoom(form, opened, chevron('f:3'), 3)).toBe(true);
+    });
+
     it('asks the server (the plain submit) instead of fetching when there is no room', async () => {
         const { form, opened, chevron, group } = deep(MAX_OPEN);
         opened.value = ['s:1', ...Array.from({ length: MAX_OPEN - 1 }, (_, i) => `f:${i + 1}`)].join(',');
@@ -158,6 +173,69 @@ describe('plan tree: select all / none', () => {
         expect(setAll(form, true)).toBe(1);
         expect(setAll(form, false)).toBe(4);
         expect(setAll(form, false)).toBe(0);
+    });
+});
+
+describe('plan tree: a ticked space or folder covers what is under it (3.35.1)', () => {
+    const row = (id: string, ticked: boolean, children = ''): string => `
+        <li class="nowo-task-plan-tree__node"><div class="nowo-task-plan-tree__row">
+            <input type="checkbox" class="nowo-task-plan-tree__check" data-type="${id.startsWith('f') ? 'folder' : 'list'}" value="${id}"${ticked ? ' checked' : ''}>
+            <span class="nowo-task-plan-tree__included" hidden>included</span></div><ul>${children}</ul></li>`;
+    const tree = (): { root: HTMLElement; box: (id: string) => HTMLInputElement; included: (id: string) => boolean } => {
+        document.body.innerHTML = `<ul id="tree">${row('f1', false, row('L1', true) + row('L2', false) + row('f2', false, row('L3', false)))}</ul>`;
+        const root = document.getElementById('tree') as HTMLElement;
+        const box = (id: string): HTMLInputElement => root.querySelector(`input[value="${id}"]`) as HTMLInputElement;
+
+        return { root, box, included: (id) => !(box(id).nextElementSibling as HTMLElement).hidden };
+    };
+
+    it('shows them ticked, disabled and "included", and counts and posts only the folder', () => {
+        const { root, box, included } = tree();
+        cover(root);
+        expect([box('L1').checked, box('L1').disabled]).toEqual([true, false]);
+
+        box('f1').checked = true;
+        cover(root);
+        expect(['L1', 'L2', 'f2', 'L3'].map((id) => [box(id).checked, box(id).disabled, included(id)])).toEqual(Array(4).fill([true, true, true]));
+        expect(included('f1')).toBe(false);
+        expect(countTicked(root)).toEqual({ space: 0, folder: 1, list: 0 });
+    });
+
+    it('gives each one its own tick back: nobody has to untick what they did not tick', () => {
+        const { root, box, included } = tree();
+        box('f1').checked = true;
+        cover(root);
+        cover(root);
+        box('f1').checked = false;
+        cover(root);
+        expect(['L1', 'L2', 'f2', 'L3'].map((id) => [box(id).checked, box(id).disabled, included(id)])).toEqual([
+            [true, false, false], [false, false, false], [false, false, false], [false, false, false],
+        ]);
+    });
+
+    it('keeps "select all / none" of a covered box for later', () => {
+        const { root, box } = tree();
+        box('f1').checked = true;
+        cover(root);
+        expect(setAll(root, false)).toBe(1);
+        cover(root);
+        expect(['f1', 'L1', 'L2'].map((id) => box(id).checked)).toEqual([false, false, false]);
+    });
+
+    it('keeps a tick made by "select all" under a covered node, and a level holding a covered tick', () => {
+        const { root, box } = tree();
+        root.querySelectorAll('.nowo-task-plan-tree__included').forEach((word) => word.remove());
+        box('f1').checked = true;
+        cover(root);
+        expect(setAll(root, true)).toBe(0);
+        box('f1').checked = false;
+        cover(root);
+        expect(['L1', 'L2', 'f2', 'L3'].map((id) => box(id).checked)).toEqual([true, true, true, true]);
+    });
+
+    it('leaves a node without a box alone', () => {
+        document.body.innerHTML = '<ul><li class="nowo-task-plan-tree__node"><div class="nowo-task-plan-tree__row"></div></li></ul>';
+        expect(() => cover(document.body)).not.toThrow();
     });
 });
 
