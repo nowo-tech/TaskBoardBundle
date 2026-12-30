@@ -604,11 +604,12 @@ nowo_task_board:
 
 The board view verdict (BOARD_ACCESS_CHECK `view`) is asked once per request for each user (class and id) and board. It is
 kept in the request's attributes and dropped after every Doctrine flush and on a new security token. While a
-transaction is open on any Doctrine connection in use, savepoints and nested transactions included, the verdict is neither
+transaction is open on any connection that DoctrineBundle configures, savepoints and nested transactions included, the verdict is neither
 kept nor used and the event is asked every time (once per task on a page drawn inside a transaction, as before 3.35); a
 verdict from before the transaction answers again after it, unless a flush dropped it. A membership written without a flush
 (DBAL, a bulk DQL update) does not drop it: call `TaskBoardAccessVerdicts::forget()` after the write, once its transaction
-has ended, when the same request reads on. The manage, column, import and connection events are
+has ended, when the same request reads on. Do the same after the rollback of a transaction begun elsewhere (the native PDO
+object, a connection you build yourself). The manage, column, import and connection events are
 dispatched every time; the view and read-only verdict those decisions start from is the kept one.
 
 #### Your own task repository (since 3.35)

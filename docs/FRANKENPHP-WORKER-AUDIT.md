@@ -319,8 +319,8 @@ Reviewed for FrankenPHP worker mode with the kernel kept alive (REQ-RUNTIME-002)
   `DoctrineTaskPageTree` and `DoctrineTaskChoiceSearch`: `final readonly`, no static state.
 - The board view verdicts live in the main request's attributes (`BoardAccessVerdictMemo`, a `WeakReference` to the
   token it was built under), never in a service: a new request, a new token or a Doctrine flush starts from an empty
-  memo. Without a request (commands, message handlers) nothing is kept. While a transaction is open on any Doctrine
-  connection nothing is kept or read either. The connections are read at each check and only those already built, so a
+  memo. Without a request (commands, message handlers) nothing is kept. While a transaction is open on any
+  connection of DoctrineBundle nothing is kept or read either. The connections are read at each check and only those already built, so a
   worker that rebuilds one is followed and an unused one is not opened.
 - `TaskRelationAccess` and `TaskApiGuard` ask `TaskAccessDeciders`; the decisions live in the closures or the array they
   return to the page that asked.
