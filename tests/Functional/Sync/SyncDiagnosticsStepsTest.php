@@ -77,15 +77,15 @@ final class SyncDiagnosticsStepsTest extends SyncFunctionalTestCase
         $result = $this->diagnostics($full)->diagnose($this->freshBoard($board), $this->owner);
         self::assertSame(SyncDiagnostics::STATUS_DONE, $result->status);
         self::assertSame([
-            'containers'     => SyncDiagnostics::STEP_OK,
-            'tasks'          => SyncDiagnostics::STEP_OK,
-            'task_detail'    => SyncDiagnostics::STEP_OK,
-            'comments'       => SyncDiagnostics::STEP_OK,
-            'status_history' => SyncDiagnostics::STEP_OK,
+            'containers'          => SyncDiagnostics::STEP_OK,
+            'tasks'               => SyncDiagnostics::STEP_OK,
+            'task_detail'         => SyncDiagnostics::STEP_OK,
+            'comments'            => SyncDiagnostics::STEP_OK,
+            'status_history'      => SyncDiagnostics::STEP_OK,
             'status_history_bulk' => SyncDiagnostics::STEP_NONE,
-            'people'         => SyncDiagnostics::STEP_OK,
-            'time_entries'   => SyncDiagnostics::STEP_OK,
-            'fields'         => SyncDiagnostics::STEP_OK,
+            'people'              => SyncDiagnostics::STEP_OK,
+            'time_entries'        => SyncDiagnostics::STEP_OK,
+            'fields'              => SyncDiagnostics::STEP_OK,
         ], $result->steps);
         self::assertSame(1, $full->detailCalls);
 

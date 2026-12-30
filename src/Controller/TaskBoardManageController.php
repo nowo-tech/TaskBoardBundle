@@ -3071,7 +3071,7 @@ final class TaskBoardManageController extends AbstractController
             return ['comments' => [], 'commentForm' => null];
         }
 
-        $comments   = $this->commentRepository?->findByTask($task) ?? [];
+        $comments = $this->commentRepository?->findByTask($task) ?? [];
         // Since 3.35.1: the remote authors, threads and action items of the comments, read once for the page.
         $this->syncComments?->preloadComments($comments);
         $canComment = $this->canComment($user, $task);

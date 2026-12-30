@@ -176,7 +176,7 @@ final class SyncPeopleViewTest extends PeopleFunctionalTestCase
      * Local comments, imported ones, replies to them, and replies to a comment that is not here.
      *
      * @return array{0: list<TaskComment>, 1: list<array{0: string|null, 1: bool|null, 2: string|null}>} the comments, and per
-     *                                                                                                comment its author, whether it is a reply and to whom
+     *                                                                                                   comment its author, whether it is a reply and to whom
      */
     private function conversation(int $count): array
     {

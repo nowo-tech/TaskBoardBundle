@@ -186,7 +186,7 @@ final class SyncPeopleViewProvider implements ResetInterface
                 ->getQuery()->getResult();
             foreach ($rows as $row) {
                 if ($row instanceof TaskSyncComment) {
-                    $this->comments[$row->getComment()->getId()]                               = $row;
+                    $this->comments[$row->getComment()->getId()]                                 = $row;
                     $this->remoteComments[$row->getItem()->getId() . "\0" . $row->getRemoteId()] = $row;
                 }
             }

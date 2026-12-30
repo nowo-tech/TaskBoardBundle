@@ -176,8 +176,8 @@ final readonly class ProviderHttpClient
                 $response->cancel();
 
                 throw match ($status) {
-                    401     => new ProviderException(ProviderErrorCode::AuthFailed),
-                    403     => new ProviderException(ProviderErrorCode::Forbidden),
+                    401      => new ProviderException(ProviderErrorCode::AuthFailed),
+                    403      => new ProviderException(ProviderErrorCode::Forbidden),
                     404, 410 => new ProviderException(ProviderErrorCode::NotFound),
                     // Since 3.35.1: with the status, so a caller can say what the provider answered.
                     default => new ProviderAnswerException(ProviderAnswerException::UNEXPECTED_STATUS, $status),

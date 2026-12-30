@@ -8,8 +8,8 @@ use DateTimeImmutable;
 use Nowo\TaskBoardBundle\Enum\TaskDependencyType;
 use Nowo\TaskBoardBundle\Enum\TaskPriority;
 use Nowo\TaskBoardBundle\Sync\Diagnostics\ResponseCaptureInterface;
-use Nowo\TaskBoardBundle\Sync\Exception\ProviderErrorCode;
 use Nowo\TaskBoardBundle\Sync\Exception\ProviderAnswerException;
+use Nowo\TaskBoardBundle\Sync\Exception\ProviderErrorCode;
 use Nowo\TaskBoardBundle\Sync\Exception\ProviderException;
 use Nowo\TaskBoardBundle\Sync\Http\ProviderHttpClient;
 use Nowo\TaskBoardBundle\Sync\Provider\ClickUp\ClickUpTaskProvider;
@@ -42,6 +42,8 @@ use function strlen;
 use function strval;
 use function substr_count;
 use function trim;
+
+use const JSON_THROW_ON_ERROR;
 
 /**
  * Since 1.23: the ClickUp v2 adapter against the (provisional) fixtures of tests/Fixtures/ClickUp — paths, query,
