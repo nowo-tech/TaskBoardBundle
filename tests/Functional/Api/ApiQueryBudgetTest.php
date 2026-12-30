@@ -19,6 +19,7 @@ use Nowo\TaskBoardBundle\Enum\TaskMemberRole;
 use Nowo\TaskBoardBundle\Enum\TeamRole;
 use Nowo\TaskBoardBundle\Event\TaskAccessCheckEvent;
 use Nowo\TaskBoardBundle\Event\TaskBoardEvents;
+use Nowo\TaskBoardBundle\Tests\Fixtures\AccessBatch\ListedTasksBatch;
 use Nowo\TaskBoardBundle\Tests\Functional\Api\App\ApiTestHost;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Bridge\Doctrine\Middleware\Debug\DebugDataHolder;
@@ -90,6 +91,39 @@ final class ApiQueryBudgetTest extends ApiTestCase
         self::assertSame($small, $large);
         self::assertLessThanOrEqual(self::BUDGET, $large);
         fwrite(STDERR, sprintf("\n[budget] tasks with a parent each, team member: %d queries with 5, %d with 60\n", $small, $large));
+    }
+
+    /** `security.access_batch`: one call names the parents, subtasks and dependencies of the page; what it leaves out is not named. */
+    public function testTheHostHookDecidesTheTasksAPageNames(): void
+    {
+        self::ensureKernelShutdown();
+        self::$hostConfig = ['security' => ['access_batch' => ListedTasksBatch::class]];
+        $this->setUp();
+        ApiTestHost::$tenants = ['tenant-a'];
+        $board                = $this->board('Board', tenantKey: 'tenant-a');
+        $seen                 = $this->task($board, 'Seen');
+        $veiled               = $this->task($board, 'Veiled', position: 1);
+        $one                  = $this->task($board, 'One', parent: $seen, position: 2);
+        $two                  = $this->task($board, 'Two', parent: $veiled, position: 3);
+        foreach ([$one, $two] as $child) {
+            $child->setTags(['child']);
+            foreach ([$seen, $veiled] as $other) {
+                $this->em->persist(new TaskDependency($child, $other, TaskDependencyType::Blocks));
+            }
+        }
+        $this->em->flush();
+        $this->issueToken();
+        ListedTasksBatch::$allowed = [$seen->getId()];
+        ListedTasksBatch::$calls   = 0;
+
+        $this->get('/api/tasks/v2/list/' . $board->getId() . '/task?subtasks=true&tags[]=child');
+        self::assertResponseIsSuccessful();
+        self::assertEquals(['One' => $seen->getId(), 'Two' => null], array_column($this->listOf('tasks'), 'parent', 'name'));
+        self::assertSame(1, ListedTasksBatch::$calls);
+        $body = (string) $this->client->getResponse()->getContent();
+        self::assertStringContainsString($seen->getId(), $body);
+        self::assertStringNotContainsString($veiled->getId(), $body);
+        ListedTasksBatch::$allowed = [];
     }
 
     private function parentQueriesFor(int $parents): int

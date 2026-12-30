@@ -6,6 +6,7 @@ namespace Nowo\TaskBoardBundle\Tests\Fixtures\AccessBatch;
 
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
 use Nowo\TaskBoardBundle\Security\TaskBoardAccessBatchInterface;
+use RuntimeException;
 
 use function array_intersect;
 use function array_values;
@@ -21,17 +22,28 @@ final class ListedTasksBatch implements TaskBoardAccessBatchInterface
 
     public static int $calls = 0;
 
+    /** Whether the hook fails instead of answering. */
+    public static bool $fails = false;
+
     public function canViewMany(object $user, TaskBoard $board, array $taskIds): array
     {
-        ++self::$calls;
-
-        return array_values(array_intersect($taskIds, self::$allowed));
+        return self::answer($taskIds);
     }
 
     public function canEditMany(object $user, TaskBoard $board, array $taskIds): array
     {
+        return self::answer($taskIds);
+    }
+
+    /**
+     * @param list<string> $taskIds
+     *
+     * @return list<string>
+     */
+    private static function answer(array $taskIds): array
+    {
         ++self::$calls;
 
-        return array_values(array_intersect($taskIds, self::$allowed));
+        return self::$fails ? throw new RuntimeException('The access service is down.') : array_values(array_intersect($taskIds, self::$allowed));
     }
 }
