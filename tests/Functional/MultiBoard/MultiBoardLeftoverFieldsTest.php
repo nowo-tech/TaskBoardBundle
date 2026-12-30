@@ -7,6 +7,8 @@ namespace Nowo\TaskBoardBundle\Tests\Functional\MultiBoard;
 use Nowo\TaskBoardBundle\Entity\TaskCustomFieldValue;
 use Nowo\TaskBoardBundle\Enum\CustomFieldType;
 use Nowo\TaskBoardBundle\Field\TaskCustomFieldManager;
+use Nowo\TaskBoardBundle\Move\TaskMovePlanner;
+use Nowo\TaskBoardBundle\Move\TaskMover;
 use Nowo\TaskBoardBundle\MultiBoard\MultiBoardTaskFilter;
 use Nowo\TaskBoardBundle\MultiBoard\MultiBoardTaskList;
 use Nowo\TaskBoardBundle\MultiBoard\MultiBoardViewer;
@@ -50,5 +52,31 @@ final class MultiBoardLeftoverFieldsTest extends MultiBoardTestCase
         $csv = $this->export('csv');
         self::assertStringContainsString('Team: visible', $csv);
         self::assertStringNotContainsString('leftover', $csv);
+    }
+
+    public function testTheExportOfAMovedTaskHoldsNoDroppedValue(): void
+    {
+        $tokens = self::getContainer()->get('security.token_storage');
+        self::assertInstanceOf(TokenStorageInterface::class, $tokens);
+        $tokens->setToken(new UsernamePasswordToken($this->owner, 'main', $this->owner->getRoles()));
+        $fields  = self::getContainer()->get(TaskCustomFieldManager::class);
+        $planner = self::getContainer()->get(TaskMovePlanner::class);
+        $mover   = self::getContainer()->get(TaskMover::class);
+        self::assertInstanceOf(TaskCustomFieldManager::class, $fields);
+        self::assertInstanceOf(TaskMovePlanner::class, $planner);
+        self::assertInstanceOf(TaskMover::class, $mover);
+        $ana    = $this->user('ana@example.com');
+        $source = $this->board('Here', tenantKey: 'acme');
+        $target = $this->board('There', creator: $ana, tenantKey: 'globex');
+        $task   = $this->make($source, 'Moved');
+        $fields->setField($task, $fields->define($this->owner, null, 'acme', 'Budget', CustomFieldType::Text)->getId(), 'dropped-shared', $this->owner);
+        $mover->move($task, $target, [], $planner->plan($task, $target)->fingerprint, $this->owner);
+        $this->allow($ana, $target);
+
+        $this->login($ana);
+        $csv = $this->export('csv');
+        self::assertStringContainsString('Moved', $csv);
+        self::assertStringNotContainsString('dropped-', $csv);
+        self::assertStringNotContainsString('dropped-', $this->get());
     }
 }

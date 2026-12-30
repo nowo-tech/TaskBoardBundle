@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Nowo\TaskBoardBundle\Tests\Functional\Field;
 
+use Nowo\AuditKitBundle\Timeline\TimelineCriteria;
+use Nowo\AuditKitBundle\Timeline\TimelineSubject;
+use Nowo\TaskBoardBundle\Bridge\AuditKit\TaskTimelineSource;
 use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
 use Nowo\TaskBoardBundle\Entity\TaskChangeHistory;
@@ -87,7 +90,7 @@ final class CustomFieldsTenantMoveTest extends CopyTestCase
         foreach ($this->em->getRepository(TaskCustomFieldValue::class)->findBy(['task' => $task->getId()]) as $value) {
             self::assertSame($to, $value->getField()->getTenantKey());
         }
-        self::assertSame(['Margin:12.5', 'Stage:won'], $this->droppedHistory($task));
+        self::assertSame(['Margin:', 'Stage:'], $this->droppedHistory($task));
         self::assertFalse($this->fields()->hasValues($team));
     }
 
@@ -130,7 +133,7 @@ final class CustomFieldsTenantMoveTest extends CopyTestCase
 
         foreach ([$task, $child, $grand] as $node) {
             self::assertSame(['tenant Team:' . $node->getTitle()], $this->stored($node));
-            self::assertSame(['Margin:m'], $this->droppedHistory($node));
+            self::assertSame(['Margin:'], $this->droppedHistory($node));
         }
         self::assertFalse($this->fields()->hasValues($team));
     }
@@ -151,7 +154,7 @@ final class CustomFieldsTenantMoveTest extends CopyTestCase
         $this->moveTo($task, $target);
 
         self::assertSame(['board Region:own', 'board Team:own', 'tenant Team:shared'], $this->stored($task));
-        self::assertSame(['Region:shared'], $this->droppedHistory($task));
+        self::assertSame(['Region:'], $this->droppedHistory($task));
     }
 
     public function testThereAndBackKeepsOneRowPerField(): void
@@ -176,7 +179,7 @@ final class CustomFieldsTenantMoveTest extends CopyTestCase
         $this->moveTo($this->reload($task), $target);
         $this->moveTo($this->reload($task), $source);
         self::assertSame(['tenant Team:new'], $this->stored($task));
-        self::assertSame(['Margin:kept'], $this->droppedHistory($task));
+        self::assertSame(['Margin:'], $this->droppedHistory($task));
     }
 
     /** A value of a third tenant is neither carried nor told to the new one. */
@@ -204,6 +207,50 @@ final class CustomFieldsTenantMoveTest extends CopyTestCase
         self::assertSame([], $this->fields()->followBoardMove($task, $board, $this->owner));
         $this->em->flush();
         self::assertSame(['board Team:core'], $this->stored($task));
+    }
+
+    /** The history row of a dropped value names the field, not the value: a reader of the new board never sees it. */
+    public function testAReaderOfTheNewBoardSeesNoDroppedValue(): void
+    {
+        $ana    = $this->user('ana@example.com');
+        $source = $this->board('Source', tenantKey: 'acme');
+        $target = $this->board('Target', creator: $ana, tenantKey: 'globex');
+        $task   = $this->task($source, 'T');
+        // Values as an import or a host writes them: no earlier history row.
+        $this->leave($task, $this->field(null, 'acme', 'Budget'), 'dropped-shared');
+        $this->leave($task, $this->field($source, 'acme', 'Contact'), 'dropped-own');
+        $stage = $this->field(null, 'acme', 'Stage', CustomFieldType::Dropdown, ['dropped-option']);
+        $this->leave($task, $stage, $stage->optionNamed('dropped-option')['id'] ?? '');
+
+        $this->moveTo($this->reload($task), $target);
+
+        self::assertSame([], $this->stored($task));
+        $rows = $this->em->getRepository(TaskChangeHistory::class)->findBy(['task' => $task->getId(), 'changeType' => TaskChangeType::CustomField]);
+        self::assertCount(3, $rows);
+        foreach ($rows as $row) {
+            self::assertSame([null, null], [$row->getOldValue(), $row->getNewValue()]);
+        }
+        self::assertSame(['Budget:', 'Contact:', 'Stage:'], $this->droppedHistory($task));
+
+        $this->login($ana);
+        foreach (['', '/panel'] as $suffix) {
+            $this->client->request('GET', '/tools/task-board/task/' . $task->getId() . $suffix);
+            self::assertResponseIsSuccessful();
+            $html = (string) $this->client->getResponse()->getContent();
+            self::assertStringContainsString('changed a custom field', $html);
+            self::assertStringNotContainsString('dropped-', $html);
+        }
+
+        $tokens = self::getContainer()->get('security.token_storage');
+        self::assertInstanceOf(TokenStorageInterface::class, $tokens);
+        $tokens->setToken(new UsernamePasswordToken($ana, 'main', $ana->getRoles()));
+        $timeline = self::getContainer()->get('app.timeline_source');
+        self::assertInstanceOf(TaskTimelineSource::class, $timeline);
+        $events = $timeline->page(new TimelineSubject(TaskTimelineSource::SUBJECT_TASK, $task->getId()), new TimelineCriteria(kinds: ['task.custom_field']), null, 50);
+        self::assertCount(3, $events);
+        foreach ($events as $event) {
+            self::assertSame(['custom_field' => ['from' => null, 'to' => null]], $event->changes);
+        }
     }
 
     #[DataProvider('tenants')]

@@ -708,7 +708,8 @@ final readonly class TaskCustomFieldManager
      * Since 3.35.0, when the new board is of another tenant, the values of the old tenant's shared fields follow the same
      * rule, and a value goes to the board's own field first, then to a shared field of its tenant. Each field takes one
      * value (the old board's own fields first), written on the row the task already has for it, if any (a value an earlier
-     * move left there; the history says so). Values of fields of neither board stay where they are: no reader shows them.
+     * move left there; the history says so: both are values of the new tenant's field). The history row of a dropped value
+     * then names the field without its value. Values of fields of neither board stay where they are: no reader shows them.
      *
      * In the caller's transaction (no flush, no lock).
      *
@@ -773,7 +774,11 @@ final readonly class TaskCustomFieldManager
             }
             if (!$carried) {
                 $dropped[] = $field->getName();
-                $this->changeRecorder->record($task, $actor, TaskChangeType::CustomField, $this->display($value), null, 'field:' . $field->getId() . ' ' . $field->getName());
+                $context   = 'field:' . $field->getId() . ' ' . $field->getName();
+                // The value stays with the tenant the task leaves: the row says which field, not what it held.
+                $otherTenant
+                    ? $this->changeRecorder->recordDroppedField($task, $actor, $context)
+                    : $this->changeRecorder->record($task, $actor, TaskChangeType::CustomField, $this->display($value), null, $context);
             }
             $this->entityManager->remove($value);
         }

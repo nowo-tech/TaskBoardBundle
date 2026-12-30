@@ -216,7 +216,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **A task moved to a board of another tenant takes only the custom field values the new board has**: a value of a shared
   field goes to the field of the same name and type (the board's own first, then its tenant's; a drop-down value to the
-  option of the same name), else it is dropped with a row in the task's history, as the board's own fields already did.
+  option of the same name), else it is dropped with a row in the task's history, which names the field, not the value.
   A move inside one tenant is as before. The lists, search, exports and the Task API read the values of the fields of the
   task's board only (`TaskCustomFieldManager::valuesOf()`, `hasValues()`, `filter()`).
 - **The task page's @mention candidates were one query per task of the board**: `DefaultTaskMentionCandidatesResolver`
