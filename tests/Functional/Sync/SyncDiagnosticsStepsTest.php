@@ -14,6 +14,7 @@ use Nowo\TaskBoardBundle\Sync\Diagnostics\Entity\TaskSyncCapture;
 use Nowo\TaskBoardBundle\Sync\Diagnostics\SyncDiagnostics;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncOptions;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskBoardConnection;
+use Nowo\TaskBoardBundle\Sync\Exception\ProviderAnswerException;
 use Nowo\TaskBoardBundle\Sync\Exception\RateLimitedException;
 use Nowo\TaskBoardBundle\Sync\Provider\ContainerType;
 use Nowo\TaskBoardBundle\Sync\Provider\ProviderCredential;
@@ -24,6 +25,7 @@ use Nowo\TaskBoardBundle\Sync\Provider\RemoteLocationKind;
 use Nowo\TaskBoardBundle\Sync\Provider\RemotePersonPage;
 use Nowo\TaskBoardBundle\Sync\Provider\RemotePersonRef;
 use Nowo\TaskBoardBundle\Sync\Provider\RemoteSource;
+use Nowo\TaskBoardBundle\Sync\Provider\RemoteStatusTime;
 use Nowo\TaskBoardBundle\Sync\Provider\RemoteTimeEntry;
 use Nowo\TaskBoardBundle\Sync\Provider\TaskProviderInterface;
 use Nowo\TaskBoardBundle\Sync\Provider\TaskProviderRegistry;
@@ -80,6 +82,7 @@ final class SyncDiagnosticsStepsTest extends SyncFunctionalTestCase
             'task_detail'    => SyncDiagnostics::STEP_OK,
             'comments'       => SyncDiagnostics::STEP_OK,
             'status_history' => SyncDiagnostics::STEP_OK,
+            'status_history_bulk' => SyncDiagnostics::STEP_NONE,
             'people'         => SyncDiagnostics::STEP_OK,
             'time_entries'   => SyncDiagnostics::STEP_OK,
             'fields'         => SyncDiagnostics::STEP_OK,
@@ -120,6 +123,25 @@ final class SyncDiagnosticsStepsTest extends SyncFunctionalTestCase
         $result = $this->diagnostics($this->provider)->diagnose($this->freshBoard($board), $this->owner);
         self::assertSame(SyncDiagnostics::STATUS_DONE, $result->status);
         self::assertSame(['containers' => SyncDiagnostics::STEP_OK, 'tasks' => SyncDiagnostics::STEP_RATE_LIMITED], $result->steps);
+    }
+
+    /** Since 3.35.1: the diagnostic also makes the request the sync makes for many tasks at once, and says how it failed. */
+    public function testTheBulkTimeInStatusIsTriedToo(): void
+    {
+        $board = $this->linkedBoard();
+        $bulk  = new BulkTaskProvider();
+        $bulk->addContainer(new RemoteContainer(self::LIST, 'Backlog', ContainerType::List, null, true, false, 1));
+        $bulk->putTask(self::LIST, $this->remote('p1', 'Plan', 1));
+        $bulk->history = ['p1' => [new RemoteStatusTime('To do', null, 3, true)]];
+
+        $ok = $this->diagnostics($bulk)->diagnose($this->freshBoard($board), $this->owner);
+        self::assertSame(SyncDiagnostics::STEP_OK, $ok->steps['status_history_bulk']);
+        self::assertSame([['p1']], $bulk->bulkCalls);
+
+        $bulk->failure = new ProviderAnswerException(ProviderAnswerException::UNEXPECTED_STATUS, 418);
+        $failed        = $this->diagnostics($bulk)->diagnose($this->freshBoard($board), $this->owner);
+        self::assertSame(SyncDiagnostics::STEP_OK, $failed->steps['status_history'], 'one task works');
+        self::assertSame(ProviderAnswerException::UNEXPECTED_STATUS, $failed->steps['status_history_bulk'], 'many at once do not');
     }
 
     public function testAConnectionUnlinkedWhileTheRunReadsKeepsNothing(): void

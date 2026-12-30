@@ -7,6 +7,7 @@ namespace Nowo\TaskBoardBundle\Sync\Http;
 use InvalidArgumentException;
 use Nowo\TaskBoardBundle\Exception\ImportLimitExceededException;
 use Nowo\TaskBoardBundle\Import\Support\JsonImportGuard;
+use Nowo\TaskBoardBundle\Sync\Exception\ProviderAnswerException;
 use Nowo\TaskBoardBundle\Sync\Exception\ProviderBadRequestException;
 use Nowo\TaskBoardBundle\Sync\Exception\ProviderErrorCode;
 use Nowo\TaskBoardBundle\Sync\Exception\ProviderException;
@@ -81,13 +82,13 @@ final readonly class ProviderHttpClient
      */
     public function getJson(string $url, array $query, array $headers, ?string $budgetKey = null): array
     {
-        [$response, $responseHeaders] = $this->send($url, $query, $headers, $budgetKey, false);
+        [$response, $responseHeaders, $status] = $this->send($url, $query, $headers, $budgetKey, false);
 
         $limit = $responseHeaders['x-ratelimit-limit'][0] ?? '';
         if ($budgetKey !== null && ctype_digit($limit)) {
             $this->budget?->observeLimit($budgetKey, (int) $limit);
         }
-        $data = $this->decode($this->body($response, $responseHeaders));
+        $data = $this->decode($this->body($response, $responseHeaders), $status);
         $this->waitWhenExhausted($responseHeaders);
 
         return $data;
@@ -174,9 +175,13 @@ final readonly class ProviderHttpClient
                 }
                 $response->cancel();
 
-                throw new ProviderException(match ($status) {
-                    401 => ProviderErrorCode::AuthFailed, 403 => ProviderErrorCode::Forbidden, 404, 410 => ProviderErrorCode::NotFound, default => ProviderErrorCode::InvalidResponse,
-                });
+                throw match ($status) {
+                    401     => new ProviderException(ProviderErrorCode::AuthFailed),
+                    403     => new ProviderException(ProviderErrorCode::Forbidden),
+                    404, 410 => new ProviderException(ProviderErrorCode::NotFound),
+                    // Since 3.35.1: with the status, so a caller can say what the provider answered.
+                    default => new ProviderAnswerException(ProviderAnswerException::UNEXPECTED_STATUS, $status),
+                };
             }
 
             return [$response, $responseHeaders, $status];
@@ -271,17 +276,17 @@ final readonly class ProviderHttpClient
     /**
      * @return array<mixed>
      */
-    private function decode(string $body): array
+    private function decode(string $body, int $status): array
     {
         try {
             $data = $this->guard->decode($body, '');
         } catch (ImportLimitExceededException) {
             throw new ProviderException(ProviderErrorCode::ResponseTooLarge);
         } catch (InvalidArgumentException) {
-            throw new ProviderException(ProviderErrorCode::InvalidResponse);
+            throw new ProviderAnswerException(ProviderAnswerException::UNREADABLE, $status, ['type' => 'not_json', 'bytes' => strlen($body)]);
         }
         if (!is_array($data)) {
-            throw new ProviderException(ProviderErrorCode::InvalidResponse);
+            throw new ProviderAnswerException(ProviderAnswerException::UNREADABLE, $status, ['type' => 'scalar', 'bytes' => strlen($body)]);
         }
 
         return $data;

@@ -9,6 +9,7 @@ use Nowo\TaskBoardBundle\Enum\TaskDependencyType;
 use Nowo\TaskBoardBundle\Enum\TaskPriority;
 use Nowo\TaskBoardBundle\Sync\Diagnostics\ResponseCaptureInterface;
 use Nowo\TaskBoardBundle\Sync\Exception\ProviderErrorCode;
+use Nowo\TaskBoardBundle\Sync\Exception\ProviderAnswerException;
 use Nowo\TaskBoardBundle\Sync\Exception\ProviderException;
 use Nowo\TaskBoardBundle\Sync\Http\ProviderHttpClient;
 use Nowo\TaskBoardBundle\Sync\Provider\ClickUp\ClickUpTaskProvider;
@@ -22,6 +23,7 @@ use Nowo\TaskBoardBundle\Sync\Provider\RemoteStatusTime;
 use Nowo\TaskBoardBundle\Sync\Provider\RemoteTaskDetails;
 use Nowo\TaskBoardBundle\Sync\Provider\ReplyBudget;
 use Nowo\TaskBoardBundle\Tests\Functional\App\RecordingLogger;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\HttpClient\MockHttpClient;
@@ -527,13 +529,53 @@ final class ClickUpTaskProviderTest extends TestCase
         for ($i = 0; $i < 150; ++$i) {
             $ids[] = 't' . $i;
         }
-        // An answer without any of the tasks is empty here; the drain takes it as an invalid response (nothing done).
+        // Since 3.35.1: an answer without any of the tasks says so.
         $provider = $this->provider(['task/bulk_time_in_status/task_ids' => new MockResponse('{}')]);
-        self::assertSame([], $provider->fetchStatusHistories($credential, $ids));
+        self::assertSame(ProviderAnswerException::NOTHING_ASKED_FOR, $this->bulkFailure($provider, $ids)->reason);
         self::assertSame(100, substr_count($this->requests[0]['url'], 'task_ids='), 'at most 100 tasks a request');
 
         $this->expectException(ProviderException::class);
         $provider->fetchStatusHistories($credential, ['../x']);
+    }
+
+    /**
+     * Since 3.35.1: three different failures of the bulk request, each with the shape of the answer and never an id, a value
+     * or a part of the body.
+     *
+     * @param array<string, mixed> $shape
+     */
+    #[DataProvider('unusableBulkAnswers')]
+    public function testAnUnusableBulkAnswerSaysWhatItWas(MockResponse $answer, string $reason, ?int $status, array $shape): void
+    {
+        $failure = $this->bulkFailure($this->provider(['task/bulk_time_in_status/task_ids' => $answer]), ['a1', 'b2']);
+
+        self::assertSame(ProviderErrorCode::InvalidResponse, $failure->errorCode);
+        self::assertSame([$reason, $status, $shape], [$failure->reason, $failure->status, $failure->shape]);
+        foreach (['a1', 'zz9', 'private'] as $value) {
+            self::assertStringNotContainsString($value, json_encode($failure->shape, JSON_THROW_ON_ERROR) . $failure->getMessage());
+        }
+    }
+
+    /** @return iterable<string, array{MockResponse, string, int|null, array<string, mixed>}> */
+    public static function unusableBulkAnswers(): iterable
+    {
+        yield 'a status nobody expects' => [new MockResponse('{"a1": "private"}', ['http_code' => 418]), ProviderAnswerException::UNEXPECTED_STATUS, 418, ['type' => 'none']];
+        yield 'not JSON' => [new MockResponse('<a1 private>'), ProviderAnswerException::UNREADABLE, 200, ['type' => 'not_json', 'bytes' => 12]];
+        yield 'a JSON scalar' => [new MockResponse('"private"'), ProviderAnswerException::UNREADABLE, 200, ['type' => 'scalar', 'bytes' => 9]];
+        yield 'a list' => [new MockResponse('[{"id": "a1", "name": "private"}]'), ProviderAnswerException::NOTHING_ASKED_FOR, null, ['type' => 'list', 'entries' => 1, 'known_keys' => []]];
+        yield 'an object of something else' => [new MockResponse('{"err": "private", "ECODE": "X_1", "zz9": {}}'), ProviderAnswerException::NOTHING_ASKED_FOR, null, ['type' => 'object', 'entries' => 3, 'known_keys' => ['err', 'ECODE']]];
+        yield 'nothing' => [new MockResponse('{}'), ProviderAnswerException::NOTHING_ASKED_FOR, null, ['type' => 'empty', 'entries' => 0, 'known_keys' => []]];
+    }
+
+    /** @param list<string> $ids */
+    private function bulkFailure(ClickUpTaskProvider $provider, array $ids): ProviderAnswerException
+    {
+        try {
+            $provider->fetchStatusHistories(new ProviderCredential('pk_test_token', 'conn-1'), $ids);
+        } catch (ProviderAnswerException $exception) {
+            return $exception;
+        }
+        self::fail('The answer was taken as good.');
     }
 
     /** Since 3.31.0 (ClickUp P5): what is cut to fit is also handed over whole, for the optional raw archive. */

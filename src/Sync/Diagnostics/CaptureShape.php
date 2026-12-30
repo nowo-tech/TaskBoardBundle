@@ -141,6 +141,7 @@ final class CaptureShape
         '#^space/[^/]+/folder$#'                    => 'folders',
         '#^(space|folder)/[^/]+/list$#'             => 'lists',
         '#^(list/[^/]+|team/[^/]+)/task$#'          => 'tasks',
+        '#^task/bulk_time_in_status/task_ids$#'     => 'status_history_bulk',
         '#^task/[^/]+$#'                            => 'task_detail',
         '#^task/[^/]+/comment$#'                    => 'comments',
         '#^comment/[^/]+/reply$#'                   => 'replies',
@@ -178,7 +179,8 @@ final class CaptureShape
     {
         $segments = explode('/', $path);
         foreach ($segments as $index => $segment) {
-            $segments[$index] = $index % 2 === 1 || preg_match(self::SAFE_KEY, $segment) !== 1 ? '{id}' : $segment;
+            // Since 3.35.1: the bulk time in status is the one path whose second segment is a noun.
+            $segments[$index] = ($index % 2 === 1 && $segment !== 'bulk_time_in_status') || preg_match(self::SAFE_KEY, $segment) !== 1 ? '{id}' : $segment;
         }
         $keys = array_values(array_filter(array_map(strval(...), array_keys($query)), static fn (string $key): bool => preg_match(self::SAFE_KEY, $key) === 1));
         sort($keys);

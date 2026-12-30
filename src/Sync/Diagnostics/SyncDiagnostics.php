@@ -12,8 +12,10 @@ use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
 use Nowo\TaskBoardBundle\Sync\Diagnostics\Entity\TaskSyncCapture;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskBoardConnection;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncRun;
+use Nowo\TaskBoardBundle\Sync\Exception\ProviderAnswerException;
 use Nowo\TaskBoardBundle\Sync\Exception\ProviderException;
 use Nowo\TaskBoardBundle\Sync\Exception\RateLimitedException;
+use Nowo\TaskBoardBundle\Sync\Provider\BulkStatusHistoryProviderInterface;
 use Nowo\TaskBoardBundle\Sync\Provider\ContainerType;
 use Nowo\TaskBoardBundle\Sync\Provider\CustomFieldListProviderInterface;
 use Nowo\TaskBoardBundle\Sync\Provider\PeopleProviderInterface;
@@ -38,6 +40,7 @@ use Psr\Log\NullLogger;
 use Symfony\Component\Clock\NativeClock;
 use Throwable;
 
+use function array_map;
 use function array_slice;
 use function count;
 use function is_array;
@@ -311,6 +314,15 @@ final readonly class SyncDiagnostics
 
                 return self::STEP_OK;
             },
+            // Since 3.35.1: the request the sync itself makes (many tasks at once), which may fail where the one above works.
+            'status_history_bulk' => function () use ($provider, $credential, &$tasks): string {
+                if (!$provider instanceof BulkStatusHistoryProviderInterface || $tasks === []) {
+                    return self::STEP_NONE;
+                }
+                $provider->fetchStatusHistories($credential, array_map($this->idOf(...), $tasks));
+
+                return self::STEP_OK;
+            },
             'people' => static function () use ($provider, $credential, $location): string {
                 $workspace = $provider instanceof PeopleProviderInterface ? $provider->workspaceOf($credential, $location->containerId()) : null;
                 if ($workspace === null) {
@@ -352,7 +364,7 @@ final readonly class SyncDiagnostics
 
                 return;
             } catch (ProviderException $exception) {
-                $capture->step($name, $exception->errorCode->value);
+                $capture->step($name, $exception instanceof ProviderAnswerException ? $exception->reason : $exception->errorCode->value);
             } catch (Throwable $exception) {
                 $this->logger->error('TaskBoard sync diagnostic step failed', ['bundle' => 'nowo_task_board', 'step' => $name, 'exception' => $exception::class]);
                 $capture->step($name, 'internal');

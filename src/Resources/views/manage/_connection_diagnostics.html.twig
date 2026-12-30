@@ -50,7 +50,7 @@
         </table>
         <ul class="nowo-task-small" data-testid="nowo-task-sync-diagnostics-steps" aria-label="{{ 'task_board.sync.diagnostics.steps'|trans({}, _b) }}">
             {% for step, outcome in _latest.steps %}
-                <li data-diagnostic-step="{{ step }}">{{ ('task_board.sync.diagnostics.step.' ~ step)|trans({}, _b) }}: {{ (outcome in ['ok', 'none', 'rate_limited']) ? ('task_board.sync.diagnostics.outcome.' ~ outcome)|trans({}, _b) : outcome }}</li>
+                <li data-diagnostic-step="{{ step }}">{{ ('task_board.sync.diagnostics.step.' ~ step)|trans({}, _b) }}: {{ (outcome in ['ok', 'none', 'rate_limited']) ? ('task_board.sync.diagnostics.outcome.' ~ outcome)|trans({}, _b) : (outcome in ['unexpected_status', 'unreadable_answer', 'nothing_asked_for'] ? ('task_board.sync.backlog.reason.' ~ outcome)|trans({}, _b) : outcome) }}</li>
             {% endfor %}
         </ul>
     {% else %}
