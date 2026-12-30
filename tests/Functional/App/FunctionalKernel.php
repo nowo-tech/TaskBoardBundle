@@ -220,7 +220,7 @@ final class FunctionalKernel extends Kernel
                     'dir'       => __DIR__ . '/Entity',
                     'prefix'    => 'Nowo\\TaskBoardBundle\\Tests\\Functional\\App\\Entity',
                 ]],
-            ] + $this->nativeLazyObjects(),
+            ] + self::nativeLazyObjects(),
         ]);
         $container->extension('security', [
             'providers' => ['app' => ['entity' => ['class' => AppUser::class, 'property' => 'email']]],
@@ -358,7 +358,7 @@ final class FunctionalKernel extends Kernel
      *
      * @return array<string, bool>
      */
-    private function nativeLazyObjects(): array
+    public static function nativeLazyObjects(): array
     {
         if (PHP_VERSION_ID < 80400) {
             return [];

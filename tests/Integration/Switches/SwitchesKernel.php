@@ -8,6 +8,7 @@ use Doctrine\Bundle\DoctrineBundle\DoctrineBundle;
 use Nowo\FormKitBundle\NowoFormKitBundle;
 use Nowo\TaskBoardBundle\TaskBoardBundle;
 use Nowo\TaskBoardBundle\Tests\Fixtures\RoutingEntity\HostUser;
+use Nowo\TaskBoardBundle\Tests\Functional\App\FunctionalKernel;
 use Nowo\UiKitBundle\NowoUiKitBundle;
 use Psr\Log\NullLogger;
 use Symfony\Bundle\FrameworkBundle\FrameworkBundle;
@@ -96,7 +97,7 @@ final class SwitchesKernel extends Kernel
                     'dir'       => __DIR__ . '/../../Fixtures/RoutingEntity',
                     'prefix'    => 'Nowo\\TaskBoardBundle\\Tests\\Fixtures\\RoutingEntity',
                 ]],
-            ],
+            ] + FunctionalKernel::nativeLazyObjects(),
         ]);
         $container->extension('nowo_task_board', $this->config + ['user_class' => HostUser::class]);
         if ($this->file !== null) {
