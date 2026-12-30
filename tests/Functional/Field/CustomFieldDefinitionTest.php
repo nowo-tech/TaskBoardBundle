@@ -20,6 +20,7 @@ use Nowo\TaskBoardBundle\Field\TaskCustomFieldManager;
 use Nowo\TaskBoardBundle\Field\TaskCustomFieldPersonalData;
 use Nowo\TaskBoardBundle\Field\TaskCustomFieldRefusedException;
 use Nowo\TaskBoardBundle\Tests\Functional\FunctionalTestCase;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
 use Symfony\Component\Security\Core\Authentication\Token\UsernamePasswordToken;
@@ -270,6 +271,62 @@ final class CustomFieldDefinitionTest extends FunctionalTestCase
         self::assertInstanceOf(TaskBoard::class, $board);
 
         return $board;
+    }
+
+    /** Since 3.35.1: another connection moves the task after this one read it; the board of the locked row decides the field. */
+    #[DataProvider('writers')]
+    public function testAValueIsWrittenWithAFieldOfTheBoardTheTaskIsOnNow(bool $onlyIfUnchanged): void
+    {
+        $fields = $this->fields();
+        $own    = $fields->define($this->owner, $this->board, null, 'Own', CustomFieldType::Text);
+        $shared = $fields->define($this->owner, null, $this->board->getTenantKey(), 'Shared', CustomFieldType::Text);
+        $target = $this->board('Target');
+        $task   = $this->task($this->board, 'Moved meanwhile');
+        $second = $this->secondConnection();
+        try {
+            $second->executeStatement('UPDATE task_board_tasks SET board_id = ? WHERE id = ?', [$target->getId(), $task->getId()]);
+            self::assertSame($this->board->getId(), $task->getBoard()->getId(), 'This writer still has the board it read');
+            $write = $onlyIfUnchanged
+                ? fn (TaskCustomField $field): bool => $fields->setFieldIfUnchanged($task, $field->getId(), 'text', $this->owner, static fn (): bool => true)
+                : function (TaskCustomField $field) use ($fields, $task): void {
+                    $fields->setField($task, $field->getId(), 'text', $this->owner);
+                };
+
+            $this->refused(static fn () => $write($own), TaskCustomFieldRefusedException::NOT_FOUND);
+            self::assertSame([], $this->em->getConnection()->fetchFirstColumn('SELECT field_id FROM task_board_custom_field_values WHERE task_id = ?', [$task->getId()]));
+
+            $write($shared);
+            self::assertSame([$shared->getId()], $this->em->getConnection()->fetchFirstColumn('SELECT field_id FROM task_board_custom_field_values WHERE task_id = ?', [$task->getId()]));
+        } finally {
+            $second->close();
+        }
+    }
+
+    /** @return iterable<string, array{bool}> */
+    public static function writers(): iterable
+    {
+        yield 'setField' => [false];
+        yield 'setFieldIfUnchanged' => [true];
+    }
+
+    /** Since 3.35.1: as above on one connection, which every database runs: the statement changes the row under the entity. */
+    public function testTheLockedRowDecidesTheBoardAlsoOnOneConnection(): void
+    {
+        $fields = $this->fields();
+        $own    = $fields->define($this->owner, $this->board, null, 'Own', CustomFieldType::Text);
+        $shared = $fields->define($this->owner, null, $this->board->getTenantKey(), 'Shared', CustomFieldType::Text);
+        $target = $this->board('Target');
+        $task   = $this->task($this->board, 'Moved meanwhile');
+        $db     = $this->em->getConnection();
+        $db->executeStatement('UPDATE task_board_tasks SET board_id = ? WHERE id = ?', [$target->getId(), $task->getId()]);
+
+        $this->refused(fn () => $fields->setField($task, $own->getId(), 'text', $this->owner), TaskCustomFieldRefusedException::NOT_FOUND);
+        $fields->setField($task, $shared->getId(), 'text', $this->owner);
+        self::assertSame([$shared->getId()], $db->fetchFirstColumn('SELECT field_id FROM task_board_custom_field_values WHERE task_id = ?', [$task->getId()]));
+
+        $db->executeStatement('DELETE FROM task_board_custom_field_values');
+        $db->executeStatement('DELETE FROM task_board_tasks WHERE id = ?', [$task->getId()]);
+        $this->refused(fn () => $fields->setField($task, $shared->getId(), 'text', $this->owner), TaskCustomFieldRefusedException::NOT_FOUND);
     }
 
     private function secondConnection(): Connection

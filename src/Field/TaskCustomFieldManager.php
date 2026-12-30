@@ -634,18 +634,32 @@ final readonly class TaskCustomFieldManager
      * task's field (two forms, the Task API) run one after the other: the second one reads what the first one stored
      * (no lost update, no duplicate first value on the unique key).
      *
+     * Since 3.35.1 the read that takes the lock also answers the task's board: a task moved after the caller read it is
+     * written with a field of the board it is on now, or refused.
+     *
      * @param (callable(TaskCustomFieldValue|null): bool)|null $unchanged
+     *
+     * @throws TaskCustomFieldRefusedException `not_found` (not a field of the task's board now), `invalid` (`value`)
      */
     private function writeValue(Task $task, string $fieldId, mixed $value, object $actor, ?callable $unchanged): bool
     {
         $field           = $this->fieldOfBoard($task->getBoard(), $fieldId) ?? throw new TaskCustomFieldRefusedException(TaskCustomFieldRefusedException::NOT_FOUND);
         [$text, $number] = $this->normalize($field, $value);
         $written         = true;
-        $this->write(function () use ($task, $field, $text, $number, $actor, $unchanged, &$written): void {
-            $this->entityManager->createQuery('SELECT t.id FROM ' . Task::class . ' t WHERE t.id = :id')
+        $this->write(function () use ($task, $field, $text, $number, $value, $actor, $unchanged, &$written): void {
+            $boardId = $this->entityManager->createQuery('SELECT IDENTITY(t.board) FROM ' . Task::class . ' t WHERE t.id = :id')
                 ->setParameter('id', $task->getId())
                 ->setLockMode(LockMode::PESSIMISTIC_WRITE)
-                ->getSingleColumnResult();
+                ->getSingleColumnResult()[0] ?? null;
+            if ((string) $boardId !== $task->getBoard()->getId()) {
+                // Moved (or deleted) meanwhile: the field is asked again, for the board of the locked row.
+                $board = $boardId === null ? null : $this->entityManager->find(TaskBoard::class, (string) $boardId);
+                $field = $board instanceof TaskBoard ? $this->fieldOfBoard($board, $field->getId()) : null;
+                if (!$field instanceof TaskCustomField) {
+                    throw new TaskCustomFieldRefusedException(TaskCustomFieldRefusedException::NOT_FOUND);
+                }
+                [$text, $number] = $this->normalize($field, $value);
+            }
             $current = $this->entityManager->getRepository(TaskCustomFieldValue::class)->findOneBy(['task' => $task, 'field' => $field]);
             if ($current instanceof TaskCustomFieldValue) {
                 $this->entityManager->refresh($current);
