@@ -113,6 +113,30 @@ final class TaskBoardAccessVerdictsTest extends TestCase
         self::assertSame(8, $this->events);
     }
 
+    /** Audit ZRZ-L1: person 1 and service account 1 are two users. */
+    public function testTwoKindsOfUserWithTheSameIdDoNotShareAVerdict(): void
+    {
+        $stack = new RequestStack();
+        $stack->push(new Request());
+        $checker = $this->checker(new TaskBoardAccessVerdicts($stack));
+        $account = new class {
+            public function getId(): string
+            {
+                return '1';
+            }
+        };
+        $this->dispatcher->addListener(TaskBoardEvents::BOARD_ACCESS_CHECK, static function (BoardAccessCheckEvent $event) use ($account): void {
+            if ($event->getSubject() === $account) {
+                $event->deny();
+            }
+        });
+
+        self::assertTrue($checker->canViewBoard($this->owner, $this->board));
+        self::assertFalse($checker->canViewBoard($account, $this->board));
+        self::assertTrue($checker->canViewBoard($this->owner, $this->board));
+        self::assertSame(2, $this->events);
+    }
+
     public function testNothingIsKeptWithoutARequestOrForAUserWithoutAnId(): void
     {
         $stack    = new RequestStack();

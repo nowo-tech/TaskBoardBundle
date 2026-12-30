@@ -555,8 +555,9 @@ final readonly class TaskBoardResourceAccessChecker
     }
 
     /**
-     * Since 3.35.0: BOARD_ACCESS_CHECK of `$action` with a default already known: [viewable, read-only]. Never kept: the
-     * manage, column, import and connection decisions are asked once per write and asked again under its lock.
+     * Since 3.35.0: BOARD_ACCESS_CHECK of `$action` with a default already known: [viewable, read-only]. Its answer is never
+     * kept: each manage, column, import and connection decision asks its own event again. The view decision such a check
+     * starts from (`canEditBoard()`) may be the request's kept one.
      *
      * @return array{0: bool, 1: bool}
      */
@@ -577,7 +578,8 @@ final readonly class TaskBoardResourceAccessChecker
             return $decide();
         }
 
-        return $this->verdicts->remember($userId . "\0" . $board->getId() . "\0" . $what, $decide);
+        // Audit ZRZ-L1: with the class, as {@see UserRoleCheck}: two kinds of user whose ids overlap never share a verdict.
+        return $this->verdicts->remember($user::class . "\0" . $userId . "\0" . $board->getId() . "\0" . $what, $decide);
     }
 
     /** @return array{0: bool, 1: bool} */
