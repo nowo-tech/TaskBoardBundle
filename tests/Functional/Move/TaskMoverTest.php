@@ -9,6 +9,7 @@ use Doctrine\DBAL\Driver\AbstractException;
 use Doctrine\DBAL\Exception\DeadlockException;
 use Doctrine\DBAL\Exception\LockWaitTimeoutException;
 use Doctrine\ORM\Events;
+use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
 use Nowo\TaskBoardBundle\Entity\TaskChangeHistory;
 use Nowo\TaskBoardBundle\Entity\TaskComment;
@@ -89,6 +90,10 @@ final class TaskMoverTest extends CopyTestCase
         self::assertCount(0, $task->getOutgoingDependencies());
         self::assertCount(0, $this->em->getRepository(TaskDependency::class)->findAll());
         self::assertContains(TaskChangeType::DependencyRemoved, array_map(static fn (TaskChangeHistory $entry): TaskChangeType => $entry->getChangeType(), $this->reload($other)->getChangeHistory()->toArray()), 'the task that stays says so too');
+        // Since 3.34.1: each row keeps the id of the task it names.
+        $context = fn (Task $of): ?string => $this->em->getRepository(TaskChangeHistory::class)->findOneBy(['task' => $of->getId(), 'changeType' => TaskChangeType::DependencyRemoved])?->getContext();
+        self::assertStringEndsWith(' task:' . $task->getId(), (string) $context($other));
+        self::assertStringEndsWith(' task:' . $other->getId(), (string) $context($task));
         self::assertSame(1, $this->em->getRepository(TaskComment::class)->count(['task' => $task->getId()]));
         self::assertCount(2, $task->getLinks());
 

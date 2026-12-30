@@ -69,6 +69,9 @@ final class TaskReparenterTest extends TestCase
         self::assertNull($task->getParent());
         self::assertFalse($parent->getSubtasks()->contains($task));
         self::assertSame([[$task->getId(), $parent->getId()]], $this->store->events);
+        $row = $task->getChangeHistory()->last();
+        self::assertNotFalse($row);
+        self::assertSame('from:' . $parent->getId(), $row->getContext(), 'the previous parent (since 3.34.1)');
     }
 
     public function testTheSameParentWritesNothing(): void

@@ -173,6 +173,7 @@ use Nowo\TaskBoardBundle\Repository\DoctrineOrmTaskDependencyRepository;
 use Nowo\TaskBoardBundle\Repository\DoctrineOrmTaskDocumentRepository;
 use Nowo\TaskBoardBundle\Repository\DoctrineOrmTaskLinkRepository;
 use Nowo\TaskBoardBundle\Repository\DoctrineOrmTaskMemberRepository;
+use Nowo\TaskBoardBundle\Repository\DoctrineOrmTaskReferenceLookup;
 use Nowo\TaskBoardBundle\Repository\DoctrineOrmTaskRepository;
 use Nowo\TaskBoardBundle\Repository\DoctrineOrmTaskTimeEntryRepository;
 use Nowo\TaskBoardBundle\Repository\DoctrineOrmTaskTreeStore;
@@ -186,6 +187,7 @@ use Nowo\TaskBoardBundle\Repository\TaskDependentsLookupInterface;
 use Nowo\TaskBoardBundle\Repository\TaskDocumentRepositoryInterface;
 use Nowo\TaskBoardBundle\Repository\TaskLinkRepositoryInterface;
 use Nowo\TaskBoardBundle\Repository\TaskMemberRepositoryInterface;
+use Nowo\TaskBoardBundle\Repository\TaskReferenceLookupInterface;
 use Nowo\TaskBoardBundle\Repository\TaskRepositoryInterface;
 use Nowo\TaskBoardBundle\Repository\TaskTimeEntryRepositoryInterface;
 use Nowo\TaskBoardBundle\Repository\TeamMemberRepositoryInterface;
@@ -214,6 +216,7 @@ use Nowo\TaskBoardBundle\Security\NullTaskBoardTeamMembershipResolver;
 use Nowo\TaskBoardBundle\Security\TaskBoardAccessCheckerInterface;
 use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
 use Nowo\TaskBoardBundle\Security\TaskBoardTeamMembershipResolverInterface;
+use Nowo\TaskBoardBundle\Security\TaskRelationAccess;
 use Nowo\TaskBoardBundle\Service\BoardCardsLoader;
 use Nowo\TaskBoardBundle\Service\OrderedRowLockInterface;
 use Nowo\TaskBoardBundle\Service\TaskBoardCreator;
@@ -1721,6 +1724,7 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
             ->setArgument('$resourceAccess', new Reference(TaskBoardResourceAccessChecker::class))
             ->setArgument('$tenantContext', new Reference(TaskBoardTenantContext::class, ContainerInterface::NULL_ON_INVALID_REFERENCE))
             ->setArgument('$commentRepository', new Reference(TaskCommentRepositoryInterface::class, ContainerInterface::NULL_ON_INVALID_REFERENCE))
+            ->setArgument('$relations', new Reference(TaskRelationAccess::class))
             ->addTag(self::AUDIT_KIT_TIMELINE_SOURCE_TAG));
     }
 
@@ -2535,6 +2539,11 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
 
         // Since 2.16.0 (spec 234): the reverse lookup of blocked_by.
         $container->setAlias(TaskDependentsLookupInterface::class, DoctrineOrmTaskDependencyRepository::class);
+        // Since 3.34.1: the other tasks a page names, loaded together ({@see TaskRelationAccess}).
+        $container->setDefinition(DoctrineOrmTaskReferenceLookup::class, (new Definition(DoctrineOrmTaskReferenceLookup::class))
+            ->setArgument('$entityManager', $emRef)
+            ->setArgument('$users', new Reference(TaskBoardUsers::class)));
+        $container->setAlias(TaskReferenceLookupInterface::class, DoctrineOrmTaskReferenceLookup::class);
         foreach ($repos as $interface => $implementation) {
             $definition = (new Definition($implementation))
                 ->setAutowired(false)

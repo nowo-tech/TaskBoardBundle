@@ -35,13 +35,16 @@
                     {% for title in plan.dependenciesRemoved %}
                         <li data-testid="nowo-task-move-dependency-removed">{{ 'task_board.copy.dependency_removed'|trans({'%task%': title}, 'NowoTaskBoardBundle') }}</li>
                     {% endfor %}
+                    {% if plan.unnamedDependencies %}
+                        <li data-testid="nowo-task-move-dependency-unnamed">{{ 'task_board.copy.dependency_removed_unnamed'|trans({}, 'NowoTaskBoardBundle') }}</li>
+                    {% endif %}
                     {% if plan.syncDetached > 0 %}
                         <li data-testid="nowo-task-move-sync">{{ 'task_board.copy.sync_detached'|trans({'%count%': plan.syncDetached}, 'NowoTaskBoardBundle') }}</li>
                     {% endif %}
                     {% if plan.reimportKeys > 0 %}
                         <li data-testid="nowo-task-move-reimport">{{ 'task_board.copy.reimport'|trans({'%count%': plan.reimportKeys}, 'NowoTaskBoardBundle') }}</li>
                     {% endif %}
-                    {% if plan.membersRemoved is empty and plan.dependenciesRemoved is empty and plan.syncDetached == 0 and plan.reimportKeys == 0 %}
+                    {% if plan.membersRemoved is empty and plan.dependenciesRemoved is empty and not plan.unnamedDependencies and plan.syncDetached == 0 and plan.reimportKeys == 0 %}
                         <li>{{ 'task_board.copy.nothing_lost'|trans({}, 'NowoTaskBoardBundle') }}</li>
                     {% endif %}
                 </ul>

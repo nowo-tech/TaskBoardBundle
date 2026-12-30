@@ -3,14 +3,16 @@
     toggle) ("Blocks", "Blocked by", "Related to", "Duplicates",
     "Duplicated by"), an "Add dependency" dialog with a searchable list of the board's other tasks and a remove button
     per dependency for the editors. The remove buttons post into the CSRF-only form below with their own formaction.
-    Variables: task, canEditTask, dependencies (false: no dependency service), dependencyRemoveForm, taskRouteExtra.
+    Variables: task, canEditTask, dependencies (false: no dependency service), dependencyRemoveForm, taskRouteExtra,
+    taskRelations (since 3.34.1, optional: what the signed-in person may read of the other tasks).
 #}
 {#- Since 2.31.0 the page gets dependencies (the dependency service is wired) and the Add dependency dialog loads on
     demand (since 3.0.0 always: the inline dialog of 2.30 is gone). -#}
 {% set _canEdit = (canEditTask ?? true) and dependencies|default(false) %}
-{#- Since 3.15.0 (spec 274): a task in the trash is not listed on the other side. -#}
-{% set _rows = task.outgoingDependencies|filter(d => not d.targetTask.trashed)|map(d => {dependency: d, other: d.targetTask, relation: d.dependencyType.relation(false)})
-    |merge(task.incomingDependencies|filter(d => not d.sourceTask.trashed)|map(d => {dependency: d, other: d.sourceTask, relation: d.dependencyType.relation(true)})) %}
+{#- Since 3.15.0 (spec 274) a task in the trash is not listed on the other side; since 3.34.1 the rows are those the
+    person may read. -#}
+{% set _relations = taskRelations|default(null) %}
+{% set _rows = (_relations is not null and _relations.taskId == task.id ? _relations : nowo_task_board_task_relations(task)).dependencies %}
 <details class="nowo-task-section nowo-task-detail__relation nowo-task-detail__dependencies" data-nowo-task-section="dependencies">
     <summary class="nowo-task-section__header nowo-task-detail__relation-summary" data-controller="disclosure-icon">
         {{ include('@NowoTaskBoardBundle/manage/_disclosure.html.twig') }}

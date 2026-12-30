@@ -426,6 +426,8 @@ final readonly class TaskGanttBuilder
     }
 
     /**
+     * The "blocks" links between two of the tasks drawn (since 3.34.1 a link to any other task is left out: it has no row).
+     *
      * @param list<Task> $tasks
      *
      * @return list<TaskGanttLink>
@@ -433,10 +435,14 @@ final readonly class TaskGanttBuilder
     private function collectLinks(array $tasks): array
     {
         $links = [];
+        $drawn = [];
+        foreach ($tasks as $task) {
+            $drawn[$task->getId()] = true;
+        }
 
         foreach ($tasks as $task) {
             foreach ($task->getOutgoingDependencies() as $dependency) {
-                if ($dependency->getTargetTask()->isTrashed()) {
+                if (!isset($drawn[$dependency->getTargetTask()->getId()])) {
                     continue;
                 }
                 $type = $dependency->getDependencyType();

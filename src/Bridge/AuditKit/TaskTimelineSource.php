@@ -13,6 +13,7 @@ use Nowo\AuditKitBundle\Timeline\TimelineCursor;
 use Nowo\AuditKitBundle\Timeline\TimelineEvent;
 use Nowo\AuditKitBundle\Timeline\TimelineSourceInterface;
 use Nowo\AuditKitBundle\Timeline\TimelineSubject;
+use Nowo\TaskBoardBundle\Dto\TaskHistoryReference;
 use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Entity\TaskChangeHistory;
 use Nowo\TaskBoardBundle\Entity\TaskComment;
@@ -21,7 +22,9 @@ use Nowo\TaskBoardBundle\Provenance\WriteChannel;
 use Nowo\TaskBoardBundle\Repository\TaskCommentRepositoryInterface;
 use Nowo\TaskBoardBundle\Security\TaskBoardAccessCheckerInterface;
 use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
+use Nowo\TaskBoardBundle\Security\TaskRelationAccess;
 use Nowo\TaskBoardBundle\Support\MemberLabelPrivacy;
+use Nowo\TaskBoardBundle\Support\TaskReferenceContext;
 use Nowo\TaskBoardBundle\Tenancy\TaskBoardTenantContext;
 use Stringable;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
@@ -103,6 +106,8 @@ final readonly class TaskTimelineSource implements TimelineSourceInterface
         // Audit ZDX-TB-I4: without the comments repository (comments off) the timeline lists no comment either.
         private ?TaskCommentRepositoryInterface $commentRepository = null,
         private string $name = self::NAME,
+        // Since 3.34.1: names the other task of a row only to a reader of that task (none wired: decided without a preload).
+        private ?TaskRelationAccess $relations = null,
     ) {
     }
 
@@ -116,7 +121,9 @@ final readonly class TaskTimelineSource implements TimelineSourceInterface
         [$types, $comments] = $this->kinds($criteria->kinds);
         $events             = [];
         if ($types !== []) {
-            $events = array_map(fn (array $row): TimelineEvent => $this->historyEvent($row, $task->getId()), $this->history($task, $criteria, $after, $limit, $types));
+            $rows       = $this->history($task, $criteria, $after, $limit, $types);
+            $references = $this->references($task, $rows);
+            $events     = array_map(fn (array $row): TimelineEvent => $this->historyEvent($row, $task->getId(), $references[(string) $this->text($row['id'])] ?? null), $rows);
         }
         if ($comments && $criteria->correlationId === null && $this->commentRepository instanceof TaskCommentRepositoryInterface) {
             $events = [...$events, ...array_map(fn (array $row): TimelineEvent => $this->commentEvent($row, $task->getId()), $this->comments($task, $criteria, $after, $limit))];
@@ -285,9 +292,30 @@ final readonly class TaskTimelineSource implements TimelineSourceInterface
     }
 
     /**
+     * Since 3.34.1: what the rows that name another task show to the signed-in user, by row id, as the web activity does.
+     *
+     * @param list<array<string, mixed>> $rows
+     *
+     * @return array<string, TaskHistoryReference>
+     */
+    private function references(Task $task, array $rows): array
+    {
+        $named = [];
+        foreach ($rows as $row) {
+            $type = $row['changeType'] instanceof TaskChangeType ? $row['changeType'] : TaskChangeType::tryFrom((string) $this->text($row['changeType']));
+            if ($type instanceof TaskChangeType && TaskReferenceContext::names($type)) {
+                $named[(string) $this->text($row['id'])] = [$type, $this->text($row['oldValue']), $this->text($row['newValue']), $this->text($row['context']), $this->date($row['createdAt'])];
+            }
+        }
+        $user = $this->tokenStorage->getToken()?->getUser();
+
+        return $named === [] || !$user instanceof UserInterface ? [] : ($this->relations ?? new TaskRelationAccess($this->resourceAccess, null, $this->tenantContext))->history($task, $user, $named);
+    }
+
+    /**
      * @param array<string, mixed> $row
      */
-    private function historyEvent(array $row, string $taskId): TimelineEvent
+    private function historyEvent(array $row, string $taskId, ?TaskHistoryReference $reference): TimelineEvent
     {
         $type = $this->text($row['changeType'] instanceof TaskChangeType ? $row['changeType']->value : $row['changeType']) ?? '';
         $old  = $this->text($row['oldValue']);
@@ -296,6 +324,12 @@ final readonly class TaskTimelineSource implements TimelineSourceInterface
         if (in_array($type, [TaskChangeType::MemberAdded->value, TaskChangeType::MemberRemoved->value, TaskChangeType::MemberNotCopied->value], true)) {
             $old = MemberLabelPrivacy::orNull($old);
             $new = MemberLabelPrivacy::orNull($new);
+        }
+        $context = $this->text($row['context']);
+        if ($reference instanceof TaskHistoryReference) {
+            $old     = $reference->old;
+            $new     = $reference->new;
+            $context = $reference->context;
         }
         $plain = $type !== TaskChangeType::Description->value && mb_strlen((string) $old) <= self::VALUE_MAX && mb_strlen((string) $new) <= self::VALUE_MAX;
 
@@ -309,7 +343,7 @@ final readonly class TaskTimelineSource implements TimelineSourceInterface
             tokenLabel: $this->text($row['actorLabel']),
             correlationId: $this->text($row['correlationId']),
             changes: [$type => $plain ? ['from' => $old, 'to' => $new] : ['changed' => true, 'from_len' => mb_strlen((string) $old), 'to_len' => mb_strlen((string) $new)]],
-            payload: ['task_id' => $taskId, 'actor_name' => MemberLabelPrivacy::orNull($this->text($row['actorName'])), 'context' => $this->text($row['context']), 'cause' => $this->text($row['cause'])],
+            payload: ['task_id' => $taskId, 'actor_name' => MemberLabelPrivacy::orNull($this->text($row['actorName'])), 'context' => $context, 'cause' => $this->text($row['cause'])],
         );
     }
 

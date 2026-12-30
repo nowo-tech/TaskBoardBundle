@@ -29,12 +29,13 @@ use Nowo\TaskBoardBundle\Api\Value\TaskApiUser;
 use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
 use Nowo\TaskBoardBundle\Entity\TaskCustomField;
-use Nowo\TaskBoardBundle\Entity\TaskDependency;
 use Nowo\TaskBoardBundle\Field\TaskCustomFieldManager;
 use Nowo\TaskBoardBundle\Number\TaskNumberLedger;
 use Nowo\TaskBoardBundle\Number\TaskNumberScope;
 use Nowo\TaskBoardBundle\Port\Internal\TaskApiTimeEntriesInterface;
+use Nowo\TaskBoardBundle\Repository\TaskReferenceLookupInterface;
 use Nowo\TaskBoardBundle\Search\TaskTextSearchInterface;
+use Nowo\TaskBoardBundle\Security\TaskRelationAccess;
 use Nowo\TaskBoardBundle\Service\TaskVoteManager;
 use Nowo\TaskBoardBundle\Support\TextFold;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncField;
@@ -89,6 +90,8 @@ final readonly class TaskApiReadOperations
         private int $searchMaxMatches = 500,
         // Since 3.21.0: the votes of the tasks of the boards that have them on.
         private ?TaskVoteManager $votes = null,
+        // Since 3.34.1: the parents of a page's tasks in one query.
+        private ?TaskReferenceLookupInterface $references = null,
     ) {
     }
 
@@ -542,17 +545,9 @@ final readonly class TaskApiReadOperations
             }
         }
         // Audit IA-I7: a relation is shown only when the token may open the other task too.
-        $dependencies = array_values(array_filter($this->queries->dependenciesOf($ids), function (TaskDependency $dependency) use ($principal, $ids): bool {
-            foreach ([$dependency->getSourceTask(), $dependency->getTargetTask()] as $end) {
-                if (!in_array($end->getId(), $ids, true) && !$this->guard->canSeeTask($principal, $end)) {
-                    return false;
-                }
-            }
-
-            return true;
-        }));
-        $spaces = [];
-        $users  = [];
+        $dependencies = TaskRelationAccess::filter($this->queries->dependenciesOf($ids), $ids, fn (Task $end): bool => $this->guard->canSeeTask($principal, $end));
+        $spaces       = [];
+        $users        = [];
         foreach ($tasks as $task) {
             $board = $task->getBoard();
             $spaces[$board->getId()] ??= $this->spaceOf($principal, $board);
@@ -594,7 +589,38 @@ final readonly class TaskApiReadOperations
             voteCounts: $voteCounts,
             votedTasks: $voteCounts === [] ? [] : $this->votes->votedBy($principal->user, $voteIds),
             viewerId: $this->viewerId($principal),
+            parentIds: $this->parentIds($principal, $tasks),
         );
+    }
+
+    /**
+     * Since 3.34.1: the parents of `$tasks` the token may open, loaded together (one query, none without parents).
+     *
+     * @param list<Task> $tasks
+     *
+     * @return array<string, string> the parent's id by task id
+     */
+    private function parentIds(TaskApiPrincipal $principal, array $tasks): array
+    {
+        $parents = [];
+        foreach ($tasks as $task) {
+            if ($task->getParent() instanceof Task) {
+                $parents[$task->getParent()->getId()] = $task->getParent();
+            }
+        }
+        if ($parents !== []) {
+            $this->references?->load(array_map(strval(...), array_keys($parents)));
+        }
+        $visible = array_filter($parents, fn (Task $parent): bool => $this->guard->canSeeTask($principal, $parent));
+        $ids     = [];
+        foreach ($tasks as $task) {
+            $parentId = $task->getParent()?->getId();
+            if ($parentId !== null && isset($visible[$parentId])) {
+                $ids[$task->getId()] = $parentId;
+            }
+        }
+
+        return $ids;
     }
 
     /**

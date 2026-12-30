@@ -22,6 +22,8 @@ use Nowo\TaskBoardBundle\Support\TaskTree;
 use Nowo\TaskBoardBundle\Tests\Functional\App\Entity\AppUser;
 use Nowo\TaskBoardBundle\Tests\Functional\FunctionalTestCase;
 use Nowo\TaskBoardBundle\Twig\TaskBoardTwigExtension;
+use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
+use Symfony\Component\Security\Core\Authentication\Token\UsernamePasswordToken;
 use Twig\Environment;
 
 use function array_map;
@@ -86,7 +88,11 @@ final class TrashViewModelsTest extends FunctionalTestCase
         $twig = self::getContainer()->get('twig');
         self::assertInstanceOf(Environment::class, $twig);
         $extension = $twig->getExtension(TaskBoardTwigExtension::class);
-        $nodes     = $extension->subtaskNodes($this->parent->getSubtasks()->toArray());
+        // Without a tree the subtasks are those the signed-in person may read.
+        $tokens = self::getContainer()->get('security.untracked_token_storage');
+        self::assertInstanceOf(TokenStorageInterface::class, $tokens);
+        $tokens->setToken(new UsernamePasswordToken($this->owner, 'main'));
+        $nodes = $extension->subtaskNodes($this->parent->getSubtasks()->toArray());
         self::assertSame(['Done subtask'], array_map(static fn (array $node): mixed => $node['label'], $nodes));
     }
 

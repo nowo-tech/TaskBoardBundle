@@ -121,6 +121,7 @@ use Nowo\TaskBoardBundle\Repository\TaskRepositoryInterface;
 use Nowo\TaskBoardBundle\Routing\TaskBoardRouteLoader;
 use Nowo\TaskBoardBundle\Security\TaskBoardAccessCheckerInterface;
 use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
+use Nowo\TaskBoardBundle\Security\TaskRelationAccess;
 use Nowo\TaskBoardBundle\Security\TenantAwareTaskBoardAccessCheckerInterface;
 use Nowo\TaskBoardBundle\Service\BoardCardsLoader;
 use Nowo\TaskBoardBundle\Service\BoardColumnManager;
@@ -436,6 +437,8 @@ final class TaskBoardManageController extends AbstractController
         private readonly ?BoardCardsLoader $boardCards = null,
         private readonly string $cardsQuery = 'auto',
         private readonly string $cardsModel = 'entity',
+        // Since 3.34.1: which other tasks the task page, its dialogs and its actions may name to the person.
+        private readonly ?TaskRelationAccess $relations = null,
     ) {
     }
 
@@ -1431,9 +1434,16 @@ final class TaskBoardManageController extends AbstractController
     {
         [$tasks] = $this->boardTasks($board);
         $canEdit = $this->resourceAccessChecker->taskEditDecider($user, $board);
+        // Since 3.34.1: a task the person may not read (asked only when it is not offered) does not indent its subtasks.
+        $visible  = $this->taskRelations()->reader($user, $tasks);
+        $editable = [];
+        foreach ($tasks as $task) {
+            $editable[$task->getId()] = $canEdit($task);
+        }
+        $tasks   = array_filter($tasks, static fn (Task $task): bool => $editable[$task->getId()] || $visible($task));
         $parents = [];
         foreach (TaskTree::fromTasks($tasks)->ordered() as [$task, $depth]) {
-            if (!$canEdit($task)) {
+            if (!$editable[$task->getId()]) {
                 continue;
             }
             $number                  = $this->taskNumbers instanceof TaskNumberLedger ? $task->getNumber() : null;
@@ -2588,7 +2598,7 @@ final class TaskBoardManageController extends AbstractController
         $task    = $this->findTask($taskId, $user, true);
         $manager = $this->dependencyManager ?? throw new NotFoundHttpException('Dependencies are not available.');
 
-        $form = $this->createDependencyForm($task, $this->dialogRouteExtra($request));
+        $form = $this->createDependencyForm($task, $user, $this->dialogRouteExtra($request));
         if ($this->isReadRequest($request)) {
             return $this->renderTaskDialog($request, $task, self::DIALOG_DEPENDENCY, ['dependencyForm' => $form->createView()]);
         }
@@ -2628,8 +2638,9 @@ final class TaskBoardManageController extends AbstractController
         $task    = $this->findTask($taskId, $user, true);
         $manager = $this->dependencyManager ?? throw new NotFoundHttpException('Dependencies are not available.');
 
+        // Since 3.34.1: a dependency on a task the person may not read answers like an unknown one.
         // @igor-ignore - HTTP handler delegates to services; no controller worker state.
-        if ($manager->remove($task, $dependencyId, $user)) {
+        if ($this->taskRelations()->mayName($task, $dependencyId, $user) && $manager->remove($task, $dependencyId, $user)) {
             $this->logWrite('task_dependency_remove', ['task_id' => $taskId, 'dependency_id' => $dependencyId]);
             $this->addFlash('success', 'task_board.flash.dependency_removed');
         }
@@ -3068,8 +3079,14 @@ final class TaskBoardManageController extends AbstractController
         ]);
 
         // The board's tasks in one query: the subtree (any depth) and its done / total without a query per node.
-        [$boardTasks]    = $this->boardTasks($task->getBoard());
-        $taskTree        = TaskTree::fromTasks($boardTasks);
+        [$boardTasks] = $this->boardTasks($task->getBoard());
+        $boardTree    = TaskTree::fromTasks($boardTasks);
+        // Since 3.34.1: one decision per task for the whole page: the steps, the parents, the subtasks and the relations.
+        $ancestors       = TaskBoardTwigExtension::ancestors($task);
+        $relations       = $this->taskRelations();
+        $visible         = $relations->reader($user, [...$boardTasks, ...$ancestors]);
+        $shownTasks      = array_filter($boardTasks, static fn (Task $other): bool => $other === $task || $visible($other));
+        $taskTree        = count($shownTasks) === count($boardTasks) ? $boardTree : TaskTree::fromTasks($shownTasks);
         $subtaskProgress = $taskTree->progress($task);
         $descendants     = $taskTree->descendantsOf($task);
 
@@ -3079,7 +3096,9 @@ final class TaskBoardManageController extends AbstractController
             'subtaskForm'      => $subtaskForm,
             'columnNavigation' => $this->taskManager->getColumnNavigation($task),
             // Since 1.20: previous / next in the board order (`?from=list`: the list's), and among the parent's subtasks.
-            'taskNavigation'  => TaskNavigator::navigate($task, $boardTasks, $taskTree, $this->currentRequest()?->query->getString('from'), $this->topLevelOnly),
+            'taskNavigation' => TaskNavigator::navigate($task, $boardTasks, $boardTree, $this->currentRequest()?->query->getString('from'), $this->topLevelOnly, $visible),
+            // Since 3.34.1: the parents this person may read, the top one first.
+            'taskAncestors'   => array_values(array_filter($ancestors, $visible)),
             'subtaskTotal'    => $subtaskProgress->total,
             'subtaskDone'     => $subtaskProgress->done,
             'subtaskProgress' => $subtaskProgress,
@@ -3094,7 +3113,9 @@ final class TaskBoardManageController extends AbstractController
             'memberRemoveForms' => [],
             'taskRouteExtra'    => $routeExtra,
             // Since 1.15: dependencies, time entries and the deviation (own, and the subtasks' sum).
-            'dependencies'         => $this->dependencyManager instanceof TaskDependencyManager,
+            'dependencies' => $this->dependencyManager instanceof TaskDependencyManager,
+            // Since 3.34.1: the other tasks this person may read, for the Dependencies section and the activity.
+            'taskRelations'        => $relations->of($task, $user, $visible),
             'dependencyRemoveForm' => $this->csrfActionForm('task_board_task_dependency_remove')->createView(),
             // Since 1.18: import subtasks with their Gantt relations (editors only); since 1.26.2 only when the
             // ACTION_IMPORT_TASKS decision allows it, as importIntoTask() enforces.
@@ -3235,11 +3256,13 @@ final class TaskBoardManageController extends AbstractController
      *
      * @return FormInterface<TaskDependencyFormData>
      */
-    private function createDependencyForm(Task $task, array $routeExtra = [], ?array $boardTasks = null): FormInterface
+    private function createDependencyForm(Task $task, UserInterface $user, array $routeExtra = [], ?array $boardTasks = null): FormInterface
     {
         $choices = [];
+        // Since 3.34.1: only the tasks the person may read are offered; any other id is refused like an unknown one.
+        $readable = $this->taskRelations()->decider($user);
         foreach ($boardTasks ?? $this->boardTasks($task->getBoard())[0] as $candidate) {
-            if ($candidate->getId() === $task->getId()) {
+            if ($candidate->getId() === $task->getId() || !$readable($candidate)) {
                 continue;
             }
 
@@ -3539,6 +3562,11 @@ final class TaskBoardManageController extends AbstractController
         }
 
         throw new NotFoundHttpException('Link not found.');
+    }
+
+    private function taskRelations(): TaskRelationAccess
+    {
+        return $this->relations ?? new TaskRelationAccess($this->resourceAccessChecker, null, $this->tenantContext);
     }
 
     /**

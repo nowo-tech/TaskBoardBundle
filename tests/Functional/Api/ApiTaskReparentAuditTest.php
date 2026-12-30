@@ -134,7 +134,7 @@ final class ApiTaskReparentAuditTest extends ApiTestCase
         $this->em->clear();
         $rows = $this->em->getRepository(TaskChangeHistory::class)->findBy(['task' => $task->getId(), 'changeType' => TaskChangeType::Parent]);
         self::assertCount(1, $rows);
-        self::assertSame(['Sprint', 'Sprint', 'task:' . $second->getId(), WriteChannel::Api, 'CI token'], [$rows[0]->getOldValue(), $rows[0]->getNewValue(), $rows[0]->getContext(), $rows[0]->getChannel(), $rows[0]->getActorLabel()]);
+        self::assertSame(['Sprint', 'Sprint', 'task:' . $second->getId() . ' from:' . $first->getId(), WriteChannel::Api, 'CI token'], [$rows[0]->getOldValue(), $rows[0]->getNewValue(), $rows[0]->getContext(), $rows[0]->getChannel(), $rows[0]->getActorLabel()]);
     }
 
     /**

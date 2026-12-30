@@ -6,6 +6,10 @@
     comments, and the comment box with @mentions closes the stream.
 #}
 {% set _comments = comments|default([]) %}
+{#- Since 3.34.1: a row that names another task shows its current title to a person who may read that task, else a neutral text. -#}
+{% set _relations = taskRelations|default(null) %}
+{% set _references = (_relations is not null and _relations.taskId == task.id ? _relations : nowo_task_board_task_relations(task)).history %}
+{% set _otherTask = 'task_board.history.other_task'|trans({}, 'NowoTaskBoardBundle') %}
 {% set _stream = task.changeHistory|map(e => {kind: 'history', at: e.createdAt, entry: e})|merge(_comments|map(c => {kind: 'comment', at: c.createdAt, entry: c}))|sort((a, b) => a.at <=> b.at) %}
 <details class="nowo-task-section nowo-task-detail__relation nowo-task-detail__history" open data-controller="nowo-task-board-activity-filter">
     <summary class="nowo-task-section__header nowo-task-detail__relation-summary" data-controller="disclosure-icon">
@@ -108,10 +112,21 @@
                                     {% endif %}
                                 {% elseif entry.changeType.value in ['dependency_added', 'dependency_removed'] %}
                                     {# Since 1.15: the relation and the other task. #}
-                                    {% if entry.context %}
-                                        <span class="nowo-task-badge nowo-task-dependencies__relation">{{ ('task_board.dependency.relation.' ~ entry.context)|trans({}, 'NowoTaskBoardBundle') }}</span>
+                                    {% set _reference = _references[entry.id]|default(null) %}
+                                    {% if _reference.relation|default(null) %}
+                                        <span class="nowo-task-badge nowo-task-dependencies__relation">{{ ('task_board.dependency.relation.' ~ _reference.relation)|trans({}, 'NowoTaskBoardBundle') }}</span>
                                     {% endif %}
-                                    <span class="{{ entry.changeType.value == 'dependency_removed' ? 'nowo-task-activity__old' : '' }}">{{ entry.newValue ?? entry.oldValue }}</span>
+                                    <span class="{{ entry.changeType.value == 'dependency_removed' ? 'nowo-task-activity__old' : '' }}">{{ _reference.new ?? _reference.old ?? _otherTask }}</span>
+                                {% elseif entry.changeType.value in ['parent', 'duplicated'] %}
+                                    {# Since 3.34.1: the previous and the new parent, or the task a copy was made from. #}
+                                    {% set _reference = _references[entry.id]|default(null) %}
+                                    {% if entry.oldValue %}
+                                        <span class="nowo-task-activity__old">{{ _reference.old ?? _otherTask }}</span>
+                                    {% endif %}
+                                    {% if entry.oldValue and entry.newValue %}{{ include('@NowoTaskBoardBundle/manage/_icon.html.twig', {name: 'arrow-right'}) }}{% endif %}
+                                    {% if entry.newValue %}
+                                        <span>{{ _reference.new ?? _otherTask }}</span>
+                                    {% endif %}
                                 {% elseif entry.changeType.value in ['time_logged', 'time_removed'] %}
                                     {# Since 1.15: the minutes and the day of a manual time entry. #}
                                     <span class="{{ entry.changeType.value == 'time_removed' ? 'nowo-task-activity__old' : '' }}">{{ ((entry.newValue ?? entry.oldValue) + 0)|nowo_task_board_duration }}</span>

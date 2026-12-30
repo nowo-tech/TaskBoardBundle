@@ -23,7 +23,7 @@ final readonly class TaskMovePlan
      * @param array<string, string> $columnMap source column id => target column id, as applied
      * @param list<string> $membersRemoved labels of the members not assignable on the target
      * @param list<string> $memberIds ids of the TaskMember rows that are removed
-     * @param list<string> $dependenciesRemoved titles of the tasks that stay, whose dependency with a moved task is removed
+     * @param list<string> $dependenciesRemoved titles of the tasks that stay, whose dependency with a moved task is removed (since 3.34.1 only those the actor may read, see `$unnamedDependencies`)
      * @param list<string> $dependencyIds ids of the dependencies that are removed
      */
     public function __construct(
@@ -53,6 +53,8 @@ final readonly class TaskMovePlan
         public array $importedFields = [],
         /** Since audit IC-L2: {@see TaskMovePlanner::snapshot()} when the plan was made. */
         public string $snapshot = '',
+        /** Since 3.34.1: the move also removes a dependency with a task the actor may not read (`$dependencyIds` has it). */
+        public bool $unnamedDependencies = false,
     ) {
     }
 
