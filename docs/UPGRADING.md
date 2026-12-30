@@ -357,6 +357,24 @@ What changes by default (`board.views.query: auto`, see [CONFIGURATION.md](CONFI
 - The **Gantt** day grid is a CSS background of each row (`--gantt-grid-marks`) instead of one cell per day and task:
   `.nowo-task-gantt__cell` is gone from the rows (the header keeps its day cells). Tokens
   `--nowo-task-gantt-day-line`, `-week-line`, `-today-bg`, `-weekend-bg`.
+- **The List hides columns by the room each group has**, not by the window. Below 56rem of the group's width the *Tags*
+  column is not shown, below 40rem *People* is not either; the other columns stay, and what does not fit scrolls inside
+  the card. So a host application with a side panel may lose *Tags* also on a wide window, and on a phone *Priority*, the
+  custom fields and the ⋮ menu, hidden before, are now reached by scrolling. To keep a column, set its token to
+  `table-cell` (the title's least width is a token too):
+
+  ```css
+  :root {
+      --nowo-task-list-tags-narrow: table-cell;
+      --nowo-task-list-people-narrow: table-cell;
+      --nowo-task-list-title-min-width: 16rem;
+  }
+  ```
+
+  Host CSS or tests that count cells of the totals row: its label no longer spans every column up to the times. A host
+  copy of `manage/_list_row_cells.html.twig` keeps every column until its cells have the classes of the bundle's
+  (`nowo-task-list__title-col`, `__people-col`, `__due-col`, `__priority-col`, `__tags-col`); a copy of
+  `manage/list.html.twig` hides none.
 - The BOARD_ACCESS_CHECK `view` verdict is asked **once per request** per user and board (dropped after each flush and
   on a new token). When the answer changes inside one request without a flush (a membership written with DBAL or bulk
   DQL, a transaction rolled back after its flush), call `TaskBoardAccessVerdicts::forget()`. The manage, column, import

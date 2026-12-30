@@ -729,11 +729,12 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
             [
                 // Since 2.1.0 (spec 214, FR-009).
                 ...($this->taskNumbersEnabled ? [new Column('number', $label('task_board.number.label'), class: 'nowo-task-list__num')] : []),
-                new Column('title', $label('task_board.form.task.title')),
-                new Column('people', $label('task_board.task.people')),
-                new Column('due', $label('task_board.form.task.due')),
-                new Column('priority', $label('task_board.form.task.priority')),
-                new Column('tags', $label('task_board.form.task.tags')),
+                // Since 3.35.0 (TB-LIST-TITLE-WIDTH): the class of each column, on its cells too (_list_row_cells.html.twig).
+                new Column('title', $label('task_board.form.task.title'), class: 'nowo-task-list__title-col'),
+                new Column('people', $label('task_board.task.people'), class: 'nowo-task-list__people-col'),
+                new Column('due', $label('task_board.form.task.due'), class: 'nowo-task-list__due-col'),
+                new Column('priority', $label('task_board.form.task.priority'), class: 'nowo-task-list__priority-col'),
+                new Column('tags', $label('task_board.form.task.tags'), class: 'nowo-task-list__tags-col'),
                 ...($creatorOnList ? [new Column('created_by', $label('task_board.list.created_by'), class: 'nowo-task-list__creator-col')] : []),
                 ...array_map(static fn (TaskCustomField $field): Column => new Column('cf_' . $field->getId(), $field->getName()), $customFields),
                 new Column('estimate', $label('task_board.time.estimate'), class: $time),

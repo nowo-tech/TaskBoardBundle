@@ -1973,10 +1973,60 @@ details.nowo-task-section[open] > summary,
     color: var(--nowo-task-muted, var(--nowo-ui-muted));
 }
 
-@media (max-width: 640px) {
-    .nowo-task-list__group-body table th:nth-child(n + 4),
-    .nowo-task-list__group-body table td:nth-child(n + 4) {
-        display: none;
+/*
+ * Since 3.35.0 (TB-LIST-TITLE-WIDTH): the title keeps a readable width whatever room the list has (a host's side panels
+ * count, not only the window). Too little room: Tags give way, then People; what is left scrolls in the table's wrap. The
+ * least width is on the inner box: min-width on a table cell is undefined in CSS 2. A host copy of _list_row_cells without
+ * the column classes keeps every column (no .nowo-task-list--gives-way). To keep a column, set its token to `table-cell`
+ * (a container query cannot read a token, the declaration can).
+ */
+.nowo-task-list__group-body {
+    container: nowo-task-list / inline-size;
+}
+
+.nowo-task-list__group-body .nowo-task-list__title {
+    min-inline-size: var(--nowo-task-list-title-min-width, 16rem);
+}
+
+/* Two lines at most; a word longer than the column (a URL) breaks inside it. The link's own outline is not clipped. */
+.nowo-task-list__group-body .nowo-task-list__title a {
+    display: -webkit-box;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+}
+
+/* The whole title for the keyboard; the pointer has the title attribute, touch the task page the link opens. */
+.nowo-task-list__group-body .nowo-task-list__title a:focus-visible {
+    -webkit-line-clamp: none;
+    line-clamp: none;
+}
+
+/* The fold toggle, the dot and the marks never shrink or hide beside a long title. */
+.nowo-task-list__group-body .nowo-task-list__title > :not(a) {
+    flex: none;
+}
+
+.nowo-task-list__group-body .nowo-task-list__date {
+    white-space: nowrap;
+}
+
+@container nowo-task-list (width < 56rem) {
+    .nowo-task-list--gives-way .nowo-task-list__tags-col {
+        display: var(--nowo-task-list-tags-narrow, none);
+    }
+
+    /* Many marks on one row do not leave the link less than half the title's width. */
+    .nowo-task-list__group-body .nowo-task-list__title a {
+        min-inline-size: calc(var(--nowo-task-list-title-min-width, 16rem) / 2);
+    }
+}
+
+@container nowo-task-list (width < 40rem) {
+    .nowo-task-list--gives-way .nowo-task-list__people-col {
+        display: var(--nowo-task-list-people-narrow, none);
     }
 }
 

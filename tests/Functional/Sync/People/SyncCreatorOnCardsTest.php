@@ -140,6 +140,7 @@ final class SyncCreatorOnCardsTest extends PeopleFunctionalTestCase
         self::assertSame(['user:' . $this->owner->getId()], json_decode((string) $memberRow->attr('data-created-by'), true, 2, JSON_THROW_ON_ERROR));
         self::assertStringContainsString((string) $this->owner, $memberRow->filter('.nowo-task-list__creator-col')->text());
         self::assertGreaterThan(0, $crawler->filter('th.nowo-task-list__creator-col')->count());
+        self::assertCount($crawler->filter('th.nowo-task-list__creator-col')->count(), $crawler->filter('tfoot td.nowo-task-list__creator-col'), 'the totals row has the cell too, hidden with the column');
     }
 
     public function testBothOptionsAreOffByDefault(): void

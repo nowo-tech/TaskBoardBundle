@@ -26,11 +26,13 @@ use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
 use Nowo\TaskBoardBundle\Entity\TaskChangeHistory;
 use Nowo\TaskBoardBundle\Entity\TaskComment;
+use Nowo\TaskBoardBundle\Entity\TaskCustomField;
 use Nowo\TaskBoardBundle\Entity\TaskDependency;
 use Nowo\TaskBoardBundle\Entity\TaskDocument;
 use Nowo\TaskBoardBundle\Entity\TaskLink;
 use Nowo\TaskBoardBundle\Entity\TaskMember;
 use Nowo\TaskBoardBundle\Entity\TaskTimeEntry;
+use Nowo\TaskBoardBundle\Enum\CustomFieldType;
 use Nowo\TaskBoardBundle\Enum\GanttScale;
 use Nowo\TaskBoardBundle\Enum\TaskChangeType;
 use Nowo\TaskBoardBundle\Enum\TaskDependencyType;
@@ -116,11 +118,14 @@ use Twig\Loader\FilesystemLoader;
 use Twig\RuntimeLoader\FactoryRuntimeLoader;
 use Twig\TwigFunction;
 
+use function array_slice;
 use function array_unique;
 use function array_values;
 use function count;
 use function implode;
+use function max;
 use function sort;
+use function str_contains;
 
 /**
  * Renders every full manage page with real entities and strict_variables (as in the dev
@@ -1093,6 +1098,103 @@ final class ManageTemplatesRenderingTest extends TestCase
         self::assertStringContainsString('nowo-task-list__totals', $html);
         self::assertStringContainsString('+30 min (+33 %)', $html);
         self::assertStringNotContainsString(' style="', $html);
+    }
+
+    /** Since 3.35.0 (TB-LIST-TITLE-WIDTH): a header cell and its cells hide together, by class. */
+    public function testTheListColumnsHaveOneClassOnTheHeaderAndTheCells(): void
+    {
+        $list = $this->listPage($this->twig());
+
+        self::assertCount(1, $list->filter('.nowo-task-list.nowo-task-list--gives-way'));
+        foreach (['title', 'people', 'due', 'priority', 'tags'] as $index => $column) {
+            $class = 'nowo-task-list__' . $column . '-col';
+            self::assertStringContainsString($class, (string) $list->filter('thead th')->eq($index)->attr('class'));
+            self::assertStringContainsString($class, (string) $list->filter('tbody tr')->first()->filter('td')->eq($index)->attr('class'));
+        }
+        $link = $list->filter('.nowo-task-list__title a')->first();
+        self::assertSame($this->task->getTitle(), $link->attr('title'));
+        self::assertSame($this->task->getTitle(), $link->text(), 'the whole title is in the page, whatever the clamp shows');
+    }
+
+    /**
+     * Since 3.35.0 (TB-LIST-TITLE-WIDTH): each total stays under its column, whichever columns hide.
+     *
+     * @param list<string> $hidden
+     */
+    #[DataProvider('hiddenListColumns')]
+    public function testTheTotalsStayUnderTheirColumns(bool $numbers, int $fields, array $hidden): void
+    {
+        $customFields = [];
+        for ($i = 0; $i < $fields; ++$i) {
+            $customFields[] = new TaskCustomField('Field ' . $i, CustomFieldType::Text, null, $this->board);
+        }
+        $list  = $this->listPage($this->twig(extra: ['taskNumbersEnabled' => $numbers]), $customFields);
+        $place = static function (Crawler $cells) use ($hidden): array {
+            $at     = 0;
+            $places = [];
+            foreach ($cells as $cell) {
+                self::assertInstanceOf(DOMElement::class, $cell);
+                foreach ($hidden as $class) {
+                    if (str_contains($cell->getAttribute('class'), $class)) {
+                        continue 2;
+                    }
+                }
+                $places[] = $at;
+                $at += max(1, (int) $cell->getAttribute('colspan'));
+            }
+
+            return [$places, $at];
+        };
+        [$heads, $width]      = $place($list->filter('thead th'));
+        [$totals, $footWidth] = $place($list->filter('tfoot tr > *'));
+
+        self::assertSame($width, $footWidth, 'the totals row is as wide as the header');
+        self::assertSame(array_slice($heads, -3), array_slice($totals, -3), 'estimate, spent and deviation');
+        self::assertSame($width, $place($list->filter('tbody tr')->first()->filter('td'))[1]);
+    }
+
+    /**
+     * @return iterable<string, array{bool, int, list<string>}>
+     */
+    public static function hiddenListColumns(): iterable
+    {
+        foreach (['no numbers' => false, 'numbers' => true] as $name => $numbers) {
+            foreach ([0, 2] as $fields) {
+                yield $name . ', ' . $fields . ' fields, wide' => [$numbers, $fields, []];
+                yield $name . ', ' . $fields . ' fields, no tags' => [$numbers, $fields, ['nowo-task-list__tags-col']];
+                yield $name . ', ' . $fields . ' fields, no tags nor people' => [$numbers, $fields, ['nowo-task-list__tags-col', 'nowo-task-list__people-col']];
+            }
+        }
+    }
+
+    /** Since 3.35.0 (TB-LIST-TITLE-WIDTH): a host copy of the row cells from before the classes keeps every column. */
+    public function testAHostCopyOfTheRowCellsWithoutTheClassesKeepsItsColumns(): void
+    {
+        $twig = $this->twig();
+        $twig->setLoader(new ChainLoader([
+            new ArrayLoader(['@NowoTaskBoardBundle/manage/_list_row_cells.html.twig' => '<td>{{ task.title }}</td><td>P</td><td>D</td><td>!</td><td>T</td><td>1</td><td>2</td><td>3</td>']),
+            $twig->getLoader(),
+        ]));
+
+        $list = $this->listPage($twig);
+
+        self::assertCount(1, $list->filter('.nowo-task-list'));
+        self::assertCount(0, $list->filter('.nowo-task-list--gives-way'), 'no header hides over a cell that stays');
+        self::assertSame('T', $list->filter('tbody tr')->first()->filter('td')->eq(4)->text());
+    }
+
+    /** @param list<TaskCustomField> $customFields */
+    private function listPage(Environment $twig, array $customFields = []): Crawler
+    {
+        return new Crawler($twig->render('@NowoTaskBoardBundle/manage/list.html.twig', [
+            'board'          => $this->board,
+            'tasks'          => [$this->task],
+            'priorities'     => ['high'],
+            'columnNames'    => ['Todo'],
+            'customFields'   => $customFields,
+            'filterForm'     => Forms::createFormFactory()->createNamed('', TaskListFilterType::class, null, ['priorities' => ['high'], 'column_names' => ['Todo']])->createView(),
+            'dashboardRoute' => null,
+        ]));
     }
 
     public function testTheHostFoldsTheListFiltersWithItsOwnPartial(): void

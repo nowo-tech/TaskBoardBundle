@@ -4,16 +4,19 @@
     since 3.16.0 treeFold / treeParent (the fold toggle of a row whose subtasks are rows of its group) and creatorOnList /
     creators (the Created by cell: the remote creators who are no member here, by task id); since 3.35.0 loggedMinutes (task
     id => minutes, the page's one query) and sharedRowMenu (the cell holds only the menu toggle, _task_menu_toggle.html.twig).
+    Since 3.35.0 (TB-LIST-TITLE-WIDTH) each cell has its column's class (nowo-task-list__title-col, __people-col, __due-col,
+    __priority-col, __tags-col): where the list is narrow the Tags, then the People column give way. The list looks for
+    `nowo-task-list__tags-col` in this template: a host copy without the classes keeps every column.
     The row's attributes (filter, sort, totals, panel) come from nowo_task_board_list_table().
 #}
 {% set _cell = nowo_ui_class('table_cell', 'NowoTaskBoardBundle') %}
 {#- Since 3.35.0 (TB-VIEWS-ALL-TASKS): loggedMinutes (task id => minutes, one query for the page) spares a query per row. -#}
 {% set _deviation = nowo_task_board_deviation(task, (loggedMinutes|default({}))[task.id] ?? null) %}
-{% if nowo_task_board_numbers_enabled() %}<td class="{{ _cell }} nowo-task-list__num"><span class="nowo-task-number">{{ nowo_task_board_number(task) }}</span></td>{% endif %}<td class="{{ _cell }}">
+{% if nowo_task_board_numbers_enabled() %}<td class="{{ _cell }} nowo-task-list__num"><span class="nowo-task-number">{{ nowo_task_board_number(task) }}</span></td>{% endif %}<td class="{{ _cell }} nowo-task-list__title-col">
     <span class="nowo-task-list__title">
         {% if treeFold|default(false) %}{{ include('@NowoTaskBoardBundle/manage/_tree_toggle.html.twig', {taskId: task.id, title: task.title, parent: treeParent|default(false)}) }}{% endif %}
         <span class="nowo-task-list__status-dot" aria-hidden="true"></span>
-        <a href="{{ path(nowo_task_board_route('task'), {taskId: task.id, from: 'list'}) }}">{{ task.title }}</a>
+        <a href="{{ path(nowo_task_board_route('task'), {taskId: task.id, from: 'list'}) }}" title="{{ task.title }}">{{ task.title }}</a>
         {#- Since 2.23.0 (Beacon spec 242): open questions on the task (openQuestions of the list page, one query). -#}
         {% set _waiting = (openQuestions|default({}))[task.id] ?? 0 %}
         {% if _waiting > 0 %}<span class="nowo-task-list__waiting nowo-task-waiting" title="{{ 'task_board.question.waiting_n'|trans({'%count%': _waiting}, 'NowoTaskBoardBundle') }}" data-testid="nowo-task-waiting">{{ include('@NowoTaskBoardBundle/manage/_icon.html.twig', {name: 'help'}) }}<span class="nowo-task-sr-only">{{ 'task_board.question.waiting_n'|trans({'%count%': _waiting}, 'NowoTaskBoardBundle') }}</span></span>{% endif %}
@@ -23,7 +26,7 @@
         {% endif %}{{ include('@NowoTaskBoardBundle/manage/_task_vote.html.twig', {task: task, votesEnabled: votesEnabled|default(false), voteCounts: voteCounts|default({}), votedTasks: votedTasks|default({}), panelTargetPath: panelTargetPath|default(null)}, with_context: false) }}{% if nowo_task_board_repeats(task) %}<span class="nowo-task-list__repeat" title="{{ 'task_board.recurrence.repeats'|trans({}, 'NowoTaskBoardBundle') }}" data-testid="nowo-task-repeat-icon">{{ include('@NowoTaskBoardBundle/manage/_icon.html.twig', {name: 'repeat'}) }}<span class="nowo-task-sr-only">{{ 'task_board.recurrence.repeats'|trans({}, 'NowoTaskBoardBundle') }}</span></span>{% endif %}
     </span>
 </td>
-<td class="{{ _cell }}">
+<td class="{{ _cell }} nowo-task-list__people-col">
     <span class="nowo-task-avatars">
         {% for member in task.members|slice(0, 3) %}
             {{ include('@NowoTaskBoardBundle/manage/_task_member_avatar.html.twig', {user: member.user, class: 'nowo-task-avatar', size: 24, labelled: true}, with_context: false) }}
@@ -32,17 +35,17 @@
         {% endfor %}
     </span>
 </td>
-<td class="{{ _cell }} nowo-task-list__date" data-label="{{ 'task_board.form.task.due'|trans({}, 'NowoTaskBoardBundle') }}">
+<td class="{{ _cell }} nowo-task-list__due-col nowo-task-list__date" data-label="{{ 'task_board.form.task.due'|trans({}, 'NowoTaskBoardBundle') }}">
     {% if task.dueAt %}
         <time datetime="{{ task.dueAt|date('Y-m-d') }}" class="{{ not task.completed and task.dueAt|date('Y-m-d') < 'now'|date('Y-m-d') ? 'is-late' : '' }}">{{ task.dueAt|date('Y-m-d') }}</time>
     {% else %}
         <span class="nowo-task-list__none">—</span>
     {% endif %}
 </td>
-<td class="{{ _cell }}">
+<td class="{{ _cell }} nowo-task-list__priority-col">
     <span class="nowo-task-priority nowo-task-priority--{{ task.priority.value }}">{{ include('@NowoTaskBoardBundle/manage/_icon.html.twig', {name: 'flag'}) }}{{ ('task_board.priority.' ~ task.priority.value)|trans({}, 'NowoTaskBoardBundle') }}</span>
 </td>
-<td class="{{ _cell }}">{{ include('@NowoTaskBoardBundle/manage/_task_tags.html.twig', {tags: task.tags}) }}</td>
+<td class="{{ _cell }} nowo-task-list__tags-col">{{ include('@NowoTaskBoardBundle/manage/_task_tags.html.twig', {tags: task.tags}) }}</td>
 {#- Since 3.16.0 (TB-SYNC-CREATOR): who created the task — the remote person who is no member here, else the host user. -#}
 {% if creatorOnList|default(false) %}<td class="{{ _cell }} nowo-task-list__creator-col" data-testid="nowo-task-list-creator">{{ include('@NowoTaskBoardBundle/manage/_task_creator.html.twig', {task: task, creator: (creators|default({}))[task.id] ?? null, fallback: true}, with_context: false) }}</td>{% endif %}
 {# Since 2.19.0 (Beacon spec 234, FR-028): one cell per custom field of the board (customFields, customValues). #}
