@@ -896,6 +896,8 @@ task_board.history.type.parent: "movió la tarea bajo otra tarea padre"
 task_board.history.type.duplicated: "duplicó la tarea a partir de"
 task_board.history.type.member_not_copied: "dejó a un miembro fuera de la copia"
 task_board.history.type.custom_field: "cambió un campo personalizado"
+task_board.history.custom_field_named: "cambió el campo «%field%»"
+task_board.history.custom_field_dropped: "cambió el campo «%field%»: su valor no se conservó al mover la tarea a otro tablero"
 # Since 2.3.0 (spec 215): recurring tasks.
 task_board.recurrence.section: "Repetir"
 task_board.recurrence.repeats: "Se repite"

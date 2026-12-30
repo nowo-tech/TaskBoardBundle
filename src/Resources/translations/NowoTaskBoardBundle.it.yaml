@@ -896,6 +896,8 @@ task_board.history.type.parent: "ha spostato l'attività sotto un'altra attivit�
 task_board.history.type.duplicated: "ha duplicato l'attività da"
 task_board.history.type.member_not_copied: "ha escluso un membro dalla copia"
 task_board.history.type.custom_field: "ha modificato un campo personalizzato"
+task_board.history.custom_field_named: "ha modificato il campo «%field%»"
+task_board.history.custom_field_dropped: "ha modificato il campo «%field%»: il suo valore non è stato conservato spostando l'attività in un'altra bacheca"
 # Since 2.3.0 (spec 215): recurring tasks.
 task_board.recurrence.section: "Ripeti"
 task_board.recurrence.repeats: "Si ripete"

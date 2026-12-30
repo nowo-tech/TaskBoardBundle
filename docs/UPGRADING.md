@@ -371,6 +371,9 @@ What changes by default (`board.views.query: auto`, see [CONFIGURATION.md](CONFI
   }
   ```
 
+  The same holds on paper: an upright A4 page is narrower than 56rem, so a printed List has no *Tags* column unless its
+  token keeps it.
+
   Host CSS or tests that count cells of the totals row: its label no longer spans every column up to the times. A host
   copy of `manage/_list_row_cells.html.twig` keeps every column until its cells have the classes of the bundle's
   (`nowo-task-list__title-col`, `__people-col`, `__due-col`, `__priority-col`, `__tags-col`); a copy of
@@ -388,6 +391,9 @@ before 3.35.0 kept the values of the first tenant's shared fields. They stay in 
 and the Task API no longer read them; the personal data export and erasure (`TaskCustomFieldPersonalData`) still do. They
 are read again if the task goes back to a board of that tenant (a value set meanwhile in the field of the same name and
 type wins), and go with the task or the field. Nothing to run.
+
+The activity travels with the task, as before: rows written before the move still show the values they recorded. Only the
+rows of the values the move itself drops are without a value.
 
 **UiKit.** The constraint stays `^2.86`; **2.95.0 is recommended**: the ⋮ menus now open in the browser's top layer, and
 that version places an open panel again when it grows (a submenu that unfolds near the bottom of the window). With an older

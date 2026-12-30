@@ -896,6 +896,8 @@ task_board.history.type.parent: "hat die Aufgabe unter eine andere übergeordnet
 task_board.history.type.duplicated: "hat die Aufgabe dupliziert aus"
 task_board.history.type.member_not_copied: "hat ein Mitglied nicht übernommen"
 task_board.history.type.custom_field: "hat ein benutzerdefiniertes Feld geändert"
+task_board.history.custom_field_named: "hat das Feld „%field%“ geändert"
+task_board.history.custom_field_dropped: "hat das Feld „%field%“ geändert: Sein Wert wurde beim Verschieben der Aufgabe auf ein anderes Board nicht übernommen"
 # Since 2.3.0 (spec 215): recurring tasks.
 task_board.recurrence.section: "Wiederholen"
 task_board.recurrence.repeats: "Wiederholt sich"

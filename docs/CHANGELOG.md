@@ -219,6 +219,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   option of the same name), else it is dropped with a row in the task's history, which names the field, not the value.
   A move inside one tenant is as before. The lists, search, exports and the Task API read the values of the fields of the
   task's board only (`TaskCustomFieldManager::valuesOf()`, `hasValues()`, `filter()`).
+- **The activity names the custom field a row is about** (*changed the field “Stage”*, in the 7 languages; before, *changed
+  a custom field*), from the row itself, and says when a move to another board did not keep the value. A row without a name
+  reads as before.
 - **The task page's @mention candidates were one query per task of the board**: `DefaultTaskMentionCandidatesResolver`
   reads the board's members in one query when the tasks are not loaded.
 - **The task and column ⋮ menus open in the top layer** (TB-ROW-MENU-TOP-LAYER, Beacon AI Flow #542): the menu of the

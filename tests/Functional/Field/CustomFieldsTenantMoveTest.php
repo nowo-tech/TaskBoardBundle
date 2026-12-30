@@ -237,7 +237,7 @@ final class CustomFieldsTenantMoveTest extends CopyTestCase
             $this->client->request('GET', '/tools/task-board/task/' . $task->getId() . $suffix);
             self::assertResponseIsSuccessful();
             $html = (string) $this->client->getResponse()->getContent();
-            self::assertStringContainsString('changed a custom field', $html);
+            self::assertStringContainsString('changed the field “Budget”: its value was not kept when the task moved to another board', $html);
             self::assertStringNotContainsString('dropped-', $html);
         }
 

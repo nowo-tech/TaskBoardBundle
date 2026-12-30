@@ -36,7 +36,11 @@
                         <div class="nowo-task-detail__history-summary">
                             <strong>{% if entry.user %}{{ memberUi.member_label(entry.user, true) }}{% else %}{{ entry.userName ? entry.userName|nowo_task_board_safe_label : 'task_board.history.former_user'|trans({}, 'NowoTaskBoardBundle') }}{% endif %}</strong>
                             <span class="nowo-task-activity__action">
-                                {{ changeKey|trans({}, 'NowoTaskBoardBundle') }}
+                                {#- Since 3.35.0: a custom field's row names the field as the row itself stored it (`field:<id> <name>`), never looked
+                                    up; a row without a value is one a move to another board did not keep. -#}
+                                {%- set _fieldName = entry.changeType.value == 'custom_field' and entry.context starts with 'field:' ? (entry.context|split(' ', 2)[1] ?? '')|trim : '' -%}
+                                {% if _fieldName != '' %}{{ (entry.oldValue is null and entry.newValue is null ? 'task_board.history.custom_field_dropped' : 'task_board.history.custom_field_named')|trans({'%field%': _fieldName}, 'NowoTaskBoardBundle') }}{% else %}{{ changeKey|trans({}, 'NowoTaskBoardBundle') }}{% endif %}
+
                             {# Since 2.3.0 (spec 216): why, through history.cause_labeler; nothing without one. #}{% set _cause = nowo_task_board_change_cause(entry) %}{% if _cause is not null %}<span class="nowo-task-activity__cause" data-testid="nowo-task-history-cause">({{ _cause }})</span>{% endif %}{# Since 2.18.0 (Beacon spec 234): where the write came from and the host's label of its actor, escaped; nothing without a provenance provider. #}{{ include('@NowoTaskBoardBundle/manage/_via.html.twig', {channel: entry.channel, actorLabel: entry.actorLabel, testid: 'nowo-task-history-via'}, with_context: false) }}</span>
                         </div>
                         {% if entry.oldValue is not null or entry.newValue is not null %}

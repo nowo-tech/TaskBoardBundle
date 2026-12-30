@@ -896,6 +896,8 @@ task_board.history.type.parent: "heeft de taak onder een andere bovenliggende ta
 task_board.history.type.duplicated: "heeft de taak gedupliceerd van"
 task_board.history.type.member_not_copied: "heeft een lid niet meegekopieerd"
 task_board.history.type.custom_field: "heeft een aangepast veld gewijzigd"
+task_board.history.custom_field_named: "heeft het veld „%field%” gewijzigd"
+task_board.history.custom_field_dropped: "heeft het veld „%field%” gewijzigd: de waarde is niet behouden toen de taak naar een ander bord werd verplaatst"
 # Since 2.3.0 (spec 215): recurring tasks.
 task_board.recurrence.section: "Herhalen"
 task_board.recurrence.repeats: "Herhaalt"
