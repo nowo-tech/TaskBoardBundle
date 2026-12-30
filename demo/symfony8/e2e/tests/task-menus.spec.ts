@@ -49,6 +49,24 @@ async function spot(locator: Locator): Promise<{ x: number; y: number }> {
   return { x: box.x + 8, y: box.y + box.height - 6 };
 }
 
+/**
+ * A point where the finger touches the card itself: the card in the middle of the window, away from what covers its edges
+ * (Symfony's debug toolbar), and no link or control under the point.
+ */
+async function pressable(card: Locator): Promise<{ x: number; y: number }> {
+  return card.evaluate((el) => {
+    el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+    const box = el.getBoundingClientRect();
+    for (let y = box.bottom - 6; y > box.top; y -= 6) {
+      const hit = document.elementFromPoint(box.x + 8, y);
+      if (hit !== null && el.contains(hit) && hit.closest('a, button, summary, input, select, textarea') === null) {
+        return { x: box.x + 8, y };
+      }
+    }
+    throw new Error('Nothing of the card is free to press');
+  });
+}
+
 test('right-click on a card opens its menu; Priority › Urgent writes and the card shows it', async ({ page }) => {
   test.skip(isPhone(page), 'pointer devices');
   const errors = watch(page);
@@ -137,7 +155,8 @@ test('a long press on a card opens its menu on a phone', async ({ page, browserN
   test.skip(!isPhone(page) || browserName !== 'chromium', 'touch input through CDP (Chromium phone project)');
   await openBoard(page);
   const cdp: CDPSession = await page.context().newCDPSession(page);
-  const at = await spot(page.locator('.nowo-task-card--menu').first());
+  // A named card: two demo tasks share the first place, so which one is first changes with every load of the fixtures.
+  const at = await pressable(page.locator('.nowo-task-card--menu[data-title="Set up CI pipeline for bundle"]'));
 
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: at.x, y: at.y, id: 1 }] });
   await page.waitForTimeout(800);
