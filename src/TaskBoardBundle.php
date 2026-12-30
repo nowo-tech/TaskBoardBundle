@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\TaskBoardBundle;
 
+use Nowo\TaskBoardBundle\DependencyInjection\Compiler\AccessVerdictConnectionsPass;
 use Nowo\TaskBoardBundle\DependencyInjection\Compiler\BoardCardTemplateOverridesPass;
 use Nowo\TaskBoardBundle\DependencyInjection\Compiler\ClientApiSecretPass;
 use Nowo\TaskBoardBundle\DependencyInjection\Compiler\PrivateEntityManagerPass;
@@ -44,6 +45,8 @@ final class TaskBoardBundle extends Bundle
         $container->addCompilerPass(new TimeTrackScopePortPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION, -100);
         // Since 3.4.1 (audit ZCS-v-I4): the client API refuses an empty kernel.secret.
         $container->addCompilerPass(new ClientApiSecretPass());
+        // Since 3.35.0: the board view verdicts are not kept while a transaction is open on any connection.
+        $container->addCompilerPass(new AccessVerdictConnectionsPass());
     }
 
     public function getContainerExtension(): ExtensionInterface

@@ -397,8 +397,9 @@ What changes by default (`board.views.query: auto`, see [CONFIGURATION.md](CONFI
   (`nowo-task-list__title-col`, `__people-col`, `__due-col`, `__priority-col`, `__tags-col`); a copy of
   `manage/list.html.twig` hides none.
 - The BOARD_ACCESS_CHECK `view` verdict is asked **once per request** per user and board (dropped after each flush and
-  on a new token). When the answer changes inside one request without a flush (a membership written with DBAL or bulk
-  DQL, a transaction rolled back after its flush), call `TaskBoardAccessVerdicts::forget()`. The manage, column, import
+  on a new token; asked every time while a transaction is open on any Doctrine connection). When the answer changes inside
+  one request without a flush (a membership written with DBAL or bulk DQL), call `TaskBoardAccessVerdicts::forget()` after
+  the write, once its transaction has ended. The manage, column, import
   and connection events are still dispatched every time, after that kept view verdict.
 - The Task API decides the parents, subtasks and dependencies of a page together: the reach of each board once, and one
   TASK_ACCESS_CHECK per task (before: one per relation).

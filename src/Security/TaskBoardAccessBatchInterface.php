@@ -18,7 +18,8 @@ use Nowo\TaskBoardBundle\Event\TaskBoardEvents;
  * would allow with your TASK_ACCESS_CHECK / BOARD_ACCESS_CHECK listeners (deny by default: an id left out is refused).
  * The ids are tasks of `$board`, which the user may view (the hook is not asked about any other board); at most 500 per
  * call. Keep nothing between calls that
- * outlives the request (FrankenPHP worker mode); a per-request memo must be dropped after a write and on a new token.
+ * outlives the request (FrankenPHP worker mode); a per-request memo must be dropped after a write and on a new token,
+ * and must not keep what it reads while a transaction is open (it may be rolled back).
  * Without the hook every task goes through its events (the board's own verdict is kept for the request:
  * {@see TaskBoardAccessVerdicts}).
  *

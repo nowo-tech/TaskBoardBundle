@@ -603,9 +603,12 @@ nowo_task_board:
 | `security.access_batch` | `null` | A `TaskBoardAccessBatchInterface` service: `canViewMany()` / `canEditMany()` decide many tasks of one board in one call (the List and board menus, the pickers, the other tasks a task page names, the relations of a Task API page). Its answer is final for the ids it gets; an id left out is refused. It is asked only about boards the user may view, at most 500 ids per call. |
 
 The board view verdict (BOARD_ACCESS_CHECK `view`) is asked once per request for each user (class and id) and board. It is
-kept in the request's attributes and dropped after every Doctrine flush and on a new security token. A membership written
-without a flush (DBAL, a bulk DQL update) or a transaction rolled back after its flush does not drop it: call
-`TaskBoardAccessVerdicts::forget()` when the same request reads on. The manage, column, import and connection events are
+kept in the request's attributes and dropped after every Doctrine flush and on a new security token. While a
+transaction is open on any Doctrine connection in use, savepoints and nested transactions included, the verdict is neither
+kept nor used and the event is asked every time (once per task on a page drawn inside a transaction, as before 3.35); a
+verdict from before the transaction answers again after it, unless a flush dropped it. A membership written without a flush
+(DBAL, a bulk DQL update) does not drop it: call `TaskBoardAccessVerdicts::forget()` after the write, once its transaction
+has ended, when the same request reads on. The manage, column, import and connection events are
 dispatched every time; the view and read-only verdict those decisions start from is the kept one.
 
 #### Your own task repository (since 3.35)

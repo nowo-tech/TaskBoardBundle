@@ -2738,7 +2738,8 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
                 ->setArgument('$users', new Reference(TaskBoardUsers::class));
         }
 
-        // The request's BOARD_ACCESS_CHECK verdicts (request attributes; dropped on a flush and a new token).
+        // The request's BOARD_ACCESS_CHECK verdicts (request attributes; dropped on a flush and a new token,
+        // not used while a transaction is open: AccessVerdictConnectionsPass gives the connections).
         $container->setDefinition(TaskBoardAccessVerdicts::class, (new Definition(TaskBoardAccessVerdicts::class))
             ->setAutowired(false)
             ->setArgument('$requestStack', new Reference('request_stack'))
