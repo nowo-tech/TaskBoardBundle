@@ -364,6 +364,13 @@ What changes by default (`board.views.query: auto`, see [CONFIGURATION.md](CONFI
 - The Task API decides the parents, subtasks and dependencies of a page together: the reach of each board once, and one
   TASK_ACCESS_CHECK per task (before: one per relation).
 
+**Custom field values left by earlier moves.** The default targets offer boards of the same tenant only, so this concerns a
+host with its own `TaskBoardTargetsInterface`, or one that calls `TaskMoverInterface` itself. A task moved to another tenant
+before 3.35.0 kept the values of the first tenant's shared fields. They stay in the table, and the lists, search, exports
+and the Task API no longer read them; the personal data export and erasure (`TaskCustomFieldPersonalData`) still do. They
+are read again if the task goes back to a board of that tenant (a value set meanwhile in the field of the same name and
+type wins), and go with the task or the field. Nothing to run.
+
 **UiKit.** The constraint stays `^2.86`; **2.95.0 is recommended**: the ⋮ menus now open in the browser's top layer, and
 that version places an open panel again when it grows (a submenu that unfolds near the bottom of the window). With an older
 one the panel keeps the place it opened in.
