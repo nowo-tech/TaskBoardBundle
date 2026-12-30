@@ -95,6 +95,9 @@ final class TaskRelationAccessTest extends TestCase
         $reader = (new TaskRelationAccess($this->checker($dispatcher), $lookup))->reader($this->user, [$loaded, $lazy]);
         self::assertSame([], $asked, 'nothing is asked before it is needed');
         self::assertTrue($reader($loaded) && $reader($loaded) && $reader($lazy));
+        $trashed = new Task($this->board, 'Trashed', $this->user);
+        (new ReflectionProperty(Task::class, 'trashedAt'))->setValue($trashed, new DateTimeImmutable());
+        self::assertFalse($reader($trashed));
         self::assertSame([$loaded->getId(), $lazy->getId()], $asked);
 
         $unused = $this->createMock(TaskReferenceLookupInterface::class);

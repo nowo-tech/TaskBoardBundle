@@ -1434,11 +1434,16 @@ final class TaskBoardManageController extends AbstractController
     {
         [$tasks] = $this->boardTasks($board);
         $canEdit = $this->resourceAccessChecker->taskEditDecider($user, $board);
-        // Since 3.34.1: a task the person may not read does not indent its subtasks either.
-        $tasks   = array_filter($tasks, $this->taskRelations()->reader($user, $tasks));
+        // Since 3.34.1: a task the person may not read (asked only when it is not offered) does not indent its subtasks.
+        $visible  = $this->taskRelations()->reader($user, $tasks);
+        $editable = [];
+        foreach ($tasks as $task) {
+            $editable[$task->getId()] = $canEdit($task);
+        }
+        $tasks   = array_filter($tasks, static fn (Task $task): bool => $editable[$task->getId()] || $visible($task));
         $parents = [];
         foreach (TaskTree::fromTasks($tasks)->ordered() as [$task, $depth]) {
-            if (!$canEdit($task)) {
+            if (!$editable[$task->getId()]) {
                 continue;
             }
             $number                  = $this->taskNumbers instanceof TaskNumberLedger ? $task->getNumber() : null;
