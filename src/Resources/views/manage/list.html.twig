@@ -87,7 +87,10 @@
         once on the first filter, sort or fold input). The filters, totals, sort and fold run again after each batch. -#}
     {% set _listRows = nowo_task_board_ui.list_rows|default({progressive: false, first_batch: 100, batch_size: 200}) %}
     {% set _progressive = _listRows.progressive and tasks|length > _listRows.first_batch %}
-    <div class="nowo-task-list" data-controller="nowo-task-board-list-filter{{ _fold ? ' nowo-task-board-tree-fold' : '' }}{{ _progressive ? ' nowo-task-board-list-rows' : '' }}" data-nowo-task-board-list-filter-board-value="{{ board.id }}"{% if _fold %} {{ include('@NowoTaskBoardBundle/manage/_tree_fold_attrs.html.twig', {board: board}) }}{% endif %}{% if _progressive %} data-nowo-task-board-list-rows-batch-value="{{ _listRows.batch_size }}" data-action="nowo-task-board:list-rows->nowo-task-board-list-filter#refresh{{ _fold ? ' nowo-task-board:list-rows->nowo-task-board-tree-fold#refresh' : '' }}"{% endif %}>
+    {#- Since 3.35.0 (TB-LIST-TITLE-WIDTH): Tags, then People, give way where the list is narrow, only when the row cells
+        have the column classes: a host copy of _list_row_cells without them keeps every column. -#}
+    {% set _givesWay = 'nowo-task-list__tags-col' in source('@NowoTaskBoardBundle/manage/_list_row_cells.html.twig') %}
+    <div class="nowo-task-list{{ _givesWay ? ' nowo-task-list--gives-way' }}" data-controller="nowo-task-board-list-filter{{ _fold ? ' nowo-task-board-tree-fold' : '' }}{{ _progressive ? ' nowo-task-board-list-rows' : '' }}" data-nowo-task-board-list-filter-board-value="{{ board.id }}"{% if _fold %} {{ include('@NowoTaskBoardBundle/manage/_tree_fold_attrs.html.twig', {board: board}) }}{% endif %}{% if _progressive %} data-nowo-task-board-list-rows-batch-value="{{ _listRows.batch_size }}" data-action="nowo-task-board:list-rows->nowo-task-board-list-filter#refresh{{ _fold ? ' nowo-task-board:list-rows->nowo-task-board-tree-fold#refresh' : '' }}"{% endif %}>
         {#
             Since 2.0.0 UiKit's fold driven by the bundle (no host peer needed); templates.filters_collapse replaces it,
             templates.filters_form_class adds the host's classes to the form.
@@ -162,7 +165,14 @@
                         {# Since 1.15: the totals of the rows the filters show (kept up to date by the list filter controller). #}
                         {% block nowo_ui_table_foot %}
                             <tr>
-                                <th scope="row" colspan="{{ (nowo_task_board_numbers_enabled() ? 6 : 5) + (_creatorOnList ? 1 : 0) + customFields|default([])|length }}">{{ 'task_board.list.total_shown'|trans({}, 'NowoTaskBoardBundle') }}</th>
+                                {#- Since 3.35.0: a cell of its own for each column that can hide, with that column's class, so the
+                                    totals stay under their columns (a colspan would count a hidden one). -#}
+                                <th scope="row"{% if nowo_task_board_numbers_enabled() %} colspan="2"{% endif %}>{{ 'task_board.list.total_shown'|trans({}, 'NowoTaskBoardBundle') }}</th>
+                                <td class="nowo-task-list__people-col"></td>
+                                <td colspan="2"></td>
+                                <td class="nowo-task-list__tags-col"></td>
+                                {% if _creatorOnList %}<td class="nowo-task-list__creator-col"></td>{% endif %}
+                                {% if customFields|default([]) is not empty %}<td colspan="{{ customFields|length }}"></td>{% endif %}
                                 <td class="nowo-task-list__num" data-total="estimate">—</td>
                                 <td class="nowo-task-list__num" data-total="spent">—</td>
                                 <td class="nowo-task-list__num" data-total="deviation">—</td>

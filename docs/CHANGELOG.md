@@ -231,6 +231,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   host CSS or tests: the toggle is a `<button popovertarget>` (`[data-nowo-ui-popover-trigger]`), not a `<summary>`, and
   the root a `<div data-nowo-ui-popover-menu>`, not a `<details>`. UiKit 2.95.0 places an open panel again when it
   grows (a submenu unfolds); with an older UiKit the panel keeps the place it opened in.
+- **List view: the task title keeps a readable width** (TB-LIST-TITLE-WIDTH). Beside many tags or a side panel the title
+  column shrank to one word per line. The title box is now at least `--nowo-task-list-title-min-width` (16rem) wide and
+  its link takes two lines at most (the whole title in its `title`, on keyboard focus and on the task page). Below 56rem
+  of the group's own width the *Tags* column gives way, below 40rem *People* too; the rest scrolls inside the card.
+  `--nowo-task-list-tags-narrow` and `--nowo-task-list-people-narrow`, set to `table-cell`, keep them. This replaces the
+  rule that hid every column from the fourth one in windows up to 640px, the ⋮ menu included. The columns have classes
+  (`nowo-task-list__title-col`, `__people-col`, `__due-col`, `__priority-col`, `__tags-col`), the totals row a cell of its
+  own for each column that can hide, so a total stays under its column. A host copy of `_list_row_cells.html.twig`
+  without the classes keeps every column.
 - **List view: the hover of a group header follows the card's rounded corners** (TB-LIST-GROUP-HOVER-RADIUS, Beacon AI Flow
   #582). `.nowo-task-list__group-header` rounds its top corners to the card's inner radius
   (`calc(var(--nowo-task-radius, var(--nowo-ui-radius)) - 1px)`), and a collapsed group its bottom corners too (was
