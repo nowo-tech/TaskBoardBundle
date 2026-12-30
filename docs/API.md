@@ -370,7 +370,9 @@ PUT /v2/task/9c1f…   {"parent": null}          // to the top level
 - **Access.** A *Tasks* or *Full* token (*My tasks* and *Read*: 403 `TOKEN_001`), and the edit right on the task and on
   the new parent (403 `ACCESS_002`), exactly as `parent` on create. In Beacon that is `project.tasks.manage` on project
   boards, `organization.tasks.edit` on organization boards, and the owner on a personal board. A parent the task
-  already has needs no right on it (a client that echoes the task back changes nothing). A parent out of reach is 404
+  already has needs no right on it (a client that echoes the task back changes nothing). Since 3.34.1 a task's `parent` is
+  null when the token may not open it; sending that null back changes nothing while that is so, but it detaches the
+  task once the token may open the parent, so send `parent` only to change it. A parent out of reach is 404
   `ACCESS_001`, the same answer as an unknown id; a value that is not a string or null is 400 `INPUT_002`.
 - **Rules**, one domain service for every caller (`Tree\TaskReparenterInterface`; the Task API, imports and provider
   syncs): the same board only; never the task itself; never one of its subtasks at any depth; with
@@ -379,7 +381,7 @@ PUT /v2/task/9c1f…   {"parent": null}          // to the top level
 - **Concurrency.** The task's row and then the new parent's and each ancestor's are locked (`SELECT … FOR UPDATE`) and read
   as committed before the check, inside the transaction; a concurrent change of the same path waits or, when the
   database aborts one of two crossing changes (deadlock, lock wait timeout), answers `PARENT_004`. Send it again.
-- **Effects.** One history row (`parent`: old and new parent titles, `context` `task:<id>` of the new parent; also between
+- **Effects.** One history row (`parent`: old and new parent titles, `context` `task:<id>` of the new parent, with `from:<id>` of the previous one since 3.34.1; also between
   two parents with the same title) with the write's provenance (`channel`, `token_name`), a new `revision` (ETag),
   `TASK_UPDATED` with the changed field `parent`, and `API_WRITE` `task.update` with `parent` among the changed fields and
   `{"parent": id}` as target (none on a detach). With other fields the update saves twice: the revision goes up by 2 and

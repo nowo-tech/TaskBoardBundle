@@ -6,6 +6,7 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 
 - [Unreleased](#unreleased)
 - [To 3.35.0](#to-3350)
+- [To 3.34.1](#to-3341)
 - [To 3.34.0](#to-3340)
 - [To 3.33.0](#to-3330)
 - [To 3.32.0](#to-3320)
@@ -318,7 +319,7 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 
 ## To 3.35.0
 
-From **3.34.0**:
+From **3.34.1**:
 
 ```bash
 composer update nowo-tech/task-board-bundle
@@ -346,10 +347,85 @@ What changes by default (`board.views.query: auto`, see [CONFIGURATION.md](CONFI
 - The BOARD_ACCESS_CHECK `view` verdict is asked **once per request** per user and board (dropped after each flush and
   on a new token). A listener whose answer changes inside one request without a flush must call
   `TaskBoardAccessVerdicts::forget()`.
+- The Task API decides the parents, subtasks and dependencies of a page together: the reach of each board once, and one
+  TASK_ACCESS_CHECK per task (before: one per relation).
+
+**UiKit.** The constraint stays `^2.86`; **2.95.0 is recommended**: the ⋮ menus now open in the browser's top layer, and
+that version places an open panel again when it grows (a submenu that unfolds near the bottom of the window). With an older
+one the panel keeps the place it opened in.
+
+**Who may read what** is the rule of 3.34.1, also in the new queries: the previous / next steps, their totals and the
+subtask counters, the pickers and the Gantt's dependencies cover the tasks the person may read. With a TASK_ACCESS_CHECK
+listener, implement `security.access_batch`: else a task page loads the board's tasks to ask it about each one (as 3.34.1
+did). The hook is not asked about a board the person may not view; there each task goes through its events. With the hook
+configured the titles stored in old activity rows follow UPGRADING, To 3.34.1, as with a listener.
 
 New, optional: `TaskBoardAccessBatchInterface` (`security.access_batch`), `TaskTimeTotalsInterface`,
 `TaskDependencyLinksInterface`, `TaskPageTreeInterface`, `TaskChoiceSearchInterface` (Doctrine defaults), and
 `board.views.list.progressive`. `board.views.query: legacy` restores every 3.34 query and picker.
+
+## To 3.34.1
+
+From **3.34.0**:
+
+```bash
+composer update nowo-tech/task-board-bundle
+```
+
+**Schema.** None: the existing `context` column of the task history is used. No new configuration.
+
+**The activity.** From this version a row that names another task (a dependency added or removed, a new parent, the
+source of a copy) keeps that task's id, and shows its current title to a person who may read the task and "another task"
+to anybody else, and when the task was deleted or is in the trash.
+
+**Rows written before** hold only a title:
+
+| Row | Shown as |
+| --- | --- |
+| Dependency added | The title, when the task still has exactly one dependency with that relation, title and moment, and the person may read its task; else "another task" |
+| Dependency removed | "another task" |
+| New parent | The new parent as above (its id was already stored); the previous parent as "another task" |
+| Duplicated from | As above (the id was already stored) |
+
+When nothing hides a board or task from the person (no tenancy, no listener of `BOARD_ACCESS_CHECK` or
+`TASK_ACCESS_CHECK`, and every board open to them) the stored titles are shown as before. No row is rewritten.
+
+**The task page.** The previous / next and subtask steps, the parents above the title, the subtask tree, its counters and
+the subtasks' sum of time are those of the tasks the person may read. A subtask they may not read is left out with its
+branch; a parent they may not read is left out of the path, and there are no subtask steps under it. Nobody who may read
+the whole board sees a difference.
+
+**Task API v2.** `parent` is null for a parent the token may not open (before: its id), so a *My tasks* token gets null
+when the parent is not one of its own tasks. A client that rebuilds a tree from `parent` treats such a task as a top-level
+one. Sending that null back changes nothing while the token may not open the parent: the task
+stays under it. Once the token may open the parent, or with another token that may, the same null detaches the task: send
+`parent` only to change it. The id of such a parent in an update is
+answered as an unknown id (404 `ACCESS_001`). To detach the task, use a token that may open the parent.
+
+**Templates.** No variable is removed. The task page and panel get two new ones, `taskRelations` (the dependencies and
+history references this person may read) and `taskAncestors` (the parents they may read), and `taskTree`, `taskNavigation`,
+`subtaskTotal`, `subtaskDone`, `subtaskProgress` and `subtaskDeviation` now cover the tasks this person may read. A
+template that walks `task.parent`, `task.subtasks`, `task.outgoingDependencies`, `task.incomingDependencies` or
+`task.changeHistory` itself applies no access rule: use the variables, or `nowo_task_board_ancestors(task)`,
+`nowo_task_board_subtask_nodes(task.subtasks)` and `nowo_task_board_task_relations(task)`, which do.
+`nowo_task_board_subtask_progress(task)` still counts every stored subtask.
+
+A host application that keeps a full copy of one of these takes the new version over: `manage/_task_blocks.html.twig`, `manage/_task_dependencies_section.html.twig`,
+`manage/_task_history_section.html.twig` and `manage/task_move.html.twig`. **A full copy of the old history section prints
+`entry.context`, which now holds the other task's id**: in a dependency row it is `<relation> task:<id>`, so read
+`relation` from the row's reference (`taskRelations.history[entry.id]`, or
+`nowo_task_board_task_relations(task).history[entry.id]`). A template that wraps or extends them needs no change.
+
+**A dependency service built by hand.** Give `TaskDependencyManager` its new last argument, `TaskRelationAccess`; without
+it a cycle is always told as one. The exception has a new `reason`, `invalid`.
+
+**Code that reads the history.** The `context` of `dependency_added` and `dependency_removed` rows starts with the
+relation, followed by ` task:<id>`; that of `parent` rows may end with ` from:<id>`. `Support\TaskReferenceContext` reads
+both the old and the new form. A `history.cause_labeler` and a direct reader of the table receive the stored values: apply
+your own access rules before showing them.
+
+**Code that previews a copy.** `TaskCopier::preview()` counts, with an actor, only the dependencies that person may read:
+give `preview()` the same actor as `copy()` when you pass its fingerprint on.
 
 ## To 3.34.0
 

@@ -320,4 +320,6 @@ Reviewed for FrankenPHP worker mode with the kernel kept alive (REQ-RUNTIME-002)
 - The board view verdicts live in the main request's attributes (`BoardAccessVerdictMemo`, a `WeakReference` to the
   token it was built under), never in a service: a new request, a new token or a Doctrine flush starts from an empty
   memo. Without a request (commands, message handlers) nothing is kept.
+- `TaskRelationAccess` and `TaskApiGuard` ask `TaskAccessDeciders`; the decisions live in the closures or the array they
+  return to the page that asked.
 - Test: `BoardAccessVerdictsWorkerTest` — one kernel, two users in a row, each with their own verdicts.

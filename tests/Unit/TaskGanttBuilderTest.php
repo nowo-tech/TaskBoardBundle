@@ -69,6 +69,18 @@ final class TaskGanttBuilderTest extends TestCase
         self::assertGreaterThanOrEqual($timeline->items[0]->startIndex, $timeline->items[0]->endIndex);
     }
 
+    /** Since 3.34.1: a link needs a row at both ends. */
+    public function testALinkToATaskThatIsNotDrawnIsLeftOut(): void
+    {
+        $board = new TaskBoard('Demo', 'demo', new stdClass());
+        $drawn = new Task($board, 'Drawn', new stdClass());
+        $other = new Task($board, 'Not in the chart', new stdClass());
+        $drawn->getOutgoingDependencies()->add(new TaskDependency($drawn, $other, TaskDependencyType::Blocks));
+
+        self::assertSame([], (new TaskGanttBuilder())->build([$drawn])->links);
+        self::assertCount(1, (new TaskGanttBuilder())->build([$drawn, $other])->links);
+    }
+
     public function testCollectsBlockingDependenciesAsLinks(): void
     {
         $board = new TaskBoard('Demo', 'demo', new stdClass());

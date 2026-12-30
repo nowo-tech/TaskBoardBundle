@@ -268,7 +268,8 @@ final readonly class TaskBoardResourceAccessChecker
                 return !$event->isReadOnly();
             }
 
-            return ($this->isTaskParticipant($user, $task) || $boardAccess[0]) && !$boardAccess[1];
+            // Since 3.35.0: the board first, so the members of a task are read only when they decide.
+            return !$boardAccess[1] && ($boardAccess[0] || $this->isTaskParticipant($user, $task));
         };
     }
 
@@ -529,7 +530,7 @@ final readonly class TaskBoardResourceAccessChecker
         }
 
         [$viewable, $readOnly] = $this->resolveBoardAccess($user, $task->getBoard());
-        if ($this->isTaskParticipant($user, $task) || $viewable) {
+        if ($viewable || $this->isTaskParticipant($user, $task)) {
             $event->grant();
             // A read-only board keeps its tasks read-only (participants included).
             if ($readOnly) {

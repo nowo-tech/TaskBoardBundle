@@ -18,9 +18,12 @@ use Nowo\TaskBoardBundle\Folder\TaskBoardDependencyScope;
 use Nowo\TaskBoardBundle\Folder\TaskBoardFolderManager;
 use Nowo\TaskBoardBundle\Repository\TaskDependentsLookupInterface;
 use Nowo\TaskBoardBundle\Repository\TaskRepositoryInterface;
+use Nowo\TaskBoardBundle\Security\TaskRelationAccess;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 
+use function array_key_exists;
 use function array_pop;
+use function count;
 
 /**
  * Since 1.15: adds and removes the dependencies between two tasks of a board, from the task detail or panel.
@@ -46,6 +49,8 @@ final readonly class TaskDependencyManager
         // Since 3.0.0 (audit ZAS-1 / ZAS-2): TaskBoard rows the application's manager holds are read again by id at
         // each write entry (none: a service built by hand works on the rows it is given, as in 2.x).
         private ?TaskBoardEntityManager $rows = null,
+        // Since 3.34.1: whether the person may read the tasks between the two ends of a cycle (none: not asked).
+        private ?TaskRelationAccess $relations = null,
     ) {
     }
 
@@ -102,15 +107,17 @@ final readonly class TaskDependencyManager
             }
         }
 
-        $edge = $this->blockingEdge($task, $other, $type);
-        if ($edge !== null && $this->reaches($existing, $edge[1], $edge[0])) {
-            throw InvalidTaskDependencyException::cycle();
+        $edge  = $this->blockingEdge($task, $other, $type);
+        $chain = $edge === null ? null : $this->chain($existing, $edge[1], $edge[0]);
+        if ($chain !== null) {
+            // Since 3.34.1: "a cycle" only to a person who may read every task of it.
+            throw $chain === [] || !$this->relations instanceof TaskRelationAccess || count($this->relations->readable($user, $chain)) === count($chain) ? InvalidTaskDependencyException::cycle() : InvalidTaskDependencyException::invalid();
         }
 
         $dependency = new TaskDependency($task, $other, $type);
         // @igor-ignore - Request data: the row the caller passed, or TaskBoard's own copy of it (own(), audit ZAS-1); not service state.
         $task->addOutgoingDependency($dependency);
-        $this->changeRecorder->record($task, $user, TaskChangeType::DependencyAdded, null, $other->getTitle(), $type->relation());
+        $this->changeRecorder->recordDependency($task, $user, TaskChangeType::DependencyAdded, $other, $type->relation());
         $this->taskRepository->save($task);
         $this->dispatchSaved(TaskDependencyAddedEvent::of($task, $dependency, $user, $this->changeRecorder->currentCause()), TaskBoardEvents::TASK_DEPENDENCY_ADDED);
 
@@ -135,7 +142,7 @@ final readonly class TaskDependencyManager
             $event = TaskDependencyRemovedEvent::of($task, $dependency, $user, $this->changeRecorder->currentCause());
             // @igor-ignore - Request data: the row the caller passed, or TaskBoard's own copy of it (own(), audit ZAS-1); not service state.
             $task->removeDependency($dependency);
-            $this->changeRecorder->record($task, $user, TaskChangeType::DependencyRemoved, $other->getTitle(), null, $relation);
+            $this->changeRecorder->recordDependency($task, $user, TaskChangeType::DependencyRemoved, $other, $relation);
             $this->taskRepository->save($task);
             $this->dispatchSaved($event, TaskBoardEvents::TASK_DEPENDENCY_REMOVED);
 
@@ -182,40 +189,45 @@ final readonly class TaskDependencyManager
     }
 
     /**
-     * Whether `$to` can be reached from `$from` following "blocks" edges (blocker → blocked).
+     * The tasks between `$from` and `$to` following "blocks" edges (blocker → blocked), or null when `$to` is not reached.
      *
      * @param array<string, TaskDependency> $dependencies
+     *
+     * @return list<Task>|null
      */
-    private function reaches(array $dependencies, Task $from, Task $to): bool
+    private function chain(array $dependencies, Task $from, Task $to): ?array
     {
-        /** @var array<string, list<string>> $next */
+        /** @var array<string, list<Task>> $next */
         $next = [];
         foreach ($dependencies as $dependency) {
             $edge = $this->blockingEdge($dependency->getSourceTask(), $dependency->getTargetTask(), $dependency->getDependencyType());
             if ($edge !== null) {
-                $next[$edge[0]->getId()][] = $edge[1]->getId();
+                $next[$edge[0]->getId()][] = $edge[1];
             }
         }
 
-        $stack   = [$from->getId()];
-        $visited = [];
+        $stack = [$from];
+        /** @var array<string, Task|null> $before the task each visited one was reached from */
+        $before = [$from->getId() => null];
         while ($stack !== []) {
             $current = array_pop($stack);
-            if ($current === $to->getId()) {
-                return true;
-            }
+            foreach ($next[$current->getId()] ?? [] as $target) {
+                if ($target->getId() === $to->getId()) {
+                    $chain = [];
+                    for ($task = $current; $task instanceof Task && $task->getId() !== $from->getId(); $task = $before[$task->getId()]) {
+                        $chain[] = $task;
+                    }
 
-            if (isset($visited[$current])) {
-                continue;
-            }
-
-            $visited[$current] = true;
-            foreach ($next[$current] ?? [] as $target) {
-                $stack[] = $target;
+                    return $chain;
+                }
+                if (!array_key_exists($target->getId(), $before)) {
+                    $before[$target->getId()] = $current;
+                    $stack[]                  = $target;
+                }
             }
         }
 
-        return false;
+        return null;
     }
 
     /**

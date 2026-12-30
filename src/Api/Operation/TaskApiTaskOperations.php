@@ -252,7 +252,7 @@ final readonly class TaskApiTaskOperations
                     throw TaskApiRefusal::stale($current);
                 }
                 $change = null;
-                if ($reparent && $parentId !== $task->getParent()?->getId()) {
+                if ($reparent && $parentId !== $this->shownParentId($principal, $task)) {
                     // @igor-ignore - Runs once, now, inside applyUpdate() of this call; nothing keeps a reference to it.
                     $change = function () use ($principal, $task, $parentId, &$newParent): TaskReparentResult {
                         $result    = $this->reparent($principal, $task, $parentId);
@@ -328,6 +328,17 @@ final readonly class TaskApiTaskOperations
         } catch (TaskTreeRefusedException $refused) {
             throw TaskApiRefusal::treeRefused($refused);
         }
+    }
+
+    /**
+     * Since 3.34.1: the parent the token is shown (null for one it may not open), so a client that echoes the task back
+     * changes nothing, and the id of a parent it may not open is an unknown one.
+     */
+    private function shownParentId(TaskApiPrincipal $principal, Task $task): ?string
+    {
+        $parent = $task->getParent();
+
+        return $parent instanceof Task && $this->guard->canSeeTask($principal, $parent) ? $parent->getId() : null;
     }
 
     /**

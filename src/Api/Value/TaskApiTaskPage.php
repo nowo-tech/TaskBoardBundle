@@ -29,6 +29,7 @@ final readonly class TaskApiTaskPage
      * @param array<string, int> $voteCounts since 3.21.0: the votes of each task of a board with votes on (0 included), by task id
      * @param array<string, true> $votedTasks since 3.21.0: the tasks the token's person voted for
      * @param string|null $viewerId since 3.34.0: the viewer's API id (an `email` is shown only on their own profile)
+     * @param array<string, string> $parentIds since 3.34.1: the parent's id by task id, for the parents the token may open
      */
     public function __construct(
         public array $tasks,
@@ -46,6 +47,7 @@ final readonly class TaskApiTaskPage
         public array $voteCounts = [],
         public array $votedTasks = [],
         public ?string $viewerId = null,
+        public array $parentIds = [],
     ) {
     }
 

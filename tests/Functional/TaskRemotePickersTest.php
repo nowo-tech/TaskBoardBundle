@@ -13,6 +13,7 @@ use Nowo\TaskBoardBundle\Tests\Functional\App\PredictableCsrfTokenManager;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 
 use function array_column;
+use function in_array;
 use function json_decode;
 use function preg_replace;
 
@@ -124,6 +125,67 @@ final class TaskRemotePickersTest extends FunctionalTestCase
         $this->login($stranger);
         $this->client->request('GET', '/api/taskboard/v1/board/' . $this->board->getId() . '/task-choices?purpose=parent&q=Main');
         self::assertContains($this->client->getResponse()->getStatusCode(), [403, 404]);
+    }
+
+    /** Neither the list, a refusal nor the field itself tells that a task the person may not pick exists. */
+    public function testThePickersDoNotShowThatAnotherTaskExists(): void
+    {
+        $main   = $this->task($this->board, 'Main');
+        $veiled = $this->task($this->board, 'Veiled', position: 1);
+        $this->task($this->board, 'Below', parent: $veiled, position: 2);
+        $twin = $this->task($this->board, 'Twin', position: 3);
+        $dup  = $this->task($this->board, 'Twin', position: 4);
+        $deny = [$veiled->getId(), $dup->getId()];
+        $this->listen(static function (TaskAccessCheckEvent $event) use (&$deny): void {
+            if (in_array($event->getTaskId(), $deny, true)) {
+                $event->deny();
+            }
+        });
+        $this->login($this->owner);
+
+        // No level, no place left empty, no more tasks than those.
+        self::assertSame(['Main', 'Below', 'Twin'], $this->labels($this->choices('parent', '')));
+        self::assertSame(['Below', 'Twin'], $this->labels($this->choices('dependency', '', $main)));
+        self::assertSame([], $this->choices('parent', '#' . $veiled->getNumber()));
+        self::assertSame([], $this->choices('dependency', 'veil', $main));
+        // The typed title of two tasks, one of them readable: that one.
+        $this->create('Under twin', ['parentQuery' => 'twin']);
+        self::assertResponseRedirects();
+        self::assertSame($twin->getId(), $this->taskNamed('Under twin')?->getParent()?->getId());
+        $this->depend($main, ['search' => 'Twin']);
+        self::assertResponseRedirects();
+        self::assertSame($twin->getId(), $this->em->getRepository(TaskDependency::class)->findAll()[0]->getTargetTask()->getId());
+        // A refused task answers as an unknown one.
+        $answers = [];
+        foreach (['#' . $veiled->getNumber(), '#999'] as $typed) {
+            $this->depend($main, ['search' => $typed], self::DIALOG);
+            $answers[] = [$this->client->getResponse()->getStatusCode(), $this->client->getCrawler()->filter('[data-testid="nowo-task-remote-picker-taskId"] .invalid-feedback, [data-testid="nowo-task-remote-picker-taskId"] ul li')->text()];
+        }
+        self::assertSame($answers[1], $answers[0]);
+
+        // Nothing to pick: no parent field, as on a board without tasks.
+        foreach ($this->em->getRepository(Task::class)->findAll() as $task) {
+            $deny[] = $task->getId();
+        }
+        $crawler = $this->client->request('GET', self::BASE . '/board/' . $this->board->getId() . '/task/new', server: self::DIALOG);
+        self::assertResponseIsSuccessful();
+        self::assertCount(0, $crawler->filter('[data-testid="nowo-task-remote-picker-parentId"]'));
+    }
+
+    /** A number is found behind any count of titles that contain it. */
+    public function testTheTaskWithTheTypedNumberComesFirst(): void
+    {
+        for ($i = 1; $i <= 41; ++$i) {
+            $task = $this->task($this->board, 'Phase 42 step', position: $i);
+        }
+        $last = $this->task($this->board, 'Last', position: 99);
+        self::assertSame(42, $last->getNumber());
+        $this->login($this->owner);
+
+        self::assertSame($last->getId(), $this->choices('parent', '42')[0]['value']);
+        $this->create('Under last', ['parentQuery' => '42']);
+        self::assertResponseRedirects();
+        self::assertSame($last->getId(), $this->taskNamed('Under last')?->getParent()?->getId());
     }
 
     public function testThePickedParentIsCheckedAndTheTypedTextResolved(): void

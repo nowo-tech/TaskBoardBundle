@@ -16,6 +16,7 @@ use Nowo\TaskBoardBundle\Entity\TaskMember;
 use Nowo\TaskBoardBundle\Exception\TaskCopyRefusedException;
 use Nowo\TaskBoardBundle\Number\TaskNumberScope;
 use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
+use Nowo\TaskBoardBundle\Security\TaskRelationAccess;
 use Nowo\TaskBoardBundle\Service\TaskMemberAssigner;
 use Nowo\TaskBoardBundle\Support\UserLabel;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncFieldValue;
@@ -25,6 +26,7 @@ use Nowo\TaskBoardBundle\Trash\TrashedRows;
 use Nowo\TaskBoardBundle\Tree\TaskTreeLimits;
 use Nowo\TaskBoardBundle\Tree\TaskTreeRefusedException;
 
+use function array_filter;
 use function array_keys;
 use function array_map;
 use function array_pop;
@@ -63,6 +65,8 @@ final readonly class TaskMovePlanner
         private bool $syncEnabled = false,
         // Since audit IC-L1: with an actor, every task of the subtree must be one they may edit.
         private ?TaskBoardResourceAccessChecker $access = null,
+        // Since 3.34.1: with an actor, only the tasks they may read are named among the dependencies a move removes.
+        private ?TaskRelationAccess $relations = null,
     ) {
     }
 
@@ -121,7 +125,7 @@ final readonly class TaskMovePlanner
                 $other = $dependency->getSourceTask() === $node ? $dependency->getTargetTask() : $dependency->getSourceTask();
                 if (!in_array($other->getId(), $ids, true) && !in_array($dependency->getId(), $deps, true)) {
                     $deps[]   = $dependency->getId();
-                    $others[] = $other->getTitle();
+                    $others[] = $other;
                 }
             }
             $counts['documents'] += $node->getDocuments()->count();
@@ -135,6 +139,13 @@ final readonly class TaskMovePlanner
                 $counts['seconds'] += 60 * $entry->getCountedMinutes();
                 $people[SyncUser::id($entry->getUser()) ?? 'name:' . $entry->getUserName()] = true;
             }
+        }
+        // Since 3.34.1: the others are only told as "a task you cannot see".
+        $named     = $others;
+        $relations = $this->relations ?? ($this->access instanceof TaskBoardResourceAccessChecker ? new TaskRelationAccess($this->access) : null);
+        if ($actor !== null && $relations instanceof TaskRelationAccess && !$relations->seesEverything($actor)) {
+            $readable = $relations->readable($actor, $others);
+            $named    = array_values(array_filter($others, static fn (Task $other): bool => isset($readable[$other->getId()])));
         }
         $labels = array_values(array_unique($labels));
         sort($labels);
@@ -157,7 +168,7 @@ final readonly class TaskMovePlanner
             columnMap: $applied,
             membersRemoved: $labels,
             memberIds: $members,
-            dependenciesRemoved: $others,
+            dependenciesRemoved: array_map(static fn (Task $other): string => $other->getTitle(), $named),
             dependencyIds: $deps,
             openTasks: $open,
             comments: $comments,
@@ -172,6 +183,7 @@ final readonly class TaskMovePlanner
             fingerprint: hash('sha256', json_encode($facts, JSON_THROW_ON_ERROR)),
             importedFields: $fields,
             snapshot: $snapshot,
+            unnamedDependencies: count($named) < count($others),
         );
     }
 

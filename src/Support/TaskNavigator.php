@@ -10,7 +10,9 @@ use Nowo\TaskBoardBundle\Dto\TaskPosition;
 use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Repository\TaskPageTreeInterface;
 
+use function array_filter;
 use function array_search;
+use function array_values;
 use function count;
 use function in_array;
 use function is_int;
@@ -27,17 +29,19 @@ final class TaskNavigator
 {
     /**
      * @param list<Task> $boardTasks every task of the board, by position (TaskRepositoryInterface::findByBoard)
+     * @param Closure(Task): bool|null $visible since 3.34.1: the tasks the person may read. The others are stepped over
+     *                                          and not counted; under a parent they may not read there are no subtask steps
      */
-    public static function navigate(Task $task, array $boardTasks, TaskTree $tree, ?string $order = null, bool $topLevelOnly = false): TaskNavigation
+    public static function navigate(Task $task, array $boardTasks, TaskTree $tree, ?string $order = null, bool $topLevelOnly = false, ?Closure $visible = null): TaskNavigation
     {
         $order    = $order === TaskNavigation::ORDER_LIST ? TaskNavigation::ORDER_LIST : TaskNavigation::ORDER_BOARD;
         $parent   = $task->getParent();
-        $siblings = $parent instanceof Task ? self::position($task, $tree->childrenOf($parent), false) : null;
-        $children = $tree->childrenOf($task);
+        $siblings = $parent instanceof Task && (!$visible instanceof Closure || $visible($parent)) ? self::position($task, self::shown($task, $tree->childrenOf($parent), $visible), false) : null;
+        $children = self::shown($task, $tree->childrenOf($task), $visible);
 
         return new TaskNavigation(
             $order,
-            self::position($task, self::sequence($task, $boardTasks, $tree, $order, $topLevelOnly), true),
+            self::position($task, self::shown($task, self::sequence($task, $boardTasks, $tree, $order, $topLevelOnly), $visible), true),
             $siblings,
             $siblings instanceof TaskPosition ? $parent : null,
             $children[0] ?? null,
@@ -81,6 +85,19 @@ final class TaskNavigator
     }
 
     /**
+     * The task itself and the tasks `$visible` accepts.
+     *
+     * @param list<Task> $tasks
+     * @param Closure(Task): bool|null $visible
+     *
+     * @return list<Task>
+     */
+    private static function shown(Task $task, array $tasks, ?Closure $visible): array
+    {
+        return $visible instanceof Closure ? array_values(array_filter($tasks, static fn (Task $other): bool => $other === $task || $visible($other))) : $tasks;
+    }
+
+    /**
      * @param list<Task> $sequence
      * @param bool $withColumn the position names the task's column ("3/14 · In progress")
      */
@@ -109,13 +126,14 @@ final class TaskNavigator
      *
      * @param list<array{id: string, column: string|null, parent: string|null}> $rows
      * @param Closure(string): ?Task $find
+     * @param Closure(string|Task): bool|null $visible the tasks the person may read, as in {@see self::navigate()}
      */
-    public static function navigateRows(Task $task, array $rows, TaskTree $tree, Closure $find, ?string $order = null, bool $topLevelOnly = false): TaskNavigation
+    public static function navigateRows(Task $task, array $rows, TaskTree $tree, Closure $find, ?string $order = null, bool $topLevelOnly = false, ?Closure $visible = null): TaskNavigation
     {
         $order    = $order === TaskNavigation::ORDER_LIST ? TaskNavigation::ORDER_LIST : TaskNavigation::ORDER_BOARD;
         $parent   = $task->getParent();
-        $siblings = $parent instanceof Task ? self::position($task, $tree->childrenOf($parent), false) : null;
-        $children = $tree->childrenOf($task);
+        $siblings = $parent instanceof Task && (!$visible instanceof Closure || $visible($parent)) ? self::position($task, self::shown($task, $tree->childrenOf($parent), $visible), false) : null;
+        $children = self::shown($task, $tree->childrenOf($task), $visible);
 
         $present = [];
         foreach ($rows as $row) {
@@ -136,6 +154,10 @@ final class TaskNavigator
                     $sequence[] = $row['id'];
                 }
             }
+        }
+
+        if ($visible instanceof Closure) {
+            $sequence = array_values(array_filter($sequence, static fn (string $id): bool => $id === $task->getId() || $visible($id)));
         }
 
         $index    = array_search($task->getId(), $sequence, true);

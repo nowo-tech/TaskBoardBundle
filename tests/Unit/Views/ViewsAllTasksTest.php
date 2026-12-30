@@ -22,6 +22,7 @@ use PHPUnit\Framework\TestCase;
 use stdClass;
 
 use function array_map;
+use function in_array;
 
 /**
  * Since 3.35.0 (TB-VIEWS-ALL-TASKS): the Gantt's day grid as CSS layers, its links and logged time from the aggregate
@@ -100,6 +101,16 @@ final class ViewsAllTasksTest extends TestCase
         self::assertSame(90, $timeline->items[0]->loggedMinutes);
         self::assertTrue($timeline->items[0]->overrun);
         self::assertSame(0, $timeline->items[1]->loggedMinutes);
+
+        // Only between two tasks of the chart, in both directions, as without the port.
+        $away = new Task($board, 'Away', new stdClass());
+        foreach ([TaskDependencyType::Blocks, TaskDependencyType::BlockedBy] as $type) {
+            $a->addOutgoingDependency(new TaskDependency($a, $away, $type));
+            $links->rows[] = ['source' => $a->getId(), 'target' => $away->getId(), 'type' => $type];
+        }
+        $timeline = (new TaskGanttBuilder(links: $links))->build([$a, $b, $c]);
+        self::assertEquals($legacy->links, $timeline->links);
+        self::assertEquals((new TaskGanttBuilder())->build([$a, $b, $c])->links, $timeline->links);
     }
 
     public function testTheNavigationFromRowsIsTheNavigationOfTheBoard(): void
@@ -139,6 +150,17 @@ final class ViewsAllTasksTest extends TestCase
             }
         }
         self::assertGreaterThan(0, $found);
+
+        // The tasks the person may not read are stepped over and not counted, as with the board's tasks.
+        foreach ([[$todo2], [$sub1, $doing1], [$todo1, $sub2, $loose]] as $hidden) {
+            $ids     = array_map(static fn (Task $task): string => $task->getId(), $hidden);
+            $visible = static fn (Task|string $task): bool => !in_array($task instanceof Task ? $task->getId() : $task, $ids, true);
+            foreach ($tasks as $task) {
+                foreach ([[null, false], [null, true], [TaskNavigation::ORDER_LIST, false]] as [$order, $top]) {
+                    self::assertEquals(TaskNavigator::navigate($task, $tasks, $tree, $order, $top, $visible), TaskNavigator::navigateRows($task, $rows, $tree, $find, $order, $top, $visible), $task->getTitle());
+                }
+            }
+        }
 
         // A subtask whose parent is not among the rows counts as top-level; a task not in the rows has no position.
         $only = [['id' => $sub1->getId(), 'column' => $doing->getId(), 'parent' => $todo2->getId()]];

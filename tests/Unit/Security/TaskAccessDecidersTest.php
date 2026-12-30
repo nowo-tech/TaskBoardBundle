@@ -57,6 +57,8 @@ final class TaskAccessDecidersTest extends TestCase
         $view = $deciders->view($this->owner, $this->board, [$denied, $open]);
         self::assertSame([false, true], [$view($denied), $view($open)]);
         self::assertSame(4, $events);
+        self::assertFalse($deciders->hasHook());
+        self::assertNull($deciders->viewIds($this->owner, $this->board, [$open->getId()]));
     }
 
     public function testTheHookDecidesThePageInChunksAndIsFinalForIt(): void
@@ -107,6 +109,15 @@ final class TaskAccessDecidersTest extends TestCase
         self::assertSame([true, false], [$view($tasks[0]), $view($tasks[1])]);
         self::assertTrue($view(new Task($this->board, 'Other', $this->owner)));
         self::assertSame(2, $events);
+        self::assertTrue($deciders->hasHook());
+
+        // On a board the person may not view the hook is not asked: each task by the checker.
+        $guest = new TestUser('2', 'guest@example.com');
+        $calls = $batch->calls;
+        self::assertNull($deciders->viewIds($guest, $this->board, [$tasks[0]->getId()]));
+        self::assertFalse($deciders->view($guest, $this->board, [$tasks[0]])($tasks[0]));
+        self::assertFalse($deciders->edit($guest, $this->board, [$tasks[0]])($tasks[0]));
+        self::assertSame($calls, $batch->calls);
     }
 
     private function checker(EventDispatcher $dispatcher): TaskBoardResourceAccessChecker

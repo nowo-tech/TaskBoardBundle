@@ -33,7 +33,13 @@ final readonly class DoctrineTaskChoiceSearch implements TaskChoiceSearchInterfa
             $qb->andWhere($number !== null ? "(LOWER(t.title) LIKE :term ESCAPE '!' OR t.number = :number)" : "LOWER(t.title) LIKE :term ESCAPE '!'")
                 ->setParameter('term', '%' . Like::literal(mb_strtolower($term)) . '%');
             if ($number !== null) {
-                $qb->setParameter('number', $number);
+                // The task with that number first, whatever its place: `$limit` titles that contain it never push it out.
+                $qb->addSelect('CASE WHEN t.number = :number THEN 0 ELSE 1 END AS HIDDEN numberRank')
+                    ->orderBy('numberRank', SortDirection::Ascending)
+                    ->addOrderBy('t.position', SortDirection::Ascending)
+                    ->addOrderBy('t.createdAt', SortDirection::Ascending)
+                    ->addOrderBy('t.id', SortDirection::Ascending)
+                    ->setParameter('number', $number);
             }
         }
         if ($exclude !== []) {
@@ -61,8 +67,10 @@ final readonly class DoctrineTaskChoiceSearch implements TaskChoiceSearchInterfa
     private function query(TaskBoard $board, int $limit): QueryBuilder
     {
         return $this->entityManager->createQueryBuilder()
-            ->select('t')
+            // The column is each option's description.
+            ->select('t', 'c')
             ->from(Task::class, 't')
+            ->leftJoin('t.column', 'c')
             ->where('t.board = :board')
             ->andWhere('t.archivedAt IS NULL')
             ->andWhere(TrashedRows::live($this->entityManager, 't'))

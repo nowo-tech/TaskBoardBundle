@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+- [[3.34.1] - 2026-12-30](#3341---2026-12-30)
 - [[3.34.0] - 2026-12-29](#3340---2026-12-29)
 - [[3.33.0] - 2026-12-28](#3330---2026-12-28)
 - [[3.32.0] - 2026-12-27](#3320---2026-12-27)
@@ -184,22 +185,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Views of boards with many tasks** (TB-VIEWS-ALL-TASKS, Beacon 2026-12-29), `board.views.query: auto` (default;
   `legacy` keeps 3.34). Measured with 510 and 650 tasks, queries per page: List 13 → 13 (3.34: 512), Gantt 10 → 10 (3.34:
-  1009), task page 20 → 20 (3.34: 28 → 168).
+  1008), task page 21 → 21.
   - The logged time of the List, Gantt and task page subtasks is one `SUM(minutes) … GROUP BY task_id` query
     (`TaskTimeTotalsInterface`); the Gantt links one query (`TaskDependencyLinksInterface`).
   - The task page and panel read the task's family with one recursive query and the board order as ids
-    (`TaskPageTreeInterface`): no load of the whole board.
+    (`TaskPageTreeInterface`): no load of the whole board. The steps, their totals and the subtask counters cover the
+    tasks the person may read, as in 3.34.1; the board's tasks are loaded only when a TASK_ACCESS_CHECK listener without
+    `security.access_batch` has to be asked about each one, or for a person who may not open the board.
   - The Gantt day grid is a CSS background of each row, not one cell per day and task (200 tasks × 21 days: 4 200
     elements fewer).
   - Remote pickers (`board.views.pickers`): the Add task parent and the Add dependency task are searched as the user types
     (UiKit combobox) on `nowo_task_board_task_choices` (`/api/taskboard/v1/board/{boardId}/task-choices`): session user,
     GET, deny by default (the board in the user's scope; parents the user may edit, dependencies the user may view; at
     most 20), `Cache-Control: private, no-store`, `nosniff`. The posted pick is checked again; without JavaScript the
-    typed number or unique title is resolved.
+    typed number, or the title only one of the tasks the user may pick has, is resolved.
   - The List's rows use the shared task menu (`board.cards.menu: shared`): one template per page, filled when it opens.
   - `board.views.list.progressive` (off by default): each List group draws `first_batch` rows, the rest in batches.
   - `security.access_batch`: a `TaskBoardAccessBatchInterface` (`canViewMany`, `canEditMany`) decides the page's tasks in
-    one call; the BOARD_ACCESS_CHECK view verdict is kept for the request (request attributes, dropped after a flush and
+    one call (menus, pickers, the other tasks a task page names, and the parents, subtasks and dependencies of a page of
+    the Task API); the BOARD_ACCESS_CHECK view verdict is kept for the request (request attributes, dropped after a flush and
     on a new token; worker-mode safe).
 
 ### Fixed
@@ -225,6 +229,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`calc(var(--nowo-task-radius, var(--nowo-ui-radius)) - 1px)`), and a collapsed group its bottom corners too (was
   `inherit`, the outer radius); the `:focus-visible` outline follows the same curve. The group still does not clip, so
   the rows' ⋮ menus stay whole.
+
+## [3.34.1] - 2026-12-30
+
+Planned as **3.34.1**. No schema change, no configuration change.
+
+### Fixed
+
+- The task page and panel (the previous / next and subtask steps, the parents above the title, the subtask tree with its
+  counters and time, the Dependencies section with its Add and Remove actions, and the activity), the *Move to another
+  board* and *Duplicate* previews and the AuditKit timeline source apply the view decision of every related task, the
+  same way as the Task API. A host application that hides no board or task sees no difference, except that the activity
+  shows the current title of a related task.
+- The activity rows that name another task store its id in `context`: `<relation> task:<id>` (`dependency_added`,
+  `dependency_removed`) and `task:<new parent> from:<previous parent>` (`parent`). Rows written before are shown as
+  UPGRADING, To 3.34.1, describes.
+- The add task dialog indents a parent choice under the choices the person may read.
+- A refused dependency is told as a cycle only to a person who may read every task of it; else the task page answers
+  *Choose another task of this board.* The Task API keeps its one answer (`LINK_001`).
+- Task API v2: `parent` is null for a parent the token may not open, and such a parent's id is an unknown one on update.
+- The Gantt draws a dependency only between two tasks of the chart.
+
+### Added
+
+- `Security\TaskRelationAccess` (which related tasks a person may read), the Twig function
+  `nowo_task_board_task_relations(task)` and the template variables `taskRelations` and `taskAncestors`.
+- `TaskNavigator::navigate()` takes `$visible`, the tasks to step through; `InvalidTaskDependencyException::REASON_INVALID`.
+- `TaskMovePlan::$unnamedDependencies`: the move also removes a dependency whose task the person may not read; the
+  preview says so in one line.
+- Translations `task_board.history.other_task` and `task_board.copy.dependency_removed_unnamed`, in the 7 languages.
 
 ## [3.34.0] - 2026-12-29
 
@@ -5725,7 +5758,7 @@ First stable release of **TaskBoard Bundle**.
 - Doctrine ORM ^2.15 || ^3.0
 - `nowo-tech/time-track-bundle` ^1.0 (required in 1.0.x; optional from 1.1.0)
 
-[Unreleased]: https://github.com/nowo-tech/TaskBoardBundle/compare/v3.34.0...HEAD
+[Unreleased]: https://github.com/nowo-tech/TaskBoardBundle/compare/v3.34.1...HEAD
 [1.9.0]: https://github.com/nowo-tech/TaskBoardBundle/compare/v1.8.4...v1.9.0
 [1.8.4]: https://github.com/nowo-tech/TaskBoardBundle/compare/v1.8.3...v1.8.4
 [1.8.3]: https://github.com/nowo-tech/TaskBoardBundle/compare/v1.8.2...v1.8.3

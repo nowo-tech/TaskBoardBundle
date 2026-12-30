@@ -206,6 +206,10 @@ final class TaskBoardRestructurerTest extends CopyTestCase
         self::assertCount(1, $gone->removedDependencyIds);
         $this->clear();
         self::assertSame(1, $this->em->getRepository(TaskDependency::class)->count([]));
+        // Since 3.34.1: each row keeps the id of the task it names.
+        $context = fn (Task $of): ?string => $this->em->getRepository(TaskChangeHistory::class)->findOneBy(['task' => $of->getId(), 'changeType' => TaskChangeType::DependencyRemoved])?->getContext();
+        self::assertSame('blocks task:' . $b->getId(), $context($c));
+        self::assertSame('blocked_by task:' . $c->getId(), $context($b));
     }
 
     public function testAFailedMoveRollsBackAndLeavesTheEntityManagerOpen(): void

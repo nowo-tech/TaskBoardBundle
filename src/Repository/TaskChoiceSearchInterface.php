@@ -16,7 +16,7 @@ interface TaskChoiceSearchInterface
 {
     /**
      * The board's active tasks (completed ones too) whose title contains `$term` (case-insensitive, `%` and `_` literal) or,
-     * with `$number`, whose number is `$number`; in position order (then creation, then id), at most `$limit`, without the
+     * with `$number`, whose number is `$number` (that task first); in position order (then creation, then id), at most `$limit`, without the
      * ids of `$exclude`. An empty term (and no number) matches every task.
      *
      * @param list<string> $exclude

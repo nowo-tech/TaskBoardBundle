@@ -17,6 +17,9 @@ final class InvalidTaskDependencyException extends InvalidArgumentException
     public const REASON_DUPLICATE   = 'duplicate';
     public const REASON_CYCLE       = 'cycle';
 
+    /** Since 3.34.1: refused, with nothing more to say to this person. */
+    public const REASON_INVALID = 'invalid';
+
     private function __construct(
         public readonly string $reason,
         string $message,
@@ -42,5 +45,10 @@ final class InvalidTaskDependencyException extends InvalidArgumentException
     public static function cycle(): self
     {
         return new self(self::REASON_CYCLE, 'The dependency would create a cycle.');
+    }
+
+    public static function invalid(): self
+    {
+        return new self(self::REASON_INVALID, 'This dependency is not allowed.');
     }
 }

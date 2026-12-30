@@ -173,7 +173,7 @@ final class ApiKernel extends Kernel
                 'controller_routes' => ['nowo_task_board_api_task_create', 'nowo_task_board_api_task_update', 'nowo_task_board_api_comment_create', 'nowo_task_board_api_attachment_create', 'nowo_task_board_api_question_ask', 'nowo_task_board_api_question_answer'],
             ]);
         }
-        $taskBoardConfig = ['user_class' => AppUser::class, 'security' => ['resource_scoping' => false] + ($this->taskBoard['security'] ?? []), 'api' => $this->api + ['enabled' => true, 'host_decides_access' => true, 'hooks' => [
+        $taskBoardConfig = ['user_class' => AppUser::class, 'security' => ($this->taskBoard['security'] ?? []) + ['resource_scoping' => false], 'api' => $this->api + ['enabled' => true, 'host_decides_access' => true, 'hooks' => [
             'authenticator' => 'app.api_host',
             'rate_limiter'  => 'app.api_host',
             'plan_gate'     => 'app.api_host',

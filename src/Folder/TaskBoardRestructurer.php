@@ -272,8 +272,8 @@ final readonly class TaskBoardRestructurer implements TaskBoardRestructureInterf
                     }
                     $deps[] = $dependency->getId();
                     $node->removeDependency($dependency);
-                    $this->changeRecorder->record($node, $actor, TaskChangeType::DependencyRemoved, $other->getTitle(), null, $dependency->getDependencyType()->relation(!$outgoing));
-                    $this->changeRecorder->record($other, $actor, TaskChangeType::DependencyRemoved, $node->getTitle(), null, $dependency->getDependencyType()->relation($outgoing));
+                    $this->changeRecorder->recordDependency($node, $actor, TaskChangeType::DependencyRemoved, $other, $dependency->getDependencyType()->relation(!$outgoing));
+                    $this->changeRecorder->recordDependency($other, $actor, TaskChangeType::DependencyRemoved, $node, $dependency->getDependencyType()->relation($outgoing));
                 }
                 $from       = $node->getBoard();
                 $overridden = false;

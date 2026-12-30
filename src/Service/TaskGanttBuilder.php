@@ -20,6 +20,7 @@ use Psr\Clock\ClockInterface;
 use Symfony\Component\Clock\NativeClock;
 
 use function abs;
+use function array_fill_keys;
 use function array_filter;
 use function array_map;
 use function array_pop;
@@ -436,6 +437,8 @@ final readonly class TaskGanttBuilder
     }
 
     /**
+     * The "blocks" links between two of the tasks drawn (since 3.34.1 a link to any other task is left out: it has no row).
+     *
      * @param list<Task> $tasks
      *
      * @return list<TaskGanttLink>
@@ -447,10 +450,14 @@ final readonly class TaskGanttBuilder
         }
 
         $links = [];
+        $drawn = [];
+        foreach ($tasks as $task) {
+            $drawn[$task->getId()] = true;
+        }
 
         foreach ($tasks as $task) {
             foreach ($task->getOutgoingDependencies() as $dependency) {
-                if ($dependency->getTargetTask()->isTrashed()) {
+                if (!isset($drawn[$dependency->getTargetTask()->getId()])) {
                     continue;
                 }
                 $type = $dependency->getDependencyType();
@@ -480,7 +487,7 @@ final readonly class TaskGanttBuilder
 
     /**
      * Since 3.35.0 (TB-VIEWS-ALL-TASKS): {@see self::collectLinks()} from one query over the drawn tasks' ids, the same links
-     * (a "blocked by" drawn as the other task's "blocks").
+     * (a "blocked by" drawn as the other task's "blocks"; none to a task that is not drawn).
      *
      * @param list<Task> $tasks
      *
@@ -489,7 +496,12 @@ final readonly class TaskGanttBuilder
     private function aggregatedLinks(array $tasks, TaskDependencyLinksInterface $source): array
     {
         $links = [];
-        foreach ($source->outgoingOf(array_map(static fn (Task $task): string => $task->getId(), $tasks)) as $link) {
+        $ids   = array_map(static fn (Task $task): string => $task->getId(), $tasks);
+        $drawn = array_fill_keys($ids, true);
+        foreach ($source->outgoingOf($ids) as $link) {
+            if (!isset($drawn[$link['source']], $drawn[$link['target']])) {
+                continue;
+            }
             $links[] = match ($link['type']) {
                 TaskDependencyType::Blocks    => new TaskGanttLink(fromId: $link['source'], toId: $link['target'], type: TaskDependencyType::Blocks->value),
                 TaskDependencyType::BlockedBy => new TaskGanttLink(fromId: $link['target'], toId: $link['source'], type: TaskDependencyType::Blocks->value),

@@ -16,6 +16,7 @@ use Nowo\TaskBoardBundle\Entity\TaskBoard;
 use Nowo\TaskBoardBundle\Enum\TaskMemberRole;
 use Nowo\TaskBoardBundle\Repository\TaskBoardRepositoryInterface;
 use Nowo\TaskBoardBundle\Repository\TaskRepositoryInterface;
+use Nowo\TaskBoardBundle\Security\TaskAccessDeciders;
 use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
 use Nowo\TaskBoardBundle\Service\TaskCommentPolicy;
 use Nowo\TaskBoardBundle\Tenancy\TaskBoardTenant;
@@ -27,6 +28,7 @@ use function array_map;
 use function array_values;
 use function is_scalar;
 use function method_exists;
+use function reset;
 
 /**
  * Since 2.2.0 (spec 213): every id-based target of the API goes through here, on every request: level ∩ the person's access
@@ -48,6 +50,8 @@ final readonly class TaskApiGuard
         private TaskApiPlanGateInterface $planGate,
         // Audit IA-L2: with tenancy, the tenant check the UI makes through TaskBoardTenantContext::owns().
         private ?TaskBoardTenantContext $tenantContext = null,
+        // Since 3.35.0 (TB-VIEWS-ALL-TASKS): the host's decision of many tasks at once (`security.access_batch`).
+        private ?TaskAccessDeciders $deciders = null,
     ) {
     }
 
@@ -174,6 +178,38 @@ final readonly class TaskApiGuard
         return $this->reachesBoard($principal, $task->getBoard())
             && $this->access->canViewTask($principal->user, $task)
             && ($principal->level !== TaskApiLevel::MyTasks || $this->isOwn($principal->user, $task));
+    }
+
+    /**
+     * Since 3.35.0 (TB-VIEWS-ALL-TASKS): {@see self::canSeeTask()} for the many tasks a page names: the reach of each board
+     * is taken once and its tasks are decided together (one call of the host's hook), else one event per task.
+     *
+     * @param iterable<Task> $tasks
+     *
+     * @return array<string, Task> the tasks the token may open, by id
+     */
+    public function seen(TaskApiPrincipal $principal, iterable $tasks): array
+    {
+        $byBoard = [];
+        foreach ($tasks as $task) {
+            $byBoard[$task->getBoard()->getId()][$task->getId()] = $task;
+        }
+        $deciders = $this->deciders ?? new TaskAccessDeciders($this->access);
+        $seen     = [];
+        foreach ($byBoard as $ofBoard) {
+            $board = reset($ofBoard)->getBoard();
+            if (!$this->reachesBoard($principal, $board)) {
+                continue;
+            }
+            $visible = $deciders->view($principal->user, $board, $ofBoard);
+            foreach ($ofBoard as $id => $task) {
+                if ($visible($task) && ($principal->level !== TaskApiLevel::MyTasks || $this->isOwn($principal->user, $task))) {
+                    $seen[$id] = $task;
+                }
+            }
+        }
+
+        return $seen;
     }
 
     /**

@@ -9,7 +9,10 @@ use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
 use Nowo\TaskBoardBundle\Entity\TaskDependency;
 use Nowo\TaskBoardBundle\Entity\TaskTimeEntry;
+use Nowo\TaskBoardBundle\Entity\Team;
+use Nowo\TaskBoardBundle\Entity\TeamMember;
 use Nowo\TaskBoardBundle\Enum\TaskDependencyType;
+use Nowo\TaskBoardBundle\Enum\TeamRole;
 use Nowo\TaskBoardBundle\Tests\Fixtures\AccessBatch\ListedTasksBatch;
 use Nowo\TaskBoardBundle\Tests\Functional\App\PredictableCsrfTokenManager;
 use Nowo\TaskBoardBundle\Tests\Functional\FunctionalTestCase;
@@ -20,11 +23,13 @@ use function dirname;
 use function fwrite;
 use function is_array;
 use function is_string;
+use function json_encode;
 use function preg_match;
 use function sprintf;
 use function strlen;
 use function trim;
 
+use const JSON_THROW_ON_ERROR;
 use const STDERR;
 
 /**
@@ -68,6 +73,58 @@ final class ViewsQueryModesTest extends FunctionalTestCase
             $counts['legacy'][650]['task'],
         ));
         self::assertSame($counts['auto'][510], $counts['auto'][650]);
+    }
+
+    /** A person who opens the board through their team: no access query per row, on any of these pages. */
+    public function testATeamMemberPaysNoQueryPerTask(): void
+    {
+        $this->boot(['board' => ['views' => ['list' => ['progressive' => true, 'first_batch' => 10]]]]);
+        $member = $this->user('member@example.com');
+        $team   = new Team('Crew');
+        $this->em->persist($team);
+        $this->em->persist(new TeamMember($team, $member, TeamRole::Member));
+        $this->em->flush();
+        $counts = [];
+        foreach ([120, 240] as $size) {
+            [$board, $task] = $this->bigBoard($size);
+            $board->setTeam($this->em->find(Team::class, $team->getId()));
+            $this->em->flush();
+            $this->login($member);
+            $choices = '/api/taskboard/v1/board/' . $board->getId() . '/task-choices?purpose=';
+            foreach ([
+                'list'            => self::BASE . '/board/' . $board->getId() . '/list',
+                'gantt'           => self::BASE . '/board/' . $board->getId() . '/gantt',
+                'task'            => self::BASE . '/task/' . $task->getId(),
+                'panel'           => self::BASE . '/task/' . $task->getId() . '/panel',
+                'add task'        => self::BASE . '/board/' . $board->getId() . '/task/new',
+                'parents, all'    => $choices . 'parent',
+                'parents, one'    => $choices . 'parent&q=Task%2017',
+                'dependency, all' => $choices . 'dependency&task=' . $task->getId(),
+                'dependency, one' => $choices . 'dependency&q=Task%2017&task=' . $task->getId(),
+            ] as $page => $url) {
+                $counts[$size][$page] = $this->selects($url);
+            }
+        }
+        fwrite(STDERR, "\n[team member] SELECTs with 120 and 240 tasks: " . json_encode($counts, JSON_THROW_ON_ERROR) . "\n");
+        self::assertSame($counts[120], $counts[240]);
+        self::assertSame($counts[240]['parents, one'], $counts[240]['parents, all'], 'one task offered costs as twenty');
+        self::assertSame($counts[240]['dependency, one'], $counts[240]['dependency, all']);
+    }
+
+    /** The rows that wait hold the tasks, the values and the menus of the list drawn at once, no more. */
+    public function testTheProgressiveListHoldsTheRowsOfTheWholeOne(): void
+    {
+        $rows = [];
+        foreach ([false, true] as $progressive) {
+            $this->boot(['board' => ['views' => ['list' => ['progressive' => $progressive, 'first_batch' => 10]]]]);
+            [$board] = $this->bigBoard(120);
+            $this->login($this->owner);
+            $crawler = $this->client->request('GET', self::BASE . '/board/' . $board->getId() . '/list');
+            self::assertCount($progressive ? 3 : 0, $crawler->filter('[data-testid="nowo-task-list-rest"]'));
+            $rows[] = $crawler->filter('tr[data-task-id]')->each(static fn (Crawler $row): string => $row->text(null, true));
+        }
+        self::assertCount(120, $rows[0]);
+        self::assertSame($rows[0], $rows[1]);
     }
 
     public function testTheTaskPageNavigatesAsTheLegacyQueries(): void

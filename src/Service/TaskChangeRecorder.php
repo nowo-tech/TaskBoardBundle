@@ -12,6 +12,7 @@ use Nowo\TaskBoardBundle\Entity\TaskChangeHistory;
 use Nowo\TaskBoardBundle\Enum\TaskChangeType;
 use Nowo\TaskBoardBundle\Enum\TaskPriority;
 use Nowo\TaskBoardBundle\Provenance\WriteProvenanceProviderInterface;
+use Nowo\TaskBoardBundle\Support\TaskReferenceContext;
 use Nowo\TaskBoardBundle\Support\UserLabel;
 use Nowo\TaskBoardBundle\Sync\People\SyncUser;
 
@@ -56,6 +57,16 @@ final readonly class TaskChangeRecorder
         $label ??= UserLabel::display($member);
         $id = SyncUser::id($member);
         $this->record($task, $actor, $changeType, $changeType === TaskChangeType::MemberRemoved ? $label : null, $changeType === TaskChangeType::MemberAdded ? $label : null, $id === null ? $role : $role . ' user:' . $id);
+    }
+
+    /**
+     * Since 3.34.1: a dependency added or removed, as `$task` reads it. The relation and the other task's id share `context`
+     * ({@see TaskReferenceContext}), so the activity asks who may read that task before it names it.
+     */
+    public function recordDependency(Task $task, object $actor, TaskChangeType $changeType, Task $other, string $relation): void
+    {
+        $added = $changeType === TaskChangeType::DependencyAdded;
+        $this->record($task, $actor, $changeType, $added ? null : $other->getTitle(), $added ? $other->getTitle() : null, TaskReferenceContext::dependency($relation, $other));
     }
 
     public function record(

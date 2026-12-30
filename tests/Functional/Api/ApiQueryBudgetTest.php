@@ -12,12 +12,19 @@ use Nowo\TaskBoardBundle\Entity\TaskComment;
 use Nowo\TaskBoardBundle\Entity\TaskDependency;
 use Nowo\TaskBoardBundle\Entity\TaskMember;
 use Nowo\TaskBoardBundle\Entity\TaskTimeEntry;
+use Nowo\TaskBoardBundle\Entity\Team;
+use Nowo\TaskBoardBundle\Entity\TeamMember;
 use Nowo\TaskBoardBundle\Enum\TaskDependencyType;
 use Nowo\TaskBoardBundle\Enum\TaskMemberRole;
+use Nowo\TaskBoardBundle\Enum\TeamRole;
+use Nowo\TaskBoardBundle\Event\TaskAccessCheckEvent;
+use Nowo\TaskBoardBundle\Event\TaskBoardEvents;
 use Nowo\TaskBoardBundle\Tests\Functional\Api\App\ApiTestHost;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Bridge\Doctrine\Middleware\Debug\DebugDataHolder;
+use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 
+use function array_column;
 use function count;
 use function sprintf;
 
@@ -69,6 +76,60 @@ final class ApiQueryBudgetTest extends ApiTestCase
 
         self::assertSame($one, $ten);
         fwrite(STDERR, sprintf("\n[budget] team tasks: %d queries with 1 board, %d with 10\n", $one, $ten));
+    }
+
+    /**
+     * Since 3.35.0: a page of tasks that each have a parent of their own, read by a person who opens the board through
+     * their team (security.resource_scoping on): the same queries, and each parent is asked about once.
+     */
+    public function testTheParentsOfAPageCostATeamMemberTheSameQueries(): void
+    {
+        $small = $this->parentQueriesFor(5);
+        $large = $this->parentQueriesFor(60);
+
+        self::assertSame($small, $large);
+        self::assertLessThanOrEqual(self::BUDGET, $large);
+        fwrite(STDERR, sprintf("\n[budget] tasks with a parent each, team member: %d queries with 5, %d with 60\n", $small, $large));
+    }
+
+    private function parentQueriesFor(int $parents): int
+    {
+        self::ensureKernelShutdown();
+        self::$hostConfig = ['security' => ['resource_scoping' => true]];
+        $this->setUp();
+        ApiTestHost::$tenants = ['tenant-a'];
+        $member               = $this->user('member@example.com');
+        $team                 = new Team('Crew');
+        $board                = $this->board('Board', tenantKey: 'tenant-a');
+        $this->em->persist($team);
+        $this->em->persist(new TeamMember($team, $member, TeamRole::Member));
+        $board->setTeam($team);
+        $ids = [];
+        for ($i = 0; $i < $parents; ++$i) {
+            $parent = new Task(board: $board, title: 'Parent ' . $i, creator: $this->owner, column: $board->getColumns()->get(0), position: $i);
+            $parent->addMember(new TaskMember(task: $parent, user: $this->owner, memberRole: TaskMemberRole::Assignee));
+            $child = new Task(board: $board, title: 'Child ' . $i, creator: $this->owner, column: $board->getColumns()->get(0), parent: $parent, position: $i, tags: ['child']);
+            $this->em->persist($parent);
+            $this->em->persist($child);
+            $ids['Child ' . $i] = $parent->getId();
+        }
+        $this->em->flush();
+        $this->em->clear();
+        $this->issueToken(email: 'member@example.com');
+        $dispatcher = self::getContainer()->get('event_dispatcher');
+        self::assertInstanceOf(EventDispatcherInterface::class, $dispatcher);
+        $asked = [];
+        $dispatcher->addListener(TaskBoardEvents::TASK_ACCESS_CHECK, static function (TaskAccessCheckEvent $event) use (&$asked): void {
+            $asked[$event->getTaskId()] = ($asked[$event->getTaskId()] ?? 0) + 1;
+        });
+
+        $count = $this->counted('/api/tasks/v2/list/' . $board->getId() . '/task?subtasks=true&tags[]=child');
+        self::assertEquals($ids, array_column($this->listOf('tasks'), 'parent', 'name'));
+        foreach ($ids as $id) {
+            self::assertSame(1, $asked[$id]);
+        }
+
+        return $count;
     }
 
     private function teamQueriesFor(int $boards): int
