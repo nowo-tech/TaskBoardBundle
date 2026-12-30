@@ -6,6 +6,7 @@ namespace Nowo\TaskBoardBundle\Sync\View;
 
 use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\Query\Expr\Join;
 use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Entity\TaskComment;
 use Nowo\TaskBoardBundle\Enum\TaskMemberRole;
@@ -51,6 +52,12 @@ final class SyncPeopleViewProvider implements ResetInterface
 
     /** @var array<string, false|TaskSyncItem> */
     private array $items = [];
+
+    /** @var array<string, false|TaskSyncComment> Since 3.35.1: by comment id (false: a local comment). */
+    private array $comments = [];
+
+    /** @var array<string, TaskSyncComment> Since 3.35.1: by sync item and remote id, to find the comment a reply answers. */
+    private array $remoteComments = [];
 
     /** @var array<string, array{0: bool, 1: bool}> Since 3.16.0: per user and board (the access decisions of a page's cards). */
     private array $views = [];
@@ -152,11 +159,55 @@ final class SyncPeopleViewProvider implements ResetInterface
         return TaskCreatorChoices::choices($tasks, $this->externalCreatorsOf($tasks), $this->translator, $this->users);
     }
 
+    /**
+     * Since 3.35.1: reads the sync rows of `$comments`, of the comments they answer, and the people of both, in one query
+     * per {@see self::BATCH} comments, so {@see self::commentAuthorOf()} and {@see self::commentMetaOf()} read memory.
+     * Comments already read are skipped.
+     *
+     * @param iterable<TaskComment> $comments
+     */
+    public function preloadComments(iterable $comments): void
+    {
+        $ids = [];
+        foreach ($comments as $comment) {
+            if (!isset($this->comments[$comment->getId()])) {
+                $ids[$comment->getId()] = true;
+            }
+        }
+        foreach (array_chunk(array_map(strval(...), array_keys($ids)), self::BATCH) as $chunk) {
+            /** @var list<TaskSyncComment|null> $rows the comments and, next to each, the one it answers */
+            $rows = $this->entityManager->createQueryBuilder()
+                ->select('c', 'a', 'ad', 's', 'sd', 'p', 'pa', 'pad')->from(TaskSyncComment::class, 'c')
+                ->leftJoin('c.authorPerson', 'a')->leftJoin('a.directory', 'ad')
+                ->leftJoin('c.assigneePerson', 's')->leftJoin('s.directory', 'sd')
+                ->leftJoin(TaskSyncComment::class, 'p', Join::WITH, 'p.item = c.item AND p.remoteId = c.parentRemoteId')
+                ->leftJoin('p.authorPerson', 'pa')->leftJoin('pa.directory', 'pad')
+                ->where('c.comment IN (:comments)')->setParameter('comments', $chunk)
+                ->getQuery()->getResult();
+            foreach ($rows as $row) {
+                if ($row instanceof TaskSyncComment) {
+                    $this->comments[$row->getComment()->getId()]                               = $row;
+                    $this->remoteComments[$row->getItem()->getId() . "\0" . $row->getRemoteId()] = $row;
+                }
+            }
+            foreach ($chunk as $id) {
+                $this->comments[$id] ??= false;
+            }
+        }
+    }
+
+    private function syncComment(TaskComment $comment): ?TaskSyncComment
+    {
+        $this->preloadComments([$comment]);
+        $sync = $this->comments[$comment->getId()] ?? false;
+
+        return $sync instanceof TaskSyncComment ? $sync : null;
+    }
+
     /** The remote author of an imported comment; null for a local comment or a 1.23 one with the prefix line. */
     public function commentAuthorOf(TaskComment $comment): ?SyncPersonView
     {
-        $sync   = $this->entityManager->getRepository(TaskSyncComment::class)->findOneBy(['comment' => $comment]);
-        $person = $sync instanceof TaskSyncComment ? $sync->getAuthorPerson() : null;
+        $person = $this->syncComment($comment)?->getAuthorPerson();
 
         return $person instanceof TaskSyncPerson ? $this->view($person, $comment->getTask()) : null;
     }
@@ -215,13 +266,13 @@ final class SyncPeopleViewProvider implements ResetInterface
      */
     public function commentMetaOf(TaskComment $comment): ?array
     {
-        $sync = $this->entityManager->getRepository(TaskSyncComment::class)->findOneBy(['comment' => $comment]);
+        $sync = $this->syncComment($comment);
         if (!$sync instanceof TaskSyncComment) {
             return null;
         }
         $task     = $comment->getTask();
         $parentId = $sync->getParentRemoteId();
-        $parent   = $parentId === null ? null : $this->entityManager->getRepository(TaskSyncComment::class)->findOneBy(['item' => $sync->getItem(), 'remoteId' => $parentId]);
+        $parent   = $parentId === null ? null : $this->remoteComments[$sync->getItem()->getId() . "\0" . $parentId] ?? null;
         $replyTo  = $parent?->getAuthorPerson();
         $assignee = $sync->getAssigneePerson();
 
@@ -282,8 +333,10 @@ final class SyncPeopleViewProvider implements ResetInterface
 
     public function reset(): void
     {
-        $this->items = [];
-        $this->views = [];
+        $this->items          = [];
+        $this->comments       = [];
+        $this->remoteComments = [];
+        $this->views          = [];
     }
 
     private function item(Task $task): ?TaskSyncItem

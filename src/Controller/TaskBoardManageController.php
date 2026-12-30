@@ -474,6 +474,8 @@ final class TaskBoardManageController extends AbstractController
         // resolved `board.views.pickers` (remote or choices).
         private readonly ?TaskChoiceSearchInterface $choiceSearch = null,
         private readonly string $pickers = 'choices',
+        // Since 3.35.1: set with `sync.enabled` — the provider data of a task's comments, read once for the page.
+        private readonly ?SyncPeopleViewProvider $syncComments = null,
     ) {
     }
 
@@ -3070,6 +3072,8 @@ final class TaskBoardManageController extends AbstractController
         }
 
         $comments   = $this->commentRepository?->findByTask($task) ?? [];
+        // Since 3.35.1: the remote authors, threads and action items of the comments, read once for the page.
+        $this->syncComments?->preloadComments($comments);
         $canComment = $this->canComment($user, $task);
         $editForms  = [];
         $deletable  = [];

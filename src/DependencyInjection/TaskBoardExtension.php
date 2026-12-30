@@ -1685,6 +1685,7 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
         $container->getDefinition(TaskBoardTwigExtension::class)
             ->setArgument('$syncPeople', new Reference(SyncPeopleViewProvider::class))
             ->setArgument('$syncFields', new Reference(SyncFieldViewProvider::class));
+        $container->getDefinition(TaskBoardManageController::class)->setArgument('$syncComments', new Reference(SyncPeopleViewProvider::class));
         // Since 3.16.0 (TB-SYNC-CREATOR): the list's Created by filter reads the remote creators.
         if ((bool) $sync['creator']['on_list']) {
             $container->getDefinition(TaskBoardManageController::class)->setArgument('$syncPeople', new Reference(SyncPeopleViewProvider::class));
