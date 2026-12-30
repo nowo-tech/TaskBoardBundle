@@ -217,7 +217,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`security.allow_unauthenticated` takes a literal value.** It chooses the access checker and the resource scoping while
   the container is built, so the value of an environment variable (`%env(bool:NAME)%`) was not taken into account. The build
   now stops with a message that names the option. A literal, or a `%parameter%` that holds a literal, works as before. See
-  [UPGRADING](UPGRADING.md#unreleased).
+  [UPGRADING](UPGRADING.md#to-3350).
 - **A task moved to a board of another tenant takes only the custom field values the new board has**: a value of a shared
   field goes to the field of the same name and type (the board's own first, then its tenant's; a drop-down value to the
   option of the same name), else it is dropped with a row in the task's history, which names the field, not the value.
