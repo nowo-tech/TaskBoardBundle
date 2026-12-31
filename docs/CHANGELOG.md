@@ -189,7 +189,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the provider the bar has no value and the text says "N tasks so far".
 - **The pages of a running import follow it without a reload**: a pause, a resume, a failure and the end bring their own
   notices and buttons (JSON key `state`; the region `data-nowo-task-sync-region` is replaced by the page's own HTML, the
-  focus stays, one polite announcement). The notice of a wait goes when the plan is resumed. Between two slices a plan
+  focus and the boxes you ticked stay, one polite announcement). The notice of a wait goes when the plan is resumed. Between two slices a plan
   reads *Importing*, and *Resume* is offered when it waits for a reason or when the next slice is two minutes late.
 - **A run that a limit of the host stopped (`refused`) is no longer shown as running.** The connection page and the strip
   say why, *Refresh* is available and goes on where it stopped, and the run can be cancelled. See
@@ -198,13 +198,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   sync (`sync.backlog.enabled`). The pages say "Tasks imported; completing details (N pending)", with the time left at the
   pace the run measured. The board counts as synced, and its tracked time is read, before those slices. Task details and time
   in status both advance in each slice. A slice that makes no progress ends the run; rows waiting for a retry do not hold it.
-  Without a time budget a run ends as before.
+  Without a time budget a run ends as before. Progress is what is kept, not the requests made: a run that keeps nothing new
+  ends after a few slices with *Still pending*.
+- **A task with more comment threads than `sync.comments.max_reply_calls_per_run` is read to the end**, over several reads: the
+  budget goes first to the threads with replies not kept here, and each read goes on where the last one stopped. Before, each
+  sync read the same threads again.
 - **"Still pending" says why**: how many rows wait for a retry and when it is, how many are unavailable and the reason, and
   what to turn on in ClickUp. "The next runs continue" is said only of rows a run will read (new warning
   `backlog_unavailable` for the others).
 - **ClickUp's bulk time in status**: a request that cannot be used is told apart (`unexpected_status`,
   `unreadable_answer`, `nothing_asked_for`) and logged with the HTTP status and the shape of the answer, never an id or a
-  value; the run then asks one task, and if that works reads the rest task by task within its budget. The diagnostic run
+  value; the run then asks one task (and a second one when the first is not found), and if that works reads the rest task by task within its budget. The diagnostic run
   tries the bulk request too (`status_history_bulk`). Rows given up on with `invalid_response` are read on the first sync.
 - **The import wizard**: a board with its source's name shows it once; the Lists step keeps the exact ticks after an error
   and when you come back, and a ticked space or folder shows what it already includes; the preview says "at least N tasks"

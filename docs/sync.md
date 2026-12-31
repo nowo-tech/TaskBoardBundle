@@ -1357,20 +1357,35 @@ registered (enum `SyncBacklogKind`, labels in the 7 locales) for the next minors
   - *End without progress.* A slice that only had details to read and settled no row ends the run (`backlog_pending` when rows are left
     for later runs). Rows waiting for their next attempt do not count as due. A rate limit pauses the run as
     `rate_limited`; the third slice in a row that a limit stops before its first detail ends it.
+  - *What progress is.* Only what is kept: a row settled, a comments cursor that moved, more threads read than before, files or
+    checklist subtasks stored. Requests made and bytes read are not progress. A row read again with nothing of that counts an attempt
+    (`no_progress`) and waits for its turn. Whatever a slice says it did, the cursor also keeps a mark of the rows and of what the
+    run stored (`drainMark`): the third slice of details in a row that leaves it as it was ends the run (`backlog_pending`). So a
+    host may queue the next slice as soon as one answers `paused`.
   - *Changes meanwhile.* When the last success is 15 minutes old, the next slice first reads the tasks changed since the watermark and
-    the tracked time (no deletions scan), and sets both again.
+    the tracked time (no deletions scan), and sets both again. The slice after that read is always for the details, however late it
+    starts, so slices far apart, or a read of the changes that takes a whole slice, do not leave the details waiting.
+  - *A sync asked for meanwhile* is the next slice of the same run: its `full`, `timeFrom` and the other options of a run's start
+    have no effect, and the deletions wait for the next run. Cancel the run first to start another one.
+  - *Cancel.* A cancel between two slices ends the run at once. A `SyncRequest` names a board, not a run, so a slice the host had
+    queued before the cancel starts a new run (incremental) when it is handled: a host that does not want it removes the message.
   - *Without a time budget* a run drains once and ends, as before.
   - *Plans.* A board with only details left lets the other boards of the plan import their tasks first.
 - **An unusable bulk answer (since 3.35.1).** `unexpected_status` (an HTTP status nobody expects), `unreadable_answer` (no JSON
   object or list) and `nothing_asked_for` (none of the tasks) are told apart. The log has the status, whether the answer is a list or an
   object, its number of entries and which of a fixed list of key names it has: never an id or a value. One task is then
-  asked alone: if it is served, the rest of the run reads task by task, one unit each; if it is refused, the feature is off; any other
+  asked alone (a second one when the provider does not find the first, which may only be deleted there): if it is served, the rest of
+  the run reads task by task, one unit each; if it is refused, the feature is off; any other
   error counts an attempt. Rows an older version left with `invalid_response` are due at once.
 - **Replies and older comments.** A revisit that reads older comments from a cursor does not settle the task's
   `replies` row and does not mark its threads read. `sync.max_comments_per_task` is a total per task (comments and
   replies): a thread it leaves out is reported (`comments_capped`, stat `comments.replies_capped`) and never deferred,
   since the next read would hit the same cap. Threads left out by the run's reply budget count as unread
-  (`comments.replies_unread`) and queue a `replies` row.
+  (`comments.replies_unread`) and queue a `replies` row. Since 3.35.1 the budget goes first to the threads with replies not kept
+  here, and the item keeps which threads of the version are read (`repliesProgress` in its remote metadata, gone when all are), so
+  that reads with a small budget finish a task with many threads. An adapter of your own gets this by asking
+  `ReplyBudget::wants()` for each thread; `misses()` says which ones to read first. One that never asks is read as before, and counts
+  attempts when it leaves as many threads unread as the time before.
 - **Report.** While rows remain the run warns `backlog_pending` (with the count) and the connection page shows **Still
   pending** (`manage/_connection_backlog.html.twig`, variable `backlog`: per kind, how many rows, how many are
   unavailable, the oldest item; since 3.35.1 how many wait for a retry and when, the reasons, what to turn on

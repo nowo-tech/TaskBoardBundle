@@ -327,7 +327,22 @@ From **3.35.0**: no schema change, no new configuration.
   `lastSuccessAt` and the watermark are set, and the run goes on with the details left. Whoever chains the slices (the
   bundle's message handler and import plans do; a host's own loop on `SyncOptions::$timeBudgetSeconds`, as it already
   must) goes on until the report is not resumable. `SyncReport::completingDetails()` tells that state.
-- **Reports**: new keys `progress` (`phase`, `left`, `at`) and `drainStalls` in the cursor, new counters `backlog.due`,
+  - While it reads details, **a sync asked for goes on with that run**: `full`, `timeFrom` and the other options of a run's start
+    have no effect, and tasks deleted at the source are archived by the next run. Cancel the run first if you need them now.
+  - **A cancel does not take back a slice already queued** in your transport: handled later, it starts a new incremental run (a
+    `SyncRequest` names a board, not a run). As before; the time in which it can happen is longer now.
+  - **The default runner (`InlineSyncRunner`) sets no time budget**, so its runs end as before, with *Still pending* when details
+    are left, and the next sync goes on. Import plans, and a `sync.runner` of your own that sets
+    `SyncOptions::$timeBudgetSeconds`, read them to the end.
+- **An adapter of your own that reads comment threads** (`ThreadedCommentProviderInterface`): `ReplyBudget::wants()` now also
+  answers `false` for a thread an earlier read of the same version finished; ask it for each thread, and read first those of
+  `ReplyBudget::misses()`. Without asking, a task with more threads than `sync.comments.max_reply_calls_per_run` counts an attempt
+  per read (`no_progress`) and is left as unavailable after `sync.backlog.max_attempts`.
+- **JSON of `…/connection/progress/{runId}`**: new keys `state`, `phase`, `phaseLabel`, `line`, `bar`, `totalKind`, `details`, `lastProgress` and
+  `lastProgressAt`; the ones it had are the same. **`ConnectionBadgeProvider`** adds `view` and `refusal` to its data.
+- **Import wizard**: a ticked space or folder together with one of its own lists now counts as one source (the space or folder)
+  instead of being refused.
+- **Reports**: new keys `progress` (`phase`, `left`, `at`), and `drainStalls`, `drainMark` and `caughtUp` in the cursor, new counters `backlog.due`,
   `backlog.dueUnits`, `backlog.units`, `backlog.since`, `backlog.until`, and `processed()` leaves out the tasks of the page whose
   files and comments are still being read.
 - **Backlog rows of time in status** no longer carry `invalid_response`: the codes are `unexpected_status`,
