@@ -352,6 +352,21 @@ From **3.35.0**: no schema change, no new configuration.
   notices. To get them, wrap the content in `data-nowo-task-sync-region="…"` with its announcer and pass the `state` value (see
   `manage/connection.html.twig`). A copy of `_import_plan_preview` keeps its texts (`import_plan.preview.eta`, `total` and
   `confirm` are still there; the bundle's own template uses new keys with plural forms).
+- **Overridden templates and the notices of a run that ended or is queued.** A host's copy keeps working, without them:
+  - `connection`: new variables `queued` (bool: asked for, no worker started it yet) and `outcome` (`{status, text}` of a run
+    that failed or was stopped, or null). While `queued` is true `refusal` is null, so a copy shows the message of the
+    answer (*The refresh is queued.*) until the page is reloaded; to follow it, copy the element with
+    `data-controller="nowo-task-board-sync-queued"`.
+  - `connection_badge`: `sync.outcome` (`{status, text}` or null; the reason is there for managers only). A copy inside no
+    `data-nowo-task-sync-region="…"` shows how the run ended in its status text, with the link to the page.
+  - `_import_plan_run`: `progress.items` has each board's `created`, `updated` and `skipped`, and the sentence is their sum: a copy
+    whose table reads `item.report` may show other numbers while a board is being read. `pendingItems` is new.
+  - The tables have the classes `nowo-ui-table--cards` and `nowo-task-sync-table`, `data-nowo-ui-responsive="cards"` on their
+    wrapper and `data-label` on their cells: a copy keeps its table as it was.
+- **JSON**: `…/connection/progress/{runId}` has `outcome` (text or null), and `line` is how the run ended once `terminal` is true.
+  The plan's progress JSON has `created`, `updated` and `skipped` per item.
+- **The answer of *Refresh* on a host with a worker** redirects to the connection page with `?queued=…` (a mark of that page,
+  no right depends on it).
 - **Overridden translations**: `import_plan.progress.summary` and `sync.error.backlog_pending` have plural forms on `%count%`; a
   text of your own without forms still works.
 

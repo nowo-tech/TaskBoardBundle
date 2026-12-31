@@ -917,7 +917,10 @@ rate-limited (resumable), 4 refused by a limit, 5 busy. It never prints a token 
   buttons with `aria-expanded` / `aria-controls`, their level is fetched on first open (`aria-busy` and a polite live
   region), lists are radios. Without script the same buttons submit and the page reloads with the level open.
 - Progress: a `<progress>` (indeterminate without a total) and a polite, atomic live region updated at most every 5 s
-  by polling `board_connection_progress` (JSON, `Cache-Control: no-store`, counters only).
+  by polling `board_connection_progress` (JSON, `Cache-Control: no-store`, counters only). Since 3.35.1 a run that ended says
+  how (`outcome`: failed and why, stopped, refused, details left) there, on the strip and on the badge; with a runner that
+  only queues (`advancesOnPoll()` false) the page says that a refresh is queued until the worker starts it, 15 minutes at most.
+  The strip and the badge follow a run, but cannot know that one is queued: nothing is stored until it starts.
 - Every action is a POST with its own CSRF token. Users who may not manage the connection get 404 on these routes.
 
 Who may manage: `TaskBoardResourceAccessChecker::canManageBoardConnection()` — `canEditBoard()` and the

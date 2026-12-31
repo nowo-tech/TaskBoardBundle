@@ -219,6 +219,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The task page reads the provider data of its comments in one query**, with the comments they answer (it was one or two
   per comment).
 - A custom field value is always written with the field of the board the task is on.
+- **The tables of the connection and import pages are read whole on a phone and at a 200% zoom**: *Still pending*, the sync
+  history, what the last run imported, the verification, the people, the import list and the wizard's tables. Where a table has
+  less than 40rem each row is a card of labelled cells (UiKit's `cards` table); a wider one scrolls inside its named,
+  focusable region.
+- **A refresh on a host with a worker says that it is queued and is followed**: the connection page no longer shows the notice
+  of the run before, asks for itself until the run starts, and goes on with its progress without a reload. After 15 minutes
+  without a worker it shows the latest run again.
+- **A run that failed, was stopped or left details to read says so** on the board strip and badge, the connection page and the
+  progress JSON (new key `outcome`), live and after a reload: why, when it is known (for whoever manages the connection),
+  and what to do. The bar is full only after a run that ended well. An import that ended early says which boards it stopped at
+  and which it did not start, and a board that failed no longer says that its import continues.
+- **An import counts once**: the sentence of the plan page and its table are the same numbers, also between two pages (before,
+  "0 tasks created" above a table with 24). The progress JSON has `created`, `updated` and `skipped` per item.
 
 ### Added
 
