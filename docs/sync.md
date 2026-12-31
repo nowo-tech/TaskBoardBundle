@@ -1358,10 +1358,12 @@ registered (enum `SyncBacklogKind`, labels in the 7 locales) for the next minors
     for later runs). Rows waiting for their next attempt do not count as due. A rate limit pauses the run as
     `rate_limited`; the third slice in a row that a limit stops before its first detail ends it.
   - *What progress is.* Only what is kept: a row settled, a comments cursor that moved, more threads read than before, files or
-    checklist subtasks stored. Requests made and bytes read are not progress. A row read again with nothing of that counts an attempt
-    (`no_progress`) and waits for its turn. Whatever a slice says it did, the cursor also keeps a mark of the rows and of what the
-    run stored (`drainMark`): the third slice of details in a row that leaves it as it was ends the run (`backlog_pending`). So a
-    host may queue the next slice as soon as one answers `paused`.
+    checklist subtasks stored. Requests made, bytes read and a new date at the source are not progress. A row read again with nothing of
+    that counts an attempt (`no_progress`) and waits for its turn. Whatever a slice says it did, the cursor also keeps what the run
+    stored (`drainStored`) and the least the backlog could still ask for so far (`drainLeast`: one per open row and one per attempt it
+    has left). The third slice of details in a row that neither stores something nor goes below that least ends the run
+    (`backlog_pending`); the next sync goes on from there. The least only goes down while details are read, so cursors that go round
+    or a task that never stops changing do not keep a run going, and a host may queue the next slice as soon as one answers `paused`.
   - *Changes meanwhile.* When the last success is 15 minutes old, the next slice first reads the tasks changed since the watermark and
     the tracked time (no deletions scan), and sets both again. The slice after that read is always for the details, however late it
     starts, so slices far apart, or a read of the changes that takes a whole slice, do not leave the details waiting.
@@ -1383,7 +1385,8 @@ registered (enum `SyncBacklogKind`, labels in the 7 locales) for the next minors
   since the next read would hit the same cap. Threads left out by the run's reply budget count as unread
   (`comments.replies_unread`) and queue a `replies` row. Since 3.35.1 the budget goes first to the threads with replies not kept
   here, and the item keeps which threads of the version are read (`repliesProgress` in its remote metadata, gone when all are), so
-  that reads with a small budget finish a task with many threads. An adapter of your own gets this by asking
+  that reads with a small budget finish the threads of the task's newest comments (those of one read, `sync.max_comments_per_task`).
+  Replies to older comments that the budget leaves out may stay unread until the task changes. An adapter of your own gets this by asking
   `ReplyBudget::wants()` for each thread; `misses()` says which ones to read first. One that never asks is read as before, and counts
   attempts when it leaves as many threads unread as the time before.
 - **Report.** While rows remain the run warns `backlog_pending` (with the count) and the connection page shows **Still

@@ -200,9 +200,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in status both advance in each slice. A slice that makes no progress ends the run; rows waiting for a retry do not hold it.
   Without a time budget a run ends as before. Progress is what is kept, not the requests made: a run that keeps nothing new
   ends after a few slices with *Still pending*.
-- **A task with more comment threads than `sync.comments.max_reply_calls_per_run` is read to the end**, over several reads: the
-  budget goes first to the threads with replies not kept here, and each read goes on where the last one stopped. Before, each
-  sync read the same threads again.
+- **A task with more comment threads than `sync.comments.max_reply_calls_per_run`**: the threads of the comments that one read
+  brings (`sync.max_comments_per_task`) are now all read, over several reads. The budget goes first to the threads with replies
+  not kept here, and each read goes on where the last one stopped; before, each sync read the same threads again. Replies to
+  older comments than those may still stay unread until the task changes.
 - **"Still pending" says why**: how many rows wait for a retry and when it is, how many are unavailable and the reason, and
   what to turn on in ClickUp. "The next runs continue" is said only of rows a run will read (new warning
   `backlog_unavailable` for the others).

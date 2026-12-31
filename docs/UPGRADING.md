@@ -337,12 +337,12 @@ From **3.35.0**: no schema change, no new configuration.
 - **An adapter of your own that reads comment threads** (`ThreadedCommentProviderInterface`): `ReplyBudget::wants()` now also
   answers `false` for a thread an earlier read of the same version finished; ask it for each thread, and read first those of
   `ReplyBudget::misses()`. Without asking, a task with more threads than `sync.comments.max_reply_calls_per_run` counts an attempt
-  per read (`no_progress`) and is left as unavailable after `sync.backlog.max_attempts`.
+  per read that stores nothing new (`no_progress`), also after the task changed, and is left as unavailable after `sync.backlog.max_attempts`.
 - **JSON of `…/connection/progress/{runId}`**: new keys `state`, `phase`, `phaseLabel`, `line`, `bar`, `totalKind`, `details`, `lastProgress` and
   `lastProgressAt`; the ones it had are the same. **`ConnectionBadgeProvider`** adds `view` and `refusal` to its data.
 - **Import wizard**: a ticked space or folder together with one of its own lists now counts as one source (the space or folder)
   instead of being refused.
-- **Reports**: new keys `progress` (`phase`, `left`, `at`), and `drainStalls`, `drainMark` and `caughtUp` in the cursor, new counters `backlog.due`,
+- **Reports**: new keys `progress` (`phase`, `left`, `at`), and `drainStalls`, `drainLeast`, `drainStored` and `caughtUp` in the cursor, new counters `backlog.due`,
   `backlog.dueUnits`, `backlog.units`, `backlog.since`, `backlog.until`, and `processed()` leaves out the tasks of the page whose
   files and comments are still being read.
 - **Backlog rows of time in status** no longer carry `invalid_response`: the codes are `unexpected_status`,
