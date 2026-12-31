@@ -75,6 +75,18 @@ describe('sync region', () => {
         expect(await refreshRegion(gone, '/', async () => html(region('new')))).toBe(false);
     });
 
+    it('stays untouched when the caller does not want the new content', async () => {
+        document.body.innerHTML = region('<details open id="kept"></details>');
+        const seen: string[] = [];
+        const wants = (fresh: HTMLElement): boolean => {
+            seen.push(fresh.innerHTML);
+
+            return false;
+        };
+        expect(await refreshRegion(current(), '/', async () => html(region('<p>same</p>')), wants)).toBe(false);
+        expect([seen, document.getElementById('kept') !== null]).toEqual([['<p>same</p>'], true]);
+    });
+
     it('waits while a dialog of the region is open', () => {
         document.body.innerHTML = region('<dialog></dialog>');
         expect(isBusy(current())).toBe(false);

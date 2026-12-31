@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { announceGap, applyBar, fillMessage, nextPollInterval, readProgress, shouldAnnounce } from './sync-utils';
+import { announceGap, applyBar, applyCounts, fillMessage, nextPollInterval, readProgress, shouldAnnounce } from './sync-utils';
 
 describe('nextPollInterval', () => {
     it('resets to the base after a change and backs off otherwise, capped', () => {
@@ -36,11 +36,11 @@ describe('readProgress', () => {
         expect(readProgress({ terminal: true })).toBeNull();
         expect(readProgress({ status: 'running', terminal: false, processed: 3, total: 10, summary: 's' })).toEqual({
             status: 'running', terminal: false, processed: 3, total: 10, summary: 's',
-            state: '', phase: '', line: '', lastProgress: '', lastProgressAt: '', bar: undefined,
+            state: '', phase: '', line: '', lastProgress: '', lastProgressAt: '', bar: undefined, outcome: '', items: [],
         });
         expect(readProgress({ status: 'succeeded', terminal: true, processed: 'x', total: 0, summary: 1 })).toEqual({
             status: 'succeeded', terminal: true, processed: 0, total: null, summary: '',
-            state: '', phase: '', line: '', lastProgress: '', lastProgressAt: '', bar: undefined,
+            state: '', phase: '', line: '', lastProgress: '', lastProgressAt: '', bar: undefined, outcome: '', items: [],
         });
     });
 
@@ -51,6 +51,23 @@ describe('readProgress', () => {
         });
         expect(readProgress({ ...base, bar: null })?.bar).toBeNull();
         expect(readProgress({ ...base, bar: { value: 1, max: 0 } })?.bar).toBeNull();
+    });
+});
+
+describe('the counts of an import plan', () => {
+    it('are read board by board, and only when they are counts', () => {
+        const items = [{ id: 'a', created: 24, updated: 2, skipped: 1 }, { id: 'b', created: 3 }, { id: 'old server', processed: 1 }, { created: 1 }, null];
+        expect(readProgress({ status: 'running', outcome: 'x', items })).toMatchObject({
+            outcome: 'x',
+            items: [{ id: 'a', created: 24, updated: 2, skipped: 1 }, { id: 'b', created: 3, updated: 0, skipped: 0 }],
+        });
+    });
+
+    it('go to their cells; a cell of another board stays', () => {
+        document.body.innerHTML = '<b data-nowo-task-plan-count="a:created">0</b><b data-nowo-task-plan-count="a:updated">0</b><b data-nowo-task-plan-count="a:skipped">0</b><b data-nowo-task-plan-count="z:created">7</b>';
+        applyCounts(document, [{ id: 'a', created: 24, updated: 2, skipped: 1 }]);
+        expect(Array.from(document.querySelectorAll('b')).map((cell) => cell.textContent)).toEqual(['24', '2', '1', '7']);
+        document.body.innerHTML = '';
     });
 });
 

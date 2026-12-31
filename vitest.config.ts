@@ -53,6 +53,7 @@ export default defineConfig({
                 // Since 3.35.1: the running sync's numbers and the page's new state in place.
                 'src/Resources/assets/src/sync-region.ts',
                 'src/Resources/assets/src/sync-progress-controller.ts',
+                'src/Resources/assets/src/sync-queued-controller.ts',
             ],
             thresholds: { lines: 100, functions: 100, branches: 100, statements: 100 },
             exclude: ['**/*.test.ts', '**/node_modules/**'],

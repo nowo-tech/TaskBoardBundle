@@ -21,6 +21,7 @@ import MentionController from './mention-controller';
 import ActivityFilterController from './activity-filter-controller';
 import ContainerBrowserController from './container-browser-controller';
 import SyncProgressController from './sync-progress-controller';
+import SyncQueuedController from './sync-queued-controller';
 import SelectAnchorController from './select-anchor-controller';
 import BoardCreateStepsController from './board-create-steps-controller';
 import FilterFoldController from './filter-fold-controller';
@@ -79,6 +80,8 @@ application.register('nowo-task-board-task-nav', TaskNavController);
 // Since 1.23: provider connections.
 application.register('nowo-task-board-container-browser', ContainerBrowserController);
 application.register('nowo-task-board-sync-progress', SyncProgressController);
+// Since 3.35.1: a refresh that waits for a worker.
+application.register('nowo-task-board-sync-queued', SyncQueuedController);
 // Since 1.24: the import help link follows the selected source (help_link.anchor_from: source).
 application.register('nowo-task-board-select-anchor', SelectAnchorController);
 // Since 3.11.0 (Beacon 2026-12-01): the quick add of a column (one task per line) and Delete board's typed name.

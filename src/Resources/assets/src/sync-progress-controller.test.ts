@@ -111,6 +111,45 @@ describe('sync progress controller', () => {
         expect(asked).toHaveLength(calls);
     });
 
+    it('never fills the bar of a run that did not end well, and says how it ended', async () => {
+        // The page cannot be brought (offline): what the answer says stands on its own.
+        await start(page(poller('active')));
+        answers = [() => json({ state: 'failed', status: 'failed', terminal: true, bar: { value: 5, max: 24 }, line: 'The sync failed. No answer.', outcome: 'The sync failed. No answer.', summary: '5 created' })];
+        await poll();
+        const bar = find('bar') as HTMLProgressElement;
+        expect([bar.hidden, bar.value, bar.max]).toEqual([true, 5, 24]);
+        expect([find('line').textContent, find('status').textContent, find('done').hidden]).toEqual(['The sync failed. No answer.', '5 created', false]);
+        app.stop();
+
+        // A host's copy without the line: the status says it. A run that left details is not a full bar either.
+        for (const [status, outcome] of [['cancelled', 'The sync was stopped.'], ['succeeded', '3 items are still to read.']]) {
+            await start(poller('active', false));
+            answers = [() => json({ state: status, status, terminal: true, outcome, summary: 'One done' })];
+            await poll();
+            expect([find('bar').hidden, find('status').textContent]).toEqual([true, `${outcome} One done`]);
+            app.stop();
+        }
+    });
+
+    it('announces how it ended with the new page', async () => {
+        await start(page(poller('active')));
+        answers = [() => json({ state: 'failed', status: 'failed', terminal: true, outcome: 'The sync failed.', summary: '5 created' }), () => new Response(`<html><body>${page('<p>The sync failed.</p>')}</body></html>`)];
+        await poll();
+        expect(document.querySelector('[data-nowo-task-sync-announcer]')?.textContent).toBe('The sync failed. 5 created');
+    });
+
+    it('moves the counts of the table with the sentence above it, never apart', async () => {
+        await start(page(`${poller()}<table><tr><td><span data-nowo-task-plan-count="a:created">0</span></td></tr></table>`));
+        const count = (): string => document.querySelector('[data-nowo-task-plan-count]')?.textContent as string;
+        const items = [{ id: 'a', created: 24, updated: 0, skipped: 0 }];
+        answers = [() => json({ summary: '24 tasks created', items }), () => json({ summary: '24 tasks created', items, phase: 'details' }), () => json({ summary: '24 tasks created', items, phase: 'contents' }), () => json({ summary: '24 tasks created', items, phase: 'time_entries' })];
+        await poll();
+        expect([find('status').textContent, count()]).toEqual(['Starting', '0']);
+        await poll();
+        await poll(10000);
+        expect([find('status').textContent, count()]).toEqual(['24 tasks created', '24']);
+    });
+
     it('leaves alone what a page of its own does not have, and an element that is gone', async () => {
         // A host's copy of an older template: no state, no cancel, the time without its wrapper.
         await start(`<section data-controller="${name}" data-${name}-url-value="/progress" data-${name}-interval-value="1000">

@@ -1,5 +1,5 @@
 import { Controller } from '@hotwired/stimulus';
-import { announceGap, applyBar, nextPollInterval, readProgress, shouldAnnounce, type ProgressPayload } from './sync-utils';
+import { announceGap, applyBar, applyCounts, nextPollInterval, readProgress, shouldAnnounce, type ProgressPayload } from './sync-utils';
 import { announce, isBusy, refreshRegion, regionOf } from './sync-region';
 
 /**
@@ -9,7 +9,8 @@ import { announce, isBusy, refreshRegion, regionOf } from './sync-region';
  * Since 3.35.1: `line` and `time` (not live) follow every answer: the step, the tasks done, the last advance. The live
  * region says a new step within 5 s and the numbers of the same step every 30 s. When the answer's `state` is not the one
  * the page was drawn with (it waits, it ended), the region around this element is replaced by the page's own new HTML,
- * with its notices and buttons; without a region, the "Show the result" link appears, as before.
+ * with its notices and buttons; without a region, the "Show the result" link appears, as before. The bar is full only after
+ * a run that ended well: one that failed or was stopped keeps no bar, and its text says so.
  */
 export default class SyncProgressController extends Controller<HTMLElement> {
     static targets = ['bar', 'status', 'done', 'cancel', 'line', 'advance', 'time'];
@@ -81,7 +82,7 @@ export default class SyncProgressController extends Controller<HTMLElement> {
             return;
         }
         if (progress.terminal) {
-            this.end();
+            this.end(progress);
 
             return;
         }
@@ -103,9 +104,11 @@ export default class SyncProgressController extends Controller<HTMLElement> {
         const now = Date.now();
         const samePhase = this.lastPhase === '' || progress.phase === this.lastPhase;
         if (shouldAnnounce(now, this.lastAnnounced, progress.summary, this.lastText, progress.terminal, announceGap(this.hasLineTarget, samePhase))) {
-            this.statusTarget.textContent = progress.summary;
+            // A page without the line (a host's copy of an older template) says how it ended here.
+            this.statusTarget.textContent = this.hasLineTarget ? progress.summary : `${progress.outcome} ${progress.summary}`.trim();
             this.lastText = progress.summary;
             this.lastAnnounced = now;
+            applyCounts(regionOf(this.element) ?? this.element, progress.items);
         }
         this.lastPhase = progress.phase;
         const mark = `${progress.processed}|${progress.line}`;
@@ -130,7 +133,7 @@ export default class SyncProgressController extends Controller<HTMLElement> {
             return true;
         }
         if (await refreshRegion(region, window.location.href, (url, init) => fetch(url, init))) {
-            announce(region, progress.summary);
+            announce(region, `${progress.outcome} ${progress.summary}`.trim());
 
             return true;
         }
@@ -139,8 +142,10 @@ export default class SyncProgressController extends Controller<HTMLElement> {
         return false;
     }
 
-    private end(): void {
-        if (this.barTarget.max > 0 && this.barTarget.hasAttribute('value')) {
+    private end(progress: ProgressPayload): void {
+        if (progress.status !== 'succeeded' || progress.outcome !== '') {
+            this.barTarget.hidden = true;
+        } else if (this.barTarget.hasAttribute('value')) {
             this.barTarget.value = this.barTarget.max;
         }
         this.doneTarget.hidden = false;

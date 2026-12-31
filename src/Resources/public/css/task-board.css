@@ -3877,6 +3877,11 @@ a.nowo-task-nav__step:focus-visible {
     cursor: pointer;
 }
 
+/* Since 3.35.1: a run that ended without its last task keeps no bar (a class of the kit gives the element a display). */
+[data-nowo-task-board-sync-progress-target='bar'][hidden] {
+    display: none;
+}
+
 /*
  * Since 3.35.1: the tables of the connection and import pages are UiKit `cards` tables: where the table itself has less than
  * 40rem (a phone, a 200% zoom, the side column) each row is a card of labelled cells. What the kit leaves to the page: the row

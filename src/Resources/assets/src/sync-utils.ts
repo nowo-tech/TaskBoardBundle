@@ -36,6 +36,14 @@ export function fillMessage(template: string, params: Record<string, string>): s
     return Object.entries(params).reduce((text, [key, value]) => text.split(`%${key}%`).join(value), template);
 }
 
+/** Since 3.35.1: the counts of one board of an import plan. */
+export interface ItemCounts {
+    id: string;
+    created: number;
+    updated: number;
+    skipped: number;
+}
+
 export interface ProgressPayload {
     status: string;
     terminal: boolean;
@@ -50,6 +58,10 @@ export interface ProgressPayload {
     lastProgressAt: string;
     /** Since 3.35.1: null = nobody knows the total; undefined = a server before that (then `total` counts). */
     bar: { value: number; max: number } | null | undefined;
+    /** Since 3.35.1: how the run ended when there is something to say (it failed and why, it was stopped), else ''. */
+    outcome: string;
+    /** Since 3.35.1: an import plan's boards; none for a board's own sync. */
+    items: ItemCounts[];
 }
 
 const text = (value: unknown): string => (typeof value === 'string' ? value : '');
@@ -58,6 +70,30 @@ function readBar(value: unknown): { value: number; max: number } | null {
     const bar = (value ?? {}) as Record<string, unknown>;
 
     return typeof bar.value === 'number' && typeof bar.max === 'number' && bar.max > 0 ? { value: Math.min(bar.value, bar.max), max: bar.max } : null;
+}
+
+const number = (value: unknown): number => (typeof value === 'number' ? value : 0);
+
+function readItems(value: unknown): ItemCounts[] {
+    const items = (Array.isArray(value) ? value : []) as Array<Record<string, unknown> | null>;
+
+    return items
+        .filter((item): item is Record<string, unknown> => typeof item?.id === 'string' && typeof item.created === 'number')
+        .map((item) => ({ id: text(item.id), created: number(item.created), updated: number(item.updated), skipped: number(item.skipped) }));
+}
+
+/**
+ * Since 3.35.1: the counts of the page's table, from the same answer as the sentence above it and at the same moment: the two
+ * never disagree.
+ */
+export function applyCounts(root: ParentNode, items: ItemCounts[]): void {
+    const counts = new Map(items.flatMap(({ id, created, updated, skipped }) => [[`${id}:created`, created], [`${id}:updated`, updated], [`${id}:skipped`, skipped]] as Array<[string, number]>));
+    root.querySelectorAll<HTMLElement>('[data-nowo-task-plan-count]').forEach((cell) => {
+        const count = counts.get(cell.getAttribute('data-nowo-task-plan-count') as string);
+        if (count !== undefined) {
+            cell.textContent = String(count);
+        }
+    });
 }
 
 /** The bar follows the answer; without a total it is indeterminate (no value at all). */
@@ -88,7 +124,7 @@ export function readProgress(data: unknown): ProgressPayload | null {
     return {
         status: value.status,
         terminal: value.terminal === true,
-        processed: typeof value.processed === 'number' ? value.processed : 0,
+        processed: number(value.processed),
         total: typeof value.total === 'number' && value.total > 0 ? value.total : null,
         summary: text(value.summary),
         state: text(value.state),
@@ -97,5 +133,7 @@ export function readProgress(data: unknown): ProgressPayload | null {
         lastProgress: text(value.lastProgress),
         lastProgressAt: text(value.lastProgressAt),
         bar: 'bar' in value ? readBar(value.bar) : undefined,
+        outcome: text(value.outcome),
+        items: readItems(value.items),
     };
 }

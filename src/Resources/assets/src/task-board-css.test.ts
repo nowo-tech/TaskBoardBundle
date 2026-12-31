@@ -148,5 +148,6 @@ describe('task-board.css', () => {
     expect(header).toContain('display: block');
     expect(header).toContain('overflow-wrap: anywhere');
     expect(rules('.nowo-task-sync-table > .nowo-ui-table--cards > tfoot > tr > td[data-label]::before')).toContain('content: attr(data-label)');
+    expect(rules("[data-nowo-task-board-sync-progress-target='bar'][hidden]")).toContain('display: none');
   });
 });

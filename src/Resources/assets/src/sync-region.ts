@@ -37,9 +37,10 @@ function changedBoxes(region: HTMLElement): Map<string, boolean> {
 
 /**
  * Replaces the region with the same one of the page at `url`. False when the answer is not that page (a login page, an
- * error) or the region is gone: the caller then offers the link to the page instead.
+ * error) or the region is gone: the caller then offers the link to the page instead; or when `accept` does not want the
+ * new content, and the page stays untouched.
  */
-export async function refreshRegion(region: HTMLElement, url: string, fetcher: PageFetcher): Promise<boolean> {
+export async function refreshRegion(region: HTMLElement, url: string, fetcher: PageFetcher, accept: (fresh: HTMLElement) => boolean = () => true): Promise<boolean> {
     let html: string;
     try {
         const response = await fetcher(url, { headers: { Accept: 'text/html' }, credentials: 'same-origin', cache: 'no-store' });
@@ -53,7 +54,7 @@ export async function refreshRegion(region: HTMLElement, url: string, fetcher: P
     const name = region.getAttribute(attribute);
     const page = new DOMParser().parseFromString(html, 'text/html');
     const fresh = Array.from(page.querySelectorAll<HTMLElement>(`[${attribute}]`)).find((node) => node.getAttribute(attribute) === name);
-    if (fresh === undefined || !region.isConnected) {
+    if (fresh === undefined || !region.isConnected || !accept(fresh)) {
         return false;
     }
     const focused = document.activeElement;
