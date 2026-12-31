@@ -138,7 +138,7 @@ final class TransitionConcurrencyTest extends FunctionalTestCase
 
         $queries = $this->logged(fn () => $this->service(TaskManager::class)->moveToColumn($task, $doing->getId(), $this->owner));
 
-        $values = array_values(array_filter($queries, static fn (array $query): bool => preg_match('/FROM task_board_custom_field_values/', $query['sql']) === 1 && preg_match('/\.id IN/', $query['sql']) === 1));
+        $values = array_values(array_filter($queries, static fn (array $query): bool => preg_match('/FROM task_board_custom_field_values/', $query['sql']) === 1 && preg_match('/\.id IN \(/', $query['sql']) === 1));
         self::assertNotSame([], $values, 'the stored value is read again by id');
         self::assertSame([], $this->service(TaskCustomFieldManager::class)->lockedFilledFieldIds($task, []), 'no field: no read');
         if (!$this->em->getConnection()->getDatabasePlatform() instanceof SQLitePlatform) {
