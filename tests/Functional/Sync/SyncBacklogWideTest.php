@@ -221,9 +221,9 @@ final class SyncBacklogWideTest extends SyncFunctionalTestCase
         self::assertFalse($this->item($board, 't1')->hasPendingRead(TaskSyncItem::PENDING_REPLIES));
     }
 
-    public function testARepliesRowThatMovedIsNotNoProgress(): void
+    public function testARepliesRowThatGotNoFurtherCountsAnAttempt(): void
     {
-        // Audit ZQU-v2-L1: a replies row (no cursor) read again within the reply budget and deferred again moved.
+        // Since 3.35.1: this adapter never says which thread it reads: the same three each time, whatever it asked for.
         $board             = $this->board();
         $provider          = $this->full();
         $provider->threads = 5;
@@ -235,7 +235,13 @@ final class SyncBacklogWideTest extends SyncFunctionalTestCase
         $again = $this->sync($board, $provider);
         self::assertSame(1, $again->stat('backlog.revisited'), 'the drain revisited t1');
         self::assertSame(3, $again->stat('comments.reply_calls'), 'the revisit read threads');
-        self::assertSame([[0, 'pending', null]], $this->states($board), 'moved: no attempt counted');
+        self::assertSame([[1, 'pending', SyncBacklogDrainer::NO_PROGRESS]], $this->states($board), 'as many unread as before');
+
+        // Two threads fewer are left: it moved, and the attempts of the row stay as they are.
+        $this->due();
+        $provider->threads = 4;
+        $this->sync($board, $provider);
+        self::assertSame([[1, 'pending', null]], $this->states($board));
     }
 
     public function testARowDeferredAgainUnchangedCountsNoProgress(): void

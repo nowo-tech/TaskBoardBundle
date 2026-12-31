@@ -51,8 +51,12 @@ final readonly class SyncCursor
          * tracked time are in, and the next slice goes on with the details left.
          */
         public bool $drainPending = false,
-        /** Since 3.35.1: slices in a row the provider's limit stopped before any pending detail was read. */
+        /** Since 3.35.1: slices of details in a row that kept nothing new (the run ends after a few of them). */
         public int $drainStalls = 0,
+        /** Since 3.35.1: what was kept of the details when the last slice ended (an opaque mark, compared with the next). */
+        public ?string $drainMark = null,
+        /** Since 3.35.1: the last slices read the tasks changed since the import; the next one is for the details. */
+        public bool $caughtUp = false,
     ) {
     }
 
@@ -79,6 +83,8 @@ final readonly class SyncCursor
             'timeSplitSeconds'    => $this->timeSplitSeconds,
             'drainPending'        => $this->drainPending,
             'drainStalls'         => $this->drainStalls,
+            'drainMark'           => $this->drainMark,
+            'caughtUp'            => $this->caughtUp,
         ];
     }
 
@@ -113,6 +119,8 @@ final readonly class SyncCursor
             timeSplitSeconds: SyncValues::int($data['timeSplitSeconds'] ?? 0),
             drainPending: ($data['drainPending'] ?? false) === true,
             drainStalls: SyncValues::int($data['drainStalls'] ?? 0),
+            drainMark: isset($data['drainMark']) ? SyncValues::string($data['drainMark']) : null,
+            caughtUp: ($data['caughtUp'] ?? false) === true,
         );
     }
 }

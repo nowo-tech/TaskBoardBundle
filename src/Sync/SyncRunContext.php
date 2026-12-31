@@ -133,6 +133,12 @@ final class SyncRunContext
     /** Since 3.35.1: {@see SyncCursor::$drainStalls}. */
     public int $drainStalls = 0;
 
+    /** Since 3.35.1: {@see SyncCursor::$drainMark}. */
+    public ?string $drainMark = null;
+
+    /** Since 3.35.1: {@see SyncCursor::$caughtUp}. */
+    public bool $caughtUp = false;
+
     /** Since 3.35.1: this slice brought the run to its end (tasks and tracked time), whatever details are left. */
     public bool $completed = false;
 
@@ -355,6 +361,8 @@ final class SyncRunContext
             timeSplitSeconds: $this->timeSplitSeconds,
             drainPending: $this->drainPending,
             drainStalls: $this->drainStalls,
+            drainMark: $this->drainMark,
+            caughtUp: $this->caughtUp,
         );
     }
 

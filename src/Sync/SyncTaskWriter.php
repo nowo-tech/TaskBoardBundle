@@ -101,11 +101,13 @@ use function explode;
 use function hash;
 use function implode;
 use function is_array;
+use function is_int;
 use function is_scalar;
 use function json_encode;
 use function max;
 use function mb_strtolower;
 use function method_exists;
+use function min;
 use function preg_match_all;
 use function preg_replace;
 use function preg_split;
@@ -992,6 +994,21 @@ final readonly class SyncTaskWriter
         return $count;
     }
 
+    /**
+     * Since 3.35.1: the threads of this version of the task that reads out of budget finished, and the fewest they left.
+     *
+     * @return array{threads: list<string>, unread: int|null}
+     */
+    private function repliesProgress(TaskSyncItem $item, RemoteTask $remote): array
+    {
+        $progress = $item->getRemoteMeta()[SyncTaskDetailsWriter::META_REPLIES_PROGRESS] ?? null;
+        if (!is_array($progress) || ($progress['version'] ?? null) !== $remote->remoteUpdatedAt->getTimestamp()) {
+            return ['threads' => [], 'unread' => null];
+        }
+
+        return ['threads' => array_values(array_map(strval(...), array_filter((array) ($progress['threads'] ?? []), is_scalar(...)))), 'unread' => is_int($progress['unread'] ?? null) ? $progress['unread'] : null];
+    }
+
     /** Since 1.27.0: this version of the task was already read (repeated full syncs make progress). */
     private function read(TaskSyncItem $item, RemoteTask $remote, string $marker): bool
     {
@@ -1165,9 +1182,11 @@ final readonly class SyncTaskWriter
         $existing = $this->store->commentsOf($item);
         $provider = $ctx->provider;
         // Audit GWd-L3: threads already read for this version spend nothing, so the budget reaches the next tasks.
-        $done    = $this->read($item, $remoteTask, SyncTaskDetailsWriter::META_REPLIES_READ);
-        $left    = max(0, $this->maxReplyCalls - $ctx->spent('comments.reply_calls'));
-        $replies = $done ? ReplyBudget::alreadyReadExcept($this->storedReplies($existing), $left) : new ReplyBudget($left);
+        $done = $this->read($item, $remoteTask, SyncTaskDetailsWriter::META_REPLIES_READ);
+        $left = max(0, $this->maxReplyCalls - $ctx->spent('comments.reply_calls'));
+        // Since 3.35.1: the threads earlier reads of this version finished are not asked again.
+        $before  = $this->repliesProgress($item, $remoteTask);
+        $replies = $done ? ReplyBudget::alreadyReadExcept($this->storedReplies($existing), $left) : new ReplyBudget($left, false, $this->storedReplies($existing), $before['threads']);
         // Since 3.31.0 (ClickUp P1): a backlog drain resumes the task's older comments where the last read stopped.
         $replies->from = $ctx->commentCursors[$item->getExternalId()] ?? null;
         $comments      = $provider instanceof ThreadedCommentProviderInterface
@@ -1237,7 +1256,12 @@ final readonly class SyncTaskWriter
         }
         // Since 3.31.0 (ClickUp P1, Q-CK-4): the caps are per-run budgets; what they leave goes to the backlog.
         if ($replies->skipped > 0) {
-            $ctx->defer(SyncBacklogKind::Replies, $item->getExternalId(), remoteMarker: (string) $remoteTask->remoteUpdatedAt->getTimestamp());
+            // Since 3.35.1: how far the threads of this version are read, on the item and as the row's cursor: a later read
+            // goes on from there, and one that gets no further does not count as progress ({@see SyncBacklogDrainer}).
+            $threads = array_values(array_unique([...$before['threads'], ...$replies->threadsRead()]));
+            $unread  = $before['unread'] === null ? $replies->skipped : min($before['unread'], $replies->from === null ? $replies->skipped : $before['unread']);
+            $item->setRemoteMeta([SyncTaskDetailsWriter::META_REPLIES_PROGRESS => ['version' => $remoteTask->remoteUpdatedAt->getTimestamp(), 'threads' => $threads, 'unread' => $unread]] + $item->getRemoteMeta());
+            $ctx->defer(SyncBacklogKind::Replies, $item->getExternalId(), sprintf('read:%d,unread:%d', count($threads), $unread), (string) $remoteTask->remoteUpdatedAt->getTimestamp());
         }
         if ($replies->next !== null) {
             $ctx->defer(SyncBacklogKind::Comments, $item->getExternalId(), $replies->next, (string) $remoteTask->remoteUpdatedAt->getTimestamp());

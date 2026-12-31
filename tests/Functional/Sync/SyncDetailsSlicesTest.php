@@ -263,6 +263,44 @@ final class SyncDetailsSlicesTest extends SyncFunctionalTestCase
         self::assertSame([[1, 'pending', 'timeout']], $this->states($board));
     }
 
+    public function testATaskThatIsGoneDoesNotTurnTheTimeInStatusOff(): void
+    {
+        [$board, $provider] = $this->tasks(4, 0, details: false);
+        $provider->failure  = new ProviderAnswerException(ProviderAnswerException::UNREADABLE);
+        unset($provider->history['t1']);
+
+        $report = $this->sync($board, $provider);
+
+        self::assertSame(3, $report->stat(SyncBacklogDrainer::STAT_DRAINED), 'the others are read');
+        self::assertSame([[1, 'unavailable', 'not_found']], $this->states($board), 'and only that one is not');
+        self::assertFalse($this->connection($board)->isStatusHistoryUnavailable());
+
+        // Neither the first nor the second is found: that is the feature.
+        $provider->history = [];
+        $this->em->getConnection()->executeStatement("UPDATE task_board_sync_backlog SET state = 'pending', attempts = 0, next_attempt_at = NULL");
+        $calls = $provider->singleCalls;
+        $this->sync($board, $provider);
+        self::assertSame($calls + 2, $provider->singleCalls, 'two tasks were asked');
+        self::assertTrue($this->connection($board)->isStatusHistoryUnavailable());
+    }
+
+    public function testASliceThatKeepsNothingNewIsCountedWhateverItSaysItDid(): void
+    {
+        // One detail per slice; something puts its row back each time (the slices report a row read, and keep nothing).
+        [$board, $provider] = $this->tasks(3, 60);
+        $statuses           = [];
+        do {
+            $report     = $this->sync($board, $provider, timeBudgetSeconds: 60);
+            $statuses[] = $report->status;
+            $this->em->getConnection()->executeStatement("UPDATE task_board_sync_backlog SET state = 'pending'");
+        } while ($report->status->isResumable() && count($statuses) < 20);
+
+        self::assertSame(SyncStatus::Succeeded, $report->status);
+        self::assertLessThanOrEqual(5, count($statuses));
+        self::assertContains('backlog_pending', $this->codes($report));
+        self::assertNull($this->connection($board)->getCursor());
+    }
+
     public function testRowsAnOlderVersionGaveUpOnAreReadAtOnce(): void
     {
         [$board, $provider] = $this->tasks(3, 0, details: false);

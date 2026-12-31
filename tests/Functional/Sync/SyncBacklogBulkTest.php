@@ -83,8 +83,8 @@ final class SyncBacklogBulkTest extends SyncFunctionalTestCase
 
         $report = $this->sync($board, $provider);
         self::assertSame(0, $report->stat(SyncBacklogDrainer::STAT_DRAINED), 'nothing done');
-        // Since 3.35.1: one task was asked alone: not served either (the ClickApp is off).
-        self::assertSame(1, $provider->singleCalls);
+        // Since 3.35.1: two tasks were asked alone: not served either (the ClickApp is off).
+        self::assertSame(2, $provider->singleCalls);
         self::assertSame([[1, 'unavailable', 'not_found']], $this->states($board));
         self::assertTrue($this->connection($board)->isStatusHistoryUnavailable());
 

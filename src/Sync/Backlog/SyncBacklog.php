@@ -19,8 +19,12 @@ use Throwable;
 use function array_map;
 use function bin2hex;
 use function count;
+use function hash_final;
+use function hash_init;
+use function hash_update;
 use function implode;
 use function is_numeric;
+use function is_scalar;
 use function is_string;
 use function max;
 use function mb_strcut;
@@ -209,6 +213,24 @@ final readonly class SyncBacklog
         }
 
         return $waiting;
+    }
+
+    /**
+     * Since 3.35.1: what the rows of the connection say, as one value: how many are read, waiting or unavailable, their
+     * attempts, and the cursor of each one that has one. It changes with every row settled, tried or moved on.
+     */
+    public function mark(string $connectionId): string
+    {
+        $db   = $this->connection();
+        $mark = hash_init('xxh128');
+        foreach ($db->iterateNumeric('SELECT state, COUNT(*), SUM(attempts) FROM ' . self::TABLE . ' WHERE connection_id = ? GROUP BY state ORDER BY state', [$connectionId]) as $row) {
+            hash_update($mark, implode("\0", array_map(static fn (mixed $value): string => is_scalar($value) ? (string) $value : '', $row)) . "\n");
+        }
+        foreach ($db->iterateNumeric('SELECT id, cursor_value FROM ' . self::TABLE . ' WHERE connection_id = ? AND state IN (?, ?) AND cursor_value IS NOT NULL ORDER BY id', [$connectionId, self::PENDING, self::UNAVAILABLE]) as $row) {
+            hash_update($mark, implode("\0", array_map(static fn (mixed $value): string => is_scalar($value) ? (string) $value : '', $row)) . "\n");
+        }
+
+        return hash_final($mark);
     }
 
     /** Rows of the connection not read yet (pending or unavailable), every kind. */

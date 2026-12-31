@@ -103,7 +103,7 @@ final readonly class TaskBoardSyncService
      */
     private const CATCH_UP_AFTER = 'PT15M';
 
-    /** Since 3.35.1: slices in a row the provider's limit may stop before one detail was read. */
+    /** Since 3.35.1: slices of details in a row that may end with nothing new kept. */
     private const MAX_DRAIN_STALLS = 3;
 
     /** The page size the safety cap counts with (contract §4). */
@@ -471,6 +471,8 @@ final readonly class TaskBoardSyncService
             $ctx->timeMode         = $resume->timeMode;
             $ctx->drainPending     = $resume->drainPending;
             $ctx->drainStalls      = $resume->drainStalls;
+            $ctx->drainMark        = $resume->drainMark;
+            $ctx->caughtUp         = $resume->caughtUp;
         }
         // Since 1.25: people (and so tracked time) go through the directory only when the run asks for them.
         $ctx->directoryId = $options->people ? $connection->getDirectory()?->getId() : null;
@@ -499,6 +501,8 @@ final readonly class TaskBoardSyncService
                     $this->catchUp($ctx);
                 }
                 $detailsOnly = $ctx->phase === SyncPhase::Deletions || $ctx->phase === SyncPhase::Done;
+                // A slice of details between two reads of the changes, however long these take.
+                $ctx->caughtUp = !$detailsOnly;
             }
             if ($ctx->phase === SyncPhase::Tasks && $ctx->pagesDone === 0) {
                 $this->progress?->enter($ctx, SyncProgress::PEOPLE);
@@ -649,8 +653,9 @@ final readonly class TaskBoardSyncService
      * Since 3.35.1: one drain of the backlog, and whether the run goes on with another slice for what it left
      * (`$ctx->drainPending`). Only a slice with a time budget leaves work to the next one: without it a run ends here, as
      * before, and the next run goes on. The run ends too when nothing is due (rows waiting for their next attempt do not
-     * hold it), when a slice that had nothing else to do made no progress, and when the provider's limit stopped
-     * {@see self::MAX_DRAIN_STALLS} slices in a row before their first detail.
+     * hold it), when a slice that had nothing else to do made no progress, and after {@see self::MAX_DRAIN_STALLS} slices
+     * in a row that kept nothing new: those the provider's limit stopped before their first detail and, whatever they
+     * say they did, those that leave the backlog and the imported details as the one before.
      */
     private function drain(SyncRunContext $ctx, ?int $deadline, bool $detailsOnly): ?SyncBacklogDrain
     {
@@ -661,9 +666,16 @@ final readonly class TaskBoardSyncService
 
             return $drain;
         }
-        $limited           = $drain->retryAfter !== null;
-        $ctx->drainStalls  = $limited && $drain->settled === 0 ? $ctx->drainStalls + 1 : 0;
-        $ctx->drainPending = $limited ? $ctx->drainStalls < self::MAX_DRAIN_STALLS : ($drain->settled > 0 || !$detailsOnly);
+        $limited        = $drain->retryAfter !== null;
+        $mark           = $this->backlog->mark($ctx);
+        $still          = $drain->settled === 0 || $mark === $ctx->drainMark;
+        $ctx->drainMark = $mark;
+        if (!$still) {
+            $ctx->drainStalls = 0;
+        } elseif ($limited || $detailsOnly) {
+            ++$ctx->drainStalls;
+        }
+        $ctx->drainPending = ($limited || $drain->settled > 0 || !$detailsOnly) && $ctx->drainStalls < self::MAX_DRAIN_STALLS;
 
         return $drain;
     }
@@ -673,7 +685,7 @@ final readonly class TaskBoardSyncService
     {
         $last = $ctx->connection->getLastSuccessAt();
 
-        return $deadline !== null && $ctx->phase === SyncPhase::Done && $ctx->connection->getWatermark() instanceof DateTimeImmutable
+        return $deadline !== null && !$ctx->caughtUp && $ctx->phase === SyncPhase::Done && $ctx->connection->getWatermark() instanceof DateTimeImmutable
             && $last instanceof DateTimeImmutable && $last <= $this->clock->now()->sub(new DateInterval(self::CATCH_UP_AFTER));
     }
 
