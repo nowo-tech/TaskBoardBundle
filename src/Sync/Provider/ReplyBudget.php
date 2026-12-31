@@ -4,6 +4,10 @@ declare(strict_types=1);
 
 namespace Nowo\TaskBoardBundle\Sync\Provider;
 
+use function array_keys;
+use function array_map;
+use function in_array;
+
 /**
  * Since 1.27.0 (audit GW-L6): the reply requests a run may still spend, shared with the adapter for one task's comments.
  */
@@ -35,10 +39,17 @@ final class ReplyBudget
     /** Since 1.28.0: {@see self::wants()} found a thread longer than what is kept. */
     private bool $grown = false;
 
+    /** Since 3.35.1: the thread {@see self::wants()} was last asked about, and the threads read with this budget. */
+    private ?string $asked = null;
+
+    /** @var array<string, true> */
+    private array $taken = [];
+
     /**
-     * @param array<string, int> $storedReplies comment id => replies kept here (with an already read version)
+     * @param array<string, int> $storedReplies comment id => replies kept here
+     * @param list<string> $readThreads since 3.35.1: threads of this version an earlier read finished
      */
-    public function __construct(private readonly int $limit, private readonly bool $alreadyRead = false, private readonly array $storedReplies = [])
+    public function __construct(private readonly int $limit, private readonly bool $alreadyRead = false, private readonly array $storedReplies = [], private readonly array $readThreads = [])
     {
     }
 
@@ -62,13 +73,37 @@ final class ReplyBudget
     /** Whether this thread needs a request at all. An adapter that never asks keeps the 1.27 rule: no request. */
     public function wants(string $commentId, int $replyCount): bool
     {
+        // @igor-ignore - Built per sync run, not a shared service.
+        $this->asked = $commentId;
         if (!$this->alreadyRead) {
-            return true;
+            return !$this->isRead($commentId);
         }
         // @igor-ignore - Built per sync run, not a shared service.
-        $this->grown = $replyCount > ($this->storedReplies[$commentId] ?? 0);
+        $this->grown = $this->misses($commentId, $replyCount);
 
         return $this->grown;
+    }
+
+    /** Since 3.35.1: whether an earlier read of this version of the task already read the thread. */
+    public function isRead(string $commentId): bool
+    {
+        return in_array($commentId, $this->readThreads, true);
+    }
+
+    /** Since 3.35.1: whether the thread has replies not kept here yet: an adapter spends the budget on these first. */
+    public function misses(string $commentId, int $replyCount): bool
+    {
+        return $replyCount > ($this->storedReplies[$commentId] ?? 0);
+    }
+
+    /**
+     * Since 3.35.1: the threads read with this budget, of an adapter that asks {@see self::wants()} for each one.
+     *
+     * @return list<string>
+     */
+    public function threadsRead(): array
+    {
+        return array_map(strval(...), array_keys($this->taken));
     }
 
     /** True when one more request may be made (and counts it). */
@@ -87,6 +122,12 @@ final class ReplyBudget
         }
         // @igor-ignore - Built per sync run, not a shared service.
         ++$this->used;
+        if ($this->asked !== null) {
+            // @igor-ignore - Built per sync run, not a shared service.
+            $this->taken[$this->asked] = true;
+            // @igor-ignore - Built per sync run, not a shared service.
+            $this->asked = null;
+        }
 
         return true;
     }

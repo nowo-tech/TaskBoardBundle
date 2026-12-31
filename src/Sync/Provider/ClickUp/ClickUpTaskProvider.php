@@ -91,6 +91,7 @@ use function max;
 use function mb_scrub;
 use function mb_strcut;
 use function mb_strtolower;
+use function min;
 use function parse_url;
 use function preg_match;
 use function preg_match_all;
@@ -406,41 +407,74 @@ final readonly class ClickUpTaskProvider implements TaskProviderInterface, Threa
         $budget->next = $more;
 
         // The API answers newest first; each thread follows its comment, oldest reply first.
+        $comments = array_reverse($comments);
+        $threads  = $this->threads($credential, $comments, $replies, $budget);
         $threaded = [];
-        $left     = $this->maxComments - count($comments);
-        foreach (array_reverse($comments) as $comment) {
-            $threaded[] = $comment;
-            if (!isset($replies[$comment->id]) || !$budget->wants($comment->id, $replies[$comment->id])) {
-                continue;
-            }
-            // Audit ZQU-v-L1: a thread the task's cap (a total) leaves out is said, not deferred.
-            if ($left <= 0) {
-                ++$budget->capped;
-                continue;
-            }
-            if (!$budget->take()) {
-                continue;
-            }
-            // Audit GW-L6: a request that brings no reply also counts against the task's cap.
-            // Audit GW-I9: a comment deleted meanwhile (404) has no thread; it does not fail the run.
-            // Unconfirmed against the live API (GET comment/{id}/reply); validated by Beacon after deploy.
-            $thread = [];
-            $rows   = $this->items($this->getOrNull($credential, sprintf('comment/%s/reply', $this->checkId($comment->id))) ?? [], 'comments');
-            if ($rows === []) {
-                --$left;
-            }
-            foreach ($rows as $row) {
-                $reply = $this->toRemoteComment($row, $comment->id);
-                if ($reply instanceof RemoteComment && $left > 0) {
-                    $thread[] = $reply;
-                    --$left;
-                }
-            }
-            usort($thread, static fn (RemoteComment $a, RemoteComment $b): int => $a->createdAt <=> $b->createdAt);
-            array_push($threaded, ...$thread);
+        foreach ($comments as $comment) {
+            array_push($threaded, $comment, ...($threads[$comment->id] ?? []));
         }
 
         return $threaded;
+    }
+
+    /**
+     * The replies of the comments, one request per thread within the budget. Since 3.35.1 the threads with replies not
+     * kept here yet come first, and a thread an earlier read of this version finished is not asked again: reads that each
+     * have a small budget finish the task.
+     *
+     * @param list<RemoteComment> $comments oldest first
+     * @param array<array-key, int> $replies comment id => replies the provider counts
+     *
+     * @return array<array-key, list<RemoteComment>>
+     */
+    private function threads(ProviderCredential $credential, array $comments, array $replies, ReplyBudget $budget): array
+    {
+        // Which threads fit in the task's cap (a total) does not depend on the order they are read in, nor on the budget.
+        $left   = $this->maxComments - count($comments);
+        $room   = [];
+        $missed = [];
+        $rest   = [];
+        foreach ($comments as $comment) {
+            $id    = $comment->id;
+            $count = $replies[$id] ?? 0;
+            $read  = $count > 0 && $budget->isRead($id);
+            if ($count === 0 || (!$read && !$budget->wants($id, $count))) {
+                continue;
+            }
+            if ($left <= 0) {
+                // Audit ZQU-v-L1: a thread the task's cap leaves out is said, not deferred.
+                $budget->capped += $read ? 0 : 1;
+                continue;
+            }
+            $room[$id] = min($left, $count);
+            $left -= $room[$id];
+            if (!$read && $budget->misses($id, $count)) {
+                $missed[] = $id;
+            } elseif (!$read) {
+                $rest[] = $id;
+            }
+        }
+        $threads = [];
+        foreach ([...$missed, ...$rest] as $id) {
+            if (!$budget->wants($id, $replies[$id]) || !$budget->take()) {
+                continue;
+            }
+            // Audit GW-I9: a comment deleted meanwhile (404) has no thread; it does not fail the run.
+            // Unconfirmed against the live API (GET comment/{id}/reply); validated by Beacon after deploy.
+            $thread = [];
+            foreach ($this->items($this->getOrNull($credential, sprintf('comment/%s/reply', $this->checkId($id))) ?? [], 'comments') as $row) {
+                $reply = $this->toRemoteComment($row, $id);
+                if ($reply instanceof RemoteComment && count($thread) < $room[$id] + $left) {
+                    $thread[] = $reply;
+                }
+            }
+            // More replies than the provider counted take the room no thread needs.
+            $left -= max(0, count($thread) - $room[$id]);
+            usort($thread, static fn (RemoteComment $a, RemoteComment $b): int => $a->createdAt <=> $b->createdAt);
+            $threads[$id] = $thread;
+        }
+
+        return $threads;
     }
 
     /**

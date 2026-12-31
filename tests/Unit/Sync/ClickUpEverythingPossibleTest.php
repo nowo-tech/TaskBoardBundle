@@ -7,6 +7,7 @@ namespace Nowo\TaskBoardBundle\Tests\Unit\Sync;
 use Nowo\TaskBoardBundle\Sync\Http\ProviderHttpClient;
 use Nowo\TaskBoardBundle\Sync\Provider\ClickUp\ClickUpTaskProvider;
 use Nowo\TaskBoardBundle\Sync\Provider\ProviderCredential;
+use Nowo\TaskBoardBundle\Sync\Provider\RemoteComment;
 use Nowo\TaskBoardBundle\Sync\Provider\ReplyBudget;
 use Nowo\TaskBoardBundle\Tests\Functional\App\RecordingLogger;
 use PHPUnit\Framework\TestCase;
@@ -14,6 +15,7 @@ use Symfony\Component\Clock\MockClock;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
 
+use function array_map;
 use function iterator_to_array;
 use function json_encode;
 use function parse_str;
@@ -156,5 +158,31 @@ final class ClickUpEverythingPossibleTest extends TestCase
         // The 1.27 form, and an adapter that never asks: no request.
         self::assertFalse(ReplyBudget::alreadyRead()->take());
         self::assertFalse(ReplyBudget::alreadyReadExcept(['c' => 0], 5)->take());
+    }
+
+    /** Since 3.35.1: the budget goes first to the threads with replies not kept here; those of an earlier read cost none. */
+    public function testTheReplyBudgetGoesFirstToTheThreadsNotKeptYet(): void
+    {
+        $row    = static fn (string $id, int $replies, int $date): array => ['id' => $id, 'comment_text' => $id, 'reply_count' => $replies, 'date' => (string) (1_790_000_000_000 + $date)];
+        $thread = static fn (string ...$ids): array => ['comments' => array_map(static fn (string $id): array => ['id' => $id, 'comment_text' => $id, 'date' => '1790000000000'], $ids)];
+        $routes = [
+            'task/T/comment'   => ['comments' => [$row('c4', 1, 4), $row('c3', 2, 3), $row('c2', 1, 2), $row('c1', 1, 1)]],
+            'comment/c1/reply' => $thread('r1'),
+            'comment/c3/reply' => $thread('r3a', 'r3b'),
+            'comment/c4/reply' => $thread('r4'),
+        ];
+        $provider = $this->provider($routes);
+        $budget   = new ReplyBudget(2, false, ['c1' => 1, 'c3' => 1], ['c2']);
+        $ids      = array_map(static fn (RemoteComment $comment): string => $comment->id, [...$provider->fetchCommentsWithin($this->credential(), 'T', $budget)]);
+
+        self::assertSame(['c1', 'c2', 'c3', 'r3a', 'r3b', 'c4', 'r4'], $ids, 'in their place, whatever the order they were read in');
+        self::assertSame([['c3', 'c4'], 2, 1, 0], [$budget->threadsRead(), $budget->used, $budget->skipped, $budget->capped]);
+        self::assertTrue($budget->isRead('c2'));
+
+        // The next read has only the one left.
+        $provider = $this->provider($routes);
+        $next     = new ReplyBudget(2, false, ['c1' => 1, 'c2' => 1, 'c3' => 2, 'c4' => 1], ['c2', ...$budget->threadsRead()]);
+        $provider->fetchCommentsWithin($this->credential(), 'T', $next);
+        self::assertSame([['c1'], 0], [$next->threadsRead(), $next->skipped]);
     }
 }
