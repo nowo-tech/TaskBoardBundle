@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\TaskBoardBundle\Sync\Backlog;
 
 use Closure;
+use DateTimeImmutable;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncProgress;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncReport;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskBoardConnection;
@@ -244,7 +245,7 @@ final readonly class SyncBacklogDrainer
         foreach ($this->backlog->waiting($connection->getId(), $this->clock->now()) as $entry) {
             $of = $waiting[$entry['kind']->value] ?? ['waiting' => 0, 'nextAt' => null, 'pending' => [], 'unavailable' => []];
             $of['waiting'] += $entry['unavailable'] ? 0 : $entry['count'];
-            $of['nextAt']                                                          = $of['nextAt'] === null ? $entry['nextAt'] : min($of['nextAt'], $entry['nextAt']);
+            $of['nextAt']                                                          = $of['nextAt'] instanceof DateTimeImmutable ? min($of['nextAt'], $entry['nextAt']) : $entry['nextAt'];
             $of[$entry['unavailable'] ? 'unavailable' : 'pending'][$entry['code']] = $entry['count'];
             $waiting[$entry['kind']->value]                                        = $of;
         }

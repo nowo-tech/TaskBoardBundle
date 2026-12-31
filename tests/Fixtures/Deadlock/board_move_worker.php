@@ -18,6 +18,7 @@ use Nowo\TaskBoardBundle\Doctrine\LockConflict;
 use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
 use Nowo\TaskBoardBundle\Move\MoveBoardLock;
+use Nowo\TaskBoardBundle\Move\TaskMovePlan;
 use Nowo\TaskBoardBundle\Move\TaskMovePlanner;
 use Nowo\TaskBoardBundle\Move\TaskMover;
 use Nowo\TaskBoardBundle\Tests\Functional\App\FunctionalKernel;
@@ -38,7 +39,7 @@ $task   = $em->find(Task::class, $taskId);
 $target = $em->find(TaskBoard::class, $boardId);
 assert($task instanceof Task && $target instanceof TaskBoard);
 $actor = $task->getCreator() ?? $task;
-$move  = static fn () => $mover->move($task, $target, [], $planner->plan($task, $target, [], $actor)->fingerprint, $actor);
+$move  = static fn (): TaskMovePlan => $mover->move($task, $target, [], $planner->plan($task, $target, [], $actor)->fingerprint, $actor);
 $hold  = static function () use ($wait): void {
     // Straight to the stream (no output buffer a kernel may have opened), so the test reads it now.
     fwrite(\STDOUT, "locked\n");

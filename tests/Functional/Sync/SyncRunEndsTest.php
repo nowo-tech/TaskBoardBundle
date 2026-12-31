@@ -249,6 +249,8 @@ final class SyncRunEndsTest extends SyncFunctionalTestCase
     }
 
     /**
+     * The data sets give their values by position: PHPUnit 10 does not pass them by name.
+     *
      * @param Closure(string, string): void $onRequest
      */
     #[DataProvider('hosts')]
@@ -267,7 +269,7 @@ final class SyncRunEndsTest extends SyncFunctionalTestCase
         self::assertSame($ends, $report->status, (string) json_encode(array_map(static fn (SyncReport $r): string => $r->status->value, $this->slices)));
     }
 
-    /** @return iterable<string, array{0: Closure(string, string): void, 1: SyncStatus, tasks?: int, pageSize?: int, gap?: int, time?: bool}> */
+    /** @return iterable<string, array{0: Closure(string, string): void, 1: SyncStatus, 2?: int, 3?: int, 4?: int, 5?: bool}> */
     public static function hosts(): iterable
     {
         $takes = static fn (int $seconds, string ...$names): Closure => static function (string $name) use ($seconds, $names): void {
@@ -283,27 +285,27 @@ final class SyncRunEndsTest extends SyncFunctionalTestCase
             }
         };
         $timeout = new ProviderException(ProviderErrorCode::Timeout);
-        yield 'the details time out, 10 s each' => [$fails(10, $timeout, 'detail'), SyncStatus::Succeeded, 'tasks' => 5];
-        yield 'the details time out, 30 s each' => [$fails(30, $timeout, 'detail'), SyncStatus::Succeeded, 'tasks' => 5];
-        yield 'the details and the time in status time out' => [$fails(10, $timeout, 'detail', 'bulk', 'history'), SyncStatus::Succeeded, 'tasks' => 5];
+        yield 'the details time out, 10 s each' => [$fails(10, $timeout, 'detail'), SyncStatus::Succeeded, 5];
+        yield 'the details time out, 30 s each' => [$fails(30, $timeout, 'detail'), SyncStatus::Succeeded, 5];
+        yield 'the details and the time in status time out' => [$fails(10, $timeout, 'detail', 'bulk', 'history'), SyncStatus::Succeeded, 5];
         yield 'the time in status times out' => [$fails(10, $timeout, 'bulk'), SyncStatus::Succeeded];
         yield 'an unexpected error on a detail' => [$fails(1, new RuntimeException('x'), 'detail'), SyncStatus::Succeeded];
         yield 'no detail is found' => [$fails(1, new ProviderException(ProviderErrorCode::NotFound), 'detail'), SyncStatus::Succeeded];
-        yield 'every request takes longer than the slice' => [$takes(30), SyncStatus::Succeeded, 'tasks' => 9];
-        yield 'more pages than a slice reads' => [$takes(0), SyncStatus::Succeeded, 'tasks' => 45, 'pageSize' => 1];
+        yield 'every request takes longer than the slice' => [$takes(30), SyncStatus::Succeeded, 9];
+        yield 'more pages than a slice reads' => [$takes(0), SyncStatus::Succeeded, 45, 1];
         yield 'the changes take the whole slice, and the queue is prompt' => [$takes(20, 'tasks', 'detail'), SyncStatus::Succeeded];
-        yield 'the changes take the whole slice, and slices start late' => [$takes(30, 'tasks', 'detail'), SyncStatus::Succeeded, 'tasks' => 20, 'gap' => 960];
-        yield 'the same with tracked time' => [$takes(30, 'tasks', 'detail', 'time'), SyncStatus::Succeeded, 'tasks' => 10, 'gap' => 960, 'time' => true];
+        yield 'the changes take the whole slice, and slices start late' => [$takes(30, 'tasks', 'detail'), SyncStatus::Succeeded, 20, 100, 960];
+        yield 'the same with tracked time' => [$takes(30, 'tasks', 'detail', 'time'), SyncStatus::Succeeded, 10, 100, 960, true];
         yield 'the comments time out' => [$fails(1, $timeout, 'comments'), SyncStatus::Failed];
-        yield 'the tracked time times out' => [$fails(1, $timeout, 'time'), SyncStatus::Failed, 'time' => true];
+        yield 'the tracked time times out' => [$fails(1, $timeout, 'time'), SyncStatus::Failed, 60, 100, 0, true];
 
         foreach (['tasks', 'scan', 'detail', 'comments', 'bulk', 'time'] as $name) {
-            yield 'refused for ever at: ' . $name => [static fn (string $asked): mixed => $asked === $name ? throw new RateLimitedException(30) : null, in_array($name, ['detail', 'bulk'], true) ? SyncStatus::Succeeded : SyncStatus::RateLimited, 'time' => $name === 'time'];
+            yield 'refused for ever at: ' . $name => [static fn (string $asked): mixed => $asked === $name ? throw new RateLimitedException(30) : null, in_array($name, ['detail', 'bulk'], true) ? SyncStatus::Succeeded : SyncStatus::RateLimited, 60, 100, 0, $name === 'time'];
         }
         // One request a minute is the page of tasks, read again each time.
         foreach ([1, 2, 3, 5, 7] as $quota) {
             foreach ([0, 9] as $seconds) {
-                yield $quota . ' requests a minute, ' . $seconds . ' s each' => [self::quota($quota, $seconds), $quota === 1 ? SyncStatus::RateLimited : SyncStatus::Succeeded, 'tasks' => 20];
+                yield $quota . ' requests a minute, ' . $seconds . ' s each' => [self::quota($quota, $seconds), $quota === 1 ? SyncStatus::RateLimited : SyncStatus::Succeeded, 20];
             }
         }
     }

@@ -81,7 +81,7 @@ final class ScriptedTaskProvider extends InMemoryTaskProvider implements BulkSta
         return $this->details[$taskId] ?? null;
     }
 
-    public function fetchStatusHistory(ProviderCredential $credential, string $taskId): ?array
+    public function fetchStatusHistory(ProviderCredential $credential, string $taskId): array
     {
         $this->request('history', $taskId);
 

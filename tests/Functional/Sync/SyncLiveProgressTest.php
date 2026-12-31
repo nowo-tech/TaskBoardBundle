@@ -21,6 +21,7 @@ use function array_filter;
 use function array_unique;
 use function array_values;
 use function count;
+use function intdiv;
 use function json_decode;
 use function range;
 
@@ -55,7 +56,7 @@ final class SyncLiveProgressTest extends SyncFunctionalTestCase
         // 24 tasks of one second: a write at most every SyncProgressRecorder::EVERY_SECONDS.
         $this->slowPage(24, 1, 24);
         $advances = array_values(array_unique(array_filter(array_column($this->reads, 'at'))));
-        self::assertLessThanOrEqual((int) (24 / SyncProgressRecorder::EVERY_SECONDS) + 1, count($advances));
+        self::assertLessThanOrEqual(intdiv(24, SyncProgressRecorder::EVERY_SECONDS) + 1, count($advances));
         for ($i = 1, $n = count($advances); $i < $n; ++$i) {
             self::assertGreaterThanOrEqual(SyncProgressRecorder::EVERY_SECONDS, (new DateTimeImmutable($advances[$i]))->getTimestamp() - (new DateTimeImmutable($advances[$i - 1]))->getTimestamp());
         }
