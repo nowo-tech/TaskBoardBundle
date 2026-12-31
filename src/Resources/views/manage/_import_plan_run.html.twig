@@ -4,7 +4,8 @@
     it ended the summary: counts, failed lists with *Retry failed lists*, *Re-import now* (update changed / add new
     only), *Download report (JSON)*, *Map people* and Delete. Vars: plan, items, progress, progressUrl, pollInterval,
     cancelForm, resumeForm, deleteForm, restartForm, peopleUrl, failedItems; since 3.35.1 notice (the code that explains
-    the plan's present state, or null), progress.state and progress.view (SyncProgressPresenter).
+    the plan's present state, or null), progress.state, progress.view (SyncProgressPresenter),
+    progress.items (each board's counts: the summary is their sum) and pendingItems (item id => what an ended import left).
 
     Since 3.35.1 the region below is replaced by the script, with this page's own HTML, when `progress.state` changes (the
     plan waits, goes on, ends, a board is done): its notices and buttons never need a reload. The announcer stays.
@@ -42,7 +43,7 @@
 {% endif %}
 
 {% if _code %}
-    <p class="{{ nowo_ui_class(plan.status.value == 'failed' ? 'flash_error' : 'flash_warning', _b) }}" role="status" data-testid="nowo-task-plan-code">{{ include('@NowoTaskBoardBundle/manage/_import_plan_code.html.twig', {code: _code}) }}</p>
+    <p class="{{ nowo_ui_class(plan.status.value == 'failed' ? 'flash_error' : 'flash_warning', _b) }}" role="status" data-testid="nowo-task-plan-code">{{ include('@NowoTaskBoardBundle/manage/_import_plan_code.html.twig', {code: _code, ended: not plan.status.active}) }}</p>
 {% endif %}
 {% if peopleUrl and plan.status.value == 'paused' and _code == 'people_mapping_required' %}
     <p><a class="{{ nowo_ui_class('btn_secondary', _b) }}" href="{{ peopleUrl }}" data-testid="nowo-task-plan-map-people">{{ 'task_board.import_plan.run.map_people'|trans({}, _b) }}</a></p>
@@ -53,8 +54,8 @@
     {{ form_end(resumeForm) }}
 {% endif %}
 
-<div class="{{ nowo_ui_class('table_wrap', _b) }} nowo-task-mb-3" tabindex="0" role="region" aria-labelledby="nowo-task-plan-items-caption">
-    <table class="{{ nowo_ui_class('table', _b) }}" data-testid="nowo-task-plan-items">
+<div class="{{ nowo_ui_class('table_wrap', _b) }} nowo-task-sync-table nowo-task-mb-3" data-nowo-ui-responsive="cards" tabindex="0" role="region" aria-labelledby="nowo-task-plan-items-caption">
+    <table class="{{ nowo_ui_class('table', _b) }} nowo-ui-table--cards" data-testid="nowo-task-plan-items">
         <caption id="nowo-task-plan-items-caption" class="visually-hidden">{{ 'task_board.import_plan.run.boards'|trans({}, _b) }}</caption>
         <thead>
             <tr>
@@ -66,20 +67,23 @@
             </tr>
         </thead>
         <tbody>
+            {% set _pending = pendingItems|default({}) %}
             {% for item in items %}
                 {% set _r = item.report %}
+                {% set _counts = progress.items|default([])|filter(row => row.id == item.id)|first|default(_r) %}
                 <tr data-testid="nowo-task-plan-item" data-status="{{ item.status.value }}">
                     <th scope="row">
                         {% if item.boardId %}<a href="{{ path(nowo_task_board_route('board'), {boardId: item.boardId}) }}">{{ item.boardName }}</a>{% else %}{{ item.boardName }}{% endif %}
                         {% if item.sourceLabel != item.boardName %}<span class="{{ nowo_ui_class('muted', _b) }} nowo-task-small" data-testid="nowo-task-plan-item-source">{{ item.sourceLabel }}</span>{% endif %}
                     </th>
-                    <td>
-                        {% if item.status.value == 'running' and _r.details|default(0) > 0 %}<span data-testid="nowo-task-plan-item-details">{{ 'task_board.sync.progress.details'|trans({'%count%': _r.details}, _b) }}</span>{% else %}{{ ('task_board.import_plan.item.' ~ item.status.value)|trans({}, _b) }}{% endif %}
-                        {% if item.errorCode %}<span class="{{ nowo_ui_class('badge_warning', _b) }} nowo-task-badge" data-testid="nowo-task-plan-item-error">{{ include('@NowoTaskBoardBundle/manage/_import_plan_code.html.twig', {code: item.errorCode}) }}</span>{% endif %}
+                    <td data-label="{{ 'task_board.import_plan.list.status'|trans({}, _b) }}">
+                        {% if not plan.status.active and item.status.value in ['running', 'pending'] %}{{ (item.status.value == 'running' ? 'task_board.import_plan.item.stopped' : 'task_board.import_plan.item.not_reached')|trans({}, _b) }}{% elseif item.status.value == 'running' and _r.details|default(0) > 0 %}<span data-testid="nowo-task-plan-item-details">{{ 'task_board.sync.progress.details'|trans({'%count%': _r.details}, _b) }}</span>{% else %}{{ ('task_board.import_plan.item.' ~ item.status.value)|trans({}, _b) }}{% endif %}
+                        {% if item.errorCode %}<span class="{{ nowo_ui_class('badge_warning', _b) }} nowo-task-badge" data-testid="nowo-task-plan-item-error">{{ include('@NowoTaskBoardBundle/manage/_import_plan_code.html.twig', {code: item.errorCode, ended: item.status.value == 'failed' or not plan.status.active}) }}</span>{% endif %}
+                        {% if _pending[item.id] is defined %}<span class="d-block nowo-task-small" data-testid="nowo-task-plan-item-pending">{{ _pending[item.id] }}</span>{% endif %}
                     </td>
-                    <td>{{ _r.created ?? 0 }}</td>
-                    <td>{{ _r.updated ?? 0 }}</td>
-                    <td>{{ _r.skipped ?? 0 }}</td>
+                    <td data-label="{{ 'task_board.import_plan.run.created'|trans({}, _b) }}"><span data-nowo-task-plan-count="{{ item.id }}:created">{{ _counts.created ?? 0 }}</span></td>
+                    <td data-label="{{ 'task_board.import_plan.run.updated'|trans({}, _b) }}"><span data-nowo-task-plan-count="{{ item.id }}:updated">{{ _counts.updated ?? 0 }}</span></td>
+                    <td data-label="{{ 'task_board.import_plan.run.skipped'|trans({}, _b) }}"><span data-nowo-task-plan-count="{{ item.id }}:skipped">{{ _counts.skipped ?? 0 }}</span></td>
                 </tr>
             {% endfor %}
         </tbody>

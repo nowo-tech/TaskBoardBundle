@@ -315,6 +315,23 @@ final readonly class SyncStore
         return $this->entityManager->find(TaskSyncRun::class, $id);
     }
 
+    /**
+     * Since 3.35.1: the runs of these ids, by id, in one query.
+     *
+     * @param list<string> $ids
+     *
+     * @return array<string, TaskSyncRun>
+     */
+    public function findRuns(array $ids): array
+    {
+        $runs = [];
+        foreach ($ids === [] ? [] : $this->entityManager->getRepository(TaskSyncRun::class)->findBy(['id' => $ids]) as $run) {
+            $runs[$run->getId()] = $run;
+        }
+
+        return $runs;
+    }
+
     public function isCancelRequested(string $runId): bool
     {
         $value = $this->entityManager->createQueryBuilder()

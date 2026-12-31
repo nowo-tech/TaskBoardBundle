@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\TaskBoardBundle\Tests\Functional\Sync\Plan;
 
+use Nowo\TaskBoardBundle\Event\TaskBoardEvents;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncProgress;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncImportPlan;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncImportPlanItem;
@@ -135,9 +136,79 @@ final class ImportPlanLivePagesTest extends ImportPlanTestCase
         self::assertNull($second['bar'], 'nobody gave a total: no value');
         self::assertNotSame($first['lastProgressAt'], $second['lastProgressAt']);
         self::assertSame($first['state'], $second['state'], 'the page itself is the same');
+        // The sentence and the table say the same number: the run's own.
+        self::assertSame([100, 0, 0], [$second['items'][0]['created'], $second['items'][0]['updated'], $second['items'][0]['skipped']]);
+        self::assertStringContainsString('100 tasks created, 0 updated', $second['summary']);
         $crawler = $this->client->request('GET', self::BASE . $plan->getId());
+        self::assertStringContainsString('100 tasks created', $crawler->filter('[data-nowo-task-board-sync-progress-target="status"]')->text());
+        self::assertSame('100', $crawler->filter('[data-nowo-task-plan-count="' . $second['items'][0]['id'] . ':created"]')->text());
         self::assertCount(1, $crawler->filter('[data-testid="nowo-task-plan-progress"] progress:not([value])'));
         self::assertStringContainsString('Last progress:', $crawler->filter('[data-testid="nowo-task-sync-line"]')->text());
+    }
+
+    public function testAPausedImportCountsWhatItsTableShows(): void
+    {
+        self::mockTime('2031-01-01 10:00:00 UTC');
+        // The time of the slice is over once the first board is in: the plan waits between its two boards.
+        self::getContainer()->get('event_dispatcher')->addListener(TaskBoardEvents::BOARD_CONNECTION_LINKED, static fn () => Clock::get()->sleep(60));
+        $plan = $this->startedPlan([self::LIST, 'L2']);
+        self::assertSame(ImportPlanStatus::Paused, $this->runner()->runSlice($plan->getId(), 60));
+        $this->login($this->admin);
+
+        self::assertStringContainsString('2 tasks created', $this->progress($plan)['summary']);
+        $crawler = $this->client->request('GET', self::BASE . $plan->getId());
+        self::assertSame(['2', '0'], $crawler->filter('[data-nowo-task-plan-count$=":created"]')->each(static fn (Crawler $cell): string => $cell->text()));
+    }
+
+    /** The connection was refused at the second import: what stopped it, and nothing "importing" or "waiting" any more. */
+    public function testAnImportThatFailedSaysWhatHappenedToEachBoard(): void
+    {
+        $plan = $this->startedPlan([self::LIST, 'L2']);
+        $this->finish($plan);
+        self::assertSame(ImportPlanStatus::Succeeded, $this->fresh($plan)->getStatus());
+        $plan = $this->fresh($plan);
+        $this->plans()->start($plan, $plan->getVersion(), $this->admin);
+        $this->provider->failOn('fetchTasks:L1', new ProviderException(ProviderErrorCode::AuthFailed));
+        self::assertSame(ImportPlanStatus::Failed, $this->runner()->runSlice($plan->getId(), 60));
+        $this->login($this->admin);
+
+        $crawler = $this->client->request('GET', self::BASE . $plan->getId());
+
+        self::assertStringStartsWith('Failed: 0 of 2 boards done', $crawler->filter('[data-testid="nowo-task-plan-summary"]')->text());
+        self::assertSelectorExists('[data-testid="nowo-task-plan-code"]');
+        $rows = $crawler->filter('[data-testid="nowo-task-plan-item"]');
+        self::assertStringContainsString('Stopped before it ended', $rows->eq(0)->text());
+        self::assertStringContainsString('Not started', $rows->eq(1)->text());
+        self::assertSame('0', $rows->eq(1)->filter('[data-nowo-task-plan-count$=":created"]')->text(), 'the tasks of the import before are not of this one');
+        self::assertSelectorExists('[data-testid="nowo-task-plan-reimport"]');
+    }
+
+    public function testABoardThatFailedDoesNotSayThatItContinues(): void
+    {
+        $plan  = $this->startedPlan([self::LIST, 'L2']);
+        $items = $this->itemsOf($plan);
+        $this->sql("UPDATE task_board_sync_import_plan_items SET status = 'failed', error_code = 'timeout' WHERE id = ?", [$items[0]->getId()]);
+        $this->em->clear();
+        $this->login($this->admin);
+
+        $this->client->request('GET', self::BASE . $plan->getId());
+
+        self::assertSelectorTextSame('[data-testid="nowo-task-plan-item-error"]', 'The provider did not answer in time.');
+    }
+
+    public function testAnImportThatLeftDetailsSaysThemByBoard(): void
+    {
+        $plan = $this->startedPlan([self::LIST, 'L2']);
+        $this->finish($plan);
+        $items = $this->itemsOf($this->fresh($plan));
+        $this->sql('UPDATE task_board_sync_runs SET report = ? WHERE id = ?', [json_encode(['status' => 'succeeded', 'warnings' => [['code' => 'backlog_pending', 'params' => ['%count%' => '4']]]]), $items[0]->getRunId()]);
+        $this->em->clear();
+        $this->login($this->admin);
+
+        $rows = $this->client->request('GET', self::BASE . $plan->getId())->filter('[data-testid="nowo-task-plan-item"]');
+
+        self::assertSame('4 items are still to read from the provider; the next runs continue.', $rows->eq(0)->filter('[data-testid="nowo-task-plan-item-pending"]')->text());
+        self::assertCount(0, $rows->eq(1)->filter('[data-testid="nowo-task-plan-item-pending"]'));
     }
 
     public function testTheOtherBoardsAreImportedBeforeTheDetailsOfTheFirst(): void

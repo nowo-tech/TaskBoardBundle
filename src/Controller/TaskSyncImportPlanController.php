@@ -14,6 +14,7 @@ use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
 use Nowo\TaskBoardBundle\Security\TenantAwareTaskBoardAccessCheckerInterface;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncProgress;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncReport;
+use Nowo\TaskBoardBundle\Sync\Dto\SyncStatus;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskBoardConnection;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncDirectory;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncImportPlan;
@@ -63,6 +64,7 @@ use Symfony\Component\Security\Core\User\UserInterface;
 use Symfony\Contracts\Translation\TranslatorInterface;
 use Twig\Environment;
 
+use function array_column;
 use function array_diff;
 use function array_filter;
 use function array_flip;
@@ -687,15 +689,42 @@ final class TaskSyncImportPlanController extends AbstractController
             'deleteForm'  => !$plan->getStatus()->isActive() ? $this->csrfForm('task_board_import_plan_delete')->createView() : null,
             'restartForm' => $plan->getStatus()->isTerminal() ? $this->container->get('form.factory')->createNamed(ImportPlanStepFormType::NAME, ImportPlanStepFormType::class, null, ['step' => 'preview', 'version' => $plan->getVersion(), 'mode' => $plan->getReimportMode()->value, 'csrf_token_id' => 'task_board_import_plan_start'])->createView() : null,
             'peopleUrl'   => is_string($peopleBoard) && $peopleBoard !== '' && isset($this->routes['board_connection_people']) ? $this->generateUrl($this->routes['board_connection_people']['name'], ['boardId' => $peopleBoard]) : null,
-            'failedItems' => count(array_filter($this->store->items($plan), static fn (TaskSyncImportPlanItem $item): bool => $item->getStatus() === ImportPlanItemStatus::Failed)),
+            // Since 3.35.1: the boards that are in and still have details to read (item id => what the next runs do).
+            'pendingItems' => $this->pendingItems($plan),
+            'failedItems'  => count(array_filter($this->store->items($plan), static fn (TaskSyncImportPlanItem $item): bool => $item->getStatus() === ImportPlanItemStatus::Failed)),
         ];
+    }
+
+    /**
+     * Since 3.35.1: what the runs of an ended plan left to read, from their own reports.
+     *
+     * @return array<string, string>
+     */
+    private function pendingItems(TaskSyncImportPlan $plan): array
+    {
+        if ($plan->getStatus()->isActive()) {
+            return [];
+        }
+        $done    = array_values(array_filter($this->store->items($plan), static fn (TaskSyncImportPlanItem $item): bool => $item->getStatus() === ImportPlanItemStatus::Succeeded));
+        $runs    = $this->syncStore?->findRuns(array_values(array_filter(array_map(static fn (TaskSyncImportPlanItem $item): ?string => $item->getRunId(), $done), is_string(...)))) ?? [];
+        $pending = [];
+        foreach ($done as $item) {
+            $run  = $runs[(string) $item->getRunId()] ?? null;
+            $text = $run?->getReport() instanceof SyncReport && $run->getStatus() === SyncStatus::Succeeded ? $this->presenter?->outcome($run->getReport(), SyncStatus::Succeeded) : null;
+            if ($text !== null) {
+                $pending[$item->getId()] = $text;
+            }
+        }
+
+        return $pending;
     }
 
     /**
      * Since 3.35.1 the board being imported is read from its own run, which moves inside a page; `view` is what
      * {@see SyncProgressPresenter} shows (of that board, or the boards done), `state` changes with the page's content.
+     * The counts of the summary are the sum of the items' own, which the page's table shows, while it runs and at its end.
      *
-     * @return array{processed: int, total: int, summary: string, items: list<array{id: string, status: string, processed: int, total: int, errorCode: string|null}>, state: string, view: array{phase: string, phaseLabel: string, totalKind: string, bar: array{value: int, max: int}|null, details: array{pending: int, minutes: int|null}|null, at: DateTimeImmutable|null, line: string}}
+     * @return array{processed: int, total: int, summary: string, items: list<array{id: string, status: string, processed: int, total: int, errorCode: string|null, created: int, updated: int, skipped: int}>, state: string, view: array{phase: string, phaseLabel: string, totalKind: string, bar: array{value: int, max: int}|null, details: array{pending: int, minutes: int|null}|null, at: DateTimeImmutable|null, line: string}}
      */
     private function progressView(TaskSyncImportPlan $plan): array
     {
@@ -713,12 +742,14 @@ final class TaskSyncImportPlanController extends AbstractController
             $run = $live[(string) $item->getConnectionId()] ?? null;
             if ($run?->getReport() instanceof SyncReport) {
                 $shown  = ['name' => $item->getBoardName(), 'view' => $this->presenter?->present($run->getReport(), $run->getStatus())];
-                $report = ['processed' => $run->getReport()->processed(), 'total' => $run->getReport()->total ?? 0] + $report;
+                $report = ['processed' => $run->getReport()->processed(), 'total' => $run->getReport()->total ?? 0, 'created' => $run->getReport()->created, 'updated' => $run->getReport()->updated, 'skipped' => $run->getReport()->skipped()] + $report;
             }
+            // A board this import has not reached keeps the report of the import before: none of it is of this one.
+            $reached = $item->getStatus() !== ImportPlanItemStatus::Pending;
             $known   = $known && ($left > 0 || $item->getStatus() === ImportPlanItemStatus::Succeeded || $item->getStatus() === ImportPlanItemStatus::Failed || ($report['total'] ?? 0) > ($report['processed'] ?? 0));
             $done    = $item->getStatus() === ImportPlanItemStatus::Succeeded || $item->getStatus() === ImportPlanItemStatus::Failed;
             $total   = max($report['total'] ?? 0, $report['processed'] ?? 0, 1);
-            $items[] = ['id' => $item->getId(), 'status' => $item->getStatus()->value, 'processed' => $done ? $total : min($report['processed'] ?? 0, $total), 'total' => $total, 'errorCode' => $item->getErrorCode()];
+            $items[] = ['id' => $item->getId(), 'status' => $item->getStatus()->value, 'processed' => $done ? $total : min($report['processed'] ?? 0, $total), 'total' => $total, 'errorCode' => $item->getErrorCode(), 'created' => $reached ? $report['created'] ?? 0 : 0, 'updated' => $reached ? $report['updated'] ?? 0 : 0, 'skipped' => $reached ? $report['skipped'] ?? 0 : 0];
         }
         $processed = array_sum(array_map(static fn (array $item): int => $item['processed'], $items));
         $total     = array_sum(array_map(static fn (array $item): int => $item['total'], $items));
@@ -734,8 +765,8 @@ final class TaskSyncImportPlanController extends AbstractController
                 '%done%'    => (string) count(array_filter($items, static fn (array $item): bool => $item['status'] === ImportPlanItemStatus::Succeeded->value)),
                 '%count%'   => count($items),
                 '%boards%'  => (string) count($items),
-                '%created%' => (string) $plan->reportInt('created'),
-                '%updated%' => (string) $plan->reportInt('updated'),
+                '%created%' => (string) array_sum(array_column($items, 'created')),
+                '%updated%' => (string) array_sum(array_column($items, 'updated')),
             ], 'NowoTaskBoardBundle'),
         ];
     }
@@ -744,7 +775,7 @@ final class TaskSyncImportPlanController extends AbstractController
      * Since 3.35.1: how the plan is shown while it runs — the board being imported by its own run, else the details left,
      * else the boards done. The bar of several boards is of tasks when every total is known, else of boards.
      *
-     * @param list<array{id: string, status: string, processed: int, total: int, errorCode: string|null}> $items
+     * @param list<array{id: string, status: string, processed: int, total: int, errorCode: string|null, created: int, updated: int, skipped: int}> $items
      * @param array{name: string, view: array{phase: string, phaseLabel: string, totalKind: string, bar: array{value: int, max: int}|null, details: array{pending: int, minutes: int|null}|null, at: DateTimeImmutable|null, line: string}|null}|null $shown
      * @param array{value: int, max: int}|null $tasks
      *
@@ -780,7 +811,7 @@ final class TaskSyncImportPlanController extends AbstractController
     /**
      * Since 3.35.1: what the page shows depends on it: why the plan waits or how it ended, else the boards done.
      *
-     * @param list<array{id: string, status: string, processed: int, total: int, errorCode: string|null}> $items
+     * @param list<array{id: string, status: string, processed: int, total: int, errorCode: string|null, created: int, updated: int, skipped: int}> $items
      */
     private function pageState(TaskSyncImportPlan $plan, array $items): string
     {
