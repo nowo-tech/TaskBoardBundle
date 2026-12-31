@@ -183,7 +183,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Views of boards with many tasks** (TB-VIEWS-ALL-TASKS, Beacon 2026-12-29), `board.views.query: auto` (default;
+- **Views of boards with many tasks** (TB-VIEWS-ALL-TASKS), `board.views.query: auto` (default;
   `legacy` keeps 3.34). Measured with 510 and 650 tasks, queries per page: List 13 → 13 (3.34: 512), Gantt 10 → 10 (3.34:
   1008), task page 21 → 21.
   - The logged time of the List, Gantt and task page subtasks is one `SUM(minutes) … GROUP BY task_id` query
@@ -228,7 +228,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reads as before.
 - **The task page's @mention candidates were one query per task of the board**: `DefaultTaskMentionCandidatesResolver`
   reads the board's members in one query when the tasks are not loaded.
-- **The task and column ⋮ menus open in the top layer** (TB-ROW-MENU-TOP-LAYER, Beacon AI Flow #542): the menu of the
+- **The task and column ⋮ menus open in the top layer** (TB-ROW-MENU-TOP-LAYER): the menu of the
   List's last rows was cut at the group card (only *Open* and half of *Edit* showed) and sat over the tags column.
   `manage/_task_menu.html.twig`, `_column_menu.html.twig` and the shared board menu (`_task_menu_shared.html.twig`) pass
   `popover: true` to UiKit's `menu` partial instead of `popover: false`: the panel is a native `[popover]` in the browser
@@ -252,8 +252,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`nowo-task-list__title-col`, `__people-col`, `__due-col`, `__priority-col`, `__tags-col`), the totals row a cell of its
   own for each column that can hide, so a total stays under its column. A host copy of `_list_row_cells.html.twig`
   without the classes keeps every column.
-- **List view: the hover of a group header follows the card's rounded corners** (TB-LIST-GROUP-HOVER-RADIUS, Beacon AI Flow
-  #582). `.nowo-task-list__group-header` rounds its top corners to the card's inner radius
+- **List view: the hover of a group header follows the card's rounded corners** (TB-LIST-GROUP-HOVER-RADIUS).
+  `.nowo-task-list__group-header` rounds its top corners to the card's inner radius
   (`calc(var(--nowo-task-radius, var(--nowo-ui-radius)) - 1px)`), and a collapsed group its bottom corners too (was
   `inherit`, the outer radius); the `:focus-visible` outline follows the same curve. The group still does not clip, so
   the rows' ⋮ menus stay whole.
