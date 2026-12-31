@@ -70,9 +70,11 @@ use Nowo\UiKitBundle\View\Action;
 use Nowo\UiKitBundle\View\Crumb;
 use Nowo\UiKitBundle\View\PageHeader;
 use Nowo\UiKitBundle\View\ShowPage;
+use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
+use Symfony\Component\Clock\NativeClock;
 use Symfony\Component\Form\FormInterface;
 use Symfony\Component\Form\FormView;
 use Symfony\Component\HttpFoundation\HeaderUtils;
@@ -128,6 +130,12 @@ use const JSON_UNESCAPED_UNICODE;
 final class TaskBoardConnectionController extends AbstractController
 {
     private const CONTAINER_ID = '/^[A-Za-z0-9_:-]{1,128}$/D';
+
+    /**
+     * Since 3.35.1: how long (seconds) the page says that a refresh is queued while no worker took it; then it shows the
+     * latest run again.
+     */
+    private const QUEUED_FOR = 900;
 
     /** Since 3.31.0 (ClickUp P1): the completeness status of a key the backlog still has rows for. */
     private const STILL_PENDING = 'still_pending';
@@ -188,6 +196,7 @@ final class TaskBoardConnectionController extends AbstractController
         private readonly ?SyncBacklogDrainer $backlog = null,
         // Since 3.35.1: how a run that is going is shown.
         private readonly ?SyncProgressPresenter $presenter = null,
+        private readonly ClockInterface $clock = new NativeClock(),
     ) {
     }
 
@@ -198,7 +207,7 @@ final class TaskBoardConnectionController extends AbstractController
         $board      = $this->findManagedBoard($boardId, $user);
         $connection = $this->store->findConnection($board);
         if ($connection instanceof TaskBoardConnection) {
-            return $this->render($this->templates['connection'], ['page' => $this->connectionPageModel($board)] + $this->linkedView($board, $connection));
+            return $this->render($this->templates['connection'], ['page' => $this->connectionPageModel($board)] + $this->linkedView($board, $connection, (string) $request->query->get('queued', '')));
         }
 
         $provider = $this->pickProvider((string) $request->query->get('provider', ''));
@@ -369,10 +378,10 @@ final class TaskBoardConnectionController extends AbstractController
 
             return $this->redirectToRoute($this->routes['board_connection_people']['name'], ['boardId' => $boardId]);
         }
-        $this->runner->dispatch(new SyncRequest($boardId, $actorId, SyncTrigger::Manual));
-        $this->addFlash('success', $this->translator->trans('task_board.sync.flash.linked', ['%list%' => $container->name], 'NowoTaskBoardBundle'));
+        $queued = $this->dispatch($connection, new SyncRequest($boardId, $actorId, SyncTrigger::Manual));
+        $this->addFlash('success', $this->translator->trans('task_board.sync.flash.' . ($queued === null ? 'linked' : 'linked_queued'), ['%list%' => $container->name], 'NowoTaskBoardBundle'));
 
-        return $this->backToPage($boardId);
+        return $this->backToPage($boardId, queued: $queued);
     }
 
     #[Route('/tools/task-board/board/{boardId}/connection/refresh', name: 'nowo_task_board_board_connection_refresh', methods: ['POST'])]
@@ -388,15 +397,50 @@ final class TaskBoardConnectionController extends AbstractController
 
             throw $this->createAccessDeniedException('Invalid CSRF token.');
         }
-        if (!$this->store->findConnection($board) instanceof TaskBoardConnection) {
+        $connection = $this->store->findConnection($board);
+        if (!$connection instanceof TaskBoardConnection) {
             throw new NotFoundHttpException('The board is not linked.');
         }
-        $full = $form->has('full') && $form->get('full')->getData() === true;
-        $this->runner->dispatch(new SyncRequest($boardId, $this->actorId($user), SyncTrigger::Manual, full: $full, allowMassArchive: $massArchive === '1'));
+        $full   = $form->has('full') && $form->get('full')->getData() === true;
+        $queued = $this->dispatch($connection, new SyncRequest($boardId, $this->actorId($user), SyncTrigger::Manual, full: $full, allowMassArchive: $massArchive === '1'));
         $this->logWrite('sync_refresh', ['board_id' => $boardId, 'full' => $full, 'mass_archive' => $massArchive === '1']);
-        $this->addFlash('success', $this->translator->trans('task_board.sync.flash.refresh_started', [], 'NowoTaskBoardBundle'));
+        $this->addFlash('success', $this->translator->trans('task_board.sync.flash.' . ($queued === null ? 'refresh_started' : 'refresh_queued'), [], 'NowoTaskBoardBundle'));
 
-        return $this->backToPage($boardId);
+        return $this->backToPage($boardId, queued: $queued);
+    }
+
+    /**
+     * Since 3.35.1: asks the runner for a run. With a runner that only queues it (a worker), and no run started yet, the
+     * answer is the mark the page is opened with: it then says that the refresh is queued, and follows it.
+     */
+    private function dispatch(TaskBoardConnection $connection, SyncRequest $request): ?string
+    {
+        if ($this->runner->advancesOnPoll()) {
+            $this->runner->dispatch($request);
+
+            return null;
+        }
+        $before = $this->latestMark($this->store->latestRuns($connection, 1)[0] ?? null);
+        $this->runner->dispatch($request);
+
+        return $this->latestMark($this->store->latestRuns($connection, 1)[0] ?? null) === $before ? $this->clock->now()->getTimestamp() . '.' . $before : null;
+    }
+
+    /** What changes as soon as a worker starts a run, or goes on with the one that was refused. */
+    private function latestMark(?TaskSyncRun $run): string
+    {
+        return substr(hash('sha256', $run?->getId() . '|' . $run?->getStatus()->value . '|' . $run?->getHeartbeatAt()?->getTimestamp()), 0, 12);
+    }
+
+    /** Whether the run asked for with this mark is still to start (the mark is this page's own: it decides a text, no right). */
+    private function isQueued(string $mark, ?TaskSyncRun $latest): bool
+    {
+        if ($this->runner->advancesOnPoll() || preg_match('/^(\d{1,12})\.([0-9a-f]{12})$/D', $mark, $parts) !== 1) {
+            return false;
+        }
+        $age = $this->clock->now()->getTimestamp() - (int) $parts[1];
+
+        return $age >= 0 && $age < self::QUEUED_FOR && $parts[2] === $this->latestMark($latest);
     }
 
     /**
@@ -438,6 +482,8 @@ final class TaskBoardConnectionController extends AbstractController
             'unmappedPeople' => $this->peopleSummary($board, $connection)['unreviewed'] ?? 0,
             // Since 3.35.1: a change of `state` means that the page's notices and buttons are others.
             'state' => $this->pageState($run),
+            // Since 3.35.1: how it ended, when there is something to say (it failed and why, it was stopped, it left details).
+            'outcome' => $report instanceof SyncReport ? $this->presenter?->outcome($report, $run->getStatus()) : null,
         ] + ($report instanceof SyncReport ? $this->presenter?->json($this->presenter->present($report, $run->getStatus()), $this->twig()) ?? [] : []));
         $response->headers->set('Cache-Control', 'no-store');
 
@@ -623,10 +669,10 @@ final class TaskBoardConnectionController extends AbstractController
             $this->addFlash('error', $this->translator->trans('task_board.sync.people.flash.refused', ['%count%' => (string) count($result->errors), '%reasons%' => implode(', ', array_map(fn (string $code): string => $this->translator->trans('task_board.sync.people.error.' . $code, [], 'NowoTaskBoardBundle'), array_values(array_unique($result->errors))))], 'NowoTaskBoardBundle'));
         }
         if ($this->firstImportPending($connection)) {
-            $this->runner->dispatch(new SyncRequest($boardId, $this->actorId($user), SyncTrigger::Manual));
-            $this->addFlash('success', $this->translator->trans('task_board.sync.flash.refresh_started', [], 'NowoTaskBoardBundle'));
+            $queued = $this->dispatch($connection, new SyncRequest($boardId, $this->actorId($user), SyncTrigger::Manual));
+            $this->addFlash('success', $this->translator->trans('task_board.sync.flash.' . ($queued === null ? 'refresh_started' : 'refresh_queued'), [], 'NowoTaskBoardBundle'));
 
-            return $this->backToPage($boardId);
+            return $this->backToPage($boardId, queued: $queued);
         }
 
         return $this->redirectToRoute($this->routes['board_connection_people']['name'], ['boardId' => $boardId] + $query);
@@ -789,13 +835,15 @@ final class TaskBoardConnectionController extends AbstractController
     /**
      * @return array<string, mixed>
      */
-    private function linkedView(TaskBoard $board, TaskBoardConnection $connection): array
+    private function linkedView(TaskBoard $board, TaskBoardConnection $connection, string $mark = ''): array
     {
         $runs    = $this->store->latestRuns($connection, $this->historyShown);
         $latest  = $runs[0] ?? null;
         $report  = $latest?->getReport();
         $backlog = $this->backlog instanceof SyncBacklogDrainer ? $this->backlog->summary($connection, $report) : [];
         $active  = $latest instanceof TaskSyncRun && !$latest->getStatus()->isTerminal() ? $latest : null;
+        $queued  = !$active instanceof TaskSyncRun && $this->isQueued($mark, $latest);
+        $ended   = !$queued && $latest instanceof TaskSyncRun && $report instanceof SyncReport && in_array($latest->getStatus(), [SyncStatus::Failed, SyncStatus::Cancelled], true) ? $this->presenter?->outcome($report, $latest->getStatus()) : null;
 
         return [
             'board'         => $board,
@@ -806,8 +854,11 @@ final class TaskBoardConnectionController extends AbstractController
             'latestSummary' => $report instanceof SyncReport ? $this->summary($report) : null,
             'activeRun'     => $active,
             // Since 3.35.1: the step, the tasks done and the details left; why a refused run stopped (it can be resumed).
-            'progressView'     => $active instanceof TaskSyncRun && $report instanceof SyncReport ? $this->presenter?->present($report, $active->getStatus()) : null,
-            'refusal'          => $latest instanceof TaskSyncRun && $latest->getStatus() === SyncStatus::Refused ? $report->refusalCode ?? 'limit' : null,
+            'progressView' => $active instanceof TaskSyncRun && $report instanceof SyncReport ? $this->presenter?->present($report, $active->getStatus()) : null,
+            'refusal'      => !$queued && $latest instanceof TaskSyncRun && $latest->getStatus() === SyncStatus::Refused ? $report->refusalCode ?? 'limit' : null,
+            // Since 3.35.1: a run asked for that no worker started yet; how a run that failed or was stopped ended.
+            'queued'           => $queued,
+            'outcome'          => $latest instanceof TaskSyncRun && $ended !== null ? ['status' => $latest->getStatus()->value, 'text' => $ended] : null,
             'refreshForm'      => $this->createForm(ConnectionRefreshFormType::class)->createView(),
             'massArchiveForm'  => $report?->massArchiveHeld() === true ? $this->createForm(ConnectionRefreshFormType::class, null, ['allow_mass_archive' => true])->createView() : null,
             'massArchiveCount' => $this->heldCount($report),
@@ -1049,9 +1100,9 @@ final class TaskBoardConnectionController extends AbstractController
         return null;
     }
 
-    private function backToPage(string $boardId, ?TaskProviderInterface $provider = null, ?ConnectionChoice $choice = null): RedirectResponse
+    private function backToPage(string $boardId, ?TaskProviderInterface $provider = null, ?ConnectionChoice $choice = null, ?string $queued = null): RedirectResponse
     {
-        $params = ['boardId' => $boardId];
+        $params = ['boardId' => $boardId] + ($queued === null ? [] : ['queued' => $queued]);
         if ($provider instanceof TaskProviderInterface && $choice instanceof ConnectionChoice) {
             $params += ['provider' => $provider->id(), 'connection' => $choice->ref];
         }

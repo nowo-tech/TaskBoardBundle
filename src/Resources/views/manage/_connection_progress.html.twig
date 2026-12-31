@@ -12,7 +12,7 @@
     data-nowo-task-board-sync-progress-interval-value="{{ pollInterval|default(2000) }}"
     data-nowo-task-board-sync-progress-state-value="active"
     data-testid="nowo-task-sync-progress">
-    <h3 class="h4" id="nowo-task-sync-progress-title">{{ 'task_board.sync.progress.title'|trans({}, 'NowoTaskBoardBundle') }}</h3>
+    <h3 class="h4" id="nowo-task-sync-progress-title" data-nowo-task-sync-news>{{ 'task_board.sync.progress.title'|trans({}, 'NowoTaskBoardBundle') }}</h3>
     {% if _bar %}
         <progress class="nowo-task-sync__bar" max="{{ _bar.max }}" value="{{ _bar.value }}" aria-labelledby="nowo-task-sync-progress-title" data-nowo-task-board-sync-progress-target="bar"></progress>
     {% else %}
