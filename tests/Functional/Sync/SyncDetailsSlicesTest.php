@@ -200,6 +200,22 @@ final class SyncDetailsSlicesTest extends SyncFunctionalTestCase
         self::assertNotNull($this->connection($board)->getLastSuccessAt(), 'the tasks stay synced');
     }
 
+    public function testCancellingDuringASliceOfDetailsEndsTheRunWithThatSlice(): void
+    {
+        [$board, $provider] = $this->tasks(100, 5);
+        $provider->onDetail = function (): void {
+            // Another request, while this slice reads.
+            $this->em->getConnection()->executeStatement('UPDATE task_board_sync_runs SET cancel_requested = ?', [1]);
+            Clock::get()->sleep(5);
+        };
+
+        $report = $this->sync($board, $provider, timeBudgetSeconds: 60);
+
+        self::assertSame(SyncStatus::Cancelled, $report->status);
+        self::assertNull($this->connection($board)->getCursor(), 'no other slice');
+        self::assertNotNull($this->connection($board)->getLastSuccessAt(), 'its tasks were in');
+    }
+
     public function testWithoutATimeBudgetTheRunEndsAsBefore(): void
     {
         [$board, $provider] = $this->tasks(205, 0);

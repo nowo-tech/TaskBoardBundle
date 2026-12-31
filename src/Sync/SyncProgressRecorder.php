@@ -47,9 +47,6 @@ final readonly class SyncProgressRecorder
      */
     public function enter(SyncRunContext $ctx, string $step): void
     {
-        if ($ctx->step === $step) {
-            return;
-        }
         $ctx->step       = $step;
         $ctx->progressAt = $this->clock->now();
         $this->write($ctx);

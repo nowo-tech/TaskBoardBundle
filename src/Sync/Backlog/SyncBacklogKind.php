@@ -59,16 +59,6 @@ enum SyncBacklogKind: string
         };
     }
 
-    /**
-     * Since 3.35.1: the kinds the drain reads (the tracked time fallback goes on by itself, in the time phase).
-     *
-     * @return list<self>
-     */
-    public static function drained(): array
-    {
-        return array_values(array_filter(self::live(), static fn (self $kind): bool => $kind->revisitsTask() || $kind === self::StatusHistory));
-    }
-
     /** Rows one provider request drains (an estimate for the report's minutes). */
     public function itemsPerRequest(): int
     {

@@ -13,6 +13,8 @@ use Nowo\TaskBoardBundle\Sync\Plan\ImportPlanItemStatus;
 use Nowo\TaskBoardBundle\Sync\Plan\ImportPlanStatus;
 use Nowo\TaskBoardBundle\Sync\Provider\ContainerType;
 use Nowo\TaskBoardBundle\Sync\Provider\RemoteContainer;
+use Nowo\TaskBoardBundle\Sync\Provider\RemoteLocation;
+use Nowo\TaskBoardBundle\Sync\Provider\RemoteSource;
 use Nowo\TaskBoardBundle\Sync\Provider\RemoteStatusTime;
 use Nowo\TaskBoardBundle\Tests\Functional\App\PredictableCsrfTokenManager;
 use Nowo\TaskBoardBundle\Tests\Functional\App\RecordingPlanRunner;
@@ -206,6 +208,24 @@ final class ImportPlanLivePagesTest extends ImportPlanTestCase
         self::assertSelectorNotExists('[data-testid="nowo-task-plan-warning-estimated"]');
         self::assertStringContainsString('1 board will be filled from ClickUp. 1 is new.', $crawler->filter('#nowo-task-plan-start')->text());
         self::assertStringContainsString('Total (1 new board)', $crawler->filter('[data-testid="nowo-task-plan-preview"] tfoot')->text());
+    }
+
+    public function testAPreviewWithACountIsScaledToIt(): void
+    {
+        foreach (range(1, 100) as $i) {
+            $this->provider->putTask(self::LIST, $this->remote('m' . $i, 'Many ' . $i, 10 + $i));
+        }
+        $location = RemoteLocation::fromContainerId(self::LIST);
+        self::assertInstanceOf(RemoteLocation::class, $location);
+        $this->provider->addSource(new RemoteSource($location, 'Backlog', null, ['Space 1'], 1, 300), [self::LIST]);
+        $plan = $this->preparedPlan([self::LIST]);
+        $this->login($this->admin);
+
+        $crawler = $this->client->request('GET', self::BASE . $plan->getId());
+
+        self::assertSame('300', $crawler->filter('[data-testid="nowo-task-plan-preview-total"]')->text());
+        self::assertSelectorExists('[data-testid="nowo-task-plan-warning-estimated"]');
+        self::assertSelectorNotExists('[data-testid="nowo-task-plan-warning-at_least"]');
     }
 
     public function testASaveWithAnErrorKeepsTheExactTicks(): void
