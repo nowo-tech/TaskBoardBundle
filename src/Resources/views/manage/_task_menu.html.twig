@@ -58,11 +58,13 @@
     {%- endif %}
 </ul>
 {%- endset -%}
+{#- Since 3.35.0 (TB-ROW-MENU-TOP-LAYER): always UiKit's popover menu, in the browser top layer, so a table scroller or a card never clips it (whatever theme.popover_menus says). -#}
 {{ include(nowo_ui_partial('menu', _b), {
     content: _content,
     label: '⋮',
     toggle_attr: {class: 'nowo-task-menu__toggle', 'aria-label': 'task_board.menu.label'|trans({'%task%': _t.title}, _b), title: 'task_board.menu.column'|trans({}, _b)},
-    popover: false,
+    popover: true,
+    id: 'nowo-task-menu-' ~ _t.id ~ '-' ~ random(),
     context_menu: taskContextMenu|default(false),
     attr: {class: 'nowo-task-menu', 'data-testid': 'nowo-task-menu'},
     bundle: _b,

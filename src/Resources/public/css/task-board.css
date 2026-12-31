@@ -1875,6 +1875,10 @@ details.nowo-task-section[open] > summary,
     font: inherit;
     text-align: start;
     cursor: pointer;
+    /* Since 3.35.0 (TB-LIST-GROUP-HOVER-RADIUS): the card's inner radius (its radius minus its 1px border) on the top
+     * corners, so the hover background follows the rounded card. The group never clips (overflow would cut the ⋮ menus). */
+    border-start-start-radius: calc(var(--nowo-task-radius, var(--nowo-ui-radius)) - 1px);
+    border-start-end-radius: calc(var(--nowo-task-radius, var(--nowo-ui-radius)) - 1px);
 }
 
 .nowo-task-list__group-header:hover {
@@ -1892,8 +1896,8 @@ details.nowo-task-section[open] > summary,
 }
 
 .nowo-task-list__group.is-collapsed .nowo-task-list__group-header {
-    border-bottom-left-radius: inherit;
-    border-bottom-right-radius: inherit;
+    border-end-start-radius: calc(var(--nowo-task-radius, var(--nowo-ui-radius)) - 1px);
+    border-end-end-radius: calc(var(--nowo-task-radius, var(--nowo-ui-radius)) - 1px);
 }
 
 /* Since 1.16.1 the column colour is a dot and the chip tint; the name reads in the text colour (WCAG AA whatever the
@@ -1969,10 +1973,60 @@ details.nowo-task-section[open] > summary,
     color: var(--nowo-task-muted, var(--nowo-ui-muted));
 }
 
-@media (max-width: 640px) {
-    .nowo-task-list__group-body table th:nth-child(n + 4),
-    .nowo-task-list__group-body table td:nth-child(n + 4) {
-        display: none;
+/*
+ * Since 3.35.0 (TB-LIST-TITLE-WIDTH): the title keeps a readable width whatever room the list has (a host's side panels
+ * count, not only the window). Too little room: Tags give way, then People; what is left scrolls in the table's wrap. The
+ * least width is on the inner box: min-width on a table cell is undefined in CSS 2. A host copy of _list_row_cells without
+ * the column classes keeps every column (no .nowo-task-list--gives-way). To keep a column, set its token to `table-cell`
+ * (a container query cannot read a token, the declaration can).
+ */
+.nowo-task-list__group-body {
+    container: nowo-task-list / inline-size;
+}
+
+.nowo-task-list__group-body .nowo-task-list__title {
+    min-inline-size: var(--nowo-task-list-title-min-width, 16rem);
+}
+
+/* Two lines at most; a word longer than the column (a URL) breaks inside it. The link's own outline is not clipped. */
+.nowo-task-list__group-body .nowo-task-list__title a {
+    display: -webkit-box;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+}
+
+/* The whole title for the keyboard; the pointer has the title attribute, touch the task page the link opens. */
+.nowo-task-list__group-body .nowo-task-list__title a:focus-visible {
+    -webkit-line-clamp: none;
+    line-clamp: none;
+}
+
+/* The fold toggle, the dot and the marks never shrink or hide beside a long title. */
+.nowo-task-list__group-body .nowo-task-list__title > :not(a) {
+    flex: none;
+}
+
+.nowo-task-list__group-body .nowo-task-list__date {
+    white-space: nowrap;
+}
+
+@container nowo-task-list (width < 56rem) {
+    .nowo-task-list--gives-way .nowo-task-list__tags-col {
+        display: var(--nowo-task-list-tags-narrow, none);
+    }
+
+    /* Many marks on one row do not leave the link less than half the title's width. */
+    .nowo-task-list__group-body .nowo-task-list__title a {
+        min-inline-size: calc(var(--nowo-task-list-title-min-width, 16rem) / 2);
+    }
+}
+
+@container nowo-task-list (width < 40rem) {
+    .nowo-task-list--gives-way .nowo-task-list__people-col {
+        display: var(--nowo-task-list-people-narrow, none);
     }
 }
 
@@ -2910,6 +2964,25 @@ select.nowo-task-dependency-picker option {
 .nowo-task-gantt__day.is-week-start,
 .nowo-task-gantt__cell.is-week-start {
     border-left: 1px solid color-mix(in srgb, var(--nowo-task-border, var(--nowo-ui-border)) 100%, var(--nowo-task-ink, #1d273b) 15%);
+}
+
+/* Since 3.35.0 (TB-VIEWS-ALL-TASKS): a track row holds only its bar; the day grid is its background. The page sets
+ * --gantt-grid-marks (week starts, today and weekends: TaskGanttTimeline::gridMarks()) on the grid, and the line between
+ * two columns repeats every --gantt-day-width. The row is as wide as its columns (it has no cells to size it). The
+ * nowo-task-gantt__cell rules above stay for host templates that still print cells. */
+.nowo-task-gantt {
+    --nowo-task-gantt-day-line: color-mix(in srgb, var(--nowo-task-border, var(--nowo-ui-border)) 60%, transparent);
+    --nowo-task-gantt-week-line: color-mix(in srgb, var(--nowo-task-border, var(--nowo-ui-border)) 100%, var(--nowo-task-ink, #1d273b) 15%);
+    --nowo-task-gantt-today-bg: color-mix(in srgb, var(--nowo-task-accent, var(--nowo-ui-primary)) 14%, transparent);
+    --nowo-task-gantt-weekend-bg: color-mix(in srgb, var(--nowo-task-muted, var(--nowo-ui-muted)) 7%, transparent);
+}
+
+.nowo-task-gantt__track-row {
+    width: calc(var(--gantt-days, 0) * var(--gantt-day-width));
+    background-image:
+        var(--gantt-grid-marks, none),
+        repeating-linear-gradient(to right, transparent 0 calc(var(--gantt-day-width) - 1px), var(--nowo-task-gantt-day-line) calc(var(--gantt-day-width) - 1px) var(--gantt-day-width));
+    background-repeat: no-repeat;
 }
 
 .nowo-task-gantt__bar-spent {
@@ -4873,7 +4946,8 @@ html[data-nowo-ui-sortable-active] .nowo-task-cal__chip {
 
 .nowo-task-menu > .nowo-ui-popover {
     min-width: 13rem;
-    max-height: min(70vh, 32rem);
+    /* Since 3.35.0: --nowo-task-menu-room (menu-room.ts) is the larger room beside the button; the panel never leaves the window. */
+    max-height: min(70vh, 32rem, var(--nowo-task-menu-room, 100vh));
     overflow-y: auto;
     padding: 0.25rem !important;
 }

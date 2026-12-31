@@ -5,6 +5,7 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 ## Table of contents
 
 - [Unreleased](#unreleased)
+- [To 3.35.0](#to-3350)
 - [To 3.34.1](#to-3341)
 - [To 3.34.0](#to-3340)
 - [To 3.33.0](#to-3330)
@@ -315,6 +316,120 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
   - [FormKitBundle (admin forms)](#formkitbundle-admin-forms)
 
 ## Unreleased
+
+## To 3.35.0
+
+From **3.34.1**:
+
+```bash
+composer update nowo-tech/task-board-bundle
+```
+
+**`security.allow_unauthenticated` as an environment variable** (`%env(bool:NAME)%`), directly or through a parameter: the
+build now stops with `"nowo_task_board.security.allow_unauthenticated" must be a literal true or false`. The option counted as
+`true` whatever the variable said, which turns off `security.access_checker`, `security.access_roles` and
+`security.resource_scoping`. Remove the option, or write the value in the environment that needs it:
+
+```yaml
+when@dev:
+    nowo_task_board:
+        security:
+            allow_unauthenticated: true # local demos only
+```
+
+**From now on users see only the boards they may reach, and get 403 elsewhere:** access follows `security.access_checker` or
+`security.access_roles`, and `security.resource_scoping` (`true` by default) limits boards and tasks to their creator, members,
+teams and `security.manage_roles`. Check the members of your boards before you deploy, and clear and warm up the cache of each
+environment. Nothing to do when the option is unset, a literal or a `%parameter%` that holds a literal.
+
+**No schema change** (no DDL on any platform): the new queries use the existing indexes (the time entries' and the
+dependencies' task foreign keys, the parent foreign key and the 3.34 live-order indexes). No new required configuration.
+
+What changes by default (`board.views.query: auto`, see [CONFIGURATION.md](CONFIGURATION.md)):
+
+- The **Add task** dialog's parent and the **Add dependency** dialog's task are searched as the user types (UiKit
+  combobox, `js/nowo-ui-combobox.js`, which the bundle's pages now load) on the new route `nowo_task_board_task_choices`
+  (`routes.task_choices`, default `/api/taskboard/v1/board/{boardId}/task-choices`, session user, GET). The forms post
+  `task_form[parentId]` / `task_dependency[taskId]` as hidden ids and `task_form[parentQuery]` / `task_dependency[search]`
+  as text; the controller checks the pick again (same board, active, edit or view access). A host that overrides
+  `manage/_add_task_modal.html.twig` or `manage/_task_dependency_dialog.html.twig` keeps the 3.34 lists (`pickers: auto`);
+  set `board.views.pickers: remote` after updating the override (include `manage/_task_remote_picker.html.twig` when the
+  form has `parentQuery`), or `choices` to keep the lists. A host page that embeds the task panel or these dialogs must
+  load that script itself (`asset('js/nowo-ui-combobox.js', 'nowo_ui_kit')`); without it the field is plain text.
+- **Check your firewalls for the new path.** The browser calls it with the session of the board pages:
+  - a firewall or `access_control` rule that covers `/tools/task-board` only must cover it too;
+  - a stateless or token firewall on `^/api` answers it with 401, and the picker shows that the search failed. Move the
+    path under the board's (the tenant copies follow), or set `board.views.pickers: choices`:
+
+    ```yaml
+    nowo_task_board:
+        routes:
+            task_choices:
+                path: /tools/task-board/board/{boardId}/task-choices
+    ```
+- **Your own `TaskRepositoryInterface`** (an alias or a decorator) keeps the 3.34 queries and lists by itself, unless it
+  implements the new read ports: see [CONFIGURATION.md](CONFIGURATION.md#your-own-task-repository-since-335).
+- With `board.cards.menu` resolved to `shared`, the **List's rows** print only their ⋮ toggle (as the board cards since
+  3.34); a host override of `manage/_list_row_cells.html.twig` that prints `_task_menu.html.twig` keeps working.
+- The **Gantt** day grid is a CSS background of each row (`--gantt-grid-marks`) instead of one cell per day and task:
+  `.nowo-task-gantt__cell` is gone from the rows (the header keeps its day cells). Tokens
+  `--nowo-task-gantt-day-line`, `-week-line`, `-today-bg`, `-weekend-bg`.
+- **The List hides columns by the room each group has**, not by the window. Below 56rem of the group's width the *Tags*
+  column is not shown, below 40rem *People* is not either; the other columns stay, and what does not fit scrolls inside
+  the card. So a host application with a side panel may lose *Tags* also on a wide window, and on a phone *Priority*, the
+  custom fields and the ⋮ menu, hidden before, are now reached by scrolling. To keep a column, set its token to
+  `table-cell` (the title's least width is a token too):
+
+  ```css
+  :root {
+      --nowo-task-list-tags-narrow: table-cell;
+      --nowo-task-list-people-narrow: table-cell;
+      --nowo-task-list-title-min-width: 16rem;
+  }
+  ```
+
+  The same holds on paper: an upright A4 page is narrower than 56rem, so a printed List has no *Tags* column unless its
+  token keeps it.
+
+  Host CSS or tests that count cells of the totals row: its label no longer spans every column up to the times. A host
+  copy of `manage/_list_row_cells.html.twig` keeps every column until its cells have the classes of the bundle's
+  (`nowo-task-list__title-col`, `__people-col`, `__due-col`, `__priority-col`, `__tags-col`); a copy of
+  `manage/list.html.twig` hides none.
+- The BOARD_ACCESS_CHECK `view` verdict is asked **once per request** per user and board (dropped after each flush and
+  on a new token; asked every time while a transaction is open on a connection of DoctrineBundle). When the answer changes inside
+  one request without a flush (a membership written with DBAL or bulk DQL), call `TaskBoardAccessVerdicts::forget()` after
+  the write, once its transaction has ended. The manage, column, import
+  and connection events are still dispatched every time, after that kept view verdict.
+- The Task API decides the parents, subtasks and dependencies of a page together: the reach of each board once, and one
+  TASK_ACCESS_CHECK per task (before: one per relation).
+
+**Custom field values left by earlier moves.** The default targets offer boards of the same tenant only, so this concerns a
+host with its own `TaskBoardTargetsInterface`, or one that calls `TaskMoverInterface` itself. A task moved to another tenant
+before 3.35.0 kept the values of the first tenant's shared fields. They stay in the table, and the lists, search, exports
+and the Task API no longer read them; the personal data export and erasure (`TaskCustomFieldPersonalData`) still do. They
+are read again if the task goes back to a board of that tenant (a value set meanwhile in the field of the same name and
+type wins), and go with the task or the field. Nothing to run.
+
+The activity travels with the task, as before: rows written before the move still show the values they recorded. Only the
+rows of the values the move itself drops are without a value.
+
+**UiKit.** The constraint stays `^2.86`; **2.95.0 is recommended**: the ⋮ menus now open in the browser's top layer, and
+that version places an open panel again when it grows (a submenu that unfolds near the bottom of the window). With an older
+one the panel keeps the place it opened in.
+
+**Who may read what** is the rule of 3.34.1, also in the new queries: the previous / next steps, their totals and the
+subtask counters and the pickers cover the tasks the person may read. The Gantt draws every task of a board the person may
+open, as in 3.34.1, and links only tasks it draws. With a TASK_ACCESS_CHECK
+listener, implement `security.access_batch`: else a task page loads the board's tasks to ask it about each one (as 3.34.1
+did). The hook is not asked about a board the person may not view; there each task goes through its events. With the hook
+configured the titles stored in old activity rows follow UPGRADING, To 3.34.1, as with a listener.
+
+New, optional: `TaskBoardAccessBatchInterface` (`security.access_batch`), `TaskTimeTotalsInterface`,
+`TaskDependencyLinksInterface`, `TaskPageTreeInterface`, `TaskChoiceSearchInterface` (Doctrine defaults), and
+`board.views.list.progressive`. `board.views.query: legacy` restores the 3.34 queries of the List, the
+Gantt and the task page, and the 3.34 pickers; the @mention candidates (one query), the request's board verdicts and the
+List's shared menu (`board.cards.menu: inline` turns it off) stay. Above `board.max_tasks` the subtask tree of a task page
+now holds every subtask, also those 3.34 left out.
 
 ## To 3.34.1
 

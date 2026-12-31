@@ -13,6 +13,7 @@ use Nowo\TaskBoardBundle\Enum\TaskMemberRole;
 use Nowo\TaskBoardBundle\Event\BoardAccessCheckEvent;
 use Nowo\TaskBoardBundle\Event\TaskAccessCheckEvent;
 use Nowo\TaskBoardBundle\Event\TaskBoardEvents;
+use Nowo\TaskBoardBundle\Tests\Fixtures\AccessBatch\ListedTasksBatch;
 use Nowo\TaskBoardBundle\Tests\Functional\App\Entity\AppUser;
 use Nowo\TaskBoardBundle\Tests\Functional\App\PredictableCsrfTokenManager;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -21,11 +22,16 @@ use Symfony\Component\DomCrawler\Crawler;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\HttpFoundation\Session\FlashBagAwareSessionInterface;
 
+use function array_keys;
 use function array_map;
 use function array_values;
 use function count;
 use function fwrite;
 use function sprintf;
+use function str_ends_with;
+use function str_starts_with;
+use function strlen;
+use function substr;
 
 use const STDERR;
 
@@ -43,6 +49,12 @@ final class TaskPageReadersTest extends FunctionalTestCase
 
     private const MEMBER = 'a member of some tasks, no listener';
 
+    /** Since 3.35.0: `security.access_batch`. */
+    private const BY_HOOK = 'host hook of many tasks';
+
+    /** Since 3.35.0: the same rules with `board.views.query: legacy`. */
+    private const LEGACY = 'legacy queries, ';
+
     private AppUser $colleague;
 
     private TaskBoard $board;
@@ -55,12 +67,14 @@ final class TaskPageReadersTest extends FunctionalTestCase
 
     protected function setUp(): void
     {
-        self::$taskBoardConfig = ['move' => ['enabled' => true]];
+        self::$taskBoardConfig = self::$taskBoardConfig !== [] ? self::$taskBoardConfig : ['move' => ['enabled' => true]];
         parent::setUp();
-        $this->tasks     = [];
-        $this->asked     = [];
-        $this->colleague = $this->user('colleague@example.com');
-        $this->board     = $this->board('Home', creator: $this->colleague);
+        ListedTasksBatch::$allowed = [];
+        ListedTasksBatch::$calls   = 0;
+        $this->tasks               = [];
+        $this->asked               = [];
+        $this->colleague           = $this->user('colleague@example.com');
+        $this->board               = $this->board('Home', creator: $this->colleague);
         $this->login($this->owner);
     }
 
@@ -69,14 +83,15 @@ final class TaskPageReadersTest extends FunctionalTestCase
     {
         foreach ([self::BY_TASK, self::BY_BOARD, self::MEMBER] as $rule) {
             yield $rule => [$rule];
+            yield self::LEGACY . $rule => [self::LEGACY . $rule];
         }
+        yield self::BY_HOOK => [self::BY_HOOK];
     }
 
     #[DataProvider('rules')]
     public function testThePageAndThePanelShowReadableTasksOnly(string $rule): void
     {
-        $this->plant();
-        $this->apply($rule);
+        $this->start($rule);
 
         foreach (['', '/panel'] as $view) {
             $crawler = $this->open('Main', $view);
@@ -118,8 +133,7 @@ final class TaskPageReadersTest extends FunctionalTestCase
     #[DataProvider('rules')]
     public function testPreviousAndNextGoToTheNearestReadableTask(string $rule): void
     {
-        $this->plant();
-        $this->apply($rule);
+        $this->start($rule);
         foreach (['', '?from=list'] as $query) {
             $crawler = $this->open('Second', $query);
             $steps   = $crawler->filter('[data-nowo-task-nav="view"]');
@@ -148,6 +162,7 @@ final class TaskPageReadersTest extends FunctionalTestCase
     /** The parents the add task dialog offers: no indent under a parent that is not offered. */
     public function testTheParentChoicesDoNotShowTheLevelOfAnUnreadableParent(): void
     {
+        $this->restart(['board' => ['views' => ['pickers' => 'choices']]]);
         $this->plant();
         $this->apply(self::BY_TASK);
         $crawler = $this->client->request('GET', self::BASE . '/board/' . $this->board->getId() . '/task/new', server: ['HTTP_X_NOWO_DIALOG' => '1', 'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest', 'HTTP_ACCEPT' => 'text/html']);
@@ -179,7 +194,7 @@ final class TaskPageReadersTest extends FunctionalTestCase
     #[DataProvider('rules')]
     public function testARefusedCycleSaysSoOnlyToTheReadersOfItsTasks(string $rule): void
     {
-        $this->plant();
+        $this->prepare($rule);
         $this->relate('First', 'Veiled one');
         $this->relate('Veiled one', 'Second');
         $this->relate('Second', 'Third');
@@ -189,7 +204,7 @@ final class TaskPageReadersTest extends FunctionalTestCase
         self::assertSame(['Choose another task of this board.'], $this->block('Third', 'First'));
         self::assertSame(['Not added: this dependency would create a cycle (the other task already depends on this one).'], $this->block('Third', 'Second'), 'both are readable');
         $this->login($this->colleague);
-        if ($rule !== self::BY_TASK) {
+        if ($rule !== self::BY_HOOK && !str_ends_with($rule, self::BY_TASK)) {
             self::assertSame(['Not added: this dependency would create a cycle (the other task already depends on this one).'], $this->block('Third', 'First'));
         }
         self::assertCount(3, $this->em->getRepository(TaskDependency::class)->findAll());
@@ -198,8 +213,7 @@ final class TaskPageReadersTest extends FunctionalTestCase
     #[DataProvider('rules')]
     public function testThePageCostsTheSameQueriesWithManySubtasks(string $rule): void
     {
-        $this->plant();
-        $this->apply($rule);
+        $this->start($rule);
         $small = $this->queries('Main');
         for ($i = 0; $i < 30; ++$i) {
             $creator = $this->user(sprintf('creator-%d@example.com', $i));
@@ -208,8 +222,13 @@ final class TaskPageReadersTest extends FunctionalTestCase
             $this->grow('Many below ' . $i, 'Veiled many ' . $i, true, $creator);
         }
         $this->asked = [];
+        $calls       = ListedTasksBatch::$calls;
         $large       = $this->queries('Main');
         self::assertSame($small, $large);
+        if ($rule === self::BY_HOOK) {
+            self::assertSame([$this->tasks['Main']->getId()], array_keys($this->asked), 'the hook decides the other tasks');
+            self::assertLessThanOrEqual(6, (ListedTasksBatch::$calls - $calls) / 2, 'a call per question, not per task');
+        }
         fwrite(STDERR, sprintf("\n[budget] task page, %s: %d queries with 17 tasks around it and with 107\n", $rule, $large));
         foreach ($this->asked as $id => $times) {
             if ($id !== $this->tasks['Main']->getId()) {
@@ -230,6 +249,32 @@ final class TaskPageReadersTest extends FunctionalTestCase
         $large = $this->queries('Main');
         self::assertSame($small, $large);
         fwrite(STDERR, sprintf("\n[budget] task page, nothing hidden: %d queries\n", $large));
+    }
+
+    /** The tree, then the rule that hides the "Veiled" tasks of it. */
+    private function start(string $rule): void
+    {
+        $this->prepare($rule);
+        $this->apply($rule);
+    }
+
+    /** The tree, on the configuration of the rule. */
+    private function prepare(string $rule): void
+    {
+        if ($rule === self::BY_HOOK) {
+            $this->restart(['security' => ['access_batch' => ListedTasksBatch::class], '__register' => [ListedTasksBatch::class]]);
+        } elseif (str_starts_with($rule, self::LEGACY)) {
+            $this->restart(['board' => ['views' => ['query' => 'legacy']]]);
+        }
+        $this->plant();
+    }
+
+    /** @param array<string, mixed> $config */
+    private function restart(array $config): void
+    {
+        self::ensureKernelShutdown();
+        self::$taskBoardConfig = ['move' => ['enabled' => true]] + $config;
+        $this->setUp();
     }
 
     private function plant(): void
@@ -270,11 +315,16 @@ final class TaskPageReadersTest extends FunctionalTestCase
         $this->em->persist($task);
         $this->em->flush();
 
+        if (!str_starts_with($title, 'Veiled')) {
+            ListedTasksBatch::$allowed[] = $task->getId();
+        }
+
         return $this->tasks[$title] = $task;
     }
 
     private function apply(string $rule): void
     {
+        $rule = str_starts_with($rule, self::LEGACY) ? substr($rule, strlen(self::LEGACY)) : $rule;
         if ($rule === self::MEMBER) {
             return;
         }

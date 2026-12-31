@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\TaskBoardBundle\Support;
 
 use Nowo\TaskBoardBundle\Entity\Task;
+use Nowo\TaskBoardBundle\Repository\TaskTimeTotalsInterface;
 
 use function abs;
 use function intdiv;
@@ -36,9 +37,13 @@ final readonly class TaskDeviation
     ) {
     }
 
-    public static function of(Task $task): self
+    /**
+     * @param int|null $spentMinutes since 3.35.0 (TB-VIEWS-ALL-TASKS): the task's logged minutes when the caller already
+     *                               summed them ({@see TaskTimeTotalsInterface}); null walks the task's time entries
+     */
+    public static function of(Task $task, ?int $spentMinutes = null): self
     {
-        return new self($task->getEstimatedMinutes(), $task->getLoggedMinutes(), $task->isCompleted());
+        return new self($task->getEstimatedMinutes(), $spentMinutes ?? $task->getLoggedMinutes(), $task->isCompleted());
     }
 
     /**
@@ -46,8 +51,10 @@ final readonly class TaskDeviation
      * every task is.
      *
      * @param iterable<Task> $tasks
+     * @param array<string, int> $spentMinutes since 3.35.0: task id => logged minutes already summed
+     *                                         ({@see TaskTimeTotalsInterface}); a task not in it walks its time entries
      */
-    public static function sum(iterable $tasks): self
+    public static function sum(iterable $tasks, array $spentMinutes = []): self
     {
         $estimate  = null;
         $spent     = 0;
@@ -59,7 +66,7 @@ final readonly class TaskDeviation
                 $estimate = ($estimate ?? 0) + $task->getEstimatedMinutes();
             }
 
-            $spent += $task->getLoggedMinutes();
+            $spent += $spentMinutes[$task->getId()] ?? $task->getLoggedMinutes();
             $completed = $completed && $task->isCompleted();
         }
 

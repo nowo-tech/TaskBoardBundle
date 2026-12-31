@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { buildLazyMenu, fillSharedMenus, installSharedMenus } from './task-menu-shared';
+import { buildLazyMenu, fillSharedMenus, installSharedMenus, openPopoverPanel } from './task-menu-shared';
 
 const TEMPLATE = `<template id="nowo-task-menu-shared">
 <li><details data-nowo-task-menu="status"><summary>Status</summary><ul>
@@ -192,5 +192,43 @@ describe('shared card menus (3.34.0)', () => {
         document.body.innerHTML = lazyCard('t5', 'e');
         expect(buildLazyMenu(document.querySelector<HTMLElement>('[data-nowo-task-menu-lazy]')!, document)).toBeNull();
         expect(document.querySelector('a.nowo-task-menu__toggle')!.getAttribute('href')).toBe('/task/t5');
+    });
+
+    it('gives each copy its own top-layer panel and opens it (TB-ROW-MENU-TOP-LAYER, 3.35.0)', () => {
+        document.body.innerHTML = `<template id="nowo-task-menu-items"><div class="nowo-ui-menu nowo-ui-menu--popover nowo-task-menu" data-nowo-ui-popover-menu id="nowo-task-menu-__TASK__"><button type="button" class="nowo-task-menu__toggle" popovertarget="nowo-task-menu-__TASK__-panel" data-nowo-ui-popover-trigger>⋮</button><div class="nowo-ui-popover" id="nowo-task-menu-__TASK__-panel" popover data-nowo-ui-popover-panel><ul class="nowo-task-menu__panel"><li><a href="/task/__TASK__">Open</a></li></ul></div></div></template>
+            <div class="nowo-task-menu" data-nowo-task-menu-lazy="a1"><a class="nowo-task-menu__toggle" href="/task/a1">⋮</a></div>
+            <div class="nowo-task-menu" data-nowo-task-menu-lazy="a2"><a class="nowo-task-menu__toggle" href="/task/a2">⋮</a></div>`;
+        const shown: string[] = [];
+        const proto = HTMLElement.prototype as unknown as { showPopover?: () => void };
+        const before = proto.showPopover;
+        proto.showPopover = function (this: HTMLElement): void {
+            shown.push(this.id);
+        };
+        try {
+            installSharedMenus(document);
+            document.querySelector('[data-nowo-task-menu-lazy="a2"] .nowo-task-menu__toggle')!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+            document.querySelector('[data-nowo-task-menu-lazy="a1"] .nowo-task-menu__toggle')!.dispatchEvent(new Event('pointerover', { bubbles: true }));
+        } finally {
+            proto.showPopover = before;
+        }
+        // The panel is a [popover] (the browser top layer, never clipped by the table scroller), one id per task.
+        const panels = [...document.querySelectorAll<HTMLElement>('[data-nowo-ui-popover-panel]')];
+        expect(panels.map((panel) => panel.id)).toEqual(['nowo-task-menu-a1-panel', 'nowo-task-menu-a2-panel']);
+        expect(panels.every((panel) => panel.hasAttribute('popover'))).toBe(true);
+        expect(document.querySelector('#nowo-task-menu-a2 [data-nowo-ui-popover-trigger]')!.getAttribute('popovertarget')).toBe('nowo-task-menu-a2-panel');
+        expect([...new Set(shown)]).toEqual(['nowo-task-menu-a2-panel']);
+    });
+
+    it('opens a popover panel only when it can and it is closed', () => {
+        document.body.innerHTML = '<div id="m"><div data-nowo-ui-popover-panel popover></div></div><details id="d"></details>';
+        expect(openPopoverPanel(document.getElementById('d')!)).toBe(false);
+        const panel = document.querySelector<HTMLElement>('[data-nowo-ui-popover-panel]')!;
+        expect(openPopoverPanel(document.getElementById('m')!)).toBe(false); // no Popover API (jsdom)
+        const calls: string[] = [];
+        Object.assign(panel, { showPopover: (): void => { calls.push('show'); } });
+        expect(openPopoverPanel(document.getElementById('m')!)).toBe(true);
+        Object.assign(panel, { matches: (selector: string): boolean => selector === ':popover-open' });
+        expect(openPopoverPanel(document.getElementById('m')!)).toBe(false);
+        expect(calls).toEqual(['show']);
     });
 });

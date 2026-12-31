@@ -160,11 +160,13 @@ final readonly class TaskMover implements TaskMoverInterface
             foreach ($node->getDocuments() as $document) {
                 $document->rememberOrigin($source->getId());
             }
+            $from = $node->getBoard();
             $node->changeBoard($target, $column, $positions[$key] ?? 0);
             $positions[$key] = ($positions[$key] ?? 0) + 1;
             $this->changeRecorder->record($node, $actor, TaskChangeType::BoardMoved, $source->getName(), $target->getName());
-            // Since 2.19.0 (audit PW-L6): the old board's custom field values follow the task, or are dropped with history.
-            $this->customFields?->followBoardMove($node, $source, $actor);
+            // Since 2.19.0 (audit PW-L6): the old board's custom field values follow the task, or are dropped with history
+            // (since 3.35.0 its tenant's too, when the target is of another tenant).
+            $this->customFields?->followBoardMove($node, $from, $actor);
         }
         // Audit IC-I5: whenever the sync tables exist, sync on or off now. IC-I4: the tombstone keeps the task as
         // detached, so the panel still shows its provider data, read-only, and the people tools still erase it.

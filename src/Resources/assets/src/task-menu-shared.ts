@@ -107,6 +107,8 @@ function upgrade(event: Event, doc: Document): void {
         if (opened instanceof HTMLDetailsElement) {
             opened.open = true;
         }
+        // Since 3.35.0 (TB-ROW-MENU-TOP-LAYER): a popover menu opens its panel in the top layer (UiKit places it on toggle).
+        openPopoverPanel(opened);
     }
     if (opens || event.type === 'focusin') {
         (opened.querySelector<HTMLElement>('summary, [data-nowo-ui-popover-trigger]') ?? opened).focus();
@@ -114,6 +116,20 @@ function upgrade(event: Event, doc: Document): void {
     if (opens && event.type !== 'click') {
         opened.querySelector<HTMLElement>('.nowo-task-menu__panel a[href], .nowo-task-menu__panel button')?.focus();
     }
+}
+
+/**
+ * Since 3.35.0 (TB-ROW-MENU-TOP-LAYER): shows the [popover] panel of a UiKit popover menu root; returns whether it did (a
+ * <details> menu, a browser without the Popover API or a panel already open: false).
+ */
+export function openPopoverPanel(root: Element): boolean {
+    const panel = root.querySelector<HTMLElement>('[data-nowo-ui-popover-panel]');
+    if (panel === null || typeof panel.showPopover !== 'function' || panel.matches(':popover-open')) {
+        return false;
+    }
+    panel.showPopover();
+
+    return true;
 }
 
 /** Fills the slots under `scope`; returns how many were filled. */

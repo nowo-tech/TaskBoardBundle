@@ -126,6 +126,9 @@ final class TaskRelationReadersTest extends ApiTestCase
 
     public function testTheDialogOffersReadableTasksAndRefusesTheOthersAsUnknown(): void
     {
+        self::ensureKernelShutdown();
+        self::$hostConfig = ['board' => ['views' => ['pickers' => 'choices']]];
+        $this->setUp();
         $seen         = $this->task($this->board, 'Seen');
         $veiled       = $this->task($this->board, 'Veiled');
         $this->hidden = [$veiled->getId()];

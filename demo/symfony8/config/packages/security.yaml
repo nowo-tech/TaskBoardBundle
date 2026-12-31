@@ -20,6 +20,7 @@ security:
 
     access_control:
         - { path: ^/tools/task-board, roles: ROLE_USER }
+        - { path: ^/api/taskboard/v1/board/, roles: ROLE_USER }
 
 when@test:
     security:

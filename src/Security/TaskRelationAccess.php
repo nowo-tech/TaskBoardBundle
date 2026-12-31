@@ -11,6 +11,7 @@ use Nowo\TaskBoardBundle\Dto\TaskHistoryReference;
 use Nowo\TaskBoardBundle\Dto\TaskRelationRow;
 use Nowo\TaskBoardBundle\Dto\TaskRelations;
 use Nowo\TaskBoardBundle\Entity\Task;
+use Nowo\TaskBoardBundle\Entity\TaskBoard;
 use Nowo\TaskBoardBundle\Entity\TaskDependency;
 use Nowo\TaskBoardBundle\Enum\TaskChangeType;
 use Nowo\TaskBoardBundle\Repository\TaskReferenceLookupInterface;
@@ -18,6 +19,8 @@ use Nowo\TaskBoardBundle\Support\TaskReferenceContext;
 use Nowo\TaskBoardBundle\Tenancy\TaskBoardTenantContext;
 
 use function abs;
+use function array_fill_keys;
+use function array_map;
 use function count;
 use function in_array;
 
@@ -45,6 +48,8 @@ final readonly class TaskRelationAccess
         private TaskBoardResourceAccessChecker $access,
         private ?TaskReferenceLookupInterface $lookup = null,
         private ?TaskBoardTenantContext $tenantContext = null,
+        // Since 3.35.0 (TB-VIEWS-ALL-TASKS): the host's decision of many tasks at once (`security.access_batch`).
+        private ?TaskAccessDeciders $deciders = null,
     ) {
     }
 
@@ -75,12 +80,13 @@ final readonly class TaskRelationAccess
     }
 
     /**
-     * Whether nothing hides a task from `$user`: no tenancy, a default rule that opens every board to them and no
-     * listener of the two access events. Then every stored name may be shown as it always was.
+     * Whether nothing hides a task from `$user`: no tenancy, a default rule that opens every board to them, no listener
+     * of the two access events and no host hook (`security.access_batch`). Then every stored name may be shown as it
+     * always was.
      */
     public function seesEverything(object $user): bool
     {
-        if ($this->tenantContext?->isEnabled() === true || $this->access->taskListenersMayDecide()) {
+        if ($this->tenantContext?->isEnabled() === true || $this->access->taskListenersMayDecide() || $this->deciders?->hasHook() === true) {
             return false;
         }
         $reach = $this->access->defaultBoardReach($user);
@@ -112,7 +118,7 @@ final readonly class TaskRelationAccess
     /**
      * Whether `$user` may read a task, for everything one page shows: each task is asked once, at the first use. The
      * tasks whose members are not read yet are loaded together first. When nothing hides a task from them, nothing is
-     * loaded nor asked.
+     * loaded nor asked. Since 3.35.0 the host's hook (`security.access_batch`) decides the tasks of each board together.
      *
      * @param iterable<Task> $tasks the tasks the page may show
      *
@@ -123,10 +129,15 @@ final readonly class TaskRelationAccess
         if ($this->seesEverything($user)) {
             return static fn (Task $task): bool => true;
         }
-        $ids = [];
+        $byId = [];
         foreach ($tasks as $task) {
+            $byId[$task->getId()] = $task;
+        }
+        $decided = $this->decidedByHook($user, $byId);
+        $ids     = [];
+        foreach ($byId as $id => $task) {
             $members = $task->getMembers();
-            if ($members instanceof PersistentCollection && !$members->isInitialized()) {
+            if (!isset($decided[$id]) && $members instanceof PersistentCollection && !$members->isInitialized()) {
                 $ids[] = $task->getId();
             }
         }
@@ -134,11 +145,49 @@ final readonly class TaskRelationAccess
             $this->lookup?->load($ids);
         }
         $visible = $this->decider($user);
-        $decided = [];
 
         return static function (Task $task) use ($visible, &$decided): bool {
             return $decided[$task->getId()] ??= $visible($task);
         };
+    }
+
+    /**
+     * Since 3.35.0 (TB-VIEWS-ALL-TASKS): {@see self::reader()} for a page that knows the live tasks of `$board` by id only
+     * (`$ids`: the previous / next steps) and holds a few of them (`$tasks`). The closure takes a task or one of the ids;
+     * any other id is not readable. Each task is asked once.
+     *
+     * The ids are decided without loading a task when one decision covers them: the host's hook, or the board's own
+     * decision when no TASK_ACCESS_CHECK listener could answer for a single task. Else (such a listener without the hook,
+     * or a person who may read some tasks of a board they may not open) the tasks are loaded together and asked.
+     *
+     * @param list<string> $ids
+     * @param iterable<Task> $tasks
+     *
+     * @return Closure(string|Task): bool
+     */
+    public function boardReader(object $user, TaskBoard $board, array $ids, iterable $tasks): Closure
+    {
+        if ($this->seesEverything($user)) {
+            return static fn (Task|string $task): bool => true;
+        }
+        $owned   = $this->tenantContext?->owns($board, $user) !== false;
+        $decided = $owned ? $this->deciders?->viewIds($user, $board, $ids) : array_fill_keys($ids, false);
+        if ($decided === null && !$this->access->taskListenersMayDecide() && $this->access->canViewBoard($user, $board)) {
+            $decided = array_fill_keys($ids, true);
+        }
+        if ($decided === null) {
+            $visible = $this->decider($user);
+            $decided = array_map($visible, $this->lookup?->load($ids) ?? []);
+        }
+        $others = [];
+        foreach ($tasks as $task) {
+            if (!isset($decided[$task->getId()])) {
+                $others[] = $task;
+            }
+        }
+        $reader = $this->reader($user, $others);
+
+        return static fn (Task|string $task): bool => $task instanceof Task ? $decided[$task->getId()] ?? $reader($task) : $decided[$task] ?? false;
     }
 
     /**
@@ -303,15 +352,47 @@ final readonly class TaskRelationAccess
         if ($ids === []) {
             return [];
         }
-        $visible  = $reader ?? $this->decider($user);
+        $loaded = ($this->lookup?->load($ids) ?? []) + $tasks;
+        // Since 3.35.0: the host's hook decides them together, instead of one event per task the page did not ask about.
+        $visible  = !$reader instanceof Closure || $this->deciders?->hasHook() === true ? $this->reader($user, $loaded) : $reader;
         $readable = [];
-        foreach (($this->lookup?->load($ids) ?? []) + $tasks as $id => $task) {
+        foreach ($loaded as $id => $task) {
             if (!$task->isTrashed() && !$task->getBoard()->isTrashed() && $visible($task)) {
                 $readable[$id] = $task;
             }
         }
 
         return $readable;
+    }
+
+    /**
+     * Since 3.35.0: what the host's hook answers for the live tasks of the boards `$user` may view, one call per board
+     * (and 500 tasks); the other tasks are left out.
+     *
+     * @param array<string, Task> $tasks by id
+     *
+     * @return array<string, bool>
+     */
+    private function decidedByHook(object $user, array $tasks): array
+    {
+        if ($this->deciders?->hasHook() !== true) {
+            return [];
+        }
+        $boards = [];
+        $ids    = [];
+        foreach ($tasks as $task) {
+            $board = $task->getBoard();
+            if (!$task->isTrashed() && !$board->isTrashed()) {
+                $boards[$board->getId()] = $board;
+                $ids[$board->getId()][]  = $task->getId();
+            }
+        }
+        $decided = [];
+        foreach ($boards as $id => $board) {
+            $decided += $this->tenantContext?->owns($board, $user) === false ? [] : $this->deciders->viewIds($user, $board, $ids[$id]) ?? [];
+        }
+
+        return $decided;
     }
 
     /**

@@ -43,6 +43,20 @@ describe('task-board.css', () => {
     expect(rules('.nowo-ui-table--cards > tbody > tr > td > .nowo-task-board-list__views')).toMatch(/justify-content:\s*flex-start/);
   });
 
+  it('keeps the List title readable: columns give way by class and by the room the list has (3.35.0)', () => {
+    expect(rules('.nowo-task-list__group-body')).toMatch(/container:\s*nowo-task-list \/ inline-size/);
+    expect(rules('.nowo-task-list__group-body .nowo-task-list__title')).toMatch(/min-inline-size:\s*var\(--nowo-task-list-title-min-width, 16rem\)/);
+    const link = rules('.nowo-task-list__group-body .nowo-task-list__title a');
+    expect(link).toMatch(/-webkit-line-clamp:\s*2/);
+    expect(link).toMatch(/overflow-wrap:\s*anywhere/);
+    expect(rules('.nowo-task-list__group-body .nowo-task-list__title a:focus-visible')).toMatch(/line-clamp:\s*none/);
+    // A host keeps a column with its token: the declaration reads it, a container query could not.
+    expect(css).toMatch(/@container nowo-task-list \(width < 56rem\) \{\s*\.nowo-task-list--gives-way \.nowo-task-list__tags-col \{\s*display: var\(--nowo-task-list-tags-narrow, none\)/);
+    expect(css).toMatch(/@container nowo-task-list \(width < 40rem\) \{\s*\.nowo-task-list--gives-way \.nowo-task-list__people-col \{\s*display: var\(--nowo-task-list-people-narrow, none\)/);
+    // The window rule hid columns by position: another column with the task numbers on.
+    expect(css).not.toMatch(/nowo-task-list__group-body table t[hd]:nth-child/);
+  });
+
   it('sizes the Gantt grid to its timeline so the sticky title column stays in view', () => {
     expect(rules('.nowo-task-gantt__grid')).toMatch(/width:\s*max-content/);
   });

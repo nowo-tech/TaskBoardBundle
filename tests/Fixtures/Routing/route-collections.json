@@ -423,6 +423,24 @@
                 "condition": ""
             },
             {
+                "name": "nowo_task_board_task_choices",
+                "path": "/api/taskboard/v1/board/{boardId}/task-choices",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::taskChoices"
+                },
+                "requirements": [],
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
                 "name": "nowo_task_board_column_reorder",
                 "path": "/tools/task-board/board/{boardId}/columns/reorder",
                 "host": "",
@@ -1756,6 +1774,24 @@
                 "condition": ""
             },
             {
+                "name": "nowo_task_board_task_choices",
+                "path": "/acme/api/taskboard/v1/board/{boardId}/task-choices",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::taskChoices"
+                },
+                "requirements": [],
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
                 "name": "nowo_task_board_column_reorder",
                 "path": "/acme/tools/task-board/board/{boardId}/columns/reorder",
                 "host": "",
@@ -2732,6 +2768,26 @@
                 ],
                 "defaults": {
                     "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::columnCards"
+                },
+                "requirements": {
+                    "tenantSlug": "p\\-[A-Za-z0-9_-]+"
+                },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "app_project_nowo_task_board_task_choices",
+                "path": "/projects/{tenantSlug}/tasks/api/taskboard/v1/board/{boardId}/task-choices",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::taskChoices"
                 },
                 "requirements": {
                     "tenantSlug": "p\\-[A-Za-z0-9_-]+"
@@ -3772,6 +3828,26 @@
                 ],
                 "defaults": {
                     "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::columnCards"
+                },
+                "requirements": {
+                    "tenantSlug": "[a-z]+"
+                },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "app_team_nowo_task_board_task_choices",
+                "path": "/teams/{tenantSlug}/api/taskboard/v1/board/{boardId}/task-choices",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::taskChoices"
                 },
                 "requirements": {
                     "tenantSlug": "[a-z]+"
@@ -6821,6 +6897,24 @@
                 "condition": ""
             },
             {
+                "name": "nowo_task_board_task_choices",
+                "path": "/api/taskboard/v1/board/{boardId}/task-choices",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::taskChoices"
+                },
+                "requirements": [],
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
                 "name": "nowo_task_board_column_reorder",
                 "path": "/tools/task-board/board/{boardId}/columns/reorder",
                 "host": "",
@@ -9772,6 +9866,24 @@
                 "condition": ""
             },
             {
+                "name": "nowo_task_board_task_choices",
+                "path": "/acme/api/taskboard/v1/board/{boardId}/task-choices",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::taskChoices"
+                },
+                "requirements": [],
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
                 "name": "nowo_task_board_column_reorder",
                 "path": "/acme/tools/task-board/board/{boardId}/columns/reorder",
                 "host": "",
@@ -10866,6 +10978,26 @@
                 ],
                 "defaults": {
                     "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::columnCards"
+                },
+                "requirements": {
+                    "tenantSlug": "p\\-[A-Za-z0-9_-]+"
+                },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "app_project_nowo_task_board_task_choices",
+                "path": "/projects/{tenantSlug}/tasks/api/taskboard/v1/board/{boardId}/task-choices",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::taskChoices"
                 },
                 "requirements": {
                     "tenantSlug": "p\\-[A-Za-z0-9_-]+"
@@ -12022,6 +12154,26 @@
                 "condition": ""
             },
             {
+                "name": "app_team_nowo_task_board_task_choices",
+                "path": "/teams/{tenantSlug}/api/taskboard/v1/board/{boardId}/task-choices",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::taskChoices"
+                },
+                "requirements": {
+                    "tenantSlug": "[a-z]+"
+                },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
                 "name": "app_team_nowo_task_board_column_reorder",
                 "path": "/teams/{tenantSlug}/tools/task-board/board/{boardId}/columns/reorder",
                 "host": "",
@@ -13143,6 +13295,24 @@
                 "condition": ""
             },
             {
+                "name": "nowo_task_board_task_choices",
+                "path": "/api/taskboard/v1/board/{boardId}/task-choices",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::taskChoices"
+                },
+                "requirements": [],
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
                 "name": "nowo_task_board_column_reorder",
                 "path": "/tools/task-board/board/{boardId}/columns/reorder",
                 "host": "",
@@ -14080,6 +14250,24 @@
                 ],
                 "defaults": {
                     "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::columnCards"
+                },
+                "requirements": [],
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "nowo_task_board_task_choices",
+                "path": "/api/taskboard/v1/board/{boardId}/task-choices",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::taskChoices"
                 },
                 "requirements": [],
                 "options": {
@@ -15064,6 +15252,24 @@
                 ],
                 "defaults": {
                     "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::columnCards"
+                },
+                "requirements": [],
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "nowo_task_board_task_choices",
+                "path": "/api/taskboard/v1/board/{boardId}/task-choices",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::taskChoices"
                 },
                 "requirements": [],
                 "options": {
@@ -16142,6 +16348,26 @@
                 ],
                 "defaults": {
                     "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::columnCards"
+                },
+                "requirements": {
+                    "tenantSlug": "p\\-[A-Za-z0-9_-]+"
+                },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "app_project_nowo_task_board_task_choices",
+                "path": "/projects/{tenantSlug}/tasks/api/taskboard/v1/board/{boardId}/task-choices",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::taskChoices"
                 },
                 "requirements": {
                     "tenantSlug": "p\\-[A-Za-z0-9_-]+"
@@ -17285,6 +17511,26 @@
                 ],
                 "defaults": {
                     "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::columnCards"
+                },
+                "requirements": {
+                    "tenantSlug": "[a-z]+"
+                },
+                "options": {
+                    "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+                    "utf8": true
+                },
+                "condition": ""
+            },
+            {
+                "name": "app_team_nowo_task_board_task_choices",
+                "path": "/teams/{tenantSlug}/api/taskboard/v1/board/{boardId}/task-choices",
+                "host": "",
+                "schemes": [],
+                "methods": [
+                    "GET"
+                ],
+                "defaults": {
+                    "_controller": "Nowo\\TaskBoardBundle\\Controller\\TaskBoardManageController::taskChoices"
                 },
                 "requirements": {
                     "tenantSlug": "[a-z]+"

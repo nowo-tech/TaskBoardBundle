@@ -77,6 +77,15 @@ export default class TreeFoldController extends Controller<HTMLElement> {
         this.element.removeEventListener('keydown', this.onKeydown);
     }
 
+    /** Since 3.35.0 (TB-VIEWS-ALL-TASKS): rows were added (list-rows-controller): the tree and the folds again. */
+    refresh(): void {
+        this.tree = this.readTree();
+        const parents = new Set(parentIds(this.tree));
+        this.folded = new Set(readFolded(this.store, this.key()).filter((id) => parents.has(id)));
+        this.toggleTargets.forEach((toggle) => this.linkControls(toggle));
+        this.apply(false);
+    }
+
     toggle(event: Event): void {
         const id = (event.currentTarget as HTMLElement).dataset.treeId ?? '';
         this.setFolded(id, !this.folded.has(id));

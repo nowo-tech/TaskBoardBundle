@@ -181,6 +181,83 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Views of boards with many tasks** (TB-VIEWS-ALL-TASKS), `board.views.query: auto` (default;
+  `legacy` keeps 3.34). Measured with 510 and 650 tasks, queries per page: List 13 → 13 (3.34: 512), Gantt 10 → 10 (3.34:
+  1008), task page 21 → 21.
+  - The logged time of the List, Gantt and task page subtasks is one `SUM(minutes) … GROUP BY task_id` query
+    (`TaskTimeTotalsInterface`); the Gantt links one query (`TaskDependencyLinksInterface`).
+  - The task page and panel read the task's family with one recursive query and the board order as ids
+    (`TaskPageTreeInterface`): no load of the whole board. The steps, their totals and the subtask counters cover the
+    tasks the person may read, as in 3.34.1; the board's tasks are loaded only when a TASK_ACCESS_CHECK listener without
+    `security.access_batch` has to be asked about each one, or for a person who may not open the board.
+  - The Gantt day grid is a CSS background of each row, not one cell per day and task (200 tasks × 21 days: 4 200
+    elements fewer).
+  - Remote pickers (`board.views.pickers`): the Add task parent and the Add dependency task are searched as the user types
+    (UiKit combobox) on `nowo_task_board_task_choices` (`/api/taskboard/v1/board/{boardId}/task-choices`): session user,
+    GET, deny by default (the board in the user's scope; parents the user may edit, dependencies the user may view; at
+    most 20), `Cache-Control: private, no-store`, `nosniff`. The posted pick is checked again; without JavaScript the
+    typed text is resolved when one task alone has it as its number (with the board's own prefix) or its whole title.
+  - A host's own `TaskRepositoryInterface` (alias or decorator) keeps the 3.34 queries and lists, unless it implements the
+    new read ports.
+  - The List's rows use the shared task menu (`board.cards.menu: shared`): one template per page, filled when it opens.
+  - `board.views.list.progressive` (off by default): each List group draws `first_batch` rows, the rest in batches.
+  - `security.access_batch`: a `TaskBoardAccessBatchInterface` (`canViewMany`, `canEditMany`) decides the page's tasks in
+    one call (menus, pickers, the other tasks a task page names, and the parents, subtasks and dependencies of a page of
+    the Task API); the BOARD_ACCESS_CHECK view verdict is kept for the request (request attributes, dropped after a flush and
+    on a new token, neither kept nor used while a transaction is open on a connection of DoctrineBundle; worker-mode safe).
+- **`board.description_placement: none`** (TB-DESC-NONE): the board pages print no description, text or Markdown, on any
+  view, and the board page leaves the script of *Show more* out. `header` (default) and `content` are unchanged; the boards
+  index and the edit form keep the description. `nowo_task_board_description(board, true)`: the new optional argument
+  gives a text description its line breaks as `<br>`; without it the output is as before.
+
+### Fixed
+
+- **`security.allow_unauthenticated` takes a literal value.** It chooses the access checker and the resource scoping while
+  the container is built, so the value of an environment variable (`%env(bool:NAME)%`) was not taken into account. The build
+  now stops with a message that names the option. A literal, or a `%parameter%` that holds a literal, works as before. See
+  [UPGRADING](UPGRADING.md#to-3350).
+- **A task moved to a board of another tenant takes only the custom field values the new board has**: a value of a shared
+  field goes to the field of the same name and type (the board's own first, then its tenant's; a drop-down value to the
+  option of the same name), else it is dropped with a row in the task's history, which names the field, not the value.
+  A move inside one tenant is as before. The lists, search, exports and the Task API read the values of the fields of the
+  task's board only (`TaskCustomFieldManager::valuesOf()`, `hasValues()`, `filter()`).
+- **The activity names the custom field a row is about** (*changed the field “Stage”*, in the 7 languages; before, *changed
+  a custom field*), from the row itself, and says when a move to another board did not keep the value. A row without a name
+  reads as before.
+- **The task page's @mention candidates were one query per task of the board**: `DefaultTaskMentionCandidatesResolver`
+  reads the board's members in one query when the tasks are not loaded.
+- **The task and column ⋮ menus open in the top layer** (TB-ROW-MENU-TOP-LAYER): the menu of the
+  List's last rows was cut at the group card (only *Open* and half of *Edit* showed) and sat over the tags column.
+  `manage/_task_menu.html.twig`, `_column_menu.html.twig` and the shared board menu (`_task_menu_shared.html.twig`) pass
+  `popover: true` to UiKit's `menu` partial instead of `popover: false`: the panel is a native `[popover]` in the browser
+  top layer, placed by UiKit's `popover` runtime (one of its default scripts) under the ⋮ (above it without room), never
+  clipped by the table scroller or a card, nor taller than the larger of the two rooms (`--nowo-task-menu-room`, set
+  when it opens): in a low window it scrolls inside. Each menu has its own panel id (`nowo-task-menu-<task id>-…`,
+  `nowo-task-column-menu-<column id>`; a shared-menu copy gets `nowo-task-menu-<task id>`). This holds whatever
+  `nowo_ui_kit.theme.popover_menus` says (also `false`), as the board's manage actions already did; a host that removed
+  UiKit's `popover` script still gets the browser's own popover, unplaced. The shared submenus, the context menus, the
+  menu keyboard and the CSS (`.nowo-task-menu > .nowo-ui-popover`) are unchanged; a menu built on demand opens its panel
+  (`openPopoverPanel()`), and *Rename* / *Hide / collapse* of a column menu close it (`closeMenuOf()`). Markup change for
+  host CSS or tests: the toggle is a `<button popovertarget>` (`[data-nowo-ui-popover-trigger]`), not a `<summary>`, and
+  the root a `<div data-nowo-ui-popover-menu>`, not a `<details>`. UiKit 2.95.0 places an open panel again when it
+  grows (a submenu unfolds); with an older UiKit the panel keeps the place it opened in.
+- **List view: the task title keeps a readable width** (TB-LIST-TITLE-WIDTH). Beside many tags or a side panel the title
+  column shrank to one word per line. The title box is now at least `--nowo-task-list-title-min-width` (16rem) wide and
+  its link takes two lines at most (the whole title in its `title`, on keyboard focus and on the task page). Below 56rem
+  of the group's own width the *Tags* column gives way, below 40rem *People* too; the rest scrolls inside the card.
+  `--nowo-task-list-tags-narrow` and `--nowo-task-list-people-narrow`, set to `table-cell`, keep them. This replaces the
+  rule that hid every column from the fourth one in windows up to 640px, the ⋮ menu included. The columns have classes
+  (`nowo-task-list__title-col`, `__people-col`, `__due-col`, `__priority-col`, `__tags-col`), the totals row a cell of its
+  own for each column that can hide, so a total stays under its column. A host copy of `_list_row_cells.html.twig`
+  without the classes keeps every column.
+- **List view: the hover of a group header follows the card's rounded corners** (TB-LIST-GROUP-HOVER-RADIUS).
+  `.nowo-task-list__group-header` rounds its top corners to the card's inner radius
+  (`calc(var(--nowo-task-radius, var(--nowo-ui-radius)) - 1px)`), and a collapsed group its bottom corners too (was
+  `inherit`, the outer radius); the `:focus-visible` outline follows the same curve. The group still does not clip, so
+  the rows' ⋮ menus stay whole.
+
 ## [3.34.1] - 2026-12-30
 
 Planned as **3.34.1**. No schema change, no configuration change.

@@ -73,6 +73,45 @@ test('task page: the members and priority dialogs open on demand and close empty
   await expect(dialog.locator('input[type="radio"]:checked')).toBeFocused();
 });
 
+test('task page: the dependency dialog searches the board as the user types and posts the picked task (TB-VIEWS-ALL-TASKS)', async ({ page }) => {
+  await openTask(page);
+  const dialog = page.getByTestId('nowo-task-dialog');
+  // The dependencies are a closed <details>.
+  await page.locator('[data-nowo-task-section="dependencies"] > summary').click();
+  await page.getByTestId('nowo-task-dependency-open').click();
+  const picker = dialog.getByTestId('nowo-task-remote-picker-taskId');
+  const search = picker.locator('input[name="task_dependency[search]"]');
+  await expect(search).toBeVisible();
+  await expect(dialog.locator('select[name="task_dependency[taskId]"]')).toHaveCount(0);
+
+  // The fragment came after the page load: the combobox runtime still drives it.
+  const answered = page.waitForResponse((r) => /\/task-choices$/.test(new URL(r.url()).pathname));
+  // A task with no link yet: another one may be refused (a duplicate or a cycle, 422).
+  await search.pressSequentially('CI pipeline');
+  const answer = await answered;
+  expect(answer.status()).toBe(200);
+  expect(answer.headers()['cache-control'] ?? '').toMatch(/no-store/);
+  const options = picker.getByRole('option');
+  await expect(options.first()).toBeVisible();
+  expect(await options.count()).toBeLessThanOrEqual(20);
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(picker.locator('input[name="task_dependency[taskId]"]')).toHaveValue(/.+/);
+
+  const saved = page.waitForResponse((r) => r.request().method() === 'POST' && /\/dependency$/.test(new URL(r.url()).pathname));
+  await dialog.locator('footer button[type="submit"]').click();
+  expect((await saved).status()).toBe(204);
+
+  // Leave the demo as it was, for the other projects.
+  await expect(dialog).toBeHidden();
+  const section = page.locator('[data-nowo-task-section="dependencies"]');
+  await page.reload();
+  await section.locator('summary').click();
+  const row = section.locator('.nowo-task-dependencies__item', { hasText: 'CI pipeline' });
+  await row.locator('.nowo-task-dependencies__remove').click();
+  await expect(row).toHaveCount(0);
+});
+
 test.describe('without JavaScript', () => {
   test.use({ javaScriptEnabled: false });
 

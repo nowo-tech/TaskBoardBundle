@@ -896,6 +896,8 @@ task_board.history.type.parent: "hat die Aufgabe unter eine andere übergeordnet
 task_board.history.type.duplicated: "hat die Aufgabe dupliziert aus"
 task_board.history.type.member_not_copied: "hat ein Mitglied nicht übernommen"
 task_board.history.type.custom_field: "hat ein benutzerdefiniertes Feld geändert"
+task_board.history.custom_field_named: "hat das Feld „%field%“ geändert"
+task_board.history.custom_field_dropped: "hat das Feld „%field%“ geändert: Sein Wert wurde beim Verschieben der Aufgabe auf ein anderes Board nicht übernommen"
 # Since 2.3.0 (spec 215): recurring tasks.
 task_board.recurrence.section: "Wiederholen"
 task_board.recurrence.repeats: "Wiederholt sich"
@@ -1652,3 +1654,8 @@ task_board.form.board.votes_help: "Wer eine Karte sehen kann, kann einmal dafür
 task_board.form.board.votes_off: "Aus"
 task_board.form.board.votes_on: "An"
 task_board.quick_add.requires_fields: "Diese Spalte verlangt weitere Angaben: Enter öffnet das vollständige Formular."
+# Since 3.35.0 (TB-VIEWS-ALL-TASKS): the remote task pickers.
+task_board.form.task.parent_remote_help: "Titel oder #Nummer eingeben; die neue Aufgabe wird ihre Unteraufgabe (optional)."
+task_board.form.task.parent_remote_placeholder: "Aufgaben des Boards suchen…"
+task_board.form.task.parent_invalid: "Wähle eine übergeordnete Aufgabe aus der Liste: eine aktive Aufgabe dieses Boards, die du bearbeiten darfst."
+task_board.dependency.form.remote_help: "Titel oder #Nummer eingeben und die Aufgabe wählen."

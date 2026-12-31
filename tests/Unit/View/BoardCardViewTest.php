@@ -133,7 +133,8 @@ final class BoardCardViewTest extends TestCase
         }
         self::assertContains('/host/templates/bundles/NowoTaskBoardBundle/manage/_task_card.html.twig', $tracked);
         self::assertContains('/host/templates/bundles/NowoTaskBoardBundle/manage/board.html.twig', $tracked);
-        self::assertCount(6, $tracked, 'the model and menu templates, once each');
+        // Since 3.35.0 also the two picker dialogs (board.views.pickers auto).
+        self::assertCount(8, $tracked, 'the model, menu and picker templates, once each');
         self::assertSame('view', $container->getParameter('nowo_task_board.board.cards.model_resolved'));
         self::assertSame('shared', $container->getParameter('nowo_task_board.board.cards.menu_resolved'));
     }

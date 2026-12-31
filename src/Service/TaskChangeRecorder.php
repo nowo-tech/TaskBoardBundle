@@ -83,6 +83,20 @@ final readonly class TaskChangeRecorder
             return;
         }
 
+        $this->add($task, $user, $changeType, $oldValue, $newValue, $context);
+    }
+
+    /**
+     * Since 3.35.0: a value of a custom field dropped by a move to a board of another tenant. The row names the field
+     * (`$context`, as every `custom_field` row), never the value: it belongs to the tenant the task left.
+     */
+    public function recordDroppedField(Task $task, object $user, string $context): void
+    {
+        $this->add($task, $user, TaskChangeType::CustomField, null, null, $context);
+    }
+
+    private function add(Task $task, object $user, TaskChangeType $changeType, ?string $oldValue, ?string $newValue, ?string $context): void
+    {
         $provenance = $this->provenance?->current();
         $task->addChangeHistory(new TaskChangeHistory(
             task: $task,

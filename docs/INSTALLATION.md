@@ -103,7 +103,12 @@ Manage routes require authentication:
 security:
     access_control:
         - { path: ^/tools/task-board, roles: ROLE_USER }
+        # Since 3.35: the search of the task pickers, called by the board pages (routes.task_choices)
+        - { path: ^/api/taskboard/v1/board/, roles: ROLE_USER }
 ```
+
+The pickers' route needs the **session** firewall of the board pages. When a stateless or token firewall covers `^/api`,
+move it: `nowo_task_board.routes.task_choices.path: /tools/task-board/board/{boardId}/task-choices`.
 
 See [Configuration](CONFIGURATION.md) for `TaskBoardAccessCheckerInterface`, team membership resolver, and access events.
 

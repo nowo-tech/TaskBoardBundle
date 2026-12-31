@@ -13,6 +13,7 @@ use Nowo\TaskBoardBundle\Event\TaskBoardEvents;
 use Nowo\TaskBoardBundle\Service\TaskTimeBillableDefaultProviderInterface;
 use Nowo\TaskBoardBundle\Service\TaskTimePeriodLockInterface;
 use Nowo\TaskBoardBundle\TaskBoardBundle;
+use Nowo\TaskBoardBundle\Tests\Fixtures\AccessBatch\ListedTasksBatch;
 use Nowo\TaskBoardBundle\Tests\Functional\App\Entity\AppUser;
 use Nowo\TaskBoardBundle\Tests\Functional\App\FunctionalKernel;
 use Nowo\TaskBoardBundle\Tests\Functional\App\PathWriteProvenance;
@@ -118,6 +119,8 @@ final class ApiKernel extends Kernel
         $services->set('app.api_firewall', ApiFirewallAuthenticator::class);
         $services->set('app.tenant_resolver', ScriptedTenantResolver::class);
         $services->set('app.plain_checker', PlainCreateChecker::class);
+        // Since 3.35.0: the host's access hook of many tasks (used when a test sets security.access_batch).
+        $services->set(ListedTasksBatch::class);
         // Since 2.12.0: the host's billable default and period lock of manual entries (none until a test sets them).
         $container->services()->set('app.time_billable', ScriptedTimeBillable::class);
         $container->services()->alias(TaskTimeBillableDefaultProviderInterface::class, 'app.time_billable');
@@ -173,7 +176,7 @@ final class ApiKernel extends Kernel
                 'controller_routes' => ['nowo_task_board_api_task_create', 'nowo_task_board_api_task_update', 'nowo_task_board_api_comment_create', 'nowo_task_board_api_attachment_create', 'nowo_task_board_api_question_ask', 'nowo_task_board_api_question_answer'],
             ]);
         }
-        $taskBoardConfig = ['user_class' => AppUser::class, 'security' => ['resource_scoping' => false] + ($this->taskBoard['security'] ?? []), 'api' => $this->api + ['enabled' => true, 'host_decides_access' => true, 'hooks' => [
+        $taskBoardConfig = ['user_class' => AppUser::class, 'security' => ($this->taskBoard['security'] ?? []) + ['resource_scoping' => false], 'api' => $this->api + ['enabled' => true, 'host_decides_access' => true, 'hooks' => [
             'authenticator' => 'app.api_host',
             'rate_limiter'  => 'app.api_host',
             'plan_gate'     => 'app.api_host',

@@ -896,6 +896,8 @@ task_board.history.type.parent: "heeft de taak onder een andere bovenliggende ta
 task_board.history.type.duplicated: "heeft de taak gedupliceerd van"
 task_board.history.type.member_not_copied: "heeft een lid niet meegekopieerd"
 task_board.history.type.custom_field: "heeft een aangepast veld gewijzigd"
+task_board.history.custom_field_named: "heeft het veld „%field%” gewijzigd"
+task_board.history.custom_field_dropped: "heeft het veld „%field%” gewijzigd: de waarde is niet behouden toen de taak naar een ander bord werd verplaatst"
 # Since 2.3.0 (spec 215): recurring tasks.
 task_board.recurrence.section: "Herhalen"
 task_board.recurrence.repeats: "Herhaalt"
@@ -1652,3 +1654,8 @@ task_board.form.board.votes_help: "Wie een kaart kan zien, kan er één keer op 
 task_board.form.board.votes_off: "Uit"
 task_board.form.board.votes_on: "Aan"
 task_board.quick_add.requires_fields: "Deze kolom vraagt om meer gegevens: Enter opent het volledige formulier."
+# Since 3.35.0 (TB-VIEWS-ALL-TASKS): the remote task pickers.
+task_board.form.task.parent_remote_help: "Typ een titel of #nummer; de nieuwe taak wordt de subtaak ervan (optioneel)."
+task_board.form.task.parent_remote_placeholder: "Taken van het bord zoeken…"
+task_board.form.task.parent_invalid: "Kies een bovenliggende taak uit de lijst: een actieve taak van dit bord die je mag bewerken."
+task_board.dependency.form.remote_help: "Typ een titel of #nummer en kies de taak."

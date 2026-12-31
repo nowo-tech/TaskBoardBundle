@@ -21,11 +21,13 @@
     <li><button type="button" class="{{ _item }}" data-nowo-task-menu="collapse" data-nowo-task-column-collapse="{{ column.id }}" aria-expanded="true" data-label-collapse="{{ 'task_board.menu.collapse_column'|trans({}, _b) }}" data-label-expand="{{ 'task_board.menu.expand_column'|trans({}, _b) }}">{{ 'task_board.menu.collapse_column'|trans({}, _b) }}</button></li>
 </ul>
 {%- endset -%}
+{#- Since 3.35.0 (TB-ROW-MENU-TOP-LAYER): the top layer, as the task menus. -#}
 {{ include(nowo_ui_partial('menu', _b), {
     content: _content,
     label: '⋮',
     toggle_attr: {class: 'nowo-task-menu__toggle', 'aria-label': 'task_board.menu.column_label'|trans({'%column%': column.name}, _b), title: 'task_board.menu.column'|trans({}, _b)},
-    popover: false,
+    popover: true,
+    id: 'nowo-task-column-menu-' ~ column.id,
     context_menu: taskContextMenu|default(false),
     attr: {class: 'nowo-task-menu nowo-task-column__menu', 'data-testid': 'nowo-task-column-menu'},
     bundle: _b,

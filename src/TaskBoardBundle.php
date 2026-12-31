@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace Nowo\TaskBoardBundle;
 
+use Nowo\TaskBoardBundle\DependencyInjection\Compiler\AccessVerdictConnectionsPass;
 use Nowo\TaskBoardBundle\DependencyInjection\Compiler\BoardCardTemplateOverridesPass;
 use Nowo\TaskBoardBundle\DependencyInjection\Compiler\ClientApiSecretPass;
 use Nowo\TaskBoardBundle\DependencyInjection\Compiler\PrivateEntityManagerPass;
 use Nowo\TaskBoardBundle\DependencyInjection\Compiler\PrivateEntityManagerReferencesPass;
 use Nowo\TaskBoardBundle\DependencyInjection\Compiler\RemovedPortsPass;
 use Nowo\TaskBoardBundle\DependencyInjection\Compiler\TaskBoardPortsPass;
+use Nowo\TaskBoardBundle\DependencyInjection\Compiler\TaskViewPortsPass;
 use Nowo\TaskBoardBundle\DependencyInjection\Compiler\TimeTrackScopePortPass;
 use Nowo\TaskBoardBundle\DependencyInjection\Compiler\TwigPathsPass;
 use Nowo\TaskBoardBundle\DependencyInjection\TaskBoardExtension;
@@ -25,6 +27,8 @@ final class TaskBoardBundle extends Bundle
     public function build(ContainerBuilder $container): void
     {
         $container->addCompilerPass(new TwigPathsPass());
+        // Since 3.35.0: board.views.query `auto` with the host's own task repository (before the pass below resolves the pickers).
+        $container->addCompilerPass(new TaskViewPortsPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION, -5);
         // Since 3.34.0: board.cards.model / board.cards.menu `auto` (after TwigBundle registered the Twig paths).
         $container->addCompilerPass(new BoardCardTemplateOverridesPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION, -10);
         // Since 3.0.0: a service still on a host interface removed in 3.0 fails the build (before any pass drops it, and
@@ -41,6 +45,8 @@ final class TaskBoardBundle extends Bundle
         $container->addCompilerPass(new TimeTrackScopePortPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION, -100);
         // Since 3.4.1 (audit ZCS-v-I4): the client API refuses an empty kernel.secret.
         $container->addCompilerPass(new ClientApiSecretPass());
+        // Since 3.35.0: the board view verdicts are not kept while a transaction is open on any connection.
+        $container->addCompilerPass(new AccessVerdictConnectionsPass());
     }
 
     public function getContainerExtension(): ExtensionInterface

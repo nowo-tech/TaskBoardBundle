@@ -103,6 +103,14 @@ export default class ListFilterController extends Controller<HTMLElement> {
         this.applyFilters();
     }
 
+    /** Since 3.35.0 (TB-VIEWS-ALL-TASKS): rows were added (list-rows-controller): the sort, filters and totals again. */
+    refresh(): void {
+        if (this.hasSortTarget && this.sortTarget.value !== '') {
+            this.sort();
+        }
+        this.applyFilters();
+    }
+
     toggleTimeColumns(): void {
         this.showTimeColumns();
         writeEntry(TIME_COLUMNS_KEY, this.boardValue, this.hasTimeColumnsTarget && this.timeColumnsTarget.checked);

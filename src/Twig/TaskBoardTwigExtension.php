@@ -84,6 +84,7 @@ use function json_decode;
 use function json_encode;
 use function max;
 use function mb_strlen;
+use function nl2br;
 use function parse_url;
 use function preg_match;
 use function spl_object_id;
@@ -210,6 +211,11 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
         private readonly bool $boardCardsMenuAuto = false,
         // Since 3.34.1: which parents and subtasks the signed-in person may read (none: built by hand, no filter).
         private readonly ?TaskRelationAccess $relations = null,
+        // Since 3.35.0 (TB-VIEWS-ALL-TASKS): `board.views.list` (progressive, first_batch, batch_size).
+        /** @var array{progressive: bool, first_batch: int, batch_size: int} */
+        private readonly array $listRows = ['progressive' => false, 'first_batch' => 100, 'batch_size' => 200],
+        // Since 3.35.0: the resolved `board.views.pickers` (remote: the pages load the combobox runtime of the pickers).
+        private readonly string $pickers = 'choices',
     ) {
     }
 
@@ -705,8 +711,10 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
      * @param list<TaskCustomField> $customFields since 2.19.0 (FR-028): a column per field, after the tags
      * @param bool $actions since 2.22.0: a last column for the row's menu (the template prints it)
      * @param array<string, int> $openQuestions since 2.23.0 (Beacon spec 242): open questions per task id (`data-waiting`)
+     * @param array<string, int> $loggedMinutes since 3.35.0 (TB-VIEWS-ALL-TASKS): logged minutes per task id, summed by
+     *                                          the page in one query (a task not in it walks its time entries)
      */
-    public function listTable(iterable $tasks, ?string $panelTargetPath = null, array $customFields = [], bool $actions = false, array $openQuestions = []): Table
+    public function listTable(iterable $tasks, ?string $panelTargetPath = null, array $customFields = [], bool $actions = false, array $openQuestions = [], array $loggedMinutes = []): Table
     {
         $tasks  = is_array($tasks) ? $tasks : iterator_to_array($tasks, false);
         $search = $this->syncSearchTexts($tasks);
@@ -721,11 +729,12 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
             [
                 // Since 2.1.0 (spec 214, FR-009).
                 ...($this->taskNumbersEnabled ? [new Column('number', $label('task_board.number.label'), class: 'nowo-task-list__num')] : []),
-                new Column('title', $label('task_board.form.task.title')),
-                new Column('people', $label('task_board.task.people')),
-                new Column('due', $label('task_board.form.task.due')),
-                new Column('priority', $label('task_board.form.task.priority')),
-                new Column('tags', $label('task_board.form.task.tags')),
+                // Since 3.35.0 (TB-LIST-TITLE-WIDTH): the class of each column, on its cells too (_list_row_cells.html.twig).
+                new Column('title', $label('task_board.form.task.title'), class: 'nowo-task-list__title-col'),
+                new Column('people', $label('task_board.task.people'), class: 'nowo-task-list__people-col'),
+                new Column('due', $label('task_board.form.task.due'), class: 'nowo-task-list__due-col'),
+                new Column('priority', $label('task_board.form.task.priority'), class: 'nowo-task-list__priority-col'),
+                new Column('tags', $label('task_board.form.task.tags'), class: 'nowo-task-list__tags-col'),
                 ...($creatorOnList ? [new Column('created_by', $label('task_board.list.created_by'), class: 'nowo-task-list__creator-col')] : []),
                 ...array_map(static fn (TaskCustomField $field): Column => new Column('cf_' . $field->getId(), $field->getName()), $customFields),
                 new Column('estimate', $label('task_board.time.estimate'), class: $time),
@@ -736,8 +745,8 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
             $tasks,
             responsive: 'scroll',
             bundle: TaskBoardPages::BUNDLE,
-            rowAttributes: function (Task $task) use ($search, $panelTargetPath, $actions, $openQuestions, $creatorOnList, $external): array {
-                $deviation = TaskDeviation::of($task);
+            rowAttributes: function (Task $task) use ($search, $panelTargetPath, $actions, $openQuestions, $creatorOnList, $external, $loggedMinutes): array {
+                $deviation = TaskDeviation::of($task, $loggedMinutes[$task->getId()] ?? null);
                 $column    = $task->getColumn()?->getName() ?? '';
 
                 return [
@@ -869,14 +878,20 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
 
     /**
      * Since 1.30.0 (spec 211): a board's description as HTML, by its format. Markdown goes through the host's text renderer,
-     * which must escape what the user typed; plain text is escaped here.
+     * which must escape what the user typed; plain text is escaped here. Since 3.35.0 `$lineBreaks` puts a `<br>` at each
+     * line break of a plain text (Markdown is not touched); without it the text keeps its newline characters, as before.
      */
-    public function boardDescription(TaskBoard $board): string
+    public function boardDescription(TaskBoard $board, bool $lineBreaks = false): string
     {
         $text = (string) $board->getDescription();
 
         // Since 2.22.0: without UiKit's context-menu attributes (ReservedAttributeStripper).
-        return $board->getDescriptionFormat() === TaskBoard::FORMAT_MARKDOWN ? ReservedAttributeStripper::strip($this->textRenderer->render($text)) : htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        if ($board->getDescriptionFormat() === TaskBoard::FORMAT_MARKDOWN) {
+            return ReservedAttributeStripper::strip($this->textRenderer->render($text));
+        }
+        $escaped = htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+
+        return $lineBreaks ? nl2br($escaped, false) : $escaped;
     }
 
     /** Since 1.30.0 (spec 211): "🚀 Roadmap" as text, for a host's breadcrumbs and search. Escape it as any text. */
@@ -1153,6 +1168,9 @@ final class TaskBoardTwigExtension extends AbstractExtension implements GlobalsI
                 'board_description_placement' => $this->boardDescriptionPlacement,
                 // Since 3.34.0 (TB-BOARD-ALL-TASKS).
                 'board_cards' => ['progressive' => $this->boardCardsProgressive, 'prefetch' => $this->boardCardsPrefetch, 'model' => $this->boardCardsModel, 'menu' => $this->cardsMenu()],
+                // Since 3.35.0 (TB-VIEWS-ALL-TASKS).
+                'list_rows'      => $this->listRows,
+                'remote_pickers' => $this->pickers === 'remote',
             ],
             // Since 3.15.0 (spec 274): `trash.enabled`.
             'nowo_task_board_trash_enabled' => $this->trashEnabled,

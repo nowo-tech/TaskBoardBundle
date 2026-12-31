@@ -896,6 +896,8 @@ task_board.history.type.parent: "a déplacé la tâche sous une autre tâche par
 task_board.history.type.duplicated: "a dupliqué la tâche depuis"
 task_board.history.type.member_not_copied: "a laissé un membre hors de la copie"
 task_board.history.type.custom_field: "a modifié un champ personnalisé"
+task_board.history.custom_field_named: "a modifié le champ « %field% »"
+task_board.history.custom_field_dropped: "a modifié le champ « %field% » : sa valeur n'a pas été conservée lors du déplacement de la tâche vers un autre tableau"
 # Since 2.3.0 (spec 215): recurring tasks.
 task_board.recurrence.section: "Répéter"
 task_board.recurrence.repeats: "Se répète"
@@ -1652,3 +1654,8 @@ task_board.form.board.votes_help: "Toute personne qui voit une carte peut voter 
 task_board.form.board.votes_off: "Désactivés"
 task_board.form.board.votes_on: "Activés"
 task_board.quick_add.requires_fields: "Cette colonne demande plus de détails : Entrée ouvre le formulaire complet."
+# Since 3.35.0 (TB-VIEWS-ALL-TASKS): the remote task pickers.
+task_board.form.task.parent_remote_help: "Saisissez un titre ou un #numéro ; la nouvelle tâche devient sa sous-tâche (facultatif)."
+task_board.form.task.parent_remote_placeholder: "Rechercher les tâches du tableau…"
+task_board.form.task.parent_invalid: "Choisissez une tâche parente dans la liste : une tâche active de ce tableau que vous pouvez modifier."
+task_board.dependency.form.remote_help: "Saisissez un titre ou un #numéro et choisissez la tâche."

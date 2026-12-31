@@ -11,6 +11,7 @@ use Nowo\TaskBoardBundle\Entity\TaskComment;
 use Nowo\TaskBoardBundle\Entity\TaskCustomFieldValue;
 use Nowo\TaskBoardBundle\Entity\TaskLink;
 use Nowo\TaskBoardBundle\Enum\CustomFieldType;
+use Nowo\TaskBoardBundle\Field\TaskCustomFieldManager;
 use SortDirection;
 
 use function implode;
@@ -90,8 +91,10 @@ final readonly class TaskTextMatch
                 }
                 if ($this->customFields) {
                     // Since 3.3.0: a native text field's value (dropdown values are option ids, numbers are not text).
+                    // Since 3.35.0 only of a field of the task's board: not a value an earlier move left.
                     $any[] = 'EXISTS (SELECT tbField' . $index . '.id FROM ' . TaskCustomFieldValue::class . ' tbField' . $index . ' JOIN tbField' . $index . '.field tbFieldDef' . $index
-                        . " WHERE tbField{$index}.task = {$alias} AND tbFieldDef{$index}.type = :tbFieldText AND LOWER(tbField{$index}.textValue) LIKE :tbWord{$index} ESCAPE '!')";
+                        . ' JOIN tbField' . $index . '.task tbFieldTask' . $index . ' JOIN tbFieldTask' . $index . '.board tbFieldBoard' . $index
+                        . " WHERE tbField{$index}.task = {$alias} AND tbFieldDef{$index}.type = :tbFieldText AND " . TaskCustomFieldManager::fieldOfBoardDql('tbFieldDef' . $index, 'tbFieldBoard' . $index) . " AND LOWER(tbField{$index}.textValue) LIKE :tbWord{$index} ESCAPE '!')";
                     $qb->setParameter('tbFieldText', CustomFieldType::Text->value);
                 }
             }

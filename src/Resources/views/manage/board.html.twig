@@ -10,7 +10,12 @@
 
 {% block nowo_ui_scripts %}
     {{ parent() }}
+    {#- Since 3.35.0 (TB-VIEWS-ALL-TASKS): the remote task pickers of the add task and dependency dialogs (UiKit combobox). -#}
+    {% if nowo_task_board_ui.remote_pickers|default(false) %}<script src="{{ asset('js/nowo-ui-combobox.js', 'nowo_ui_kit') }}" defer></script>{% endif %}
+{# Since 3.35.0 (TB-DESC-NONE): only the description uses this script. The tags start the line, so the other values print what they did. #}
+{% if (nowo_task_board_ui.board_description_placement|default('header')) != 'none' %}
     <script src="{{ asset('js/nowo-ui-show-more.js', 'nowo_ui_kit') }}" defer></script>
+{% endif %}
     <script src="{{ asset('js/nowo-ui-tree.js', 'nowo_ui_kit') }}" defer></script>
     {#- Since 2.22.0: Copy link of the task menu; the context menu runtime when web_ui.context_menus forces it on (UiKit's
         scripts partial loads it itself under theme.context_menus; the runtime binds once). -#}
@@ -27,10 +32,10 @@
     {% if nowo_task_board_ui.page_header %}{% block nowo_task_board_toolbar %}
     {#- Since 3.17.0 (TB-MODAL-ONLY): Import opens the import dialog of this page (the link stays the no-JavaScript path). -#}
     {% set _importUrl = path(nowo_task_board_route('board_import'), {boardId: board.id}) %}
-    {#- Since 3.33.0 (TB-HEADER-FORM): board.description_placement content moves a text description out of the header too. -#}
+    {#- Since 3.33.0 (TB-HEADER-FORM): board.description_placement content moves a text description out of the header too; none (3.35.0) prints it nowhere. -#}
     {{ nowo_ui_page_header(nowo_task_board_header({
         title: nowo_task_board_label(board),
-        intro: board.descriptionFormat == 'markdown' or (nowo_task_board_ui.board_description_placement|default('header')) == 'content' ? null : board.description,
+        intro: board.descriptionFormat == 'markdown' or (nowo_task_board_ui.board_description_placement|default('header')) != 'header' ? null : board.description,
         crumb: {href: path(nowo_task_board_route('index'), {}), label: 'task_board.index.title'|trans({}, 'NowoTaskBoardBundle')},
         actions: ((canEditBoard ?? true) ? [
             {href: _importUrl, icon: 'upload', label: 'task_board.import.action'|trans({}, 'NowoTaskBoardBundle'), attributes: nowo_ui_remote_form_opener(constant('Nowo\\TaskBoardBundle\\Ui\\TaskBoardPages::IMPORT_DIALOG'), 'task_board.import.title'|trans({}, 'NowoTaskBoardBundle'), false, _importUrl)|merge({'aria-haspopup': 'dialog', 'data-testid': 'nowo-task-board-import'})},
@@ -56,8 +61,8 @@
     {% import '@NowoTaskBoardBundle/manage/_dialog_openers.html.twig' as dialogOpeners %}
     {# Since 2.22.0: UiKit 2.55's focus mode toggle (nothing while the host has focus mode off). #}
     {% block nowo_task_board_focus_mode %}{{ include('@NowoTaskBoardBundle/manage/_focus_mode_toggle.html.twig') }}{% endblock %}
-    {#- Since 3.33.0 (TB-HEADER-FORM): board.description_placement content shows both formats here (with page_header off too). -#}
-    {% if board.description and (board.descriptionFormat == 'markdown' or (nowo_task_board_ui.board_description_placement|default('header')) == 'content') %}
+    {#- Since 3.33.0 (TB-HEADER-FORM): board.description_placement content shows both formats here (with page_header off too); none (3.35.0) neither. -#}
+    {% if board.description and (nowo_task_board_ui.board_description_placement|default('header')) != 'none' and (board.descriptionFormat == 'markdown' or (nowo_task_board_ui.board_description_placement|default('header')) == 'content') %}
         {{ include('@NowoTaskBoardBundle/manage/_board_description.html.twig', {board: board}) }}
     {% endif %}
 
@@ -74,7 +79,7 @@
     {% set _manageColumns = (canEditBoard ?? true) and (canManageColumns ?? true) %}
     {#- Since 2.22.0: the menus of the cards and column headers (Menu\TaskMenuBuilder), the context menu switch, and the one
         CSRF-only form their write entries submit (REQ-TWIG-005). -#}
-    {% set taskMenuContext = nowo_task_board_menu_context(board) %}
+    {% set taskMenuContext = nowo_task_board_menu_context(board, tasks|default([])) %}
     {#- web_ui.context_menus: true / false forces it; null follows UiKit's theme.context_menus (Twig's ?? would take false for null). -#}
     {% set _forcedContextMenus = nowo_task_board_context_menus() %}
     {% set taskContextMenu = _forcedContextMenus is same as(null) ? ((nowo_ui_theme|default(null)) and nowo_ui_theme.contextMenus is defined ? nowo_ui_theme.contextMenus() : false) : _forcedContextMenus %}

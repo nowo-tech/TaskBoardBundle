@@ -179,17 +179,24 @@ use Nowo\TaskBoardBundle\Repository\DoctrineOrmTaskTimeEntryRepository;
 use Nowo\TaskBoardBundle\Repository\DoctrineOrmTaskTreeStore;
 use Nowo\TaskBoardBundle\Repository\DoctrineOrmTeamMemberRepository;
 use Nowo\TaskBoardBundle\Repository\DoctrineSubtaskCounts;
+use Nowo\TaskBoardBundle\Repository\DoctrineTaskChoiceSearch;
+use Nowo\TaskBoardBundle\Repository\DoctrineTaskPageTree;
+use Nowo\TaskBoardBundle\Repository\DoctrineTaskTimeTotals;
 use Nowo\TaskBoardBundle\Repository\SubtaskCountsInterface;
 use Nowo\TaskBoardBundle\Repository\TaskBoardRepositoryInterface;
+use Nowo\TaskBoardBundle\Repository\TaskChoiceSearchInterface;
 use Nowo\TaskBoardBundle\Repository\TaskCommentRepositoryInterface;
+use Nowo\TaskBoardBundle\Repository\TaskDependencyLinksInterface;
 use Nowo\TaskBoardBundle\Repository\TaskDependencyRepositoryInterface;
 use Nowo\TaskBoardBundle\Repository\TaskDependentsLookupInterface;
 use Nowo\TaskBoardBundle\Repository\TaskDocumentRepositoryInterface;
 use Nowo\TaskBoardBundle\Repository\TaskLinkRepositoryInterface;
 use Nowo\TaskBoardBundle\Repository\TaskMemberRepositoryInterface;
+use Nowo\TaskBoardBundle\Repository\TaskPageTreeInterface;
 use Nowo\TaskBoardBundle\Repository\TaskReferenceLookupInterface;
 use Nowo\TaskBoardBundle\Repository\TaskRepositoryInterface;
 use Nowo\TaskBoardBundle\Repository\TaskTimeEntryRepositoryInterface;
+use Nowo\TaskBoardBundle\Repository\TaskTimeTotalsInterface;
 use Nowo\TaskBoardBundle\Repository\TeamMemberRepositoryInterface;
 use Nowo\TaskBoardBundle\Routing\TaskBoardRouteLoader;
 use Nowo\TaskBoardBundle\Routing\TenantPaths;
@@ -213,7 +220,10 @@ use Nowo\TaskBoardBundle\Section\TaskTabVisibilityInterface;
 use Nowo\TaskBoardBundle\Security\AllowAllTaskBoardAccessChecker;
 use Nowo\TaskBoardBundle\Security\ConfigurableTaskBoardAccessChecker;
 use Nowo\TaskBoardBundle\Security\NullTaskBoardTeamMembershipResolver;
+use Nowo\TaskBoardBundle\Security\TaskAccessDeciders;
 use Nowo\TaskBoardBundle\Security\TaskBoardAccessCheckerInterface;
+use Nowo\TaskBoardBundle\Security\TaskBoardAccessVerdicts;
+use Nowo\TaskBoardBundle\Security\TaskBoardAccessVerdictsFlushListener;
 use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
 use Nowo\TaskBoardBundle\Security\TaskBoardTeamMembershipResolverInterface;
 use Nowo\TaskBoardBundle\Security\TaskRelationAccess;
@@ -223,6 +233,7 @@ use Nowo\TaskBoardBundle\Service\TaskBoardCreator;
 use Nowo\TaskBoardBundle\Service\TaskBoardDeleteContinuationInterface;
 use Nowo\TaskBoardBundle\Service\TaskCommands;
 use Nowo\TaskBoardBundle\Service\TaskEventDeferral;
+use Nowo\TaskBoardBundle\Service\TaskGanttBuilder;
 use Nowo\TaskBoardBundle\Service\TaskLinkAttacher;
 use Nowo\TaskBoardBundle\Service\TaskTimeBillableDefaultProviderInterface;
 use Nowo\TaskBoardBundle\Service\TaskTimeBillableService;
@@ -347,6 +358,7 @@ use function defined;
 use function in_array;
 use function interface_exists;
 use function is_array;
+use function is_bool;
 use function is_string;
 use function rtrim;
 use function sprintf;
@@ -424,6 +436,8 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
     {
         $configuration = new Configuration();
         $config        = $this->processConfiguration($configuration, $configs);
+
+        self::assertLiteralBooleans(['security.allow_unauthenticated' => $config['security']['allow_unauthenticated']]);
 
         $prefix = rtrim((string) $config['table_prefix'], '_');
         $emName = (string) $config['database']['entity_manager'];
@@ -532,7 +546,7 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
         $container->setParameter('nowo_task_board.comments.readers_can_comment', $config['comments']['readers_can_comment']);
 
         if (
-            !$config['security']['allow_unauthenticated']
+            $config['security']['allow_unauthenticated'] !== true
             && !$this->isSecurityBundleAvailable($container)
         ) {
             throw new LogicException('TaskBoardBundle manage UI requires symfony/security-bundle when security.allow_unauthenticated is false.');
@@ -569,6 +583,7 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
             ->setArgument('$progressive', $config['board']['cards']['progressive'])
             ->setArgument('$firstBatch', $config['board']['cards']['first_batch'])
             ->setArgument('$batchSize', $config['board']['cards']['batch_size']));
+        $this->registerViews($container, $config, $emName);
         // Since 3.3.0: the board's Custom fields page and its header action.
         $fieldsPage = (bool) $config['web_ui']['custom_fields_page'];
         $container->getDefinition(TaskBoardRouteLoader::class)->setArgument('$customFieldsEnabled', $fieldsPage);
@@ -720,7 +735,7 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
         if (!is_string($api['hooks']['authenticator']) || $api['hooks']['authenticator'] === '') {
             throw new LogicException('nowo_task_board.api.enabled needs api.hooks.authenticator: the service id of a ' . TaskApiRequestAuthenticatorInterface::class . ' (the host keeps the tokens).');
         }
-        if ($config['security']['allow_unauthenticated']) {
+        if ($config['security']['allow_unauthenticated'] !== false) {
             throw new LogicException('nowo_task_board.api.enabled cannot be used with security.allow_unauthenticated: every board would be open to every token.');
         }
         if (!$config['security']['resource_scoping'] && !$api['host_decides_access']) {
@@ -2630,10 +2645,25 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
             ->addTag('doctrine.event_listener', ['event' => 'postRemove']));
     }
 
+    /**
+     * Switches that decide what the container holds: an environment variable is a placeholder string here, so its value is
+     * not known.
+     *
+     * @param array<string, mixed> $switches path below the root key => processed value
+     */
+    private static function assertLiteralBooleans(array $switches): void
+    {
+        foreach ($switches as $path => $value) {
+            if (!is_bool($value)) {
+                throw new InvalidConfigurationException(sprintf('"%s.%s" must be a literal true or false (or a %%parameter%% that holds one): it is read while the container is built, so an environment variable such as "%%env(bool:NAME)%%" cannot change it. To set it per environment, use when@<env> or config/packages/<env>/.', Configuration::ALIAS, $path));
+            }
+        }
+    }
+
     /** @param array<string, mixed> $security */
     private function registerAccessChecker(ContainerBuilder $container, array $security): void
     {
-        if ($security['allow_unauthenticated']) {
+        if ($security['allow_unauthenticated'] === true) {
             $accessCheckerId = 'nowo_task_board.access_checker.allow_all';
             $container->setDefinition($accessCheckerId, new Definition(AllowAllTaskBoardAccessChecker::class));
             $container->setAlias(TaskBoardAccessCheckerInterface::class, $accessCheckerId);
@@ -2666,11 +2696,78 @@ final class TaskBoardExtension extends Extension implements PrependExtensionInte
             ->setArgument('$eventDispatcher', new Reference('event_dispatcher', ContainerInterface::NULL_ON_INVALID_REFERENCE))
             ->setArgument('$manageRoles', $security['manage_roles'])
             // Demo/dev mode (allow_unauthenticated) keeps the historical "every board visible" behaviour.
-            ->setArgument('$scopingEnabled', $security['resource_scoping'] && !$security['allow_unauthenticated'])
+            ->setArgument('$scopingEnabled', $security['resource_scoping'] && $security['allow_unauthenticated'] !== true)
             // Since 2.23.0 (Beacon spec 242): the default of who may ask a question.
             ->setArgument('$readersCanComment', '%nowo_task_board.comments.readers_can_comment%')
             // Since 2.29.0: manage roles of the user asked about (the token only for the signed-in user).
             ->setArgument('$tokenStorage', new Reference('security.token_storage', ContainerInterface::NULL_ON_INVALID_REFERENCE)));
+    }
+
+    /**
+     * Since 3.35.0 (TB-VIEWS-ALL-TASKS, Beacon 2026-12-29): `board.views` and `security.access_batch` — the List, Gantt and
+     * task page ports (aggregate time, Gantt links, the task page's family), the remote pickers' search, the request's
+     * board verdicts and the access hook of many tasks. `query: legacy` keeps the 3.34 queries and pickers.
+     *
+     * @param array<string, mixed> $config
+     */
+    private function registerViews(ContainerBuilder $container, array $config, string $emName): void
+    {
+        /** @var array{query: string, pickers: string, list: array{progressive: bool, first_batch: int, batch_size: int}} $views */
+        $views = $config['board']['views'];
+        $em    = new Reference(sprintf('doctrine.orm.%s_entity_manager', $emName));
+        $container->setParameter('nowo_task_board.board.views.query', $views['query']);
+        $container->setParameter('nowo_task_board.board.views.list', $views['list']);
+        // `auto` is resolved by BoardCardTemplateOverridesPass (remote unless the dialogs' templates are overridden). With the
+        // host's own TaskRepositoryInterface TaskViewPortsPass takes back the ports that repository does not implement.
+        $container->setParameter('nowo_task_board.board.views.pickers_resolved', $views['query'] === 'auto' ? $views['pickers'] : 'choices');
+        $container->setDefinition(DoctrineTaskTimeTotals::class, (new Definition(DoctrineTaskTimeTotals::class))->setAutowired(false)->setArgument('$entityManager', $em));
+        $container->setAlias(TaskTimeTotalsInterface::class, DoctrineTaskTimeTotals::class);
+        $container->setDefinition(DoctrineTaskPageTree::class, (new Definition(DoctrineTaskPageTree::class))
+            ->setAutowired(false)
+            ->setArgument('$entityManager', $em)
+            ->setArgument('$users', new Reference(TaskBoardUsers::class)));
+        $container->setAlias(TaskPageTreeInterface::class, DoctrineTaskPageTree::class);
+        $container->setDefinition(DoctrineTaskChoiceSearch::class, (new Definition(DoctrineTaskChoiceSearch::class))->setAutowired(false)->setArgument('$entityManager', $em));
+        $container->setAlias(TaskChoiceSearchInterface::class, DoctrineTaskChoiceSearch::class);
+        $container->setAlias(TaskDependencyLinksInterface::class, DoctrineOrmTaskDependencyRepository::class);
+        // The default mention candidates read the members of the board's tasks in one query (the task page no longer
+        // loads every task of the board).
+        if ($container->hasDefinition(DefaultTaskMentionCandidatesResolver::class)) {
+            $container->getDefinition(DefaultTaskMentionCandidatesResolver::class)
+                ->setArgument('$entityManager', $em)
+                ->setArgument('$users', new Reference(TaskBoardUsers::class));
+        }
+
+        // The request's BOARD_ACCESS_CHECK verdicts (request attributes; dropped on a flush and a new token,
+        // not used while a transaction is open: AccessVerdictConnectionsPass gives the connections).
+        $container->setDefinition(TaskBoardAccessVerdicts::class, (new Definition(TaskBoardAccessVerdicts::class))
+            ->setAutowired(false)
+            ->setArgument('$requestStack', new Reference('request_stack'))
+            ->setArgument('$tokenStorage', new Reference('security.token_storage', ContainerInterface::NULL_ON_INVALID_REFERENCE)));
+        $container->setDefinition(TaskBoardAccessVerdictsFlushListener::class, (new Definition(TaskBoardAccessVerdictsFlushListener::class))
+            ->setAutowired(false)
+            ->setArgument('$verdicts', new Reference(TaskBoardAccessVerdicts::class))
+            ->addTag('doctrine.event_listener', ['event' => 'postFlush', 'method' => 'postFlush']));
+        $container->getDefinition(TaskBoardResourceAccessChecker::class)->setArgument('$verdicts', new Reference(TaskBoardAccessVerdicts::class));
+
+        $batch = $config['security']['access_batch'] ?? null;
+        $container->setDefinition(TaskAccessDeciders::class, (new Definition(TaskAccessDeciders::class))
+            ->setAutowired(false)
+            ->setArgument('$access', new Reference(TaskBoardResourceAccessChecker::class))
+            ->setArgument('$batch', is_string($batch) && $batch !== '' ? new Reference($batch) : null));
+        $container->getDefinition(TaskMenuBuilder::class)->setArgument('$deciders', new Reference(TaskAccessDeciders::class));
+
+        $auto = $views['query'] === 'auto';
+        $container->getDefinition(TaskGanttBuilder::class)
+            ->setArgument('$links', $auto ? new Reference(TaskDependencyLinksInterface::class) : null)
+            ->setArgument('$timeTotals', $auto ? new Reference(TaskTimeTotalsInterface::class) : null);
+        $container->getDefinition(TaskBoardManageController::class)
+            ->setArgument('$viewsQuery', $views['query'])
+            ->setArgument('$pickers', '%nowo_task_board.board.views.pickers_resolved%')
+            ->setArgument('$pageTree', $auto ? new Reference(TaskPageTreeInterface::class) : null)
+            ->setArgument('$timeTotals', $auto ? new Reference(TaskTimeTotalsInterface::class) : null)
+            ->setArgument('$accessDeciders', new Reference(TaskAccessDeciders::class))
+            ->setArgument('$choiceSearch', $auto ? new Reference(TaskChoiceSearchInterface::class) : null);
     }
 
     /**

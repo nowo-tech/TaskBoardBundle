@@ -10,6 +10,8 @@
 
 {% block nowo_ui_scripts %}
     {{ parent() }}
+    {#- Since 3.35.0 (TB-VIEWS-ALL-TASKS): the remote task pickers of the add task and dependency dialogs (UiKit combobox). -#}
+    {% if nowo_task_board_ui.remote_pickers|default(false) %}<script src="{{ asset('js/nowo-ui-combobox.js', 'nowo_ui_kit') }}" defer></script>{% endif %}
     <script src="{{ asset('js/nowo-ui-tree.js', 'nowo_ui_kit') }}" defer></script>
     {#- Since 2.22.0: Copy link of the task menu; the context menu runtime when web_ui.context_menus forces it on. -#}
     <script src="{{ asset('js/nowo-ui-clipboard.js', 'nowo_ui_kit') }}" defer></script>
@@ -46,13 +48,15 @@
     {# Since 2.22.0: UiKit 2.55's focus mode toggle (nothing while the host has focus mode off). #}
     {% block nowo_task_board_focus_mode %}{{ include('@NowoTaskBoardBundle/manage/_focus_mode_toggle.html.twig') }}{% endblock %}
     {# Since 2.22.0: the rows' menus (Menu\TaskMenuBuilder) and the one form their write entries submit. #}
-    {% set taskMenuContext = nowo_task_board_menu_context(board) %}
+    {% set taskMenuContext = nowo_task_board_menu_context(board, tasks) %}
     {#- web_ui.context_menus: true / false forces it; null follows UiKit's theme.context_menus (Twig's ?? would take false for null). -#}
     {% set _forcedContextMenus = nowo_task_board_context_menus() %}
     {% set taskContextMenu = _forcedContextMenus is same as(null) ? ((nowo_ui_theme|default(null)) and nowo_ui_theme.contextMenus is defined ? nowo_ui_theme.contextMenus() : false) : _forcedContextMenus %}
     {% set _taskMenuForm = taskMenuContext ? nowo_task_board_menu_form(path(nowo_task_board_route('task_menu'), {_target_path: path(nowo_task_board_route('list'), {boardId: board.id})})) : null %}
     {% set taskMenuFormReady = _taskMenuForm is not null %}
-    {% if _taskMenuForm %}{{ form_start(_taskMenuForm, {attr: {id: 'nowo-task-menu-form', hidden: 'hidden', 'data-testid': 'nowo-task-menu-form'}}) }}{{ form_end(_taskMenuForm) }}{{ include('@NowoTaskBoardBundle/manage/_task_menu_shared.html.twig', {board: board}, with_context: false) }}{% endif %}
+    {#- Since 3.35.0 (TB-VIEWS-ALL-TASKS, board.cards.menu: shared): the rows print only their toggle and the page the menu once, filled when it opens. -#}
+    {% set _sharedRowMenu = taskMenuContext and (nowo_task_board_ui.board_cards.menu ?? null) == 'shared' %}
+    {% if _taskMenuForm %}{{ form_start(_taskMenuForm, {attr: {id: 'nowo-task-menu-form', hidden: 'hidden', 'data-testid': 'nowo-task-menu-form'}}) }}{{ form_end(_taskMenuForm) }}{{ include('@NowoTaskBoardBundle/manage/_task_menu_shared.html.twig', {board: board, menuItems: _sharedRowMenu, menuContext: taskMenuContext, taskMenuFormReady: true, taskContextMenu: taskContextMenu, menuFrom: 'list'}, with_context: false) }}{% elseif _sharedRowMenu %}{{ include('@NowoTaskBoardBundle/manage/_task_menu_shared.html.twig', {board: board, sharedLists: false, menuItems: true, menuContext: taskMenuContext, taskMenuFormReady: false, taskContextMenu: taskContextMenu, menuFrom: 'list'}, with_context: false) }}{% endif %}
 
     {# Since 1.23: the board's provider connection (badge, Refresh, Connect provider); nothing without sync. #}
     {% block nowo_task_board_connection %}
@@ -78,7 +82,15 @@
     {#- Since 3.16.0 (TB-SYNC-CREATOR, sync.creator.on_list): the remote creators of the page, one query. -#}
     {% set _creatorOnList = nowo_task_board_ui.sync_creator_on_list|default(false) %}
     {% set _creators = _creatorOnList ? task_board_sync_creators(tasks) : {} %}
-    <div class="nowo-task-list" data-controller="nowo-task-board-list-filter{{ _fold ? ' nowo-task-board-tree-fold' : '' }}" data-nowo-task-board-list-filter-board-value="{{ board.id }}"{% if _fold %} {{ include('@NowoTaskBoardBundle/manage/_tree_fold_attrs.html.twig', {board: board}) }}{% endif %}>
+    {#- Since 3.35.0 (TB-VIEWS-ALL-TASKS, board.views.list.progressive): each group draws its first rows; the others wait in
+        an inert <template> that the nowo-task-board-list-rows controller moves into the table in batches (all of them at
+        once on the first filter, sort or fold input). The filters, totals, sort and fold run again after each batch. -#}
+    {% set _listRows = nowo_task_board_ui.list_rows|default({progressive: false, first_batch: 100, batch_size: 200}) %}
+    {% set _progressive = _listRows.progressive and tasks|length > _listRows.first_batch %}
+    {#- Since 3.35.0 (TB-LIST-TITLE-WIDTH): Tags, then People, give way where the list is narrow, only when the row cells
+        have the column classes: a host copy of _list_row_cells without them keeps every column. -#}
+    {% set _givesWay = 'nowo-task-list__tags-col' in source('@NowoTaskBoardBundle/manage/_list_row_cells.html.twig') %}
+    <div class="nowo-task-list{{ _givesWay ? ' nowo-task-list--gives-way' }}" data-controller="nowo-task-board-list-filter{{ _fold ? ' nowo-task-board-tree-fold' : '' }}{{ _progressive ? ' nowo-task-board-list-rows' : '' }}" data-nowo-task-board-list-filter-board-value="{{ board.id }}"{% if _fold %} {{ include('@NowoTaskBoardBundle/manage/_tree_fold_attrs.html.twig', {board: board}) }}{% endif %}{% if _progressive %} data-nowo-task-board-list-rows-batch-value="{{ _listRows.batch_size }}" data-action="nowo-task-board:list-rows->nowo-task-board-list-filter#refresh{{ _fold ? ' nowo-task-board:list-rows->nowo-task-board-tree-fold#refresh' : '' }}"{% endif %}>
         {#
             Since 2.0.0 UiKit's fold driven by the bundle (no host peer needed); templates.filters_collapse replaces it,
             templates.filters_form_class adds the host's classes to the form.
@@ -140,19 +152,27 @@
                 {% if group.tasks is empty %}
                     <p class="nowo-task-list__empty">{{ 'task_board.board.column_empty'|trans({}, 'NowoTaskBoardBundle') }}</p>
                 {% else %}
+                    {% set _rest = _progressive and group.tasks|length > _listRows.first_batch ? group.tasks|slice(_listRows.first_batch) : [] %}
                     {% embed nowo_ui_partial('table', 'NowoTaskBoardBundle') with {
-                        table: nowo_task_board_list_table(group.tasks, panelTargetPath|default(null), customFields|default([]), taskMenuContext is not null, openQuestions|default({})),
+                        table: nowo_task_board_list_table(_rest is empty ? group.tasks : group.tasks|slice(0, _listRows.first_batch), panelTargetPath|default(null), customFields|default([]), taskMenuContext is not null, openQuestions|default({}), loggedMinutes|default({})),
                         label: group.column ? group.column.name : 'task_board.task.no_column'|trans({}, 'NowoTaskBoardBundle'),
                         foot_attr: {class: 'nowo-task-list__time-col', 'data-nowo-task-board-list-filter-target': 'totals'},
                         bundle: 'NowoTaskBoardBundle',
                     } %}
                         {% block nowo_ui_table_row %}
-                            {{ include('@NowoTaskBoardBundle/manage/_list_row_cells.html.twig', {task: row, openQuestions: openQuestions|default({}), customFields: customFields|default([]), customValues: customValues|default({}), taskMenu: taskMenuContext ? nowo_task_board_task_menu(row, taskMenuContext) : null, taskMenuFormReady: taskMenuFormReady, taskContextMenu: taskContextMenu, treeFold: _fold, treeParent: row.id in _treeParents, creatorOnList: _creatorOnList, creators: _creators}) }}
+                            {{ include('@NowoTaskBoardBundle/manage/_list_row_cells.html.twig', {task: row, loggedMinutes: loggedMinutes|default({}), openQuestions: openQuestions|default({}), customFields: customFields|default([]), customValues: customValues|default({}), taskMenu: taskMenuContext ? nowo_task_board_task_menu(row, taskMenuContext) : null, taskMenuFormReady: taskMenuFormReady, taskContextMenu: taskContextMenu, treeFold: _fold, treeParent: row.id in _treeParents, creatorOnList: _creatorOnList, creators: _creators, sharedRowMenu: _sharedRowMenu}) }}
                         {% endblock %}
                         {# Since 1.15: the totals of the rows the filters show (kept up to date by the list filter controller). #}
                         {% block nowo_ui_table_foot %}
                             <tr>
-                                <th scope="row" colspan="{{ (nowo_task_board_numbers_enabled() ? 6 : 5) + (_creatorOnList ? 1 : 0) + customFields|default([])|length }}">{{ 'task_board.list.total_shown'|trans({}, 'NowoTaskBoardBundle') }}</th>
+                                {#- Since 3.35.0: a cell of its own for each column that can hide, with that column's class, so the
+                                    totals stay under their columns (a colspan would count a hidden one). -#}
+                                <th scope="row"{% if nowo_task_board_numbers_enabled() %} colspan="2"{% endif %}>{{ 'task_board.list.total_shown'|trans({}, 'NowoTaskBoardBundle') }}</th>
+                                <td class="nowo-task-list__people-col"></td>
+                                <td colspan="2"></td>
+                                <td class="nowo-task-list__tags-col"></td>
+                                {% if _creatorOnList %}<td class="nowo-task-list__creator-col"></td>{% endif %}
+                                {% if customFields|default([]) is not empty %}<td colspan="{{ customFields|length }}"></td>{% endif %}
                                 <td class="nowo-task-list__num" data-total="estimate">—</td>
                                 <td class="nowo-task-list__num" data-total="spent">—</td>
                                 <td class="nowo-task-list__num" data-total="deviation">—</td>
@@ -160,6 +180,17 @@
                             </tr>
                         {% endblock %}
                     {% endembed %}
+                    {%- if _rest is not empty -%}
+                        {%- set _restTable = nowo_task_board_list_table(_rest, panelTargetPath|default(null), customFields|default([]), taskMenuContext is not null, openQuestions|default({}), loggedMinutes|default({})) -%}
+                        <template data-nowo-task-board-list-rows-target="rest" data-testid="nowo-task-list-rest"><table><tbody>
+                        {%- for row_key, row in _restTable.rows -%}
+                            {%- set _row_attr = _restTable.rowAttributes(row, row_key) -%}
+                            <tr class="{{ nowo_ui_class('table_row', 'NowoTaskBoardBundle') }}{{ _row_attr.class is defined ? ' ' ~ _row_attr.class }}"{{ nowo_ui_html_attrs(nowo_ui_attrs_without_class(_row_attr)) }}>
+                                {{- include('@NowoTaskBoardBundle/manage/_list_row_cells.html.twig', {task: row, loggedMinutes: loggedMinutes|default({}), openQuestions: openQuestions|default({}), customFields: customFields|default([]), customValues: customValues|default({}), taskMenu: taskMenuContext ? nowo_task_board_task_menu(row, taskMenuContext) : null, taskMenuFormReady: taskMenuFormReady, taskContextMenu: taskContextMenu, treeFold: _fold, treeParent: row.id in _treeParents, creatorOnList: _creatorOnList, creators: _creators, sharedRowMenu: _sharedRowMenu}) -}}
+                            </tr>
+                        {%- endfor -%}
+                        </tbody></table></template>
+                    {%- endif -%}
                 {% endif %}
                 {% if group.column and (canEditBoard ?? false) and inlineTaskForms[group.column.id] is defined %}
                     {{ include('@NowoTaskBoardBundle/manage/_inline_task_add.html.twig', {form: inlineTaskForms[group.column.id]}) }}

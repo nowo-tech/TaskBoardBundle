@@ -10,6 +10,8 @@
 
 {% block nowo_ui_scripts %}
     {{ parent() }}
+    {#- Since 3.35.0 (TB-VIEWS-ALL-TASKS): the remote task pickers of the add task and dependency dialogs (UiKit combobox). -#}
+    {% if nowo_task_board_ui.remote_pickers|default(false) %}<script src="{{ asset('js/nowo-ui-combobox.js', 'nowo_ui_kit') }}" defer></script>{% endif %}
     <script src="{{ asset('js/nowo-ui-tree.js', 'nowo_ui_kit') }}" defer></script>
     {% if nowo_task_board_numbers_enabled() %}<script src="{{ asset('js/nowo-ui-clipboard.js', 'nowo_ui_kit') }}" defer></script>{% endif %}<script src="{{ asset('js/task-board.js', 'nowo_task_board') }}" defer{% if nowo_task_board_ui.drawer_stay|default(false) %} data-nowo-task-drawer-stay{% endif %}></script>
 {% endblock %}
@@ -100,7 +102,8 @@
         <div class="nowo-task-gantt__viewport">
             <div
                 class="nowo-task-gantt__grid"
-                data-nowo-task-vars="{{ {'--gantt-days': _slots|length}|json_encode }}"
+                {#- Since 3.35.0 (TB-VIEWS-ALL-TASKS): the day grid (week starts, today, weekends) is one CSS background of every row, not a cell per column. -#}
+                data-nowo-task-vars="{{ {'--gantt-days': _slots|length, '--gantt-grid-marks': timeline.gridMarks()}|json_encode }}"
                 data-nowo-task-board-gantt-target="grid"
             >
                 <div class="nowo-task-gantt__corner">{{ 'task_board.form.task.title'|trans({}, 'NowoTaskBoardBundle') }}</div>
@@ -159,9 +162,6 @@
                         {% endif %}
                     </div>
                     <div class="nowo-task-gantt__track-row" data-nowo-task-board-gantt-target="row" data-task-id="{{ item.id }}"{% if _fold %} id="nowo-task-gantt-track-{{ item.id }}" data-nowo-task-board-tree-fold-target="row" data-tree-parent="{{ item.parentId ?? '' }}"{% endif %}>
-                        {% for slot in _slots %}
-                            <div class="nowo-task-gantt__cell{% if slot.today %} is-today{% endif %}{% if slot.weekend %} is-weekend{% endif %}{% if slot.periodStart %} is-week-start{% endif %}"></div>
-                        {% endfor %}
                         {% if item.visible ?? true %}
                         <div
                             class="nowo-task-gantt__bar nowo-task-gantt__bar--{{ item.priority }}{% if item.color %} nowo-task-gantt__bar--colored{% endif %}{% if item.completed %} is-completed{% endif %}{% if item.overrun ?? false %} is-overrun{% endif %}{% if item.clippedStart ?? false %} is-clipped-start{% endif %}{% if item.clippedEnd ?? false %} is-clipped-end{% endif %}"

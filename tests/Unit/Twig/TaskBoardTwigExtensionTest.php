@@ -38,7 +38,7 @@ final class TaskBoardTwigExtensionTest extends TestCase
             'nowo_task_board_sync_badge_connect_link'   => true,
             'nowo_task_board_sync_badge_style'          => 'badge',
             'nowo_task_board_task_time_before'          => null,
-            'nowo_task_board_ui'                        => ['page_header' => true, 'board_toolbar' => true, 'panel_toolbar' => true, 'board_fit_viewport' => false, 'board_pan' => false, 'board_column_resize' => false, 'tree_fold' => false, 'drawer_stay' => false, 'sync_creator_on_cards' => false, 'sync_creator_on_list' => false, 'add_task_layout' => 'classic', 'board_add_column_display' => 'icon', 'board_description_lines' => 3, 'board_description_placement' => 'header', 'board_cards' => ['progressive' => false, 'prefetch' => 'visible', 'model' => 'entity', 'menu' => 'inline']],
+            'nowo_task_board_ui'                        => ['page_header' => true, 'board_toolbar' => true, 'panel_toolbar' => true, 'board_fit_viewport' => false, 'board_pan' => false, 'board_column_resize' => false, 'tree_fold' => false, 'drawer_stay' => false, 'sync_creator_on_cards' => false, 'sync_creator_on_list' => false, 'add_task_layout' => 'classic', 'board_add_column_display' => 'icon', 'board_description_lines' => 3, 'board_description_placement' => 'header', 'board_cards' => ['progressive' => false, 'prefetch' => 'visible', 'model' => 'entity', 'menu' => 'inline'], 'list_rows' => ['progressive' => false, 'first_batch' => 100, 'batch_size' => 200], 'remote_pickers' => false],
             'nowo_task_board_trash_enabled'             => false,
         ], $extension->getGlobals());
     }
@@ -54,7 +54,7 @@ final class TaskBoardTwigExtensionTest extends TestCase
             'nowo_task_board_sync_badge_connect_link'   => true,
             'nowo_task_board_sync_badge_style'          => 'badge',
             'nowo_task_board_task_time_before'          => null,
-            'nowo_task_board_ui'                        => ['page_header' => true, 'board_toolbar' => true, 'panel_toolbar' => true, 'board_fit_viewport' => false, 'board_pan' => false, 'board_column_resize' => false, 'tree_fold' => false, 'drawer_stay' => false, 'sync_creator_on_cards' => false, 'sync_creator_on_list' => false, 'add_task_layout' => 'classic', 'board_add_column_display' => 'icon', 'board_description_lines' => 3, 'board_description_placement' => 'header', 'board_cards' => ['progressive' => false, 'prefetch' => 'visible', 'model' => 'entity', 'menu' => 'inline']],
+            'nowo_task_board_ui'                        => ['page_header' => true, 'board_toolbar' => true, 'panel_toolbar' => true, 'board_fit_viewport' => false, 'board_pan' => false, 'board_column_resize' => false, 'tree_fold' => false, 'drawer_stay' => false, 'sync_creator_on_cards' => false, 'sync_creator_on_list' => false, 'add_task_layout' => 'classic', 'board_add_column_display' => 'icon', 'board_description_lines' => 3, 'board_description_placement' => 'header', 'board_cards' => ['progressive' => false, 'prefetch' => 'visible', 'model' => 'entity', 'menu' => 'inline'], 'list_rows' => ['progressive' => false, 'first_batch' => 100, 'batch_size' => 200], 'remote_pickers' => false],
             'nowo_task_board_trash_enabled'             => false,
         ], $extension->getGlobals());
     }

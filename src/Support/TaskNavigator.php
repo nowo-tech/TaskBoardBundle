@@ -8,6 +8,7 @@ use Closure;
 use Nowo\TaskBoardBundle\Dto\TaskNavigation;
 use Nowo\TaskBoardBundle\Dto\TaskPosition;
 use Nowo\TaskBoardBundle\Entity\Task;
+use Nowo\TaskBoardBundle\Repository\TaskPageTreeInterface;
 
 use function array_filter;
 use function array_search;
@@ -113,6 +114,67 @@ final class TaskNavigator
             $sequence[$index - 1] ?? null,
             $sequence[$index + 1] ?? null,
             $withColumn ? $task->getColumn()?->getName() : null,
+        );
+    }
+
+    /**
+     * Since 3.35.0 (TB-VIEWS-ALL-TASKS): {@see self::navigate()} from the board's order as scalar rows
+     * ({@see TaskPageTreeInterface::orderRows()}) and the task's family ({@see TaskPageTreeInterface::familyOf()}) instead
+     * of every task of the board: the same sequence (the columns by position, each column's tasks in order — only the
+     * top-level ones in the board order with `$topLevelOnly`, a task whose parent is not among the rows counting as
+     * top-level — then, in the list order, the tasks without a column). Only the two neighbours are loaded, by `$find`.
+     *
+     * @param list<array{id: string, column: string|null, parent: string|null}> $rows
+     * @param Closure(string): ?Task $find
+     * @param Closure(string|Task): bool|null $visible the tasks the person may read, as in {@see self::navigate()}
+     */
+    public static function navigateRows(Task $task, array $rows, TaskTree $tree, Closure $find, ?string $order = null, bool $topLevelOnly = false, ?Closure $visible = null): TaskNavigation
+    {
+        $order    = $order === TaskNavigation::ORDER_LIST ? TaskNavigation::ORDER_LIST : TaskNavigation::ORDER_BOARD;
+        $parent   = $task->getParent();
+        $siblings = $parent instanceof Task && (!$visible instanceof Closure || $visible($parent)) ? self::position($task, self::shown($task, $tree->childrenOf($parent), $visible), false) : null;
+        $children = self::shown($task, $tree->childrenOf($task), $visible);
+
+        $present = [];
+        foreach ($rows as $row) {
+            $present[$row['id']] = true;
+        }
+        $sequence = [];
+        foreach ($task->getBoard()->getColumns() as $column) {
+            foreach ($rows as $row) {
+                $root = $row['parent'] === null || !isset($present[$row['parent']]);
+                if ($row['column'] === $column->getId() && ($order === TaskNavigation::ORDER_LIST || !$topLevelOnly || $root)) {
+                    $sequence[] = $row['id'];
+                }
+            }
+        }
+        if ($order === TaskNavigation::ORDER_LIST) {
+            foreach ($rows as $row) {
+                if ($row['column'] === null) {
+                    $sequence[] = $row['id'];
+                }
+            }
+        }
+
+        if ($visible instanceof Closure) {
+            $sequence = array_values(array_filter($sequence, static fn (string $id): bool => $id === $task->getId() || $visible($id)));
+        }
+
+        $index    = array_search($task->getId(), $sequence, true);
+        $position = is_int($index) ? new TaskPosition(
+            $index + 1,
+            count($sequence),
+            isset($sequence[$index - 1]) ? $find($sequence[$index - 1]) : null,
+            isset($sequence[$index + 1]) ? $find($sequence[$index + 1]) : null,
+            $task->getColumn()?->getName(),
+        ) : null;
+
+        return new TaskNavigation(
+            $order,
+            $position,
+            $siblings,
+            $siblings instanceof TaskPosition ? $parent : null,
+            $children[0] ?? null,
         );
     }
 }

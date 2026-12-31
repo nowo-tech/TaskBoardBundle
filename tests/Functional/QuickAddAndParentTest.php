@@ -90,6 +90,10 @@ final class QuickAddAndParentTest extends FunctionalTestCase
 
     public function testTheAddTaskDialogOffersTheBoardsTasksAsParents(): void
     {
+        // The 3.34 pickers (a list of the board's tasks); the remote ones: TaskRemotePickersTest.
+        self::$taskBoardConfig = ['board' => ['views' => ['pickers' => 'choices']]];
+        self::ensureKernelShutdown();
+        $this->setUp();
         $board  = $this->board();
         $parent = $this->task($board, 'Epic');
         $this->task($board, 'Story', parent: $parent);
@@ -143,6 +147,10 @@ final class QuickAddAndParentTest extends FunctionalTestCase
     /** Since 3.11.1 (audit ZGN-L1): a parent the host's TASK_ACCESS_CHECK denies or makes read-only is not offered. */
     public function testTheDialogOffersOnlyParentsTheUserMayEdit(): void
     {
+        // The 3.34 pickers (a list of the board's tasks); the remote ones: TaskRemotePickersTest.
+        self::$taskBoardConfig = ['board' => ['views' => ['pickers' => 'choices']]];
+        self::ensureKernelShutdown();
+        $this->setUp();
         $board    = $this->board();
         $denied   = $this->task($board, 'Locked epic');
         $readOnly = $this->task($board, 'Read-only epic');

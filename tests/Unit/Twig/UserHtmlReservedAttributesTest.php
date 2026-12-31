@@ -35,6 +35,20 @@ final class UserHtmlReservedAttributesTest extends TestCase
         self::assertSame('', $twig->renderText(' '));
     }
 
+    /** Since 3.35.0 (TB-DESC-NONE): a plain text is always escaped; its line breaks become `<br>` only when asked for. */
+    public function testAPlainBoardDescriptionIsEscapedWithItsLineBreaksOnRequest(): void
+    {
+        $twig  = new TaskBoardTwigExtension(textRenderer: $this->renderer());
+        $board = (new TaskBoard('B', 'b', new TestUser('u1', 'ana')))->setDescription("<i>a</i> \"b\"\n'c'");
+
+        self::assertSame("&lt;i&gt;a&lt;/i&gt; &quot;b&quot;\n&#039;c&#039;", $twig->boardDescription($board), 'as before');
+        self::assertSame("&lt;i&gt;a&lt;/i&gt; &quot;b&quot;<br>\n&#039;c&#039;", $twig->boardDescription($board, true));
+
+        $board->setDescriptionFormat(TaskBoard::FORMAT_MARKDOWN);
+        self::assertSame($twig->boardDescription($board), $twig->boardDescription($board, true), 'Markdown is the renderer\'s');
+        self::assertSame('', $twig->boardDescription((new TaskBoard('C', 'c', new TestUser('u1', 'ana')))->setDescription(null), true));
+    }
+
     private function renderer(): TaskTextRendererInterface
     {
         return new class implements TaskTextRendererInterface {

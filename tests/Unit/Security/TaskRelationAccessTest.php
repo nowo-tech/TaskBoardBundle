@@ -19,12 +19,14 @@ use Nowo\TaskBoardBundle\Event\TaskAccessCheckEvent;
 use Nowo\TaskBoardBundle\Event\TaskBoardEvents;
 use Nowo\TaskBoardBundle\Repository\TaskReferenceLookupInterface;
 use Nowo\TaskBoardBundle\Repository\TeamMemberRepositoryInterface;
+use Nowo\TaskBoardBundle\Security\TaskAccessDeciders;
 use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
 use Nowo\TaskBoardBundle\Security\TaskBoardTeamMembershipResolverInterface;
 use Nowo\TaskBoardBundle\Security\TaskRelationAccess;
 use Nowo\TaskBoardBundle\Tenancy\TaskBoardTenant;
 use Nowo\TaskBoardBundle\Tenancy\TaskBoardTenantContext;
 use Nowo\TaskBoardBundle\Tenancy\TaskBoardTenantResolverInterface;
+use Nowo\TaskBoardBundle\Tests\Fixtures\AccessBatch\ListedTasksBatch;
 use PHPUnit\Framework\TestCase;
 use ReflectionProperty;
 use stdClass;
@@ -103,6 +105,76 @@ final class TaskRelationAccessTest extends TestCase
         $unused = $this->createMock(TaskReferenceLookupInterface::class);
         $unused->expects(self::never())->method('load');
         self::assertTrue((new TaskRelationAccess($this->checker(), $unused))->reader($this->user, [$lazy])($lazy), 'nothing hides a task');
+    }
+
+    /** Since 3.35.0: the previous / next steps know the board's tasks by id only. */
+    public function testTheReaderOfABoardDecidesIdsWithoutLoadingThemWhereOneDecisionCoversThem(): void
+    {
+        $task   = new Task($this->board, 'Held', $this->user);
+        $lookup = $this->createMock(TaskReferenceLookupInterface::class);
+        $lookup->expects(self::never())->method('load');
+
+        // Nothing hides a task.
+        $open = (new TaskRelationAccess($this->checker(), $lookup))->boardReader($this->user, $this->board, ['a'], [$task]);
+        self::assertTrue($open('a') && $open($task));
+        // The board's creator, no listener: the board's own decision.
+        $scoped = (new TaskRelationAccess($this->checker(scoping: true), $lookup))->boardReader($this->user, $this->board, ['a'], [$task]);
+        self::assertTrue($scoped('a') && $scoped($task));
+        self::assertFalse($scoped('b'), 'an id it was not given');
+    }
+
+    public function testTheReaderOfABoardAsksEachTaskOnceWhenAListenerMayAnswer(): void
+    {
+        $asked      = [];
+        $dispatcher = new EventDispatcher();
+        $hidden     = new Task($this->board, 'Hidden', $this->user);
+        $shown      = new Task($this->board, 'Shown', $this->user);
+        $dispatcher->addListener(TaskBoardEvents::TASK_ACCESS_CHECK, static function (TaskAccessCheckEvent $event) use (&$asked, $hidden): void {
+            $asked[] = $event->getTaskId();
+            $event->getTaskId() === $hidden->getId() ? $event->deny() : $event->grant();
+        });
+        $lookup = $this->createMock(TaskReferenceLookupInterface::class);
+        $lookup->expects(self::once())->method('load')->willReturn([$hidden->getId() => $hidden, $shown->getId() => $shown]);
+        $reader = (new TaskRelationAccess($this->checker($dispatcher), $lookup))->boardReader($this->user, $this->board, [$hidden->getId(), $shown->getId()], [$shown]);
+
+        self::assertSame([false, true, true, false], [$reader($hidden->getId()), $reader($shown->getId()), $reader($shown), $reader($hidden)]);
+        self::assertSame([$hidden->getId(), $shown->getId()], $asked);
+    }
+
+    /** Since 3.35.0: `security.access_batch` decides the live tasks of a board together, in the request's tenant only. */
+    public function testTheHostHookDecidesTheTasksOfABoardTogether(): void
+    {
+        $shown   = new Task($this->board, 'Shown', $this->user);
+        $hidden  = new Task($this->board, 'Hidden', $this->user);
+        $trashed = new Task($this->board, 'Trashed', $this->user);
+        (new ReflectionProperty(Task::class, 'trashedAt'))->setValue($trashed, new DateTimeImmutable());
+        $foreign = new TaskBoard('Foreign', 'foreign', $this->user);
+        $foreign->setTenantKey('43');
+        $away = new Task($foreign, 'Away', $this->user);
+        $this->board->setTenantKey('42');
+        $request = new Request();
+        $request->attributes->set(TaskBoardTenantContext::ATTRIBUTE, new TaskBoardTenant('42', 'acme', 'Acme'));
+        $stack = new RequestStack();
+        $stack->push($request);
+        $tenants                   = new TaskBoardTenantContext($stack, $this->createStub(TaskBoardTenantResolverInterface::class), true);
+        ListedTasksBatch::$allowed = [$shown->getId(), $trashed->getId(), $away->getId()];
+        ListedTasksBatch::$calls   = 0;
+        $dispatcher                = new EventDispatcher();
+        $dispatcher->addListener(TaskBoardEvents::TASK_ACCESS_CHECK, static function (TaskAccessCheckEvent $event) use ($shown, $hidden): void {
+            self::assertNotContains($event->getTaskId(), [$shown->getId(), $hidden->getId()]);
+        });
+        $checker = $this->checker($dispatcher);
+        $access  = new TaskRelationAccess($checker, null, $tenants, new TaskAccessDeciders($checker, new ListedTasksBatch()));
+
+        self::assertFalse($access->seesEverything($this->user));
+        self::assertSame([$shown->getId()], array_keys($access->readable($this->user, [$shown, $hidden, $trashed, $away])));
+        self::assertSame(1, ListedTasksBatch::$calls);
+        $reader = $access->boardReader($this->user, $this->board, [$shown->getId(), $hidden->getId()], [$hidden]);
+        self::assertSame([true, false, false], [$reader($shown->getId()), $reader($hidden), $reader($away)]);
+        self::assertFalse($access->boardReader($this->user, $foreign, [$away->getId()], [])($away->getId()), 'a board of another tenant');
+        self::assertSame(2, ListedTasksBatch::$calls);
+        self::assertFalse((new TaskRelationAccess($checker, null, null, new TaskAccessDeciders($checker, new ListedTasksBatch())))->seesEverything($this->user));
+        ListedTasksBatch::$allowed = [];
     }
 
     public function testStoredNamesAreKeptOnlyWhereNothingHidesATask(): void

@@ -310,3 +310,19 @@ Reviewed for FrankenPHP worker mode with the kernel kept alive (REQ-RUNTIME-002)
 - Test: `ClientApiWorkerTest` — one kernel, 500 rounds, two people in two contexts, a board grant flipped every round, a
   token revoked and a membership removed half-way, memory flat.
 
+
+## Views over all tasks (3.35.0)
+
+Reviewed for FrankenPHP worker mode with the kernel kept alive (REQ-RUNTIME-002):
+
+- `TaskBoardAccessVerdicts`, `TaskBoardAccessVerdictsFlushListener`, `TaskAccessDeciders`, `DoctrineTaskTimeTotals`,
+  `DoctrineTaskPageTree` and `DoctrineTaskChoiceSearch`: `final readonly`, no static state.
+- The board view verdicts live in the main request's attributes (`BoardAccessVerdictMemo`, a `WeakReference` to the
+  token it was built under), never in a service: a new request, a new token or a Doctrine flush starts from an empty
+  memo. Without a request (commands, message handlers) nothing is kept. While a transaction is open on any
+  connection of DoctrineBundle nothing is kept or read either. The connections are read at each check and only those already built, so a
+  worker that rebuilds one is followed and an unused one is not opened.
+- `TaskRelationAccess` and `TaskApiGuard` ask `TaskAccessDeciders`; the decisions live in the closures or the array they
+  return to the page that asked.
+- Test: `BoardAccessVerdictsWorkerTest` — one kernel, two users in a row, each with their own verdicts;
+  `BoardAccessVerdictsTransactionTest` — a grant or a withdrawal rolled back in the same request.

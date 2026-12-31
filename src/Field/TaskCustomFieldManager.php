@@ -12,6 +12,7 @@ use Doctrine\ORM\Query;
 use Doctrine\ORM\QueryBuilder;
 use Doctrine\Persistence\ManagerRegistry;
 use InvalidArgumentException;
+use Nowo\TaskBoardBundle\Doctrine\KeyCollation;
 use Nowo\TaskBoardBundle\Doctrine\RecoveringFlusher;
 use Nowo\TaskBoardBundle\Doctrine\TaskBoardEntityManager;
 use Nowo\TaskBoardBundle\Doctrine\TaskBoardSavepoint;
@@ -673,16 +674,28 @@ final readonly class TaskCustomFieldManager
     }
 
     /**
+     * Since 3.35.0: DQL, "the field `$field` is of the board `$board`" (aliases), as {@see self::fieldsFor()}: the board's own,
+     * or shared by the boards of its tenant. A value an earlier move left on a task is of neither. The columns compare byte
+     * for byte ({@see KeyCollation}).
+     *
+     * @internal
+     */
+    public static function fieldOfBoardDql(string $field, string $board): string
+    {
+        return "(IDENTITY({$field}.board) = {$board}.id OR ({$field}.board IS NULL AND ({$field}.tenantKey = {$board}.tenantKey OR ({$field}.tenantKey IS NULL AND {$board}.tenantKey IS NULL))))";
+    }
+
+    /**
      * Since 2.19.0: whether any task holds a value of the field; for a board's field, a task still on that board (audit
-     * PW-L6: a value a move left elsewhere is not the board's).
+     * PW-L6: a value a move left elsewhere is not the board's). Since 3.35.0 a tenant field is asked the same way: a task on
+     * a board of that tenant.
      */
     public function hasValues(TaskCustomField $field): bool
     {
         $query = $this->entityManager->createQueryBuilder()->select('COUNT(v.id)')->from(TaskCustomFieldValue::class, 'v')
-            ->join('v.task', 't')->where('v.field = :field')->setParameter('field', $field->getId());
-        if ($field->getBoardId() !== null) {
-            $query->andWhere('IDENTITY(t.board) = :board')->setParameter('board', $field->getBoardId());
-        }
+            ->join('v.field', 'f')->join('v.task', 't')->join('t.board', 'b')
+            ->where('v.field = :field')->setParameter('field', $field->getId())
+            ->andWhere(self::fieldOfBoardDql('f', 'b'));
 
         return (int) $query->getQuery()->getSingleScalarResult() > 0;
     }
@@ -690,8 +703,15 @@ final readonly class TaskCustomFieldManager
     /**
      * Since 2.19.0 (audit PW-L6): after `$task` moved from `$from` to another board (its board now), the values of `$from`'s own fields go
      * to the new board's own field of the same name and type (a dropdown value to the option of the same name), else they
-     * are dropped with a `custom_field` history row. Values of tenant fields stay as they are. In the caller's transaction
-     * (no flush).
+     * are dropped with a `custom_field` history row. Values of tenant fields stay as they are while the tenant is the same.
+     *
+     * Since 3.35.0, when the new board is of another tenant, the values of the old tenant's shared fields follow the same
+     * rule, and a value goes to the board's own field first, then to a shared field of its tenant. Each field takes one
+     * value (the old board's own fields first), written on the row the task already has for it, if any (a value an earlier
+     * move left there; the history says so: both are values of the new tenant's field). The history row of a dropped value
+     * then names the field without its value. Values of fields of neither board stay where they are: no reader shows them.
+     *
+     * In the caller's transaction (no flush, no lock).
      *
      * @return list<string> the names of the fields whose value was dropped
      */
@@ -700,33 +720,65 @@ final readonly class TaskCustomFieldManager
         $task   = $this->own($task);
         $from   = $this->own($from);
         $target = $task->getBoard();
-        $theirs = [];
+        if ($target->getId() === $from->getId()) {
+            return [];
+        }
+        $otherTenant = $target->getTenantKey() !== $from->getTenantKey();
+        $own         = [];
+        $shared      = [];
         foreach ($this->fieldsFor($target) as $field) {
-            if ($field->getBoardId() === $target->getId()) {
-                $theirs[$field->getName() . "\n" . $field->getType()->value] = $field;
+            if ($field->getBoardId() !== null) {
+                $own[self::nameAndType($field)][] = $field;
+            } elseif ($otherTenant) {
+                $shared[self::nameAndType($field)][] = $field;
             }
         }
-        $dropped = [];
         /** @var list<TaskCustomFieldValue> $values */
-        $values = $this->entityManager->getRepository(TaskCustomFieldValue::class)->findBy(['task' => $task]);
+        $values  = $this->entityManager->getRepository(TaskCustomFieldValue::class)->findBy(['task' => $task]);
+        $stored  = [];
+        $leaving = [];
         foreach ($values as $value) {
-            $field = $value->getField();
-            if ($field->getBoardId() !== $from->getId()) {
-                continue;
+            $field                   = $value->getField();
+            $stored[$field->getId()] = $value;
+            if ($field->getBoardId() === $from->getId() || ($otherTenant && $field->getBoardId() === null && $field->getTenantKey() === $from->getTenantKey())) {
+                $leaving[] = $value;
             }
-            $match = $theirs[$field->getName() . "\n" . $field->getType()->value] ?? null;
-            $text  = $value->getTextValue();
-            if ($match instanceof TaskCustomField && $field->getType() === CustomFieldType::Dropdown) {
-                $text = $match->optionNamed((string) ($field->option((string) $text)['name'] ?? ''))['id'] ?? null;
+        }
+        usort($leaving, static fn (TaskCustomFieldValue $a, TaskCustomFieldValue $b): int => [$a->getField()->getBoardId() === null, self::fieldOrder($a->getField())] <=> [$b->getField()->getBoardId() === null, self::fieldOrder($b->getField())]);
+        $dropped = [];
+        $taken   = [];
+        foreach ($leaving as $value) {
+            $field   = $value->getField();
+            $key     = self::nameAndType($field);
+            $carried = false;
+            foreach ([...$own[$key] ?? [], ...$shared[$key] ?? []] as $match) {
+                $text = $value->getTextValue();
+                if ($field->getType() === CustomFieldType::Dropdown) {
+                    $text = $match->optionNamed((string) ($field->option((string) $text)['name'] ?? ''))['id'] ?? null;
+                }
+                if (isset($taken[$match->getId()]) || ($field->getType() === CustomFieldType::Dropdown && $text === null)) {
+                    continue;
+                }
+                $taken[$match->getId()] = true;
+                // The unique key (task, field): the row an earlier move left is written again, never a second one.
+                $row    = $stored[$match->getId()] ?? null;
+                $before = $row instanceof TaskCustomFieldValue ? $this->display($row) : null;
+                $row ??= new TaskCustomFieldValue($task, $match);
+                $row->change($text, $value->getNumberValue());
+                $this->entityManager->persist($row);
+                if ($before !== null && $before !== $this->display($row)) {
+                    $this->changeRecorder->record($task, $actor, TaskChangeType::CustomField, $before, $this->display($row), 'field:' . $match->getId() . ' ' . $match->getName());
+                }
+                $carried = true;
+                break;
             }
-            $carried = $match instanceof TaskCustomField && ($field->getType() !== CustomFieldType::Dropdown || $text !== null);
-            if ($carried) {
-                $copy = new TaskCustomFieldValue($task, $match);
-                $copy->change($text, $value->getNumberValue());
-                $this->entityManager->persist($copy);
-            } else {
+            if (!$carried) {
                 $dropped[] = $field->getName();
-                $this->changeRecorder->record($task, $actor, TaskChangeType::CustomField, $this->display($value), null, 'field:' . $field->getId() . ' ' . $field->getName());
+                $context   = 'field:' . $field->getId() . ' ' . $field->getName();
+                // The value stays with the tenant the task leaves: the row says which field, not what it held.
+                $otherTenant
+                    ? $this->changeRecorder->recordDroppedField($task, $actor, $context)
+                    : $this->changeRecorder->record($task, $actor, TaskChangeType::CustomField, $this->display($value), null, $context);
             }
             $this->entityManager->remove($value);
         }
@@ -734,8 +786,14 @@ final readonly class TaskCustomFieldManager
         return $dropped;
     }
 
+    private static function nameAndType(TaskCustomField $field): string
+    {
+        return $field->getName() . "\n" . $field->getType()->value;
+    }
+
     /**
-     * The values of these tasks, by task id, each list in the order of the fields ({@see self::fieldsFor()}).
+     * The values of these tasks, by task id, each list in the order of the fields ({@see self::fieldsFor()}). Since 3.35.0
+     * only the values of the fields of the task's board (its own and its tenant's): not what an earlier move left.
      *
      * @param list<string> $taskIds
      *
@@ -746,12 +804,17 @@ final readonly class TaskCustomFieldManager
         if ($taskIds === []) {
             return [];
         }
-        /** @var list<TaskCustomFieldValue> $values */
-        $values = $this->entityManager->createQueryBuilder()->select('v', 'f')->from(TaskCustomFieldValue::class, 'v')->join('v.field', 'f')
-            ->where('IDENTITY(v.task) IN (:tasks)')->setParameter('tasks', $taskIds)->getQuery()->getResult();
+        /** @var list<array{0: TaskCustomFieldValue, tenant: string|null}> $rows */
+        $rows = $this->entityManager->createQueryBuilder()->select('v', 'f', 'b.tenantKey AS tenant')->from(TaskCustomFieldValue::class, 'v')
+            ->join('v.field', 'f')->join('v.task', 't')->join('t.board', 'b')
+            ->where('IDENTITY(v.task) IN (:tasks)')->setParameter('tasks', $taskIds)
+            ->andWhere(self::fieldOfBoardDql('f', 'b'))->getQuery()->getResult();
         $byTask = [];
-        foreach ($values as $value) {
-            $byTask[$value->getTask()->getId()][] = $value;
+        foreach ($rows as [0 => $value, 'tenant' => $tenant]) {
+            // Compared again byte for byte, as fieldsFor(), whatever the collation of the host's columns.
+            if ($value->getField()->getTenantKey() === $tenant) {
+                $byTask[$value->getTask()->getId()][] = $value;
+            }
         }
         // The query has no order (the database's own differs: SQLite, MySQL, PostgreSQL): the fields' order, as fieldsFor().
         foreach ($byTask as $taskId => $list) {
@@ -815,7 +878,8 @@ final readonly class TaskCustomFieldManager
 
     /**
      * Narrows a task query (`$alias` the task) to the tasks every condition holds for. A condition on a field the board does
-     * not have, or a malformed one, is refused, never ignored.
+     * not have, or a malformed one, is refused, never ignored. Since 3.35.0 a value counts only while its field is of the
+     * task's board, as {@see self::valuesOf()}.
      *
      * @param list<TaskCustomFieldCondition> $conditions
      * @param array<string, TaskCustomField> $fields the fields the conditions may name, by id
@@ -832,7 +896,8 @@ final readonly class TaskCustomFieldManager
             }
             $v      = 'cfv' . $index;
             $column = $field->getType() === CustomFieldType::Number ? $v . '.numberValue' : $v . '.textValue';
-            $sub    = 'SELECT ' . $v . '.id FROM ' . TaskCustomFieldValue::class . ' ' . $v . ' WHERE ' . $v . '.task = ' . $alias . ' AND IDENTITY(' . $v . '.field) = :cff' . $index;
+            $sub    = 'SELECT ' . $v . '.id FROM ' . TaskCustomFieldValue::class . ' ' . $v . ' JOIN ' . $v . '.field ' . $v . 'f JOIN ' . $v . '.task ' . $v . 't JOIN ' . $v . 't.board ' . $v . 'b'
+                . ' WHERE ' . $v . '.task = ' . $alias . ' AND IDENTITY(' . $v . '.field) = :cff' . $index . ' AND ' . self::fieldOfBoardDql($v . 'f', $v . 'b');
             $qb->setParameter('cff' . $index, $field->getId());
             $values = array_map(fn (string $raw): string => $this->comparable($field, $raw), $condition->values);
             match ($op) {

@@ -112,6 +112,7 @@ Each route has `path` and `name`. Optional `route_prefix` is prepended to every 
 | `routes.board` | `/tools/task-board/board/{boardId}` | `nowo_task_board_board` |
 | `routes.list` | `/tools/task-board/board/{boardId}/list` | `nowo_task_board_list` |
 | `routes.board_column_cards` | `/tools/task-board/board/{boardId}/column/{columnId}/cards` | `nowo_task_board_board_column_cards` (since 3.34) |
+| `routes.task_choices` | `/api/taskboard/v1/board/{boardId}/task-choices` | `nowo_task_board_task_choices` (since 3.35) |
 | `routes.gantt` | `/tools/task-board/board/{boardId}/gantt` | `nowo_task_board_gantt` |
 | `routes.task` | `/tools/task-board/task/{taskId}` | `nowo_task_board_task` |
 | `routes.board_create` | `/tools/task-board/create` | `nowo_task_board_board_create` |
@@ -340,9 +341,14 @@ Default role configuration:
 | `security.list_roles` | `[ROLE_USER]` | List boards |
 | `security.resource_scoping` | `true` | Per-board/per-task authorization (see below). `false` restores the legacy "every user sees every board" behaviour — not recommended |
 | `security.manage_roles` | `[ROLE_ADMIN]` | Roles that can view and edit **every** board regardless of ownership or team |
-| `security.allow_unauthenticated` | `false` | DEV/DEMO only — wires AllowAll checker and disables resource scoping; production MUST keep `false` |
+| `security.allow_unauthenticated` | `false` | DEV/DEMO only — wires AllowAll checker and disables resource scoping; production MUST keep `false`. Configuration file only, literal `true` or `false`, or a `%parameter%` that holds one: it is read while the container is built, so `%env(bool:NAME)%` is refused, also when `access_checker` is set. Use `when@dev` or `config/packages/dev/` to set it per environment |
 
 When `allow_unauthenticated` is `false`, `symfony/security-bundle` is required (compile-time `LogicException` otherwise).
+
+**Configuration file only.** The switches that decide which services and routes exist are read while the container is built: write
+`true` or `false`, not an environment variable. Among them: `api.enabled`,
+`api.machine_may_tighten_humans_only`, `sync.*`, `trash.*`, `recurrence.enabled`, `calendar.enabled` and `task_questions.enabled`. With a variable the build stops, or the switch counts as `true` whatever the variable
+says. `security.resource_scoping` as a variable also counts as `true`.
 
 ### Per-board / per-task authorization
 
@@ -431,7 +437,7 @@ nowo_task_board:
 | `board.pan` | `false` | Since 3.14.0: `true` = dragging the board background with a mouse or pen pans it sideways (after 4 px); the board is a focusable `role="region"` the arrow keys scroll. |
 | `board.add_column_display` | `icon` | Since 3.33.0 (TB-HEADER-FORM): `icon` = the round *Add column* button (its name in `aria-label` and `title`). `icon_text` = a column-wide slot with the icon and the visible text, which is its accessible name (no `aria-label`, no `title`); tokens `--nowo-task-add-column-width` (`13rem`), `--nowo-task-add-column-min-height` (`3.25rem`, never under 44 px), `--nowo-task-add-column-border`, `--nowo-task-add-column-radius`. Twig: `nowo_task_board_ui.board_add_column_display`. |
 | `board.description_lines` | `3` | Since 3.33.0: the lines of the board description shown before *Show more* (UiKit `show_more`, 1 to 6). Twig: `nowo_task_board_ui.board_description_lines`. |
-| `board.description_placement` | `header` | Since 3.33.0: `header` = a text description is the page header's intro, a Markdown one sits at the top of the content (as before). `content` = both formats at the top of the content, full width, folded after `description_lines` (also with `templates.page_header: false`); the header has no intro. Twig: `nowo_task_board_ui.board_description_placement`. |
+| `board.description_placement` | `header` | Since 3.33.0: `header` = a text description is the page header's intro, a Markdown one sits at the top of the content (as before). `content` = both formats at the top of the content, full width, folded after `description_lines` (also with `templates.page_header: false`); the header has no intro. `none` (since 3.35.0, TB-DESC-NONE) = the board pages print no description, text or Markdown, on any view, and the board page does not load `js/nowo-ui-show-more.js`; the host prints it with `nowo_task_board_description(board, true)` ([USAGE](USAGE.md#board-description)). The boards index and the edit form keep it with every value. Twig: `nowo_task_board_ui.board_description_placement`. |
 | `history.channel_icons` | `{web: tabler:browser, app: tabler:device-desktop, api: tabler:api, mcp: tabler:robot, cli: tabler:terminal-2}` | Since 3.14.0: the icon of each write channel before the actor in the history and the comments (`<set>:<name>` or a bare Tabler name; entries replace the default of that channel). `icon_set: none` and `svg_inline` keep the text visible. With `icon_set: ux_icon` only `tabler:` and `bi:` ids (or a bare Tabler name) can be drawn, and each id must be imported (`ux:icons:import`); another prefix (e.g. `lucide:`) is accepted by the configuration but fails when the icon is rendered. |
 | `web_ui.tree_fold` | `false` | Since 3.16.0 (TB-GANTT-FOLD): `true` = in the Gantt and the List a task with subtasks folds them (a toggle per parent row, *Fold all* / *Unfold all* / *Fold to level N*, ← / →); folded dependency lines attach to the nearest visible ancestor; the state is kept per person and board (`window.NowoTaskBoardFoldStore` or `localStorage`). Client side only. See [USAGE](USAGE.md#folding-subtasks-in-the-gantt-and-the-list-since-3160). |
 | `web_ui.drawer_stay` | `false` | Since 3.16.0 (TB-DRAWER-STAY): `true` = a dialog saved from the task panel (people, priority, import subtasks, time, links, dependencies, questions, a host's time-row dialogs) keeps the panel open on the task, refreshed in place with the changed section open, instead of loading the page behind. See [USAGE](USAGE.md#dialogs-of-the-task-panel-keep-it-open-since-3160). |
@@ -546,7 +552,7 @@ REQ-PERF-001: a page never loads an unbounded number of tasks.
 | Comments | One query per task (authors fetched with them); the board and list counters are one grouped query | — |
 
 A host that aliases `TaskRepositoryInterface` to its own repository without `BoundedTaskRepositoryInterface` keeps the
-1.20 behaviour (every task of the board).
+1.20 behaviour (every task of the board). Since 3.35 see also [your own task repository](#your-own-task-repository-since-335).
 
 ```yaml
 nowo_task_board:
@@ -572,6 +578,56 @@ nowo_task_board:
 
 With `trash.enabled: false` the live-order indexes `task_board_tasks_board_live_order_idx` and
 `task_board_tasks_column_live_order_idx` are created without `trashed_at`.
+
+Since 3.35 the List, the Gantt and the task page (TB-VIEWS-ALL-TASKS):
+
+```yaml
+nowo_task_board:
+    board:
+        views:
+            query: auto        # legacy = the 3.34 queries and pickers
+            pickers: auto      # remote | choices; auto = remote unless _add_task_modal / _task_dependency_dialog is overridden
+            list:
+                progressive: false  # true = first_batch rows per group, the rest drawn in batches (nothing fetched)
+                first_batch: 100
+                batch_size: 200
+    security:
+        access_batch: null     # service id of a TaskBoardAccessBatchInterface (many tasks in one call)
+```
+
+| Option | Default | Description |
+|--------|---------|-------------|
+| `board.views.query` | `auto` | `auto`: the logged time of the List, Gantt and task page rows is one `SUM … GROUP BY task_id` query (no time entry collection per row), the Gantt links one query, the task page reads its task's family with one recursive query and the board order as ids (prev / next load two tasks), and the pickers below are remote. Measured on 510 and 650 tasks: List 13 and 13 queries (legacy 512), Gantt 10 and 10 (legacy 1008), task page 21 and 21 (a TASK_ACCESS_CHECK listener without `security.access_batch` is asked about every task of the board, loaded for it). `legacy`: the 3.34 queries and pickers; the @mention candidates (one query), the request's board verdicts and the List's shared menu are not part of this option. A host with its own task repository: see below. |
+| `board.views.pickers` | `auto` | `remote`: the Add task dialog's parent and the Add dependency dialog's task are searched as the user types (UiKit combobox on `routes.task_choices`, `/api/taskboard/v1/board/{boardId}/task-choices`, at most 20 tasks per answer, only tasks the user may pick, in board order, the task with the typed number first; the parent field is left out when there is none). The matches the user may not pick are stepped over, up to 2 040 matches per search (40, then 4 × 500, read only while the answer is not full): a task of theirs behind more than that many others needs more of its title, or its number. Text typed without picking (no JavaScript) names a task only when one task alone has it, as its number (`12`, `#12`, or `PRJ-12` with the board's own prefix) or as its whole title; letter case in titles is compared as the database does (SQLite folds ASCII letters only); `choices`: a list of every task of the board (3.34). `auto` keeps `choices` when the host overrides one of the two dialog templates. |
+| `board.views.list.progressive` | `false` | `true`: each List group draws `first_batch` rows; the others wait in an inert `<template>` and are drawn `batch_size` at a time between frames. The first filter, sort or fold input draws every row first. |
+| `security.access_batch` | `null` | A `TaskBoardAccessBatchInterface` service: `canViewMany()` / `canEditMany()` decide many tasks of one board in one call (the List and board menus, the pickers, the other tasks a task page names, the relations of a Task API page). Its answer is final for the ids it gets; an id left out is refused. It is asked only about boards the user may view, at most 500 ids per call. |
+
+The board view verdict (BOARD_ACCESS_CHECK `view`) is asked once per request for each user (class and id) and board. It is
+kept in the request's attributes and dropped after every Doctrine flush and on a new security token. While a
+transaction is open on any connection that DoctrineBundle configures, savepoints and nested transactions included, the verdict is neither
+kept nor used and the event is asked every time (once per task on a page drawn inside a transaction, as before 3.35); a
+verdict from before the transaction answers again after it, unless a flush dropped it. A membership written without a flush
+(DBAL, a bulk DQL update) does not drop it: call `TaskBoardAccessVerdicts::forget()` after the write, once its transaction
+has ended, when the same request reads on. Do the same after the rollback of a transaction begun elsewhere (the native PDO
+object, a connection you build yourself). The manage, column, import and connection events are
+dispatched every time; the view and read-only verdict those decisions start from is the kept one.
+
+#### Your own task repository (since 3.35)
+
+`auto` never reads past a host's `TaskRepositoryInterface`. It is decided when the container is built: when that
+interface is aliased to, or decorated by, a class of the host, each new read port is used only when the host serves it.
+
+| Port | Without it |
+|------|------------|
+| `TaskPageTreeInterface` | The task page loads the board's tasks through the repository (3.34) |
+| `TaskChoiceSearchInterface` | `pickers: choices` (the 3.34 lists), also when `remote` is configured; the search route answers 404 |
+| `TaskTimeTotalsInterface` | Each task's time entries (3.34) |
+| `TaskDependencyLinksInterface` | Each task's dependencies (3.34) |
+
+The host serves a port when its repository implements it (every decorator of the chain, when there are several), or when it
+aliases or decorates the port itself. A repository built by a factory counts as one without the ports. The bundle's
+`DoctrineTaskPageTree`, `DoctrineTaskChoiceSearch`, `DoctrineTaskTimeTotals` and `DoctrineOrmTaskDependencyRepository` can
+be injected to delegate to; a repository that narrows the tasks must apply its rule to what they return.
 
 ### Logging (since 1.21)
 
@@ -1213,7 +1269,8 @@ nowo_task_board:
 The header search services (`Search\Header\*`) are always registered. The SearchKit groups `tasks` and `boards` are
 registered only when `nowo-tech/search-kit-bundle` 1.9 or later is installed (suggested and tested: ^1.11, which reports a bounded search as partial; it needs PHP 8.3; it is a `suggest`) and
 `enabled` is true. SearchKit's own `nowo_search_kit.groups.tasks` / `.boards` (`enabled`, `priority`) switch or reorder
-them as well. With `tenancy.enabled`, a search outside a tenant page (SearchKit's own route, for instance) finds nothing
+them as well. `enabled`, `tasks` and `boards` are read while the container is built: write `true` or `false`, not an environment
+variable. With `tenancy.enabled`, a search outside a tenant page (SearchKit's own route, for instance) finds nothing
 until a `TaskBoardEvents::SEARCH_SCOPE` listener names the viewer's current tenant (see
 [USAGE](USAGE.md#header-search-since-225)). A search that stops at `max_boards` or `max_scanned_boards` is partial. Since 2.26, with `search.fulltext` on MySQL /
 MariaDB the task search matches description words through the FULLTEXT index (`search.min_token_length` applies); the

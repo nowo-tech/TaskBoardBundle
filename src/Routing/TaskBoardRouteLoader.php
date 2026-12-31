@@ -268,6 +268,8 @@ final class TaskBoardRouteLoader extends Loader
         $this->addRoute($collection, $attributes, 'column_edit', TaskBoardManageController::class . '::editColumnDialog');
         // Since 3.34.0 (TB-BOARD-ALL-TASKS).
         $this->addRoute($collection, $attributes, 'board_column_cards', TaskBoardManageController::class . '::columnCards');
+        // Since 3.35.0 (TB-VIEWS-ALL-TASKS).
+        $this->addRoute($collection, $attributes, 'task_choices', TaskBoardManageController::class . '::taskChoices');
         $this->addRoute($collection, $attributes, 'column_reorder', TaskBoardManageController::class . '::reorderColumns');
         $this->addRoute($collection, $attributes, 'board_import', TaskBoardManageController::class . '::importBoard');
         // Since 1.11.

@@ -13,6 +13,7 @@ export default defineConfig({
                 // Since 2.22.0 (audit SU-I6).
                 'src/Resources/assets/src/column-collapse.ts',
                 'src/Resources/assets/src/task-menu-shared.ts',
+                'src/Resources/assets/src/menu-room.ts',
                 'src/Resources/assets/src/calendar-utils.ts',
                 'src/Resources/assets/src/css-vars.ts',
                 'src/Resources/assets/src/storage.ts',
@@ -47,6 +48,8 @@ export default defineConfig({
                 'src/Resources/assets/src/move-url.ts',
                 // Since 3.34.0 (board.cards.progressive): the next cards of a column, in batches.
                 'src/Resources/assets/src/column-cards-controller.ts',
+                // Since 3.35.0 (board.views.list.progressive): the List's rows, in batches.
+                'src/Resources/assets/src/list-rows-controller.ts',
             ],
             thresholds: { lines: 100, functions: 100, branches: 100, statements: 100 },
             exclude: ['**/*.test.ts', '**/node_modules/**'],

@@ -194,7 +194,10 @@ keep `board.cards.model: entity`.
   `Member\MemberCard` (id, display name, avatar URL) per user; never select e-mail or credential columns.
 - **Own task repository**: a host repository that decorates the bundle's implements
   `Repository\BoardCardRepositoryInterface` (four methods, delegate them) to keep the read-model board; without it the
-  board uses entities.
+  board uses entities. For the task page, the Gantt and the pickers (since 3.35) see
+  [CONFIGURATION.md](CONFIGURATION.md#your-own-task-repository-since-335).
+- **Host pages with the task panel or its dialogs** (since 3.35): load `asset('js/nowo-ui-combobox.js', 'nowo_ui_kit')`
+  with the panel's scripts, else the task pickers are plain text fields (a number or a whole title still works).
 
 ### Member names and e-mail privacy (since 3.34)
 
@@ -1732,7 +1735,8 @@ The task page shows where the task sits and steps to its neighbours (`manage/_ta
   with subtasks offers *First subtask*.
 - **Access** (since 3.34.1): the steps, positions and totals count the tasks the person may read; a parent they may not
   read gives no subtask steps. The breadcrumb of parents (`taskAncestors`) and the subtask tree, its counters and time
-  follow the same decision (`Security\TaskRelationAccess::reader()`, asked once per task and page).
+  follow the same decision (`Security\TaskRelationAccess::reader()`, asked once per task and page; since 3.35.0
+  `boardReader()` with the board's ids, and together with `security.access_batch`).
 - **Keyboard**: Alt+← / Alt+→ (not inside a multi-line text, where they move by word) and K / J (outside any field);
   leaving unsaved edits of the task form asks first. The ends are disabled steps (`aria-disabled`).
 
@@ -1955,6 +1959,39 @@ UiKit `show_more`). `board.description_placement: content` shows a text descript
 breaks kept, `board.description|e|nl2br`), full width and folded the same way, also with `templates.page_header: false`;
 the header then has no intro. The wrapper says the format (`data-nowo-task-board-description-format="text|markdown"`);
 token `--nowo-task-board-description-max-width` (`none`).
+
+**In a place of your own** (since 3.35.0). `board.description_placement: none` prints no description on the board, List,
+Gantt and Calendar pages; it is still edited in the board form and shown in the boards index. Print it with
+`nowo_task_board_description(board, true)`, which is safe HTML for both formats: a text one is escaped and its line breaks
+become `<br>`; a Markdown one goes through your `TaskTextRendererInterface`. Without the second argument a text keeps its
+newline characters, as before 3.35 (`white-space: pre-line` shows them).
+
+Show it only to whoever may open the board: the function checks nothing. A page or tab of the host asks what the board page
+asks, the tenant and the view right:
+
+```php
+#[Route('/tools/task-board/board/{boardId}/description', name: 'app_board_description', methods: ['GET'])]
+public function description(
+    string $boardId,
+    TaskBoardRepositoryInterface $boards,
+    TaskBoardTenantContext $tenants,
+    TaskBoardResourceAccessChecker $access,
+    #[CurrentUser] UserInterface $user,
+): Response {
+    $board = $boards->findById($boardId);
+    if (!$board instanceof TaskBoard || !$tenants->owns($board, $user) || !$access->canViewBoard($user, $board)) {
+        throw $this->createNotFoundException();
+    }
+
+    return $this->render('board/description.html.twig', ['board' => $board]);
+}
+```
+
+```twig
+{% if board.description %}
+    <div class="nowo-task-board-description nowo-task-text">{{ nowo_task_board_description(board, true) }}</div>
+{% endif %}
+```
 
 ### Manage actions without the page header
 

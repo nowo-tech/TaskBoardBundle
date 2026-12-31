@@ -6,6 +6,7 @@ import BoardController from './board-controller';
 import ColumnCardsController from './column-cards-controller';
 import AddTaskModalController from './add-task-modal-controller';
 import ListFilterController from './list-filter-controller';
+import ListRowsController from './list-rows-controller';
 import TaskNavController from './task-nav-controller';
 import SubtaskTreeController from './subtask-tree-controller';
 import TaskStatusController from './task-status-controller';
@@ -34,6 +35,7 @@ import { installDrawerStay } from './drawer-stay';
 import { installFormConfirm } from './ask-confirm';
 import { installBoardOpeners } from './board-openers';
 import { installColumnCollapse } from './column-collapse';
+import { installMenuRoom } from './menu-room';
 import { installSharedMenus } from './task-menu-shared';
 import { installQuestionAsk } from './task-questions';
 import { observeCssVars } from './css-vars';
@@ -56,6 +58,8 @@ application.register('nowo-task-board-column-cards', ColumnCardsController);
 application.register('nowo-task-board-create-steps', BoardCreateStepsController);
 application.register('nowo-task-board-add-task-modal', AddTaskModalController);
 application.register('nowo-task-board-list-filter', ListFilterController);
+// Since 3.35.0 (TB-VIEWS-ALL-TASKS).
+application.register('nowo-task-board-list-rows', ListRowsController);
 // Since 2.0.0: the filter fold works with no host peer (a bundle identifier, so a host's own peer never toggles it twice).
 application.register('nowo-task-board-filter-fold', FilterFoldController);
 application.register('nowo-task-board-subtask-tree', SubtaskTreeController);
@@ -95,6 +99,8 @@ installBoardOpeners(document);
 installColumnCollapse(document);
 // Since 2.22.0: Status, Priority and Due date of the task menus, from the page's one template.
 installSharedMenus(document);
+// Since 3.35.0 (TB-ROW-MENU-TOP-LAYER): the task and column menus never leave the window.
+installMenuRoom(document);
 // Since 2.23.0 (Beacon spec 242): links to the ask form of a task's questions open it.
 installQuestionAsk(document);
 // Since 3.16.0 (TB-DRAWER-STAY, web_ui.drawer_stay): a dialog saved from the task panel keeps the panel open.

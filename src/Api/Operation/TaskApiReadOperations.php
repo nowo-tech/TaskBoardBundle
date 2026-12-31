@@ -29,6 +29,7 @@ use Nowo\TaskBoardBundle\Api\Value\TaskApiUser;
 use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
 use Nowo\TaskBoardBundle\Entity\TaskCustomField;
+use Nowo\TaskBoardBundle\Entity\TaskDependency;
 use Nowo\TaskBoardBundle\Field\TaskCustomFieldManager;
 use Nowo\TaskBoardBundle\Number\TaskNumberLedger;
 use Nowo\TaskBoardBundle\Number\TaskNumberScope;
@@ -536,16 +537,19 @@ final readonly class TaskApiReadOperations
     private function context(TaskApiPrincipal $principal, array $tasks, bool $lastPage, bool $markdown): TaskApiTaskPage
     {
         $ids      = array_map(static fn (Task $task): string => $task->getId(), $tasks);
+        $children = $this->queries->subtasksOf($ids);
+        $related  = $this->queries->dependenciesOf($ids);
+        $seen     = $this->relatedSeen($principal, $tasks, $children, $related);
         $subtasks = [];
-        foreach ($this->queries->subtasksOf($ids) as $subtask) {
+        foreach ($children as $subtask) {
             // Audit IA-M2: only the subtasks the token may open; a checklist item of a task it reaches is part of that task
             // (owner: My tasks manages the checklists of its own tasks).
-            if ($this->isChecklistItem($subtask) || $this->guard->canSeeTask($principal, $subtask)) {
+            if ($this->isChecklistItem($subtask) || isset($seen[$subtask->getId()])) {
                 $subtasks[(string) $subtask->getParent()?->getId()][] = $subtask;
             }
         }
         // Audit IA-I7: a relation is shown only when the token may open the other task too.
-        $dependencies = TaskRelationAccess::filter($this->queries->dependenciesOf($ids), $ids, fn (Task $end): bool => $this->guard->canSeeTask($principal, $end));
+        $dependencies = TaskRelationAccess::filter($related, $ids, static fn (Task $end): bool => isset($seen[$end->getId()]));
         $spaces       = [];
         $users        = [];
         foreach ($tasks as $task) {
@@ -589,33 +593,66 @@ final readonly class TaskApiReadOperations
             voteCounts: $voteCounts,
             votedTasks: $voteCounts === [] ? [] : $this->votes->votedBy($principal->user, $voteIds),
             viewerId: $this->viewerId($principal),
-            parentIds: $this->parentIds($principal, $tasks),
+            parentIds: $this->parentIds($tasks, $seen),
         );
     }
 
     /**
-     * Since 3.34.1: the parents of `$tasks` the token may open, loaded together (one query, none without parents).
+     * Since 3.35.0 (TB-VIEWS-ALL-TASKS): the other tasks the page names that the token may open — the parents (loaded
+     * together: one query, none without parents), the subtasks and the ends of the dependencies — decided together, each
+     * once ({@see TaskApiGuard::seen()}).
      *
      * @param list<Task> $tasks
+     * @param iterable<Task> $subtasks
+     * @param iterable<TaskDependency> $dependencies
+     *
+     * @return array<string, Task> by id
+     */
+    private function relatedSeen(TaskApiPrincipal $principal, array $tasks, iterable $subtasks, iterable $dependencies): array
+    {
+        $others = [];
+        foreach ($tasks as $task) {
+            if ($task->getParent() instanceof Task) {
+                $others[$task->getParent()->getId()] = $task->getParent();
+            }
+        }
+        if ($others !== []) {
+            $this->references?->load(array_map(strval(...), array_keys($others)));
+        }
+        foreach ($subtasks as $subtask) {
+            if (!$this->isChecklistItem($subtask)) {
+                $others[$subtask->getId()] = $subtask;
+            }
+        }
+        $own = [];
+        foreach ($tasks as $task) {
+            $own[$task->getId()] = true;
+        }
+        foreach ($dependencies as $dependency) {
+            foreach ([$dependency->getSourceTask(), $dependency->getTargetTask()] as $end) {
+                if (!isset($own[$end->getId()])) {
+                    $others[$end->getId()] = $end;
+                }
+            }
+        }
+
+        return $this->guard->seen($principal, $others);
+    }
+
+    /**
+     * Since 3.34.1: the parents of `$tasks` the token may open.
+     *
+     * @param list<Task> $tasks
+     * @param array<string, Task> $seen by id
      *
      * @return array<string, string> the parent's id by task id
      */
-    private function parentIds(TaskApiPrincipal $principal, array $tasks): array
+    private function parentIds(array $tasks, array $seen): array
     {
-        $parents = [];
-        foreach ($tasks as $task) {
-            if ($task->getParent() instanceof Task) {
-                $parents[$task->getParent()->getId()] = $task->getParent();
-            }
-        }
-        if ($parents !== []) {
-            $this->references?->load(array_map(strval(...), array_keys($parents)));
-        }
-        $visible = array_filter($parents, fn (Task $parent): bool => $this->guard->canSeeTask($principal, $parent));
-        $ids     = [];
+        $ids = [];
         foreach ($tasks as $task) {
             $parentId = $task->getParent()?->getId();
-            if ($parentId !== null && isset($visible[$parentId])) {
+            if ($parentId !== null && isset($seen[$parentId])) {
                 $ids[$task->getId()] = $parentId;
             }
         }
