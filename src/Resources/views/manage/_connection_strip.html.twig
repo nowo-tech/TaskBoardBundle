@@ -4,6 +4,8 @@
     with sync.badge.progress, a determinate bar polled by the nowo-task-board-sync-progress controller for whoever
     manages the connection (sync.progressUrl); otherwise (and for readers) an indeterminate bar, never polled. Right: *Refresh from <provider>* and *Connection* (managers).
     An unlinked board shows the Connect link to a manager unless sync.badge.connect_link is false.
+    Since 3.35.1 `_connection_badge.html.twig` draws it inside a region the script replaces when the run ends, and sync.outcome
+    says that the latest run failed (why, and what to do, for managers), was stopped, or left details to read.
     Variables: sync (nowo_task_board_connection(board)), board.
 #}
 {% set _bundle = 'NowoTaskBoardBundle' %}
@@ -44,6 +46,11 @@
                 {{ include(nowo_ui_partial('progress', _bundle), {id: 'nowo-task-sync-strip-bar-' ~ board.id, label: _running_label, label_visible: false, indeterminate: true, bundle: _bundle}, with_context: false) }}
             {% elseif sync.refusal ?? null %}
                 <p class="nowo-task-small" data-testid="nowo-task-sync-refusal">{{ include('@NowoTaskBoardBundle/manage/_sync_refusal.html.twig', {code: sync.refusal}, with_context: false) }}</p>
+            {% elseif sync.outcome ?? null %}
+                <p class="nowo-task-small" data-testid="nowo-task-sync-outcome">{{ sync.outcome.text }}{% if sync.canManage and sync.outcome.status != 'succeeded' %} {{ 'task_board.sync.outcome.retry_help'|trans({'%provider%': _provider}, 'NowoTaskBoardBundle') }}{% endif %}</p>
+                {% if sync.lastSuccessAt %}
+                    <p class="{{ nowo_ui_class('muted', _bundle) }} nowo-task-small">{{ 'task_board.sync.status.last_sync'|trans({'%date%': sync.lastSuccessAt|date('Y-m-d H:i')}, 'NowoTaskBoardBundle') }}</p>
+                {% endif %}
             {% elseif sync.lastSuccessAt %}
                 <p class="{{ nowo_ui_class('muted', _bundle) }} nowo-task-small">{{ 'task_board.sync.status.last_sync'|trans({'%date%': sync.lastSuccessAt|date('Y-m-d H:i')}, 'NowoTaskBoardBundle') }}</p>
             {% else %}

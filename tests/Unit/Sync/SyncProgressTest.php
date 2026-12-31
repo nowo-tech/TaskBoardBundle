@@ -99,6 +99,42 @@ final class SyncProgressTest extends TestCase
         self::assertFalse($this->report(['status' => 'succeeded'] + $data)->completingDetails());
     }
 
+    /** @param array<string, mixed> $data */
+    #[DataProvider('ends')]
+    public function testARunThatEndedSaysHowAndNeverTheStepItWasAt(?string $outcome, string $line, SyncStatus $status, array $data): void
+    {
+        $presenter = $this->presenter();
+        $report    = $this->report($data + ['status' => $status->value, 'created' => 5, 'total' => 24, 'progress' => ['phase' => SyncProgress::TASKS]]);
+
+        self::assertSame($outcome, $presenter->outcome($report, $status));
+        self::assertSame([$line, ['value' => 5, 'max' => 24]], [$presenter->present($report, $status)['line'], $presenter->present($report, $status)['bar']]);
+    }
+
+    /** @return iterable<string, array{string|null, string, SyncStatus, array<string, mixed>}> */
+    public static function ends(): iterable
+    {
+        $timeout  = 'The sync failed. The provider did not answer in time.';
+        $internal = 'The sync failed. The sync stopped because of an error. Nothing of the page in progress was written.';
+        $limit    = 'A limit stopped the sync: nothing of the page in progress was written.';
+        $pending  = '1 item is still to read from the provider; the next runs continue.';
+        yield 'failed, and why' => [$timeout, $timeout, SyncStatus::Failed, ['errors' => [['code' => 'timeout', 'params' => []]]]];
+        yield 'failed, a code nobody wrote a text for' => [$internal, $internal, SyncStatus::Failed, ['errors' => [['code' => 'no_such_code', 'params' => []]]]];
+        yield 'failed without a code' => [$internal, $internal, SyncStatus::Failed, []];
+        yield 'stopped' => ['The sync was stopped.', 'The sync was stopped.', SyncStatus::Cancelled, []];
+        yield 'refused' => ['The storage limit was reached.', 'The storage limit was reached.', SyncStatus::Refused, ['refusalCode' => 'storage']];
+        yield 'refused with a code of the host' => [$limit, $limit, SyncStatus::Refused, ['refusalCode' => 'host_code']];
+        yield 'refused without a code' => [$limit, $limit, SyncStatus::Refused, []];
+        yield 'details left' => [$pending, $pending, SyncStatus::Succeeded, ['warnings' => [['code' => 'backlog_failed', 'params' => []], ['code' => 'backlog_pending', 'params' => ['%count%' => '1']]]]];
+        yield 'ended well' => [null, 'Finished', SyncStatus::Succeeded, []];
+    }
+
+    public function testWhoDoesNotManageTheConnectionIsNotToldWhy(): void
+    {
+        $presenter = $this->presenter();
+        self::assertSame('The sync failed.', $presenter->outcome($this->report(['errors' => [['code' => 'auth_failed', 'params' => []]]]), SyncStatus::Failed, false));
+        self::assertNull($presenter->outcome($this->report([]), SyncStatus::Running));
+    }
+
     public function testADrainSharesItsUnitsAndItsTime(): void
     {
         $drain = new SyncBacklogDrain(5, null, 100);

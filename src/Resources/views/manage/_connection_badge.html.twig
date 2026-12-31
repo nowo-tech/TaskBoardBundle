@@ -6,10 +6,15 @@
     with sync.badge.progress (sync.progress) the running run shows a <progress> driven by the
     nowo-task-board-sync-progress controller (polite live region, at most one update every 5 s, *Show result* at the end).
     Since 2.5.0 (TB-16): sync.badge.style strip draws `_connection_strip.html.twig` instead (a UiKit notice strip).
+    Since 3.35.1 the script replaces the region with this page's own HTML when the run ends (the announcer stays), and
+    sync.outcome says that the latest run failed (why, and what to do, for managers), was stopped, or left details to read.
 #}
-{% if sync and (sync.linked or (nowo_task_board_sync_badge_connect_link ?? true)) and (nowo_task_board_sync_badge_style ?? 'badge') == 'strip' %}
+{% if sync and (sync.linked or (nowo_task_board_sync_badge_connect_link ?? true)) %}
+<p class="nowo-task-sr-only" role="status" aria-live="polite" aria-atomic="true" data-nowo-task-sync-announcer="badge-{{ board.id }}"></p>
+<div data-nowo-task-sync-region="badge-{{ board.id }}" tabindex="-1">
+{% if (nowo_task_board_sync_badge_style ?? 'badge') == 'strip' %}
     {{ include('@NowoTaskBoardBundle/manage/_connection_strip.html.twig', {sync: sync, board: board}, with_context: false) }}
-{% elseif sync and (sync.linked or (nowo_task_board_sync_badge_connect_link ?? true)) %}
+{% else %}
     <div class="nowo-task-sync-badge nowo-task-flex nowo-task-wrap nowo-task-center nowo-task-gap nowo-task-mb-3" data-testid="nowo-task-sync-badge">
         {% if sync.linked %}
             <span class="{{ nowo_ui_class('badge_info', 'NowoTaskBoardBundle') }} nowo-task-sync-badge__label">
@@ -38,6 +43,9 @@
                     {{ (sync.view.details ?? null) ? sync.view.line : 'task_board.sync.status.running_now'|trans({}, 'NowoTaskBoardBundle') }}
                 {% elseif sync.refusal ?? null %}
                     <span data-testid="nowo-task-sync-refusal">{{ include('@NowoTaskBoardBundle/manage/_sync_refusal.html.twig', {code: sync.refusal}, with_context: false) }}</span>
+                {% elseif sync.outcome ?? null %}
+                    <span data-testid="nowo-task-sync-outcome">{{ sync.outcome.text }}{% if sync.canManage and sync.outcome.status != 'succeeded' %} {{ 'task_board.sync.outcome.retry_help'|trans({'%provider%': sync.providerLabelKey|trans({}, 'NowoTaskBoardBundle')}, 'NowoTaskBoardBundle') }}{% endif %}</span>
+                    {% if sync.lastSuccessAt %}{{ 'task_board.sync.status.last_sync'|trans({'%date%': sync.lastSuccessAt|date('Y-m-d H:i')}, 'NowoTaskBoardBundle') }}{% endif %}
                 {% elseif sync.lastSuccessAt %}
                     {{ 'task_board.sync.status.last_sync'|trans({'%date%': sync.lastSuccessAt|date('Y-m-d H:i')}, 'NowoTaskBoardBundle') }}
                 {% else %}
@@ -59,4 +67,6 @@
             </a>
         {% endif %}
     </div>
+{% endif %}
+</div>
 {% endif %}

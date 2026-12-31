@@ -7,6 +7,9 @@ namespace Nowo\TaskBoardBundle\Tests\Functional\Sync;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
 use Nowo\TaskBoardBundle\Event\BoardAccessCheckEvent;
 use Nowo\TaskBoardBundle\Event\TaskBoardEvents;
+use Nowo\TaskBoardBundle\Sync\Dto\SyncStatus;
+use Nowo\TaskBoardBundle\Sync\Exception\ProviderErrorCode;
+use Nowo\TaskBoardBundle\Sync\Exception\ProviderException;
 use Nowo\TaskBoardBundle\Sync\Provider\ContainerType;
 use Nowo\TaskBoardBundle\Sync\Provider\RemoteContainer;
 use Nowo\TaskBoardBundle\Sync\Testing\InMemoryTaskProvider;
@@ -105,6 +108,27 @@ final class ConnectionBadgeProgressTest extends SyncFunctionalTestCase
         self::assertNull($idle['activeRunId']);
         self::assertNull($idle['progressUrl']);
         self::assertNull($idle['total']);
+    }
+
+    /** Since 3.35.1: the badge says how the latest run ended too, in the region the script replaces. */
+    public function testTheBadgeSaysThatTheLatestRunFailed(): void
+    {
+        [$board] = $this->pausedRun();
+        $this->provider->failOn('fetchTasks:L1', new ProviderException(ProviderErrorCode::Timeout));
+        self::assertSame(SyncStatus::Failed, $this->sync($board)->status);
+        $this->login($this->owner);
+
+        $region = $this->client->request('GET', self::BASE . $board->getId() . '?view=board')->filter('[data-nowo-task-sync-region="badge-' . $board->getId() . '"]');
+
+        self::assertCount(0, $region->filter('progress'));
+        self::assertSame('The sync failed. The provider did not answer in time. What was imported stays. “Refresh from ClickUp” tries again.', $region->filter('.nowo-task-sync-badge [data-testid="nowo-task-sync-outcome"]')->text());
+        self::assertStringNotContainsString('Last synced', $region->text(), 'it never ended well');
+
+        self::assertSame(SyncStatus::Succeeded, $this->sync($board)->status);
+        $this->provider->failOn('fetchTasks:L1', new ProviderException(ProviderErrorCode::Timeout));
+        $this->sync($board);
+        $this->em->clear();
+        self::assertStringContainsString('Last synced', $this->client->request('GET', self::BASE . $board->getId() . '?view=board')->filter('[data-testid="nowo-task-sync-badge"]')->text());
     }
 
     /**
