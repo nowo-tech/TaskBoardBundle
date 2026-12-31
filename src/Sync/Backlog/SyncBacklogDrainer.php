@@ -406,32 +406,30 @@ final readonly class SyncBacklogDrainer
     }
 
     /**
-     * What the run stored so far for a kind whose rows have no cursor to move. Since 3.35.1 only what is kept counts, not
-     * the requests made for it or the bytes read.
+     * What the run stored so far of what a row of `$kind` asks for. Since 3.35.1 only what is kept counts, not the requests
+     * made for it or the bytes read.
      */
     private function stored(SyncRunContext $ctx, SyncBacklogKind $kind): int
     {
         return match ($kind) {
             SyncBacklogKind::ChecklistItems    => $ctx->stat('checklist.created'),
             SyncBacklogKind::AttachmentsDetail => $ctx->filesCopied,
-            default                            => 0,
+            default                            => $ctx->commentsCreated,
         };
     }
 
-    /**
-     * Since 3.35.1: what is kept of the run's details, as one mark: the rows (how many are read, their attempts, their
-     * cursors) and what the run stored. Two slices that end with the same mark did nothing that lasts between them.
-     */
-    public function mark(SyncRunContext $ctx): string
+    /** Since 3.35.1: {@see SyncBacklog::left()} of the run's connection. */
+    public function left(SyncRunContext $ctx): int
     {
-        return $this->backlog->mark($ctx->connection->getId()) . ':' . $ctx->commentsCreated . ':' . $ctx->stat('checklist.created') . ':' . $ctx->filesCopied;
+        return $this->backlog->left($ctx->connection->getId(), $this->maxAttempts);
     }
 
     /**
      * The rows read: each one is done, unless the run deferred the same need again (then its cursor moves). Audit
      * ZQU-v-L1: deferred again with the same cursor and remote date, the read made no progress: one more attempt
-     * (`no_progress`), so `max_attempts` ends a row that would come back for ever. A row without a cursor (files,
-     * checklist subtasks) counts it unless the revisit stored something of its kind. Since 3.35.1 a row whose budget was
+     * (`no_progress`), so `max_attempts` ends a row that would come back for ever, unless the revisit stored something of its
+     * kind. Since 3.35.1 a new remote date alone is not progress either (the source may change faster than its threads are read:
+     * how far they are read starts again with each version), and a row whose budget was
      * already spent when its task was revisited (for another row) stays as it is: nothing was tried for it.
      *
      * @param list<SyncBacklogRow> $rows
@@ -449,11 +447,12 @@ final readonly class SyncBacklogDrainer
                     continue;
                 }
                 unset($ctx->deferred[$row->key()]);
-                if ($again->cursor === $row->cursor && $again->remoteMarker === $row->remoteMarker && $this->stored($ctx, $row->kind) === $was) {
-                    $this->backlog->fail($row, self::NO_PROGRESS, $now, $this->maxAttempts, $this->retrySeconds);
+                $moved = $again->cursor !== $row->cursor && ($row->kind !== SyncBacklogKind::Replies || $again->remoteMarker === $row->remoteMarker);
+                if (!$moved && $this->stored($ctx, $row->kind) === $was) {
+                    $this->backlog->fail($row, self::NO_PROGRESS, $now, $this->maxAttempts, $this->retrySeconds, again: $again);
                     continue;
                 }
-                $drain->settled += $this->backlog->advance($row, $again->cursor, $now) ? 1 : 0;
+                $drain->settled += $this->backlog->advance($row, $again->cursor, $now, $again->remoteMarker) ? 1 : 0;
                 continue;
             }
             if ($this->backlog->complete($row, $now)) {

@@ -53,8 +53,10 @@ final readonly class SyncCursor
         public bool $drainPending = false,
         /** Since 3.35.1: slices of details in a row that kept nothing new (the run ends after a few of them). */
         public int $drainStalls = 0,
-        /** Since 3.35.1: what was kept of the details when the last slice ended (an opaque mark, compared with the next). */
-        public ?string $drainMark = null,
+        /** Since 3.35.1: the least the backlog could still ask for so far; null before the first drain. */
+        public ?int $drainLeast = null,
+        /** Since 3.35.1: comments, files and checklist subtasks the run had stored when its last drain ended. */
+        public int $drainStored = 0,
         /** Since 3.35.1: the last slices read the tasks changed since the import; the next one is for the details. */
         public bool $caughtUp = false,
     ) {
@@ -83,7 +85,8 @@ final readonly class SyncCursor
             'timeSplitSeconds'    => $this->timeSplitSeconds,
             'drainPending'        => $this->drainPending,
             'drainStalls'         => $this->drainStalls,
-            'drainMark'           => $this->drainMark,
+            'drainLeast'          => $this->drainLeast,
+            'drainStored'         => $this->drainStored,
             'caughtUp'            => $this->caughtUp,
         ];
     }
@@ -119,7 +122,8 @@ final readonly class SyncCursor
             timeSplitSeconds: SyncValues::int($data['timeSplitSeconds'] ?? 0),
             drainPending: ($data['drainPending'] ?? false) === true,
             drainStalls: SyncValues::int($data['drainStalls'] ?? 0),
-            drainMark: isset($data['drainMark']) ? SyncValues::string($data['drainMark']) : null,
+            drainLeast: isset($data['drainLeast']) ? SyncValues::int($data['drainLeast']) : null,
+            drainStored: SyncValues::int($data['drainStored'] ?? 0),
             caughtUp: ($data['caughtUp'] ?? false) === true,
         );
     }

@@ -32,8 +32,10 @@ use function array_values;
 use function count;
 use function in_array;
 use function json_encode;
+use function max;
 use function range;
 
+use const ARRAY_FILTER_USE_BOTH;
 use const JSON_THROW_ON_ERROR;
 
 /**
@@ -55,6 +57,12 @@ final class SyncRunEndsTest extends SyncFunctionalTestCase
 
     /** @var list<SyncReport> */
     private array $slices = [];
+
+    /** @var (Closure(int): void)|null what happens at the source before the n-th slice after the first */
+    private ?Closure $meanwhile = null;
+
+    /** The most `paused` slices in a row that stored nothing and settled no row or attempt for the first time. */
+    private int $idle = 0;
 
     protected static function syncConfig(): array
     {
@@ -121,6 +129,125 @@ final class SyncRunEndsTest extends SyncFunctionalTestCase
         self::assertLessThan(5, count($this->slices));
     }
 
+    #[DataProvider('versions')]
+    public function testATaskThatNeverStopsChangingDoesNotKeepTheRun(int $every, bool $asks, bool $missingFirst, int $kept): void
+    {
+        [$board, $provider]     = $this->tasks(1, details: false);
+        $provider->threads      = ['c1' => 1, 'c2' => 1, 'c3' => 1, 'c4' => 1, 'c5' => 1, 'c6' => 1];
+        $provider->asks         = $asks;
+        $provider->missingFirst = $missingFirst;
+        $this->meanwhile        = function (int $slice) use ($provider, $every): void {
+            if ($slice % $every === 0) {
+                $provider->details['t1'] = $this->row('t1', 100 + $slice);
+                $provider->putTask(self::LIST, $provider->details['t1']);
+            }
+        };
+
+        $report = $this->host($board, $provider);
+
+        self::assertSame(SyncStatus::Succeeded, $report->status);
+        self::assertLessThanOrEqual(6, count($this->slices));
+        self::assertSame($kept, $this->commentsKept(), 'six comments, and the replies the adapter reaches');
+        if (!$asks) {
+            self::assertSame([[1, 'pending', SyncBacklogDrainer::NO_PROGRESS]], $this->states($board), 'it waits its turn');
+        }
+    }
+
+    /** @return iterable<string, array{int, bool, bool, int}> */
+    public static function versions(): iterable
+    {
+        foreach ([1 => 8, 2 => 8, 3 => 10, 5 => 12] as $every => $inOrder) {
+            yield 'a new version every ' . $every . ' slices' => [$every, true, true, 12];
+            yield 'a new version every ' . $every . ' slices, threads in the order they come' => [$every, true, false, $inOrder];
+            yield 'a new version every ' . $every . ' slices, an adapter that does not say which thread it reads' => [$every, false, false, 8];
+        }
+    }
+
+    public function testAttemptsAreCountedAlsoAfterOneChangeOfTheTask(): void
+    {
+        [$board, $provider] = $this->tasks(1, details: false);
+        $provider->threads  = ['c1' => 1, 'c2' => 1, 'c3' => 1, 'c4' => 1, 'c5' => 1];
+        $provider->asks     = false;
+        $this->host($board, $provider);
+        // Changed since the page read it: only the detail says so.
+        $provider->details['t1'] = $this->row('t1', 500);
+        $attempts                = [];
+        for ($run = 0; $run < 3; ++$run) {
+            $attempts[] = $this->states($board)[0];
+            $this->due();
+            $this->host($board, $provider);
+        }
+
+        self::assertSame([[1, 'pending', SyncBacklogDrainer::NO_PROGRESS], [2, 'pending', SyncBacklogDrainer::NO_PROGRESS], [3, 'unavailable', SyncBacklogDrainer::NO_PROGRESS]], $attempts);
+    }
+
+    #[DataProvider('rounds')]
+    public function testCursorsThatGoRoundDoNotKeepTheRun(int $length): void
+    {
+        [$board, $provider] = $this->tasks(1, details: false);
+        $provider->next     = ['' => 'p1', 'p' . $length => 'p1'];
+        for ($i = 1; $i < $length; ++$i) {
+            $provider->next['p' . $i] = 'p' . ($i + 1);
+        }
+        $provider->olderComments = true;
+
+        $report = $this->host($board, $provider);
+
+        self::assertSame(SyncStatus::Succeeded, $report->status);
+        self::assertContains('backlog_pending', $this->codes($report));
+        self::assertSame($length + 1, $this->commentsKept(), 'all of them were read once');
+        self::assertSame(2, $this->idle);
+    }
+
+    /** @return iterable<string, array{int}> */
+    public static function rounds(): iterable
+    {
+        foreach ([2, 3, 7] as $length) {
+            yield $length . ' cursors' => [$length];
+        }
+    }
+
+    public function testALongImportThatStoresSomethingNewInEachSliceIsNotCut(): void
+    {
+        // Sixty reads of older comments, one per slice, while the task changes all the time.
+        [$board, $provider]      = $this->tasks(1, details: false);
+        $provider->olderComments = true;
+        $provider->next          = ['' => 'p1'];
+        for ($i = 1; $i < 60; ++$i) {
+            $provider->next['p' . $i] = 'p' . ($i + 1);
+        }
+        $this->meanwhile = function (int $slice) use ($provider): void {
+            $provider->details['t1'] = $this->row('t1', 100 + $slice);
+        };
+
+        $report = $this->host($board, $provider);
+
+        self::assertSame(SyncStatus::Succeeded, $report->status);
+        self::assertSame(61, $this->commentsKept());
+        self::assertSame([], $this->pendingKinds($board));
+        self::assertNotContains('backlog_pending', $this->codes($report));
+        self::assertGreaterThan(50, count($this->slices));
+        self::assertSame(0, $this->idle);
+    }
+
+    public function testALongImportOfDetailsWithNothingToStoreIsNotCut(): void
+    {
+        // Each slice reads one detail that brings no comment and no file: the rows settled are the progress.
+        [$board, $provider]  = $this->tasks(80);
+        $provider->onRequest = static function (string $name): void {
+            if ($name === 'detail') {
+                Clock::get()->sleep(25);
+            }
+        };
+
+        $report = $this->host($board, $provider);
+
+        self::assertSame(SyncStatus::Succeeded, $report->status);
+        self::assertSame([], $this->pendingKinds($board));
+        self::assertGreaterThan(70, count($this->slices));
+        self::assertSame(0, $this->idle);
+    }
+
     /**
      * @param Closure(string, string): void $onRequest
      */
@@ -185,8 +312,14 @@ final class SyncRunEndsTest extends SyncFunctionalTestCase
     private function host(TaskBoard $board, ScriptedTaskProvider $provider, bool $time = false): SyncReport
     {
         $this->slices = [];
+        $this->idle   = 0;
         $before       = $this->durable($board);
+        $idle         = 0;
+        $most         = [];
         for ($slice = 1;; ++$slice) {
+            if ($slice > 1 && $this->meanwhile instanceof Closure) {
+                ($this->meanwhile)($slice);
+            }
             $report         = $this->sync($board, $provider, timeBudgetSeconds: 25, maxPages: 20, timeEntries: $time);
             $this->slices[] = $report;
             if (!$report->status->isResumable()) {
@@ -195,6 +328,11 @@ final class SyncRunEndsTest extends SyncFunctionalTestCase
             $now = $this->durable($board);
             if ($report->status === SyncStatus::Paused) {
                 self::assertNotSame($before, $now, 'slice ' . $slice . ' answered paused and kept nothing new');
+                $new        = array_filter($this->reached($report), static fn (int $value, string $what): bool => $value > ($most[$what] ?? 0), ARRAY_FILTER_USE_BOTH);
+                $most       = [...$most, ...$new];
+                $idle       = $new === [] ? $idle + 1 : 0;
+                $this->idle = max($this->idle, $idle);
+                self::assertLessThanOrEqual(2, $idle, 'slices queued at once with nothing new in them');
             } else {
                 self::assertGreaterThanOrEqual(1, $report->retryAfterSeconds, 'a limit says how long to wait');
                 Clock::get()->sleep((int) $report->retryAfterSeconds);
@@ -208,6 +346,23 @@ final class SyncRunEndsTest extends SyncFunctionalTestCase
         }
     }
 
+    /**
+     * How far a run got: numbers that only grow when something is stored, or read or tried for the first time.
+     *
+     * @return array<string, int>
+     */
+    private function reached(SyncReport $report): array
+    {
+        $db = $this->em->getConnection();
+
+        return [
+            'pages'    => $report->completingDetails() ? 0 : count($this->slices),
+            'comments' => $this->commentsKept(),
+            'rows'     => (int) $db->fetchOne("SELECT COUNT(*) FROM task_board_sync_backlog WHERE state = 'done'"),
+            'attempts' => (int) $db->fetchOne('SELECT SUM(attempts) FROM task_board_sync_backlog'),
+        ];
+    }
+
     /** Everything the run keeps, without what only counts its slices. */
     private function durable(TaskBoard $board): string
     {
@@ -219,7 +374,7 @@ final class SyncRunEndsTest extends SyncFunctionalTestCase
             $db->fetchAllAssociative('SELECT external_id, remote_meta, pending_reads FROM task_board_sync_items ORDER BY external_id'),
             $this->commentsKept(),
             count(RecordingTimeSink::$calls),
-            array_diff_key($cursor, array_flip(['drainStalls', 'drainMark', 'caughtUp'])),
+            array_diff_key($cursor, array_flip(['drainStalls', 'drainLeast', 'drainStored', 'caughtUp'])),
         ], JSON_THROW_ON_ERROR);
     }
 

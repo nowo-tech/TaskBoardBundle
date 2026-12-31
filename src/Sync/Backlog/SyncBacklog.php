@@ -19,12 +19,8 @@ use Throwable;
 use function array_map;
 use function bin2hex;
 use function count;
-use function hash_final;
-use function hash_init;
-use function hash_update;
 use function implode;
 use function is_numeric;
-use function is_scalar;
 use function is_string;
 use function max;
 use function mb_strcut;
@@ -161,11 +157,12 @@ final readonly class SyncBacklog
 
     /**
      * Compare-and-set: moves the row's cursor from what it had when it was read to `$cursor`, still pending. False when
-     * the row changed meanwhile (another process moved it, or a later need rewrote it).
+     * the row changed meanwhile (another process moved it, or a later need rewrote it). Since 3.35.1 `$marker` is the remote
+     * version the cursor belongs to (null: the row keeps the one it has).
      */
-    public function advance(SyncBacklogRow $row, ?string $cursor, DateTimeImmutable $now): bool
+    public function advance(SyncBacklogRow $row, ?string $cursor, DateTimeImmutable $now, ?string $marker = null): bool
     {
-        return $this->compareAndSet($row, ['cursor_value' => $this->cut($cursor, 255), 'state' => self::PENDING, 'last_error_code' => null, 'next_attempt_at' => null], $now);
+        return $this->compareAndSet($row, ['cursor_value' => $this->cut($cursor, 255), 'remote_marker' => $this->cut($marker, 64) ?? $row->remoteMarker, 'state' => self::PENDING, 'last_error_code' => null, 'next_attempt_at' => null], $now);
     }
 
     /** Compare-and-set: the row is read (done). False when it changed meanwhile: it stays as the other writer left it. */
@@ -176,14 +173,17 @@ final readonly class SyncBacklog
 
     /**
      * Compare-and-set: one more failed attempt. The row stays pending until `$maxAttempts` (then unavailable, asked again
-     * a day later); `$unavailable` makes it unavailable at once (the provider refused the feature or the access).
+     * a day later); `$unavailable` makes it unavailable at once (the provider refused the feature or the access). Since 3.35.1
+     * `$again` is the same need as the failed read left it: its cursor and its remote version are kept for the next attempt.
      */
-    public function fail(SyncBacklogRow $row, string $errorCode, DateTimeImmutable $now, int $maxAttempts, int $retrySeconds, bool $unavailable = false): bool
+    public function fail(SyncBacklogRow $row, string $errorCode, DateTimeImmutable $now, int $maxAttempts, int $retrySeconds, bool $unavailable = false, ?SyncBacklogRequest $again = null): bool
     {
         $attempts    = $row->attempts + 1;
         $unavailable = $unavailable || $attempts >= max(1, $maxAttempts);
 
         return $this->compareAndSet($row, [
+            'cursor_value'    => $again instanceof SyncBacklogRequest ? $this->cut($again->cursor, 255) : $row->cursor,
+            'remote_marker'   => $again instanceof SyncBacklogRequest ? $this->cut($again->remoteMarker, 64) : $row->remoteMarker,
             'state'           => $unavailable ? self::UNAVAILABLE : self::PENDING,
             'attempts'        => $attempts,
             'last_error_code' => $this->cut($errorCode, 32),
@@ -216,21 +216,18 @@ final readonly class SyncBacklog
     }
 
     /**
-     * Since 3.35.1: what the rows of the connection say, as one value: how many are read, waiting or unavailable, their
-     * attempts, and the cursor of each one that has one. It changes with every row settled, tried or moved on.
+     * Since 3.35.1: how much the open rows of the connection can still ask for: the attempts each one has left, and one for the
+     * row itself. Settling a row, or a failed attempt of one, lowers it; reading a row again, or moving its cursor, does not.
      */
-    public function mark(string $connectionId): string
+    public function left(string $connectionId, int $maxAttempts): int
     {
-        $db   = $this->connection();
-        $mark = hash_init('xxh128');
-        foreach ($db->iterateNumeric('SELECT state, COUNT(*), SUM(attempts) FROM ' . self::TABLE . ' WHERE connection_id = ? GROUP BY state ORDER BY state', [$connectionId]) as $row) {
-            hash_update($mark, implode("\0", array_map(static fn (mixed $value): string => is_scalar($value) ? (string) $value : '', $row)) . "\n");
-        }
-        foreach ($db->iterateNumeric('SELECT id, cursor_value FROM ' . self::TABLE . ' WHERE connection_id = ? AND state IN (?, ?) AND cursor_value IS NOT NULL ORDER BY id', [$connectionId, self::PENDING, self::UNAVAILABLE]) as $row) {
-            hash_update($mark, implode("\0", array_map(static fn (mixed $value): string => is_scalar($value) ? (string) $value : '', $row)) . "\n");
-        }
+        $most = max(1, $maxAttempts);
 
-        return hash_final($mark);
+        return (int) $this->connection()->fetchOne(
+            'SELECT SUM(CASE WHEN state = ? THEN 1 WHEN attempts >= ? THEN 2 ELSE 1 + ? - attempts END) FROM ' . self::TABLE . ' WHERE connection_id = ? AND state IN (?, ?)',
+            [self::UNAVAILABLE, $most, $most, $connectionId, self::PENDING, self::UNAVAILABLE],
+            [1 => Types::INTEGER, 2 => Types::INTEGER],
+        );
     }
 
     /** Rows of the connection not read yet (pending or unavailable), every kind. */

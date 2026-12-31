@@ -133,8 +133,11 @@ final class SyncRunContext
     /** Since 3.35.1: {@see SyncCursor::$drainStalls}. */
     public int $drainStalls = 0;
 
-    /** Since 3.35.1: {@see SyncCursor::$drainMark}. */
-    public ?string $drainMark = null;
+    /** Since 3.35.1: {@see SyncCursor::$drainLeast}. */
+    public ?int $drainLeast = null;
+
+    /** Since 3.35.1: {@see SyncCursor::$drainStored}. */
+    public int $drainStored = 0;
 
     /** Since 3.35.1: {@see SyncCursor::$caughtUp}. */
     public bool $caughtUp = false;
@@ -361,7 +364,8 @@ final class SyncRunContext
             timeSplitSeconds: $this->timeSplitSeconds,
             drainPending: $this->drainPending,
             drainStalls: $this->drainStalls,
-            drainMark: $this->drainMark,
+            drainLeast: $this->drainLeast,
+            drainStored: $this->drainStored,
             caughtUp: $this->caughtUp,
         );
     }

@@ -19,6 +19,7 @@ use Nowo\TaskBoardBundle\Sync\Provider\TimeEntryQuery;
 use Nowo\TaskBoardBundle\Sync\Testing\InMemoryTaskProvider;
 
 use function array_fill_keys;
+use function uksort;
 
 /**
  * Since 3.35.1: every request of a run goes through one closure (`$onRequest`, by name), which takes time or fails.
@@ -40,8 +41,17 @@ final class ScriptedTaskProvider extends InMemoryTaskProvider implements BulkSta
     /** The replies are counted, but no longer there. */
     public bool $emptyThreads = false;
 
+    /** @var array<string, string> the cursor of older comments each read gives: read from ('' = the newest) => next */
+    public array $next = [];
+
+    /** Each read from a cursor brings a comment of its own. */
+    public bool $olderComments = false;
+
     /** The adapter says which thread it reads ({@see ReplyBudget::wants()}). */
     public bool $asks = true;
+
+    /** It reads first the threads with replies not kept yet ({@see ReplyBudget::misses()}); else in the order they come. */
+    public bool $missingFirst = true;
 
     public function fetchTasks(ProviderCredential $credential, string $listId, ?DateTimeImmutable $updatedSince, ?string $cursor): RemoteTaskPage
     {
@@ -90,7 +100,15 @@ final class ScriptedTaskProvider extends InMemoryTaskProvider implements BulkSta
         $this->request('comments', $taskId);
         $at       = new DateTimeImmutable('2030-12-31 10:00:00 UTC');
         $comments = [];
-        foreach ($this->threads as $id => $replies) {
+        $threads  = $this->threads;
+        if ($this->asks && $this->missingFirst) {
+            uksort($threads, static fn (string $a, string $b): int => $budget->misses($taskId . $b, $threads[$b]) <=> $budget->misses($taskId . $a, $threads[$a]));
+        }
+        $budget->next = $this->next[$budget->from ?? ''] ?? null;
+        if ($this->olderComments) {
+            $comments[] = new RemoteComment($taskId . ($budget->from ?? 'newest'), 'Older', null, 'Ana', $at);
+        }
+        foreach ($threads as $id => $replies) {
             $comments[] = new RemoteComment($taskId . $id, 'Comment ' . $id, null, 'Ana', $at);
             if (($this->asks && !$budget->wants($taskId . $id, $replies)) || !$budget->take()) {
                 continue;

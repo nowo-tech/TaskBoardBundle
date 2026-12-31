@@ -78,6 +78,10 @@ use Throwable;
 
 use function basename;
 use function intdiv;
+use function max;
+use function min;
+
+use const PHP_INT_MAX;
 
 /**
  * Since 1.23: links a board to a remote list and keeps it in sync — an idempotent upsert keyed by the same
@@ -471,7 +475,8 @@ final readonly class TaskBoardSyncService
             $ctx->timeMode         = $resume->timeMode;
             $ctx->drainPending     = $resume->drainPending;
             $ctx->drainStalls      = $resume->drainStalls;
-            $ctx->drainMark        = $resume->drainMark;
+            $ctx->drainLeast       = $resume->drainLeast;
+            $ctx->drainStored      = $resume->drainStored;
             $ctx->caughtUp         = $resume->caughtUp;
         }
         // Since 1.25: people (and so tracked time) go through the directory only when the run asks for them.
@@ -655,21 +660,29 @@ final readonly class TaskBoardSyncService
      * before, and the next run goes on. The run ends too when nothing is due (rows waiting for their next attempt do not
      * hold it), when a slice that had nothing else to do made no progress, and after {@see self::MAX_DRAIN_STALLS} slices
      * in a row that kept nothing new: those the provider's limit stopped before their first detail and, whatever they
-     * say they did, those that leave the backlog and the imported details as the one before.
+     * say they did, those that store no comment, file or subtask and do not bring what the backlog can still ask for below
+     * the least it was. That least only goes down while the run reads details, so no round of cursors or remote versions, of
+     * any length, keeps a run going; a read of the changes (at most every {@see self::CATCH_UP_AFTER}) may bring new rows.
      */
     private function drain(SyncRunContext $ctx, ?int $deadline, bool $detailsOnly): ?SyncBacklogDrain
     {
         $ctx->drainPending = false;
-        $drain             = $this->backlog?->drain($ctx, fn () => $this->reload($ctx), fn () => $this->progress($ctx), $deadline);
+        if (!$detailsOnly && $deadline !== null && $ctx->backlogOn) {
+            $this->backlog?->flush($ctx);
+            $ctx->drainLeast = max($ctx->drainLeast ?? 0, $this->backlog?->left($ctx) ?? 0);
+        }
+        $drain = $this->backlog?->drain($ctx, fn () => $this->reload($ctx), fn () => $this->progress($ctx), $deadline);
         if (!$drain instanceof SyncBacklogDrain || $deadline === null || $this->backlog?->hasDue($ctx) !== true) {
             $ctx->drainStalls = 0;
 
             return $drain;
         }
-        $limited        = $drain->retryAfter !== null;
-        $mark           = $this->backlog->mark($ctx);
-        $still          = $drain->settled === 0 || $mark === $ctx->drainMark;
-        $ctx->drainMark = $mark;
+        $limited          = $drain->retryAfter !== null;
+        $left             = $this->backlog->left($ctx);
+        $stored           = $ctx->commentsCreated + $ctx->stat('checklist.created') + $ctx->filesCopied;
+        $still            = $drain->settled === 0 || ($stored <= $ctx->drainStored && $left >= ($ctx->drainLeast ?? PHP_INT_MAX));
+        $ctx->drainLeast  = min($left, $ctx->drainLeast ?? $left);
+        $ctx->drainStored = $stored;
         if (!$still) {
             $ctx->drainStalls = 0;
         } elseif ($limited || $detailsOnly) {
