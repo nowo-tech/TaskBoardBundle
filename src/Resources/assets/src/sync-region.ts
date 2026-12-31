@@ -28,6 +28,13 @@ function counterpart(region: HTMLElement, focused: Element): HTMLElement | null 
     );
 }
 
+/** The boxes the person ticked or cleared since the page came, by id. */
+function changedBoxes(region: HTMLElement): Map<string, boolean> {
+    const boxes = Array.from(region.querySelectorAll<HTMLInputElement>('input[type="checkbox"][id]'));
+
+    return new Map(boxes.filter((box) => box.checked !== box.defaultChecked).map((box) => [box.id, box.checked]));
+}
+
 /**
  * Replaces the region with the same one of the page at `url`. False when the answer is not that page (a login page, an
  * error) or the region is gone: the caller then offers the link to the page instead.
@@ -51,7 +58,11 @@ export async function refreshRegion(region: HTMLElement, url: string, fetcher: P
     }
     const focused = document.activeElement;
     const held = focused !== null && focused !== region && region.contains(focused) ? focused : null;
+    const boxes = changedBoxes(region);
     region.replaceChildren(...Array.from(fresh.childNodes).map((node) => document.importNode(node, true)));
+    region.querySelectorAll<HTMLInputElement>('input[type="checkbox"][id]').forEach((box) => {
+        box.checked = boxes.get(box.id) ?? box.checked;
+    });
     if (held !== null) {
         // The focus stays where it was, or at the start of the new content when that control is gone.
         (counterpart(region, held) ?? region).focus({ preventScroll: true });

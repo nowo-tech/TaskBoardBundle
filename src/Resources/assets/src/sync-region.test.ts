@@ -49,6 +49,18 @@ describe('sync region', () => {
         expect(document.activeElement?.id).toBe('elsewhere');
     });
 
+    it('keeps the boxes the person changed, and only those', async () => {
+        const boxes = '<input type="checkbox" id="full"><input type="checkbox" id="on" checked><input type="checkbox" id="untouched">';
+        document.body.innerHTML = region(`${boxes}<input type="checkbox" id="gone">`);
+        const box = (id: string): HTMLInputElement => document.getElementById(id) as HTMLInputElement;
+        box('full').checked = true;
+        box('on').checked = false;
+        box('gone').checked = true;
+        await refreshRegion(current(), '/', async () => html(region(boxes)));
+        expect([box('full').checked, box('on').checked, box('untouched').checked]).toEqual([true, false, false]);
+        expect(box('gone')).toBeNull();
+    });
+
     it('leaves the page as it is when the answer is not that page', async () => {
         document.body.innerHTML = region('<p id="kept"></p>');
         const redirected = html(region('x'));
