@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\TaskBoardBundle\Tests\Functional\Sync;
 
+use DOMElement;
 use Nowo\TaskBoardBundle\Sync\Backlog\SyncBacklogDrainer;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncStatus;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncItem;
@@ -61,6 +62,17 @@ final class SyncBacklogTest extends SyncFunctionalTestCase
         self::assertResponseIsSuccessful();
         $section = $crawler->filter('[data-testid="nowo-task-sync-backlog"]');
         self::assertCount(3, $section->filter('tr[data-backlog-kind]'));
+        // Since 3.35.1: every table of the page is read whole on a phone (a card per row, each cell with its label), and
+        // reached with the keyboard where it scrolls.
+        self::assertGreaterThanOrEqual(3, $crawler->filter('table')->count());
+        foreach ($crawler->filter('table') as $table) {
+            $wrap = $table->parentNode;
+            self::assertInstanceOf(DOMElement::class, $wrap);
+            self::assertSame(['cards', '0', 'region'], [$wrap->getAttribute('data-nowo-ui-responsive'), $wrap->getAttribute('tabindex'), $wrap->getAttribute('role')]);
+            self::assertCount(1, $crawler->filter('#' . $wrap->getAttribute('aria-labelledby')));
+            self::assertStringContainsString('nowo-ui-table--cards', $table->getAttribute('class'));
+        }
+        self::assertCount(0, $crawler->filter('table tbody td:not([data-label])'));
         self::assertStringContainsString('Task detail', $section->text());
         // Audit ZQU-L6: a reason (here "not read", from the task's pending bits) stays; one row per key.
         self::assertSame('not_read', $crawler->filter('[data-completeness-key="task_detail"]')->attr('data-completeness-status'));

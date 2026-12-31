@@ -11,8 +11,8 @@
 {% for warning in preview.warnings %}
     <p class="{{ nowo_ui_class('flash_warning', _b) }}" role="status" data-testid="nowo-task-plan-warning-{{ warning }}">{{ ('task_board.import_plan.preview.warning.' ~ warning)|trans({'%count%': preview.people.unreviewed}, _b) }}</p>
 {% endfor %}
-<div class="{{ nowo_ui_class('table_wrap', _b) }} nowo-task-mb-3" tabindex="0" role="region" aria-labelledby="nowo-task-plan-preview-caption">
-    <table class="{{ nowo_ui_class('table', _b) }}" data-testid="nowo-task-plan-preview">
+<div class="{{ nowo_ui_class('table_wrap', _b) }} nowo-task-sync-table nowo-task-mb-3" data-nowo-ui-responsive="cards" tabindex="0" role="region" aria-labelledby="nowo-task-plan-preview-caption">
+    <table class="{{ nowo_ui_class('table', _b) }} nowo-ui-table--cards" data-testid="nowo-task-plan-preview">
         <caption id="nowo-task-plan-preview-caption" class="visually-hidden">{{ 'task_board.import_plan.preview.title'|trans({}, _b) }}</caption>
         <thead>
             <tr>
@@ -32,22 +32,22 @@
                         <span class="{{ nowo_ui_class(row.newBoard ? 'badge_info' : 'badge_neutral', _b) }} nowo-task-badge">{{ (row.newBoard ? 'task_board.import_plan.preview.new_board' : 'task_board.import_plan.preview.existing_board')|trans({}, _b) }}</span>
                         {% if row.error %}<span class="{{ nowo_ui_class('badge_warning', _b) }} nowo-task-badge" data-testid="nowo-task-plan-preview-error">{{ include('@NowoTaskBoardBundle/manage/_import_plan_code.html.twig', {code: row.error}) }}</span>{% endif %}
                     </th>
-                    <td>{% if row.atLeast|default(false) %}{{ 'task_board.import_plan.preview.at_least'|trans({'%count%': row.tasks}, _b) }}{% else %}{{ row.estimated ? '≈ ' }}{{ row.tasks }}{% endif %}</td>
-                    <td>{{ row.subtasks }}</td>
-                    <td>{{ row.closed }}</td>
-                    <td>{{ row.attachments }}</td>
-                    <td>{{ row.columns }}</td>
+                    <td data-label="{{ 'task_board.import_plan.preview.tasks'|trans({}, _b) }}">{% if row.atLeast|default(false) %}{{ 'task_board.import_plan.preview.at_least'|trans({'%count%': row.tasks}, _b) }}{% else %}{{ row.estimated ? '≈ ' }}{{ row.tasks }}{% endif %}</td>
+                    <td data-label="{{ 'task_board.import_plan.preview.subtasks'|trans({}, _b) }}">{{ row.subtasks }}</td>
+                    <td data-label="{{ 'task_board.import_plan.preview.closed'|trans({}, _b) }}">{{ row.closed }}</td>
+                    <td data-label="{{ 'task_board.import_plan.preview.attachments'|trans({}, _b) }}">{{ row.attachments }}</td>
+                    <td data-label="{{ 'task_board.import_plan.preview.columns'|trans({}, _b) }}">{{ row.columns }}</td>
                 </tr>
             {% endfor %}
         </tbody>
         <tfoot>
             <tr>
                 <th scope="row">{{ 'task_board.import_plan.preview.total_new'|trans({'%count%': preview.boardsToCreate, '%boards%': preview.boardsToCreate}, _b) }}</th>
-                <td data-testid="nowo-task-plan-preview-total">{{ preview.atLeast ? 'task_board.import_plan.preview.at_least'|trans({'%count%': preview.total('tasks')}, _b) : preview.total('tasks') }}</td>
-                <td>{{ preview.total('subtasks') }}</td>
-                <td>{{ preview.total('closed') }}</td>
-                <td>{{ preview.total('attachments') }}</td>
-                <td>{{ preview.total('columns') }}</td>
+                <td data-label="{{ 'task_board.import_plan.preview.tasks'|trans({}, _b) }}" data-testid="nowo-task-plan-preview-total">{{ preview.atLeast ? 'task_board.import_plan.preview.at_least'|trans({'%count%': preview.total('tasks')}, _b) : preview.total('tasks') }}</td>
+                <td data-label="{{ 'task_board.import_plan.preview.subtasks'|trans({}, _b) }}">{{ preview.total('subtasks') }}</td>
+                <td data-label="{{ 'task_board.import_plan.preview.closed'|trans({}, _b) }}">{{ preview.total('closed') }}</td>
+                <td data-label="{{ 'task_board.import_plan.preview.attachments'|trans({}, _b) }}">{{ preview.total('attachments') }}</td>
+                <td data-label="{{ 'task_board.import_plan.preview.columns'|trans({}, _b) }}">{{ preview.total('columns') }}</td>
             </tr>
         </tfoot>
     </table>

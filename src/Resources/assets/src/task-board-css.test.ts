@@ -141,4 +141,12 @@ describe('task-board.css', () => {
     expect(rules('.nowo-task-column__more')).toMatch(/display:\s*block/);
     expect(rules('.nowo-task-column__load-error')).toMatch(/color:\s*var\(--nowo-task-danger/);
   });
+
+  it('since 3.35.1 the tables of the connection and import pages keep every cell inside the card on a phone', () => {
+    expect(rules('.nowo-task-sync-table > .nowo-ui-table--cards > tbody > tr > :is(th, td)')).toContain('box-sizing: border-box');
+    const header = rules('.nowo-task-sync-table > .nowo-ui-table--cards > tbody > tr > th');
+    expect(header).toContain('display: block');
+    expect(header).toContain('overflow-wrap: anywhere');
+    expect(rules('.nowo-task-sync-table > .nowo-ui-table--cards > tfoot > tr > td[data-label]::before')).toContain('content: attr(data-label)');
+  });
 });

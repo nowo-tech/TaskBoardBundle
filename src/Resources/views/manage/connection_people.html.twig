@@ -70,8 +70,8 @@
                     {{ form_start(peopleForm, {method: 'POST', attr: {id: 'nowo-task-sync-people-form'}}) }}
                         {% if rows is not empty %}
                             {#- A scrolling region is reachable with the keyboard (WCAG 2.1.1). -#}
-                            <div class="{{ nowo_ui_class('table_wrap', 'NowoTaskBoardBundle') }}" tabindex="0" role="region" aria-labelledby="nowo-task-sync-people-title">
-                                <table class="{{ nowo_ui_class('table', 'NowoTaskBoardBundle') }}">
+                            <div class="{{ nowo_ui_class('table_wrap', 'NowoTaskBoardBundle') }} nowo-task-sync-table" data-nowo-ui-responsive="cards" tabindex="0" role="region" aria-labelledby="nowo-task-sync-people-title">
+                                <table class="{{ nowo_ui_class('table', 'NowoTaskBoardBundle') }} nowo-ui-table--cards">
                                     <caption class="nowo-task-sr-only">{{ 'task_board.sync.people.caption'|trans({}, 'NowoTaskBoardBundle') }}</caption>
                                     <thead>
                                         <tr>
@@ -109,7 +109,7 @@
                                                         </div>
                                                     </div>
                                                 </td>
-                                                <td>{{ form_widget(peopleForm['p_' ~ _person.id]) }}{{ form_errors(peopleForm['p_' ~ _person.id]) }}</td>
+                                                <td data-label="{{ 'task_board.sync.people.col_user'|trans({}, 'NowoTaskBoardBundle') }}">{{ form_widget(peopleForm['p_' ~ _person.id]) }}{{ form_errors(peopleForm['p_' ~ _person.id]) }}</td>
                                                 {% if peopleForgetForms|default([]) is not empty %}
                                                     <td>
                                                         {#- Since 3.4.0 (sync.people_forget, Beacon spec 208 E): opens this person's confirm dialog (below, outside the People form). -#}

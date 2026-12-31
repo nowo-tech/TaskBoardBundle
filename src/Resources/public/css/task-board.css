@@ -3877,6 +3877,41 @@ a.nowo-task-nav__step:focus-visible {
     cursor: pointer;
 }
 
+/*
+ * Since 3.35.1: the tables of the connection and import pages are UiKit `cards` tables: where the table itself has less than
+ * 40rem (a phone, a 200% zoom, the side column) each row is a card of labelled cells. What the kit leaves to the page: the row
+ * header is the card's title, the cells stay within the card, the totals have their labels, and a table on the card's edge keeps
+ * the card's padding.
+ */
+@container nowo-ui-table (max-width: 39.99rem) {
+    .nowo-task-sync-table > .nowo-ui-table--cards > tbody > tr > :is(th, td) {
+        box-sizing: border-box;
+    }
+
+    .nowo-task-sync-table > .nowo-ui-table--cards > tbody > tr > th {
+        display: block;
+        width: 100%;
+        padding: 0.4rem 0;
+        text-align: start;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+
+    .nowo-task-sync-table > .nowo-ui-table--cards > tfoot > tr {
+        display: block;
+    }
+
+    .nowo-task-sync-table > .nowo-ui-table--cards > tfoot > tr > td[data-label]::before {
+        content: attr(data-label) ': ';
+        color: var(--nowo-ui-muted);
+        font-weight: 600;
+    }
+
+    .nowo-task-sync-table--edge > .nowo-ui-table--cards.nowo-ui-table--cards > tbody > tr {
+        padding-inline: 1rem;
+    }
+}
+
 @media (prefers-reduced-motion: reduce) {
     .nowo-task-sync__bar {
         animation: none;

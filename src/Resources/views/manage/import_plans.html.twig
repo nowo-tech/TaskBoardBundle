@@ -24,8 +24,8 @@
             {% if plans is empty %}
                 <p class="{{ nowo_ui_class('muted', 'NowoTaskBoardBundle') }}" data-testid="nowo-task-plans-empty">{{ 'task_board.import_plan.list.empty'|trans({}, 'NowoTaskBoardBundle') }}</p>
             {% else %}
-                <div class="{{ nowo_ui_class('table_wrap', 'NowoTaskBoardBundle') }}">
-                    <table class="{{ nowo_ui_class('table', 'NowoTaskBoardBundle') }}">
+                <div class="{{ nowo_ui_class('table_wrap', 'NowoTaskBoardBundle') }} nowo-task-sync-table" data-nowo-ui-responsive="cards" tabindex="0" role="region" aria-labelledby="nowo-task-plans-title">
+                    <table class="{{ nowo_ui_class('table', 'NowoTaskBoardBundle') }} nowo-ui-table--cards">
                         <caption class="visually-hidden">{{ 'task_board.import_plan.list.heading'|trans({}, 'NowoTaskBoardBundle') }}</caption>
                         <thead>
                             <tr>
@@ -37,9 +37,9 @@
                         <tbody>
                             {% for plan in plans %}
                                 <tr data-testid="nowo-task-plan-row">
-                                    <td><a href="{{ path(nowo_task_board_route('import_plan'), {planId: plan.id}) }}">{{ plan.createdAt|date('Y-m-d H:i') }}</a></td>
-                                    <td>{{ plan.workspaceName ?? 'task_board.import_plan.list.no_workspace'|trans({}, 'NowoTaskBoardBundle') }}</td>
-                                    <td>{{ ('task_board.import_plan.status.' ~ plan.status.value)|trans({}, 'NowoTaskBoardBundle') }}</td>
+                                    <td data-label="{{ 'task_board.import_plan.list.created'|trans({}, 'NowoTaskBoardBundle') }}"><a href="{{ path(nowo_task_board_route('import_plan'), {planId: plan.id}) }}">{{ plan.createdAt|date('Y-m-d H:i') }}</a></td>
+                                    <td data-label="{{ 'task_board.import_plan.list.workspace'|trans({}, 'NowoTaskBoardBundle') }}">{{ plan.workspaceName ?? 'task_board.import_plan.list.no_workspace'|trans({}, 'NowoTaskBoardBundle') }}</td>
+                                    <td data-label="{{ 'task_board.import_plan.list.status'|trans({}, 'NowoTaskBoardBundle') }}">{{ ('task_board.import_plan.status.' ~ plan.status.value)|trans({}, 'NowoTaskBoardBundle') }}</td>
                                 </tr>
                             {% endfor %}
                         </tbody>

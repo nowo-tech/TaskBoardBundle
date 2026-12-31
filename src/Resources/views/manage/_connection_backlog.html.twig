@@ -8,36 +8,39 @@
     {% set _b = 'NowoTaskBoardBundle' %}
     <section class="nowo-task-sync__backlog nowo-task-mb-3" data-testid="nowo-task-sync-backlog" aria-labelledby="nowo-task-sync-backlog-title">
         <h3 class="h6" id="nowo-task-sync-backlog-title">{{ 'task_board.sync.backlog.title'|trans({}, _b) }}</h3>
-        <table class="{{ nowo_ui_class('table', _b) }}">
-            <caption class="visually-hidden">{{ 'task_board.sync.backlog.caption'|trans({}, _b) }}</caption>
-            <thead>
-                <tr>
-                    <th scope="col">{{ 'task_board.sync.backlog.kind'|trans({}, _b) }}</th>
-                    <th scope="col">{{ 'task_board.sync.backlog.count'|trans({}, _b) }}</th>
-                    <th scope="col">{{ 'task_board.sync.backlog.oldest'|trans({}, _b) }}</th>
-                    <th scope="col">{{ 'task_board.sync.backlog.minutes'|trans({}, _b) }}</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for line in backlog %}
-                    <tr data-backlog-kind="{{ line.kind.value }}">
-                        <td>{{ ('task_board.sync.backlog.kinds.' ~ line.kind.value)|trans({}, _b) }}</td>
-                        <td>{{ line.count }}{% if line.unavailable > 0 %} ({{ 'task_board.sync.backlog.unavailable'|trans({'%count%': line.unavailable}, _b) }}){% endif %}
-                            {% set _next = line.nextAttemptAt ? line.nextAttemptAt|date('Y-m-d H:i') %}
-                            {% if line.waiting > 0 %}
-                                <span class="d-block nowo-task-small" data-testid="nowo-task-sync-backlog-waiting">{{ 'task_board.sync.backlog.waiting'|trans({'%count%': line.waiting, '%date%': _next}, _b) }}: {{ include('@NowoTaskBoardBundle/manage/_connection_backlog_reasons.html.twig', {reasons: line.waitingReasons}, with_context: false) }}</span>
-                            {% endif %}
-                            {% if line.unavailableReasons is not empty %}
-                                <span class="d-block nowo-task-small" data-testid="nowo-task-sync-backlog-unavailable">{{ include('@NowoTaskBoardBundle/manage/_connection_backlog_reasons.html.twig', {reasons: line.unavailableReasons}, with_context: false) }}{% if line.waiting == 0 and _next %}; {{ 'task_board.sync.backlog.unavailable_next'|trans({'%date%': _next}, _b) }}{% endif %}</span>
-                                {% if line.kind.value == 'status_history' %}
-                                    <span class="d-block nowo-task-small" data-testid="nowo-task-sync-backlog-hint">{{ 'task_board.sync.backlog.hint.status_history'|trans({}, _b) }}</span>
-                                {% endif %}
-                            {% endif %}</td>
-                        <td><code>{{ line.oldestItem }}</code> <time datetime="{{ line.oldestAt|date('c') }}">{{ line.oldestAt|date('Y-m-d H:i') }}</time></td>
-                        <td>{{ line.measuredMinutes is null ? 'task_board.sync.backlog.not_measured'|trans({}, _b) : 'task_board.sync.backlog.minutes_value'|trans({'%minutes%': line.measuredMinutes}, _b) }}</td>
+        {#- Since 3.35.1: on a narrow page each row is a card (UiKit's `cards` table); a wider one scrolls, with the keyboard too. -#}
+        <div class="{{ nowo_ui_class('table_wrap', _b) }} nowo-task-sync-table" data-nowo-ui-responsive="cards" tabindex="0" role="region" aria-labelledby="nowo-task-sync-backlog-title">
+            <table class="{{ nowo_ui_class('table', _b) }} nowo-ui-table--cards">
+                <caption class="visually-hidden">{{ 'task_board.sync.backlog.caption'|trans({}, _b) }}</caption>
+                <thead>
+                    <tr>
+                        <th scope="col">{{ 'task_board.sync.backlog.kind'|trans({}, _b) }}</th>
+                        <th scope="col">{{ 'task_board.sync.backlog.count'|trans({}, _b) }}</th>
+                        <th scope="col">{{ 'task_board.sync.backlog.oldest'|trans({}, _b) }}</th>
+                        <th scope="col">{{ 'task_board.sync.backlog.minutes'|trans({}, _b) }}</th>
                     </tr>
-                {% endfor %}
-            </tbody>
-        </table>
+                </thead>
+                <tbody>
+                    {% for line in backlog %}
+                        <tr data-backlog-kind="{{ line.kind.value }}">
+                            <td data-label="{{ 'task_board.sync.backlog.kind'|trans({}, _b) }}">{{ ('task_board.sync.backlog.kinds.' ~ line.kind.value)|trans({}, _b) }}</td>
+                            <td data-label="{{ 'task_board.sync.backlog.count'|trans({}, _b) }}">{{ line.count }}{% if line.unavailable > 0 %} ({{ 'task_board.sync.backlog.unavailable'|trans({'%count%': line.unavailable}, _b) }}){% endif %}
+                                {% set _next = line.nextAttemptAt ? line.nextAttemptAt|date('Y-m-d H:i') %}
+                                {% if line.waiting > 0 %}
+                                    <span class="d-block nowo-task-small" data-testid="nowo-task-sync-backlog-waiting">{{ 'task_board.sync.backlog.waiting'|trans({'%count%': line.waiting, '%date%': _next}, _b) }}: {{ include('@NowoTaskBoardBundle/manage/_connection_backlog_reasons.html.twig', {reasons: line.waitingReasons}, with_context: false) }}</span>
+                                {% endif %}
+                                {% if line.unavailableReasons is not empty %}
+                                    <span class="d-block nowo-task-small" data-testid="nowo-task-sync-backlog-unavailable">{{ include('@NowoTaskBoardBundle/manage/_connection_backlog_reasons.html.twig', {reasons: line.unavailableReasons}, with_context: false) }}{% if line.waiting == 0 and _next %}; {{ 'task_board.sync.backlog.unavailable_next'|trans({'%date%': _next}, _b) }}{% endif %}</span>
+                                    {% if line.kind.value == 'status_history' %}
+                                        <span class="d-block nowo-task-small" data-testid="nowo-task-sync-backlog-hint">{{ 'task_board.sync.backlog.hint.status_history'|trans({}, _b) }}</span>
+                                    {% endif %}
+                                {% endif %}</td>
+                            <td data-label="{{ 'task_board.sync.backlog.oldest'|trans({}, _b) }}"><code>{{ line.oldestItem }}</code> <time datetime="{{ line.oldestAt|date('c') }}">{{ line.oldestAt|date('Y-m-d H:i') }}</time></td>
+                            <td data-label="{{ 'task_board.sync.backlog.minutes'|trans({}, _b) }}">{{ line.measuredMinutes is null ? 'task_board.sync.backlog.not_measured'|trans({}, _b) : 'task_board.sync.backlog.minutes_value'|trans({'%minutes%': line.measuredMinutes}, _b) }}</td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
     </section>
 {% endif %}
