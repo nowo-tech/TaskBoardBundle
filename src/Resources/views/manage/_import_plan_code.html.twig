@@ -3,7 +3,7 @@
     which does not say that the import continues). -#}
 {%- set _key = 'task_board.import_plan.code.' ~ code -%}
 {%- set _text = _key|trans({}, 'NowoTaskBoardBundle') -%}
-{%- if _text == _key or (ended|default(false) and code in ['internal', 'server_error', 'timeout', 'transport']) -%}
+{%- if _text == _key or (ended|default(false) and code in ['internal', 'rate_limited', 'server_error', 'timeout', 'transport']) -%}
     {%- set _key = 'task_board.sync.error.' ~ code -%}
     {%- set _text = _key|trans({'%count%': '?', '%total%': '?', '%name%': '', '%reason%': '', '%columns%': ''}, 'NowoTaskBoardBundle') -%}
 {%- endif -%}

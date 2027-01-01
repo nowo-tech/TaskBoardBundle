@@ -15,12 +15,15 @@ use Nowo\TaskBoardBundle\Sync\Provider\RemoteLocationKind;
 use Nowo\TaskBoardBundle\Sync\Repository\SyncStore;
 use Nowo\TaskBoardBundle\ValueObject\Uuid;
 
+use function array_intersect_key;
+use function array_key_exists;
 use function array_values;
 use function count;
 use function explode;
 use function is_array;
 use function is_bool;
 use function is_string;
+use function min;
 use function trim;
 
 use const DATE_ATOM;
@@ -48,6 +51,11 @@ class TaskBoardConnection
     private const OPTION_CREATED_COLUMNS = 'createdColumns';
 
     private const OPTION_SOURCE_DESCRIPTION = 'sourceDescription';
+
+    /** Since 3.35.1: {@see self::leaveUpdates()}. */
+    private const OPTION_UPDATES_LEFT = 'updatesLeftSince';
+
+    private const UPDATES_LEFT_FROM_THE_BEGINNING = 'beginning';
 
     /** Since 3.2.0 (CU-2): the provider custom fields the import plan's Fields step left out (ids, one per line). */
     public const OPTION_EXCLUDED_FIELDS = 'excludedFields';
@@ -132,6 +140,8 @@ class TaskBoardConnection
         $this->createdAt      = new DateTimeImmutable();
         $this->containerLabel = Text::cut($containerLabel, 255);
         $this->containerPath  = array_values($containerPath);
+        // A new link has read nothing yet, whatever options it is given.
+        unset($this->options[self::OPTION_UPDATES_LEFT]);
     }
 
     public function getId(): string
@@ -416,6 +426,46 @@ class TaskBoardConnection
         return $this;
     }
 
+    /**
+     * Since 3.35.1: a completed *Add new only* run left changed tasks as they were, among those the provider changed since
+     * `$since` (null: from the beginning). The watermark moves on, so this says from where the next run that updates reads.
+     * A mark already there stays when it goes further back.
+     */
+    public function leaveUpdates(?DateTimeImmutable $since): self
+    {
+        if ($this->hasUpdatesLeft()) {
+            $before = $this->updatesLeftSince();
+            $since  = $before instanceof DateTimeImmutable && $since instanceof DateTimeImmutable ? min($before, $since) : null;
+        }
+        // @igor-ignore - Doctrine entity field: a row of one request, not a shared service.
+        $this->options[self::OPTION_UPDATES_LEFT] = $since?->format(DATE_ATOM) ?? self::UPDATES_LEFT_FROM_THE_BEGINNING;
+
+        return $this;
+    }
+
+    public function hasUpdatesLeft(): bool
+    {
+        return array_key_exists(self::OPTION_UPDATES_LEFT, $this->options);
+    }
+
+    /** Null: from the beginning, also for a value nobody can read. Only with {@see self::hasUpdatesLeft()}. */
+    public function updatesLeftSince(): ?DateTimeImmutable
+    {
+        $value = $this->options[self::OPTION_UPDATES_LEFT] ?? null;
+        $since = is_string($value) ? DateTimeImmutable::createFromFormat(DATE_ATOM, $value) : false;
+
+        return $since instanceof DateTimeImmutable && $since->format(DATE_ATOM) === $value ? $since : null;
+    }
+
+    /** A run that updates read everything since that point. */
+    public function clearUpdatesLeft(): self
+    {
+        // @igor-ignore - Doctrine entity field (per-row data owned by the unit of work), not service state.
+        unset($this->options[self::OPTION_UPDATES_LEFT]);
+
+        return $this;
+    }
+
     public function fallbackColumnId(): ?string
     {
         $value = $this->options['fallbackColumnId'] ?? null;
@@ -428,8 +478,10 @@ class TaskBoardConnection
      */
     public function setOptions(array $options): self
     {
+        // Since 3.35.1: what the sync has still to read is not a choice: it stays, and nobody brings an old one back.
+        unset($options[self::OPTION_UPDATES_LEFT]);
         // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
-        $this->options = $options;
+        $this->options = $options + array_intersect_key($this->options, [self::OPTION_UPDATES_LEFT => true]);
 
         return $this;
     }

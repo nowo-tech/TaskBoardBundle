@@ -80,6 +80,19 @@ final class ConnectionQueuedRefreshTest extends SyncFunctionalTestCase
         }
     }
 
+    public function testAMarkOfAServerWhoseClockIsALittleAheadIsFollowed(): void
+    {
+        self::mockTime('2031-01-01 10:00:00 UTC');
+        $board = $this->refused();
+        $this->login($this->owner);
+        $url = $this->refresh($board);
+
+        foreach (['2031-01-01 09:59:50 UTC' => 1, '2031-01-01 09:59:49 UTC' => 0] as $now => $shown) {
+            self::mockTime($now);
+            self::assertCount($shown, $this->client->request('GET', $url)->filter('[data-testid="nowo-task-sync-queued"]'), $now);
+        }
+    }
+
     public function testTheFirstImportIsQueuedToo(): void
     {
         $board = $this->board();

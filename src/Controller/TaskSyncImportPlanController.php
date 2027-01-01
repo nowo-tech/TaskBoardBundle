@@ -744,12 +744,10 @@ final class TaskSyncImportPlanController extends AbstractController
                 $shown  = ['name' => $item->getBoardName(), 'view' => $this->presenter?->present($run->getReport(), $run->getStatus())];
                 $report = ['processed' => $run->getReport()->processed(), 'total' => $run->getReport()->total ?? 0, 'created' => $run->getReport()->created, 'updated' => $run->getReport()->updated, 'skipped' => $run->getReport()->skipped()] + $report;
             }
-            // A board this import has not reached keeps the report of the import before: none of it is of this one.
-            $reached = $item->getStatus() !== ImportPlanItemStatus::Pending;
             $known   = $known && ($left > 0 || $item->getStatus() === ImportPlanItemStatus::Succeeded || $item->getStatus() === ImportPlanItemStatus::Failed || ($report['total'] ?? 0) > ($report['processed'] ?? 0));
             $done    = $item->getStatus() === ImportPlanItemStatus::Succeeded || $item->getStatus() === ImportPlanItemStatus::Failed;
             $total   = max($report['total'] ?? 0, $report['processed'] ?? 0, 1);
-            $items[] = ['id' => $item->getId(), 'status' => $item->getStatus()->value, 'processed' => $done ? $total : min($report['processed'] ?? 0, $total), 'total' => $total, 'errorCode' => $item->getErrorCode(), 'created' => $reached ? $report['created'] ?? 0 : 0, 'updated' => $reached ? $report['updated'] ?? 0 : 0, 'skipped' => $reached ? $report['skipped'] ?? 0 : 0];
+            $items[] = ['id' => $item->getId(), 'status' => $item->getStatus()->value, 'processed' => $done ? $total : min($report['processed'] ?? 0, $total), 'total' => $total, 'errorCode' => $item->getErrorCode(), 'created' => $report['created'] ?? 0, 'updated' => $report['updated'] ?? 0, 'skipped' => $report['skipped'] ?? 0];
         }
         $processed = array_sum(array_map(static fn (array $item): int => $item['processed'], $items));
         $total     = array_sum(array_map(static fn (array $item): int => $item['total'], $items));

@@ -8,7 +8,6 @@ use DateTimeImmutable;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
 use Nowo\TaskBoardBundle\Form\ConnectionRefreshFormType;
 use Nowo\TaskBoardBundle\Security\TaskBoardResourceAccessChecker;
-use Nowo\TaskBoardBundle\Sync\Dto\SyncCursor;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncReport;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncStatus;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskBoardConnection;
@@ -68,13 +67,17 @@ final readonly class ConnectionBadgeProvider
         if (!$connection instanceof TaskBoardConnection) {
             return $canManage ? ['linked' => false, 'canManage' => true, 'providerLabelKey' => null, 'containerLabel' => null, 'lastSuccessAt' => null, 'running' => false, 'refreshForm' => null] + $this->runData(null, false) : null;
         }
-        $runId   = $connection->getRunningRunId() ?? $connection->getCursor()?->runId;
-        $run     = $runId !== null ? $this->store->findRun($runId) : null;
-        $refused = $run instanceof TaskSyncRun && $run->getStatus() === SyncStatus::Refused && $connection->getRunningRunId() === null;
-
-        $running = $connection->getRunningRunId() !== null || ($connection->getCursor() instanceof SyncCursor && !$refused);
-        // A run that failed, was stopped or ended leaves no cursor: the latest one says how it went.
-        $ended = $running || $refused ? null : $this->store->latestRuns($connection, 1)[0] ?? null;
+        // Since 3.35.1: running while a slice holds the lock, or while the run waits for its next one; a run that failed or was
+        // refused keeps its cursor (the next sync goes on from it), and is not running.
+        $run      = $this->store->currentRun($connection);
+        $cursorId = $connection->getCursor()?->runId;
+        $running  = $connection->getRunningRunId() !== null || ($run instanceof TaskSyncRun && $run->getId() === $cursorId && !$run->getStatus()->isTerminal());
+        if (!$running && $cursorId !== null && $run?->isDryRun() === true) {
+            // A dry run says nothing here: the run before it does.
+            $run = $this->store->findRun($cursorId);
+        }
+        $refused = !$running && $run?->getStatus() === SyncStatus::Refused;
+        $ended   = $running || $refused ? null : $run;
 
         return [
             'linked'           => true,
@@ -84,7 +87,7 @@ final readonly class ConnectionBadgeProvider
             'lastSuccessAt'    => $connection->getLastSuccessAt(),
             'running'          => $running,
             'refreshForm'      => $canManage ? $this->formFactory->create(ConnectionRefreshFormType::class, null, ['with_full' => false])->createView() : null,
-        ] + $this->runData($run, $canManage, $ended);
+        ] + $this->runData($ended instanceof TaskSyncRun ? null : $run, $canManage, $ended);
     }
 
     /**

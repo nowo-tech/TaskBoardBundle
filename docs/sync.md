@@ -714,7 +714,8 @@ lists them).
    starter fails the plan as `actor`. Then for each item in order links the
    board to its source with the plan's status map, options, excluded fields and directory, and runs its connection
    through `runLinked()` until the slice's time is used.
-3. **Endings of a slice**: time used or the board's run paused (due now), the token's budget or ClickUp's 429
+3. **Endings of a slice**: time used or the board's run paused (due now), the token's budget or ClickUp's 429,
+   wherever it is met (linking a board and reading its people too, since 3.35.1: no list fails for it)
    (`rate_limited`, due after the wait plus 0–20 % jitter), an outage (`paused`, due after 1, 2, 4, 8, 15 minutes,
    five times, then the list fails), the People wait (`paused` until *Resume*), a connection that no longer works
    (`failed`, code `credential`: reconnect under the same reference and re-import — it continues where it stopped).
@@ -787,9 +788,18 @@ or `unknown` (no bar value is shown).
 A run the host's `limit_checker` refuses is over (`terminal`) until someone resumes it: `isResumable()` stays true and the
 next `runLinked()` goes on from its cursor.
 
+Since 3.35.1 a linked board's run that is refused before it starts (its connection is gone, its user may no longer manage it,
+the provider is not registered, another workspace) is kept in the history as `failed` with its code: on the run it would have
+resumed, which stays resumable and can be cancelled, or on a row of its own (the same refusal again keeps that row). A user who
+may not manage the connection always gets a row of their own: the run that waits is not theirs, and goes on. The report returned is the same
+as before, without a run id, and no event is sent. The connection page shows the reason instead of *queued*.
+
 `SyncOptions::$maxPages` / `$timeBudgetSeconds` (and `sync.max_tasks_per_run`) end a slice with status `paused` and a
-cursor; a 429 that asks to wait longer than `sync.http.max_inline_wait` ends it with `rate_limited`. The next
-`runLinked()` resumes from the cursor under the same run id. Every run clears the entity manager after each page, so
+cursor; a 429 that asks to wait longer than `sync.http.max_inline_wait` ends it with `rate_limited`, also at
+the first request of a run (since 3.35.1: the list's total, which the next slice does without; or the list's name when `run()`
+links the board: nothing is linked then, and the report has no run id). The next
+`runLinked()` resumes from the cursor under the same run id, and (since 3.35.1) with `createOnly`, `timeEntries`, `timeFrom` and
+`timeFallbackPerTask` as the run was started with, whoever asks for the slice. Every run clears the entity manager after each page, so
 entities loaded before the call are detached afterwards.
 
 A run never reads more than `sync.max_pages_per_run` task pages (1 000 by default) over all its slices, and a slice at
@@ -799,6 +809,22 @@ cleared. A page that brings no new task ends the list with the warning `paging_s
 succeeded with that warning, and the watermark is not moved, so the next run reads again from where this one started.
 The list's task count is not used as a cap (audit EG-L7): ClickUp's `task_count` may leave out the subtasks and closed
 tasks the pages hold.
+
+**After *Add new only* runs** (since 3.35.1). The watermark moves with every completed run, also with one that left changed tasks
+as they were (`createOnly`); the connection then remembers where the first of those runs started. Runs that only add read from the
+watermark, as before. The first run that updates reads from that point instead, and a completed one forgets it, together with the
+watermark; a run that stops halfway goes on from the same point. **Cost**: once, the task pages of everything the provider changed
+since then (100 tasks per page), and the details of the tasks that did change; when that point is the beginning (the board had no
+watermark, or the add-only run was a full one) the pages are those of the whole list, as in a full refresh, but the run stays an
+incremental one: details of unchanged tasks are not read again, and nothing of a first import is done.
+With `sync.import_archived` on and the archiving of deletions off, a task archived at the provider and restored here is archived
+again by that read, as a full refresh does.
+**Past `sync.max_pages_per_run`** (or the page limit of a slice) such a run fails with `response_too_large`, and the next one goes on from the last change it
+read, until the watermark. That needs a list that comes oldest change first, which each run checks while it reads (Jira is asked
+for that order; so is ClickUp, whose archived tasks come in a second pass; Trello's cards come by creation, newest first). When
+the order is another, that point is forgotten and syncs read from the watermark again. The warning `updates_left_unread` says in
+the report when some changes may stay unread (also ClickUp's archived tasks, and tasks deferred because a native field changed
+during the run): they need a full refresh with a higher limit.
 
 Identity: a synced task carries the same task link a file import writes (`import_source` = `clickup`, `external_id` =
 the ClickUp task id). A board that was imported from a ClickUp CSV or JSON file is adopted by its first sync without
@@ -860,7 +886,8 @@ size and date did not change is reused.
 ## Running it in the background
 
 `InlineSyncRunner` (default) runs one slice of `sync.inline_slice_pages` pages in the request; the progress endpoint
-continues a paused run, one slice per poll. A host with workers implements `SyncRunnerInterface::dispatch(SyncRequest)`
+continues a paused run, one slice per poll (since 3.35.1 also a rate-limited one, once its wait is over; not the run of a board that an import plan
+is at: the plan goes on with it). A host with workers implements `SyncRunnerInterface::dispatch(SyncRequest)`
 (ids and flags only) and calls `runLinked()` in its handler:
 
 ```php
@@ -1053,7 +1080,8 @@ With `unmatchedColumns: delete`, at the end of the first import, each board colu
 empty. A status maps through the dialog's map (`__skip` maps to nothing), else by the same name; the fallback column counts as mapped.
 Whatever cannot be decided keeps the column and says so in the run report: a source not read to the end, edit permission lost during
 the run, statuses the provider did not give, a database refusal. The decision is marked on the connection before anything is deleted, so
-a failure is never retried by a later sync. A run that fails is not the end of the first import: the retry still decides.
+a failure is never retried by a later sync: a limit of the provider met while reading the statuses keeps the columns, with the
+warning `unmatched_columns_unknown`, and this one-time clean-up is not done again. A run that fails is not the end of the first import: the retry still decides.
 
 ## Tracked time (since 1.25)
 

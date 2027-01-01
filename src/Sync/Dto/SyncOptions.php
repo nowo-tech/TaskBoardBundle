@@ -56,4 +56,37 @@ final readonly class SyncOptions
         public ?bool $listAsTag = null,
     ) {
     }
+
+    /**
+     * Since 3.35.1: these options for the next slice of a run that was started with its own: *Add new only* and tracked time
+     * hold until the run ends, whoever goes on with it. A run of an earlier version did not keep them: nothing changes.
+     */
+    public function continuing(SyncCursor $run): self
+    {
+        $createOnly = $run->createOnly === true;
+
+        return new self(
+            actor: $this->actor,
+            trigger: $this->trigger,
+            full: $this->full,
+            dryRun: $this->dryRun,
+            createMissingColumns: $this->createMissingColumns,
+            fallbackColumnId: $this->fallbackColumnId,
+            importComments: $this->importComments,
+            importAttachments: $this->importAttachments,
+            archiveRemoteDeletions: !$createOnly && $this->archiveRemoteDeletions,
+            allowMassArchive: $this->allowMassArchive,
+            maxPages: $this->maxPages,
+            timeBudgetSeconds: $this->timeBudgetSeconds,
+            people: $this->people,
+            requirePeopleMapping: $this->requirePeopleMapping,
+            timeEntries: $run->timeEntries || $this->timeEntries,
+            timeFrom: $run->timeFrom ?? $this->timeFrom,
+            timeFallbackPerTask: $run->timeFallbackPerTask || $this->timeFallbackPerTask,
+            watchers: $this->watchers,
+            checklists: $this->checklists,
+            createOnly: $createOnly || $this->createOnly,
+            listAsTag: $this->listAsTag,
+        );
+    }
 }

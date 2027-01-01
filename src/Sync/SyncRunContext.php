@@ -64,6 +64,8 @@ final class SyncRunContext
     public int $pageCap = 0;
     /** Since audit EG-I11: the task list stopped advancing; the watermark must not move past unseen tasks. */
     public bool $pagingStopped = false;
+    /** Since 3.35.1: the run failed because it, or this slice, has read its most task pages. */
+    public bool $pageCapped = false;
 
     /**
      * Since 1.27.0: tasks the sync itself completed on this page (a provider's done date may be applied to them).
@@ -367,6 +369,10 @@ final class SyncRunContext
             drainLeast: $this->drainLeast,
             drainStored: $this->drainStored,
             caughtUp: $this->caughtUp,
+            createOnly: $this->options->createOnly,
+            timeEntries: $this->options->timeEntries,
+            timeFrom: $this->options->timeFrom,
+            timeFallbackPerTask: $this->options->timeFallbackPerTask,
         );
     }
 

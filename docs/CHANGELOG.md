@@ -226,10 +226,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A refresh on a host with a worker says that it is queued and is followed**: the connection page no longer shows the notice
   of the run before, asks for itself until the run starts, and goes on with its progress without a reload. After 15 minutes
   without a worker it shows the latest run again.
-- **A run that failed, was stopped or left details to read says so** on the board strip and badge, the connection page and the
-  progress JSON (new key `outcome`), live and after a reload: why, when it is known (for whoever manages the connection),
-  and what to do. The bar is full only after a run that ended well. An import that ended early says which boards it stopped at
-  and which it did not start, and a board that failed no longer says that its import continues.
+- **A run that failed or was stopped says so** on the board strip and badge, the connection page and the progress JSON (new key
+  `outcome`), live and after a reload: why, when it is known (for whoever manages the connection), and what to do. Details left
+  to read are said on the strip, the badge and in the JSON; the connection page has them in *Still pending*. The bar is full only
+  after a run that ended well. An import that ended early says which boards it stopped at and which it did not start, and a
+  board that failed no longer says that its import continues.
+- **The provider's limit is a wait wherever a run meets it.** At its first request (the list's total, or its name when a sync links
+  the board) the run failed and the seconds to wait were lost; in an import, a limit while linking a board failed that board, and
+  one while reading the people left the People step without them. The run now answers `rate_limited` with its wait, and the import
+  waits and goes on. Without a worker, an open page goes on with the run once the wait is over, but not with the run of an
+  import, which is the import's. A limit met by an adapter of the host that asks its provider for the import scope waits too. The texts of a limit that nothing
+  retries say to try again in a few minutes.
+- **A refresh the worker refuses before it starts says why** on the connection page and in the history (the connection is gone, its
+  user may no longer manage it), instead of *queued* for 15 minutes.
+- **A run goes on as it was started, whoever asks for its next slice**: *Add new only* and tracked time are kept with it. Before, a
+  page or a *Refresh* that went on with the run of an import updated tasks that import had to leave alone. An import with *Update
+  changed* ends an unfinished *Add new only* run and starts its own.
+- **The changes an *Add new only* import skips are no longer lost**: the next sync that updates reads them, once,
+  within the page limit of a run (`sync.max_pages_per_run`; past it the next syncs go on, and the report says when some may stay unread). See
+  [UPGRADING](UPGRADING.md#unreleased) for boards imported that way before.
+- **The board strip and badge no longer say *running* for a run that failed and can be resumed**: they give the reason, and *Refresh*
+  is available, as on the connection page.
+- **An import that starts again counts from zero** on its page, in its JSON and in the events: a board it did not reach kept the
+  numbers of the import before.
+- The page of a queued refresh accepts a clock up to 10 seconds ahead on another server.
 - **An import counts once**: the sentence of the plan page and its table are the same numbers, also between two pages (before,
   "0 tasks created" above a table with 24). The progress JSON has `created`, `updated` and `skipped` per item.
 

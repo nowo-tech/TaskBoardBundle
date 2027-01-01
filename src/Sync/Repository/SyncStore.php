@@ -364,6 +364,28 @@ final readonly class SyncStore
         return $runs;
     }
 
+    /**
+     * Since 3.35.1: the run that says how the connection is, the same one on every page: the one that holds the lock, the one
+     * that waits for its next slice, else the one that changed last.
+     */
+    public function currentRun(TaskBoardConnection $connection, ?TaskSyncRun $latest = null): ?TaskSyncRun
+    {
+        $lock = $connection->getRunningRunId();
+        $run  = $lock === null ? null : $this->findRun($lock);
+        if ($run instanceof TaskSyncRun) {
+            return $run;
+        }
+        // The lock may be of something else that is no run (a diagnosis, people mapped again): it hides nothing.
+        $id  = $connection->getCursor()?->runId;
+        $run = $id === null ? null : $this->findRun($id);
+        if ($run?->getStatus()->isTerminal() === false) {
+            return $run;
+        }
+        $latest ??= $this->latestRuns($connection, 1)[0] ?? null;
+
+        return $run instanceof TaskSyncRun && (!$latest instanceof TaskSyncRun || $run->getHeartbeatAt() > $latest->getHeartbeatAt()) ? $run : $latest;
+    }
+
     /** Keeps the `$keep` most recent runs of the connection. */
     public function prune(TaskBoardConnection $connection, int $keep): void
     {

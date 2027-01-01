@@ -26,6 +26,7 @@ use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncImportPlan;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncImportPlanItem;
 use Nowo\TaskBoardBundle\Sync\Event\ImportPlanEvent;
 use Nowo\TaskBoardBundle\Sync\Exception\ProviderException;
+use Nowo\TaskBoardBundle\Sync\Exception\RateLimitedException;
 use Nowo\TaskBoardBundle\Sync\People\TaskSyncPeopleDirectoryService;
 use Nowo\TaskBoardBundle\Sync\Provider\PeopleProviderInterface;
 use Nowo\TaskBoardBundle\Sync\Provider\ProviderCredential;
@@ -224,6 +225,7 @@ final readonly class ImportPlanRunner
         }
         $item->advance(ImportPlanItemStatus::Running, ImportPlanPhase::Sync);
         $this->entityManager->flush();
+        $this->endAddOnlyRun($plan, $board);
         $report = $this->sync->runLinked($board, new SyncOptions(
             actor: $actor,
             trigger: SyncTrigger::Manual,
@@ -234,6 +236,23 @@ final readonly class ImportPlanRunner
         ));
 
         return $this->afterRun($plan->getId(), $token, $item, $report);
+    }
+
+    /**
+     * Since 3.35.1: a run goes on as it was started, so an import that updates does not go on with a waiting run that only adds:
+     * it is cancelled, and the import starts its own. Not while something holds the board's lock: the import then finds it busy.
+     */
+    private function endAddOnlyRun(TaskSyncImportPlan $plan, TaskBoard $board): void
+    {
+        $connection = $plan->getReimportMode() === ReimportMode::UpdateChanged ? $this->syncStore->findConnection($board) : null;
+        if (!$connection instanceof TaskBoardConnection) {
+            return;
+        }
+        $this->entityManager->refresh($connection);
+        $cursor = $connection->getCursor();
+        if ($cursor?->createOnly === true && $connection->getRunningRunId() === null) {
+            $this->sync->requestCancel($board, $cursor->runId);
+        }
     }
 
     /**
@@ -275,6 +294,10 @@ final readonly class ImportPlanRunner
         }
         try {
             $container = $this->container($provider, $credential, $item->getSourceId());
+        } catch (RateLimitedException $exception) {
+            $this->limited($plan, $token, $exception->retryAfterSeconds);
+
+            return null;
         } catch (ProviderException $exception) {
             $this->providerFailure($plan, $token, $item, $exception->errorCode->value);
 
@@ -314,7 +337,14 @@ final readonly class ImportPlanRunner
         if (ImportPlanService::listsAsTagsApply($plan->getLayout(), $item->getSourceType())) {
             $options[TaskBoardConnection::OPTION_LIST_AS_TAG] = $plan->option(TaskSyncImportPlan::OPTION_LISTS_AS_TAGS, true);
         }
-        $connection = $this->sync->link($board, $provider, $credential, $container, $actor, $options, $item->getStatusMap());
+        try {
+            $connection = $this->sync->link($board, $provider, $credential, $container, $actor, $options, $item->getStatusMap());
+        } catch (RateLimitedException $exception) {
+            // An adapter that asks its provider for the import scope: nothing is linked yet.
+            $this->limited($plan, $token, $exception->retryAfterSeconds);
+
+            return null;
+        }
         $directory  = $plan->getDirectory();
         if ($directory instanceof TaskSyncDirectory) {
             // @igor-ignore - Request data: the connection row this call created; not service state.
@@ -345,6 +375,14 @@ final readonly class ImportPlanRunner
         if ($credential instanceof ProviderCredential && $directory instanceof TaskSyncDirectory) {
             try {
                 $this->people->refreshMembers($this->people->session($directory, $board), $provider, $credential);
+            } catch (RateLimitedException $exception) {
+                // Since 3.35.1: asked again after the wait, on the link just made: the People step never shows a list cut short.
+                $item = $this->entityManager->find(TaskSyncImportPlanItem::class, $item->getId()) ?? $item;
+                $item->advance(ImportPlanItemStatus::Running, ImportPlanPhase::Link);
+                $this->entityManager->flush();
+                $this->limited($this->plan($plan->getId()), $token, $exception->retryAfterSeconds);
+
+                return true;
             } catch (ProviderException) {
                 // The People page reads them again.
             }
@@ -389,8 +427,7 @@ final readonly class ImportPlanRunner
 
                 return false;
             case SyncStatus::RateLimited:
-                $wait = max(1, $report->retryAfterSeconds ?? 60);
-                $this->hold($planId, $token, ImportPlanStatus::RateLimited, $now->modify('+' . ($wait + random_int(0, max(1, intdiv($wait, 5)))) . ' seconds'), 'rate_limited', $plan->getReport());
+                $this->limited($plan, $token, $report->retryAfterSeconds);
 
                 return false;
             default:
@@ -415,6 +452,13 @@ final readonly class ImportPlanRunner
         }
 
         return $this->failItem($item, $code);
+    }
+
+    /** The token's budget or the provider's limit: due after the wait plus 0–20 %, wherever in the plan it was met. */
+    private function limited(TaskSyncImportPlan $plan, string $token, ?int $retryAfter): void
+    {
+        $wait = max(1, $retryAfter ?? 60);
+        $this->hold($plan->getId(), $token, ImportPlanStatus::RateLimited, $this->clock->now()->modify('+' . ($wait + random_int(0, max(1, intdiv($wait, 5)))) . ' seconds'), 'rate_limited', $plan->getReport());
     }
 
     /** An outage: paused, due after 1, 2, 4, 8 then 15 minutes. */

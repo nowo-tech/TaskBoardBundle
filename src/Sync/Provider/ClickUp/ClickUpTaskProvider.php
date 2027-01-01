@@ -1723,7 +1723,7 @@ final readonly class ClickUpTaskProvider implements TaskProviderInterface, Threa
             default                              => null,
         };
 
-        return new RemoteTaskPage($tasks, $next, $next === null, $last && $next !== null);
+        return new RemoteTaskPage($tasks, $next, $next === null, $last && $next !== null, !$archived && $this->includeArchived);
     }
 
     private function page(?string $cursor): int

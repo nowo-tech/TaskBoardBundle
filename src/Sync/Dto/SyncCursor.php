@@ -59,6 +59,14 @@ final readonly class SyncCursor
         public int $drainStored = 0,
         /** Since 3.35.1: the last slices read the tasks changed since the import; the next one is for the details. */
         public bool $caughtUp = false,
+        /**
+         * Since 3.35.1: what the run was asked for, so that whoever goes on with it does the same ({@see SyncOptions::continuing()});
+         * null: a run of an earlier version, which did not keep it.
+         */
+        public ?bool $createOnly = null,
+        public bool $timeEntries = false,
+        public ?DateTimeImmutable $timeFrom = null,
+        public bool $timeFallbackPerTask = false,
     ) {
     }
 
@@ -88,6 +96,10 @@ final readonly class SyncCursor
             'drainLeast'          => $this->drainLeast,
             'drainStored'         => $this->drainStored,
             'caughtUp'            => $this->caughtUp,
+            'createOnly'          => $this->createOnly,
+            'timeEntries'         => $this->timeEntries,
+            'timeFrom'            => $this->timeFrom?->format(DateTimeInterface::ATOM),
+            'timeFallbackPerTask' => $this->timeFallbackPerTask,
         ];
     }
 
@@ -125,6 +137,10 @@ final readonly class SyncCursor
             drainLeast: isset($data['drainLeast']) ? SyncValues::int($data['drainLeast']) : null,
             drainStored: SyncValues::int($data['drainStored'] ?? 0),
             caughtUp: ($data['caughtUp'] ?? false) === true,
+            createOnly: isset($data['createOnly']) ? $data['createOnly'] === true : null,
+            timeEntries: ($data['timeEntries'] ?? false) === true,
+            timeFrom: SyncValues::date($data['timeFrom'] ?? null),
+            timeFallbackPerTask: ($data['timeFallbackPerTask'] ?? false) === true,
         );
     }
 }

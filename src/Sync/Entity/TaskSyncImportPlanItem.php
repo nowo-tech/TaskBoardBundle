@@ -236,13 +236,14 @@ class TaskSyncImportPlanItem
         $this->errorCode = $errorCode;
     }
 
-    /** Back to its first phase that is still to do (a retry or a re-import of the plan). */
+    /** Back to its first phase that is still to do (a retry or a re-import of the plan), with none of the counts of the import before. */
     public function reset(): void
     {
         $this->status    = ImportPlanItemStatus::Pending->value;
         $this->phase     = ($this->connectionId === null ? ImportPlanPhase::Link : ImportPlanPhase::Sync)->value;
         $this->errorCode = null;
         $this->runId     = null;
+        $this->report    = [];
     }
 
     public function getConnectionId(): ?string

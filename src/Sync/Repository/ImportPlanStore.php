@@ -9,6 +9,7 @@ use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncImportPlan;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncImportPlanItem;
+use Nowo\TaskBoardBundle\Sync\Plan\ImportPlanItemStatus;
 use Nowo\TaskBoardBundle\Sync\Plan\ImportPlanStatus;
 use Nowo\TaskBoardBundle\ValueObject\Uuid;
 
@@ -90,14 +91,31 @@ final readonly class ImportPlanStore
      */
     public function boardInActivePlan(string $boardId): bool
     {
-        $count = $this->entityManager->createQuery(
-            'SELECT COUNT(i.id) FROM ' . TaskSyncImportPlanItem::class . ' i JOIN i.plan p WHERE i.boardId = :board AND p.status IN (:active)',
+        return $this->inActivePlan($boardId);
+    }
+
+    /**
+     * Since 3.35.1: whether a plan that is still running is at this board now: its next slice goes on with the board's run
+     * (not one that waits for somebody, without a time: *Resume* or the People step).
+     */
+    public function isImporting(string $boardId): bool
+    {
+        return $this->inActivePlan($boardId, ' AND i.status = :item AND NOT (p.status = :paused AND p.resumeAt IS NULL)', ['item' => ImportPlanItemStatus::Running->value, 'paused' => ImportPlanStatus::Paused->value]);
+    }
+
+    /** @param array<string, string> $parameters */
+    private function inActivePlan(string $boardId, string $andWhere = '', array $parameters = []): bool
+    {
+        $query = $this->entityManager->createQuery(
+            'SELECT COUNT(i.id) FROM ' . TaskSyncImportPlanItem::class . ' i JOIN i.plan p WHERE i.boardId = :board AND p.status IN (:active)' . $andWhere,
         )
             ->setParameter('board', $boardId)
-            ->setParameter('active', array_map(static fn (ImportPlanStatus $status): string => $status->value, array_values(array_filter(ImportPlanStatus::cases(), static fn (ImportPlanStatus $status): bool => $status->isActive()))))
-            ->getSingleScalarResult();
+            ->setParameter('active', array_map(static fn (ImportPlanStatus $status): string => $status->value, array_values(array_filter(ImportPlanStatus::cases(), static fn (ImportPlanStatus $status): bool => $status->isActive()))));
+        foreach ($parameters as $name => $value) {
+            $query->setParameter($name, $value);
+        }
 
-        return (int) $count > 0;
+        return (int) $query->getSingleScalarResult() > 0;
     }
 
     /** Whether another plan of the tenant (started at least once) imported the same workspace (Q-CU-12 warning). */

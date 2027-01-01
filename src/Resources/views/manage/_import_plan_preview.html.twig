@@ -30,7 +30,7 @@
                     <th scope="row">
                         {{ row.board }}
                         <span class="{{ nowo_ui_class(row.newBoard ? 'badge_info' : 'badge_neutral', _b) }} nowo-task-badge">{{ (row.newBoard ? 'task_board.import_plan.preview.new_board' : 'task_board.import_plan.preview.existing_board')|trans({}, _b) }}</span>
-                        {% if row.error %}<span class="{{ nowo_ui_class('badge_warning', _b) }} nowo-task-badge" data-testid="nowo-task-plan-preview-error">{{ include('@NowoTaskBoardBundle/manage/_import_plan_code.html.twig', {code: row.error}) }}</span>{% endif %}
+                        {% if row.error %}<span class="{{ nowo_ui_class('badge_warning', _b) }} nowo-task-badge" data-testid="nowo-task-plan-preview-error">{{ include('@NowoTaskBoardBundle/manage/_import_plan_code.html.twig', {code: row.error, ended: true}) }}</span>{% endif %}
                     </th>
                     <td data-label="{{ 'task_board.import_plan.preview.tasks'|trans({}, _b) }}">{% if row.atLeast|default(false) %}{{ 'task_board.import_plan.preview.at_least'|trans({'%count%': row.tasks}, _b) }}{% else %}{{ row.estimated ? '≈ ' }}{{ row.tasks }}{% endif %}</td>
                     <td data-label="{{ 'task_board.import_plan.preview.subtasks'|trans({}, _b) }}">{{ row.subtasks }}</td>

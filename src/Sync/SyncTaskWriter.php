@@ -136,6 +136,12 @@ use const PREG_SPLIT_DELIM_CAPTURE;
  */
 final readonly class SyncTaskWriter
 {
+    /** Since 3.35.1: the counter of the changed tasks an *Add new only* run left as they were. */
+    public const UPDATES_LEFT = 'updates.left';
+
+    /** Since 3.35.1: while a run reads what those left, the tasks that came after a newer change (the list is not oldest first). */
+    public const UPDATES_UNORDERED = 'updates.unordered';
+
     /** The synced fields. */
     /** The longest description stored (bytes). */
     public const MAX_DESCRIPTION_BYTES = 100_000;
@@ -216,7 +222,8 @@ final readonly class SyncTaskWriter
     public function writePage(SyncRunContext $ctx, array $remoteTasks): void
     {
         /** @var array<string, RemoteTask> $rows */
-        $rows = [];
+        $rows    = [];
+        $ordered = !$ctx->options->createOnly && $ctx->connection->hasUpdatesLeft();
         foreach ($remoteTasks as $remote) {
             $id = Text::cut($remote->externalId(), 128);
             if (isset($ctx->seen[$id])) {
@@ -230,6 +237,8 @@ final readonly class SyncTaskWriter
             $this->detailsWriter?->countKeys($ctx, $remote);
             if (!$ctx->highWatermark instanceof DateTimeImmutable || $remote->remoteUpdatedAt > $ctx->highWatermark) {
                 $ctx->highWatermark = $remote->remoteUpdatedAt;
+            } elseif ($ordered && $remote->remoteUpdatedAt < $ctx->highWatermark) {
+                $ctx->count(self::UPDATES_UNORDERED);
             }
         }
         if ($rows === []) {
@@ -289,6 +298,10 @@ final readonly class SyncTaskWriter
             // Since 3.2.0 (CU-2, *Add new only*): a task imported before stays as it is.
             if ($ctx->options->createOnly) {
                 ++$ctx->unchanged;
+                // Since 3.35.1: a change it leaves for the next run that updates.
+                if (!$item instanceof TaskSyncItem || $remote->remoteUpdatedAt > $item->getRemoteUpdatedAt()) {
+                    $ctx->count(self::UPDATES_LEFT);
+                }
                 continue;
             }
             if (!$this->canEdit($ctx, $task)) {

@@ -365,6 +365,26 @@ From **3.35.0**: no schema change, no new configuration.
     wrapper and `data-label` on their cells: a copy keeps its table as it was.
 - **JSON**: `…/connection/progress/{runId}` has `outcome` (text or null), and `line` is how the run ended once `terminal` is true.
   The plan's progress JSON has `created`, `updated` and `skipped` per item.
+- **`TaskBoardSyncService::run()` and `runLinked()` answer `rate_limited`, with `retryAfterSeconds`, also when the provider's limit
+  is met at the first request**: it was `failed`, or a `RateLimitedException` from `run()` on a board not linked yet. A loop that
+  goes on while `isResumable()` needs no change. `sync.error.rate_limited` now says to try again in a few minutes.
+- **The sync history has a `failed` row for a run refused before it started** (or that code on the run it would have resumed, unless the refusal is about the user who asked). The
+  report and the events are the same as before.
+- **With the default runner a poll of the progress goes on with a run the provider asked to wait**, once the wait is over. Not with
+  the run of a board an import plan is at, and not with one that was already waiting before this version: a sync of
+  yours or the plan goes on with that one; or cancel it.
+- **A run keeps *Add new only* and tracked time until it ends** (`createOnly`, `timeEntries`, `timeFrom`, `timeFallbackPerTask`, in the
+  stored cursor): a sync that goes on with it ends it as it was started. For other options end it first with
+  `TaskBoardSyncService::requestCancel()` (the connection page has *Cancel* while the run waits, not after it failed). An import
+  with *Update changed* does that itself: it cancels an unfinished *Add new only* run and starts its own.
+- **What *Add new only* leaves comes with the next sync that updates.** Before, the changes such a run skipped were read again only
+  when the task changed once more. The first run that updates now reads once from where the first of those runs started (see
+  [sync.md](sync.md#how-a-run-works)). **What earlier versions skipped is not known**: a board that was imported with *Add new only*
+  needs one full refresh. The mark is the key `updatesLeftSince` of the connection's `options`; 3.35.0 ignores it.
+- **A run reads the connection again once it holds the board's lock**: flush your own changes to a `TaskBoardConnection` before you
+  call `run()` or `runLinked()`; what is not flushed is dropped.
+- **An adapter of your own whose list has several passes**, each oldest update first, may say so with `RemoteTaskPage::$morePasses`
+  (default `false`).
 - **The answer of *Refresh* on a host with a worker** redirects to the connection page with `?queued=…` (a mark of that page,
   no right depends on it).
 - **Overridden translations**: `import_plan.progress.summary` and `sync.error.backlog_pending` have plural forms on `%count%`; a

@@ -77,6 +77,7 @@ use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 use Throwable;
 
 use function basename;
+use function in_array;
 use function intdiv;
 use function max;
 use function min;
@@ -97,6 +98,9 @@ final readonly class TaskBoardSyncService
      * (audit ZCFv3-L1: {@see SyncNativeFieldReread} applies the same rule).
      */
     public const STALE_AFTER = 'PT10M';
+
+    /** Since 3.35.1: the pages of a pass that another one follows, while a run reads what *Add new only* runs left. */
+    private const UPDATES_PASSES = 'updates.passes';
 
     /** The incremental window starts this long before the watermark (clock skew; the upsert is idempotent). */
     private const OVERLAP_SECONDS = 120;
@@ -300,7 +304,7 @@ final readonly class TaskBoardSyncService
     public function requestCancel(TaskBoard $board, string $runId): bool
     {
         $run = $this->store->findRun($runId);
-        if (!$run instanceof TaskSyncRun || $run->getBoardId() !== $board->getId() || ($run->getStatus()->isTerminal() && !$run->getStatus()->isResumable())) {
+        if (!$run instanceof TaskSyncRun || $run->getBoardId() !== $board->getId() || ($run->getStatus()->isTerminal() && !$run->getStatus()->isResumable() && $run->getConnection()->getCursor()?->runId !== $runId)) {
             return false;
         }
         $run->requestCancel();
@@ -326,11 +330,11 @@ final readonly class TaskBoardSyncService
             return $this->bare($board, '', SyncStatus::Failed, 'not_linked');
         }
         if (!$this->providers->has($connection->getProvider())) {
-            return $this->bare($board, $connection->getProvider(), SyncStatus::Failed, 'provider_unavailable');
+            return $this->refuse($board, $connection, $connection->getProvider(), 'provider_unavailable', $options);
         }
         $credential = $this->credentials?->credentialFor($board, $connection->getConnectionRef());
         if (!$credential instanceof ProviderCredential) {
-            return $this->bare($board, $connection->getProvider(), SyncStatus::Failed, 'credential_unavailable');
+            return $this->refuse($board, $connection, $connection->getProvider(), 'credential_unavailable', $options);
         }
 
         return $this->run($board, $this->providers->get($connection->getProvider()), $credential, $connection->getContainerId(), new SyncOptions(
@@ -372,40 +376,66 @@ final readonly class TaskBoardSyncService
         // its BOARD_ACCESS_CHECK listeners get the managed instance, which they may read safely.
         $actor = $this->attached($options->actor);
         if (!$this->accessChecker->canManageBoardConnection($actor, $board)) {
-            return $this->bare($board, $provider->id(), SyncStatus::Failed, 'actor_not_allowed');
+            return $this->refuse($board, $this->store->findConnection($board), $provider->id(), 'actor_not_allowed', $options);
         }
         $connection = $this->store->findConnection($board);
         if (!$connection instanceof TaskBoardConnection) {
-            $container  = $provider->findContainer($credential, $listId) ?? new RemoteContainer($listId, $listId, ContainerType::List, null, true, false);
-            $connection = $this->link($board, $provider, $credential, $container, $actor);
+            try {
+                $container  = $provider->findContainer($credential, $listId) ?? new RemoteContainer($listId, $listId, ContainerType::List, null, true, false);
+                $connection = $this->link($board, $provider, $credential, $container, $actor);
+            } catch (RateLimitedException $exception) {
+                // Since 3.35.1: nothing is linked yet; the same call goes on after the wait.
+                return $this->bare($board, $provider->id(), SyncStatus::RateLimited, null, retryAfter: $exception->retryAfterSeconds);
+            }
         } elseif ($connection->getProvider() !== $provider->id() || $connection->getContainerId() !== $listId) {
             return $this->bare($board, $provider->id(), SyncStatus::Failed, 'board_linked_elsewhere');
-        } elseif (($refusal = $this->scopeRefusal($provider, $credential, $connection)) !== null) {
-            // Since 3.12.0 (audit ZGW-L1): the credential now names another site or workspace than the one the board was
-            // linked with (a host changed a Jira connection's site under the same reference): refused before any request,
-            // or the run would mix two sites' tasks and archive the first one's.
-            return $this->bare($board, $provider->id(), SyncStatus::Failed, $refusal);
+        } else {
+            try {
+                $refusal = $this->scopeRefusal($provider, $credential, $connection);
+            } catch (RateLimitedException $exception) {
+                // Since 3.35.1: an adapter that asks its provider for the scope: the run that would go on waits, as at any request.
+                return $this->refuse($board, $connection, $provider->id(), null, $options, $exception->retryAfterSeconds);
+            }
+            if ($refusal !== null) {
+                // Since 3.12.0 (audit ZGW-L1): the credential now names another site or workspace than the one the board was
+                // linked with (a host changed a Jira connection's site under the same reference): refused before any request,
+                // or the run would mix two sites' tasks and archive the first one's.
+                return $this->refuse($board, $connection, $provider->id(), $refusal, $options);
+            }
         }
 
         $now    = $this->clock->now();
         $resume = $options->dryRun ? null : ($resume ?? $connection->getCursor());
-        $runId  = $resume instanceof SyncCursor && $resume->runId !== '' ? $resume->runId : TaskSyncRun::newId();
+        // Since 3.35.1: a run goes on with what it was asked for, whoever asks for the next slice.
+        $options = $resume instanceof SyncCursor ? $options->continuing($resume) : $options;
+        $runId   = $resume instanceof SyncCursor && $resume->runId !== '' ? $resume->runId : TaskSyncRun::newId();
         if (!$this->store->acquireLock($connection, $runId, $now, $now->sub(new DateInterval(self::STALE_AFTER)))) {
             return $this->bare($board, $provider->id(), SyncStatus::Busy, null, $runId);
         }
 
         $connectionId = $connection->getId();
         try {
+            // Since 3.35.1: as the last run left it (another one may have ended since the connection was read).
+            if ($this->entityManager->contains($connection)) {
+                $this->entityManager->refresh($connection);
+            }
             $ctx = $this->context($board, $connection, $provider, $credential, $options, $resume, $runId, $now);
             $this->attach($ctx);
-            $run = $this->store->findRun($runId);
+            $limited = null;
+            $run     = $this->store->findRun($runId);
             if ($run instanceof TaskSyncRun && $run->getReport() instanceof SyncReport) {
                 $ctx->resumeFrom($run->getReport());
             } else {
                 $run = new TaskSyncRun($runId, $connection, $board->getId(), $this->managedUser($options->actor), $options->trigger->value, $ctx->mode->value, $options->dryRun, $now);
                 $this->entityManager->persist($run);
                 if ($ctx->mode === SyncMode::Initial || $ctx->mode === SyncMode::Full) {
-                    $ctx->total = $provider->findContainer($credential, $listId)?->taskCount;
+                    try {
+                        $ctx->total = $provider->findContainer($credential, $listId)?->taskCount;
+                    } catch (RateLimitedException $exception) {
+                        // Since 3.35.1: the run waits as at any other request. Its next slice reads the tasks and does without
+                        // the total, so a limit that comes back here never keeps it from moving forward.
+                        $limited = $exception;
+                    }
                 }
                 // Audit EG-L2: a run reads at most max_pages_per_run task pages. Audit EG-L7: never fewer from the list's
                 // task count, which may leave out the subtasks and closed tasks the pages hold.
@@ -417,7 +447,10 @@ final readonly class TaskBoardSyncService
             $this->eventDispatcher?->dispatch(new SyncStartedEvent($board, $runId, $provider->id(), $ctx->mode, $options->trigger, $ctx->actor, $options->dryRun), TaskBoardEvents::SYNC_STARTED);
             $this->logger->info('TaskBoard sync started', $this->logContext($ctx));
 
-            $status = $this->execute($ctx);
+            if ($limited instanceof RateLimitedException) {
+                $ctx->retryAfter = $limited->retryAfterSeconds;
+            }
+            $status = $limited instanceof RateLimitedException ? SyncStatus::RateLimited : $this->execute($ctx);
             $report = $this->finish($ctx, $status);
         } catch (Throwable $exception) {
             // Anything before the phases (the provider's container lookup, the database): the run fails cleanly.
@@ -458,7 +491,7 @@ final readonly class TaskBoardSyncService
     {
         $watermark = $connection->getWatermark();
         $mode      = $resume->mode ?? ($options->full ? SyncMode::Full : ($watermark instanceof DateTimeImmutable ? SyncMode::Incremental : SyncMode::Initial));
-        $since     = $resume instanceof SyncCursor ? $resume->updatedSince : ($mode === SyncMode::Incremental ? $this->since($connection) : null);
+        $since     = $resume instanceof SyncCursor ? $resume->updatedSince : ($mode === SyncMode::Incremental ? $this->startOf($connection, $options->createOnly) : null);
         $ctx       = new SyncRunContext($runId, $board, $connection, $provider, $credential, $options, $options->actor, $mode, $since, $now, $connection->getImportScope(), $this->maxBytesPerRun);
         if ($resume instanceof SyncCursor) {
             $ctx->phase            = $resume->phase;
@@ -527,11 +560,15 @@ final readonly class TaskBoardSyncService
                         return SyncStatus::Cancelled;
                     }
                     if ($slicePages >= $pageCap || $ctx->pagesDone >= $runCap) {
+                        $ctx->pageCapped = true;
                         throw new ProviderException(ProviderErrorCode::ResponseTooLarge);
                     }
                     $page = $source instanceof RemoteSource && $ctx->provider instanceof SourceProviderInterface
                         ? $ctx->provider->fetchSourceTasks($ctx->credential, $source, $ctx->updatedSince, $ctx->providerCursor)
                         : $ctx->provider->fetchTasks($ctx->credential, $ctx->connection->getContainerId(), $ctx->updatedSince, $ctx->providerCursor);
+                    if ($page->morePasses && !$ctx->options->createOnly && $ctx->connection->hasUpdatesLeft()) {
+                        $ctx->count(self::UPDATES_PASSES);
+                    }
                     $seenWas = $ctx->tasksSeen;
                     $this->writer->writePage($ctx, $page->tasks);
                     $this->dispatchTaskEvents($ctx);
@@ -720,6 +757,68 @@ final readonly class TaskBoardSyncService
         return $connection->getWatermark()?->sub(new DateInterval('PT' . self::OVERLAP_SECONDS . 'S'));
     }
 
+    /**
+     * Since 3.35.1: where a new incremental run starts: a run that updates goes back to what *Add new only* runs left (null: the
+     * whole list), once; those runs read from the watermark, like any other before.
+     */
+    private function startOf(TaskBoardConnection $connection, bool $createOnly): ?DateTimeImmutable
+    {
+        $since = $this->since($connection);
+        if ($createOnly || !$connection->hasUpdatesLeft()) {
+            return $since;
+        }
+        $left = $connection->updatesLeftSince();
+
+        return $left instanceof DateTimeImmutable && $since instanceof DateTimeImmutable ? min($left, $since) : null;
+    }
+
+    /** Since 3.35.1: with the watermark, what a completed run leaves to update, or that it read all that was left. */
+    private function noteUpdatesLeft(SyncRunContext $ctx, bool $hold): void
+    {
+        $connection = $ctx->connection;
+        if ($ctx->options->createOnly) {
+            if ($ctx->stat(SyncTaskWriter::UPDATES_LEFT) > 0) {
+                $connection->leaveUpdates($ctx->updatedSince);
+            }
+
+            return;
+        }
+        $left = $connection->updatesLeftSince();
+        if (!$hold && $connection->hasUpdatesLeft() && (!$ctx->updatedSince instanceof DateTimeImmutable || ($left instanceof DateTimeImmutable && $ctx->updatedSince <= $left))) {
+            $connection->clearUpdatesLeft();
+        }
+    }
+
+    /**
+     * Since 3.35.1: what *Add new only* runs left is longer than a run may read (`sync.max_pages_per_run`): the next run goes on
+     * from the last change this one read, so that the board is never held by it. Only a list that came oldest change first says
+     * that the rest is newer; otherwise, or when that point brings nothing nearer, the mark goes. What may stay unread is
+     * said in the report.
+     */
+    private function shortenUpdatesLeft(SyncRunContext $ctx): void
+    {
+        $connection = $ctx->connection;
+        $left       = $connection->updatesLeftSince();
+        $since      = $this->since($connection);
+        if ($ctx->updatedSince instanceof DateTimeImmutable && (!$left instanceof DateTimeImmutable || $ctx->updatedSince > $left)) {
+            // A run that started later than the mark says nothing about it.
+            return;
+        }
+        $next = $ctx->stat(SyncTaskWriter::UPDATES_UNORDERED) === 0 ? $ctx->highWatermark?->sub(new DateInterval('PT' . self::OVERLAP_SECONDS . 'S')) : null;
+        $connection->clearUpdatesLeft();
+        // The watermark is as near: the next run starts there, and reads the rest.
+        $reached = $next instanceof DateTimeImmutable && $since instanceof DateTimeImmutable && $next >= $since;
+        // In whole seconds, as the mark is stored: a part of one would leave it where it was.
+        $further = $next instanceof DateTimeImmutable && (!$left instanceof DateTimeImmutable || $next->getTimestamp() > $left->getTimestamp());
+        if ($further && !$reached) {
+            $connection->leaveUpdates($next);
+        }
+        // Tasks deferred for a native field wait for a read that starts before them.
+        if ((!$further && !$reached) || $ctx->stat(self::UPDATES_PASSES) > 0 || $ctx->stat(SyncNativeFieldWriter::DEFERRED) > 0) {
+            $ctx->warn('updates_left_unread');
+        }
+    }
+
     private function finish(SyncRunContext $ctx, SyncStatus $status): SyncReport
     {
         $now    = $this->clock->now();
@@ -734,9 +833,13 @@ final readonly class TaskBoardSyncService
                     // what this one may have missed). Audit ZCFv2-L1: so does a run that deferred tasks because a native
                     // field's definition changed under it (their values come with the next run), and an incremental run
                     // whose watermark *Import it again* cleared meanwhile (the next run reads every task).
-                    $rewound = $ctx->updatedSince instanceof DateTimeImmutable && !$ctx->connection->getWatermark() instanceof DateTimeImmutable;
+                    $rewound = ($ctx->updatedSince instanceof DateTimeImmutable || $ctx->mode === SyncMode::Incremental) && !$ctx->connection->getWatermark() instanceof DateTimeImmutable;
                     $hold    = $ctx->pagingStopped || $rewound || $ctx->stat(SyncNativeFieldWriter::DEFERRED) > 0;
                     $ctx->connection->markSuccess($now, $hold ? null : $ctx->highWatermark);
+                    $this->noteUpdatesLeft($ctx, $hold);
+                } elseif ($ctx->pageCapped && !$ctx->options->createOnly && $ctx->mode === SyncMode::Incremental && $ctx->connection->hasUpdatesLeft()) {
+                    $this->shortenUpdatesLeft($ctx);
+                    $report = $ctx->report($status);
                 }
             }
             if ($status === SyncStatus::Succeeded) {
@@ -963,6 +1066,8 @@ final readonly class TaskBoardSyncService
     {
         try {
             $scope = Text::cut($provider->importScope($credential), 64);
+        } catch (RateLimitedException $exception) {
+            throw $exception;
         } catch (ProviderException $exception) {
             return $exception->errorCode->value;
         }
@@ -970,7 +1075,76 @@ final readonly class TaskBoardSyncService
         return $scope === $connection->getImportScope() ? null : 'foreign_workspace';
     }
 
-    private function bare(TaskBoard $board, string $provider, SyncStatus $status, ?string $errorCode, string $runId = ''): SyncReport
+    /**
+     * Since 3.35.1: a linked board's run refused before it started. The refusal is kept in the history, so whoever asked for
+     * the run sees why nothing came: on the run it would have resumed when the reason is the connection's (it stays resumable),
+     * else on the latest one when it was refused for the same reason (a schedule adds one row, not one per attempt), else on a
+     * row of its own. A run that is going, or that ended well or by a cancel, keeps its row, and a history that cannot be
+     * written never changes the answer. Without `$code` the provider asked to wait: only a run to resume keeps that.
+     */
+    private function refuse(TaskBoard $board, ?TaskBoardConnection $connection, string $provider, ?string $code, SyncOptions $options, ?int $retryAfter = null): SyncReport
+    {
+        $report = $this->bare($board, $provider, $code === null ? SyncStatus::RateLimited : SyncStatus::Failed, $code, retryAfter: $retryAfter);
+        if (!$connection instanceof TaskBoardConnection) {
+            return $report;
+        }
+        $now          = $this->clock->now();
+        $lockId       = TaskSyncRun::newId();
+        $connectionId = $connection->getId();
+        $locked       = false;
+        try {
+            $locked = $this->store->acquireLock($connection, $lockId, $now, $now->sub(new DateInterval(self::STALE_AFTER)));
+            if (!$locked) {
+                return $report;
+            }
+            // A run may have ended since the connection was read.
+            $this->entityManager->refresh($connection);
+            $run = $this->refusedRun($connection, $code, $options->dryRun);
+            if (!$run instanceof TaskSyncRun && $code !== null) {
+                $run = new TaskSyncRun($lockId, $connection, $board->getId(), $this->managedUser($options->actor), $options->trigger->value, $report->mode->value, $options->dryRun, $now);
+                $this->entityManager->persist($run);
+            }
+            if ($run instanceof TaskSyncRun) {
+                $run->record(SyncReport::fromArray([
+                    'runId'             => $run->getId(),
+                    'status'            => $report->status->value,
+                    'dryRun'            => $options->dryRun,
+                    'errors'            => $report->toArray()['errors'],
+                    'refusalCode'       => null,
+                    'retryAfterSeconds' => $retryAfter,
+                ] + ($run->getReport() ?? $report)->toArray()), $now);
+                $this->entityManager->flush();
+                $this->store->prune($connection, $this->historyKeep);
+            }
+        } catch (Throwable $exception) {
+            $this->logger->error('TaskBoard sync refusal not saved', ['bundle' => 'nowo_task_board', 'board_id' => $board->getId()] + $this->failure($exception));
+            RecoveringFlusher::resetIfClosed($this->entityManager, $this->managerRegistry);
+        } finally {
+            if ($locked) {
+                $this->store->releaseLock($connectionId, $lockId);
+            }
+        }
+
+        return $report;
+    }
+
+    /** The run a refusal is written on, or null for one of its own. */
+    private function refusedRun(TaskBoardConnection $connection, ?string $code, bool $dryRun): ?TaskSyncRun
+    {
+        $cursor = $dryRun ? null : $connection->getCursor();
+        $run    = $cursor instanceof SyncCursor ? $this->store->findRun($cursor->runId) : null;
+        // `actor_not_allowed` is about who asked: the run that waits is somebody else's, and goes on.
+        if ($run instanceof TaskSyncRun && $code !== 'actor_not_allowed' && !in_array($run->getStatus(), [SyncStatus::Succeeded, SyncStatus::Cancelled], true)) {
+            return $run;
+        }
+        $latest = $code === null ? null : $this->store->latestRuns($connection, 1)[0] ?? null;
+        $report = $latest?->getReport();
+
+        return $latest instanceof TaskSyncRun && $report instanceof SyncReport && $latest->getStatus() === SyncStatus::Failed && $latest->isDryRun() === $dryRun
+            && $latest->getId() !== $run?->getId() && $report->pagesDone === 0 && ($report->errors[0]->code ?? null) === $code ? $latest : null;
+    }
+
+    private function bare(TaskBoard $board, string $provider, SyncStatus $status, ?string $errorCode, string $runId = '', ?int $retryAfter = null): SyncReport
     {
         $report = new SyncReport(
             runId: $runId,
@@ -979,6 +1153,7 @@ final readonly class TaskBoardSyncService
             mode: SyncMode::Initial,
             status: $status,
             errors: $errorCode === null ? [] : [new SyncError($errorCode)],
+            retryAfterSeconds: $retryAfter,
         );
         if ($status === SyncStatus::Failed && $errorCode !== null && $runId === '') {
             $this->logger->warning('TaskBoard sync refused', ['bundle' => 'nowo_task_board', 'board_id' => $board->getId(), 'error_code' => $errorCode]);

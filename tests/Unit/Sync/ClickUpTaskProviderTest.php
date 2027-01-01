@@ -419,6 +419,7 @@ final class ClickUpTaskProviderTest extends TestCase
         self::assertSame(['7', 90], [$details?->estimates[0]['person']->providerUserId, $details?->estimates[0]['minutes']]);
         self::assertArrayNotHasKey('estimates', (array) $details?->toArray(), 'no person name in the stored JSON');
         self::assertTrue($page->passEnded, 'an empty last active page is not a stalled list');
+        self::assertTrue($page->morePasses, 'the archived tasks come after every active one');
         self::assertNull($page->tasks[2]->details?->points, 'not a finite number');
         self::assertSame(['other', 'third'], array_map(static fn (array $d): string => $d[0], $page->tasks[0]->task->dependsOn));
         self::assertNotContains('Bad-Key', $page->tasks[0]->presentKeys);
@@ -430,6 +431,7 @@ final class ClickUpTaskProviderTest extends TestCase
         $archived = $provider->fetchTasks($credential, 'L', null, 'a0');
         self::assertSame('true', $this->requests[count($this->requests) - 1]['query']['archived']);
         self::assertSame([null, true, false], [$archived->nextCursor, $archived->lastPage, $archived->passEnded]);
+        self::assertFalse($archived->morePasses);
 
         self::assertSame('imported', $provider->fieldCoverage()['custom_id']);
         $history = $provider->fetchStatusHistory($credential, 'ok');
