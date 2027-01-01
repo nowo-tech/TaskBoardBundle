@@ -85,8 +85,10 @@ final class ImportPlanMessengerTest extends ImportPlanTestCase
 
         $plan    = $this->preparedPlan(['L1'], options: [TaskSyncImportPlan::OPTION_TIME => true, TaskSyncImportPlan::OPTION_COMMENTS => false]);
         $preview = $this->previewer()->preview($plan, $this->admin);
-        self::assertSame([PlanPreview::WARNING_ESTIMATED, PlanPreview::WARNING_WORKSPACE_BUSY, PlanPreview::WARNING_WORKSPACE_BEFORE, PlanPreview::WARNING_TIME_MEMBER, PlanPreview::WARNING_PEOPLE_UNREVIEWED], $preview->warnings);
-        self::assertSame([200, true, 90], [$preview->items[0]['tasks'], $preview->items[0]['estimated'], $preview->perMinute]);
+        // Since 3.35.1: the source's own count (3) is behind what was read: nobody knows how many more there are.
+        self::assertSame([PlanPreview::WARNING_AT_LEAST, PlanPreview::WARNING_WORKSPACE_BUSY, PlanPreview::WARNING_WORKSPACE_BEFORE, PlanPreview::WARNING_TIME_MEMBER, PlanPreview::WARNING_PEOPLE_UNREVIEWED], $preview->warnings);
+        self::assertSame([100, true, true, 90], [$preview->items[0]['tasks'], $preview->items[0]['estimated'], $preview->items[0]['atLeast'] ?? null, $preview->perMinute]);
+        self::assertTrue($preview->isAtLeast());
         self::assertSame(['mapped' => 0, 'unreviewed' => 1, 'total' => 1], $preview->people);
         self::assertSame(1, $preview->items[0]['columns'], 'Doing is not a default column (To do, In progress, Done)');
 

@@ -23,10 +23,12 @@ use Nowo\TaskBoardBundle\Field\TaskCustomFieldRefusedException;
 use Nowo\TaskBoardBundle\Import\Dto\ImportedTaskDto;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncError;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncReport;
+use Nowo\TaskBoardBundle\Sync\Dto\SyncStatus;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskBoardConnection;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncField;
 use Nowo\TaskBoardBundle\Sync\Field\SyncFieldType;
 use Nowo\TaskBoardBundle\Sync\Field\SyncNativeFieldWriter;
+use Nowo\TaskBoardBundle\Sync\Provider\ContainerType;
 use Nowo\TaskBoardBundle\Sync\Provider\ProviderCredential;
 use Nowo\TaskBoardBundle\Sync\Provider\RemoteContainer;
 use Nowo\TaskBoardBundle\Sync\Provider\RemoteCustomField;
@@ -63,7 +65,7 @@ final class SyncNativeFieldsAuditTest extends SyncFunctionalTestCase
 {
     protected static function syncConfig(): array
     {
-        return array_replace_recursive(parent::syncConfig(), ['restructure' => ['policy' => 'app.restructure_policy']]);
+        return array_replace_recursive(parent::syncConfig(), ['restructure' => ['policy' => 'app.restructure_policy'], 'sync' => ['max_pages_per_run' => 2]]);
     }
 
     protected function setUp(): void
@@ -272,6 +274,34 @@ final class SyncNativeFieldsAuditTest extends SyncFunctionalTestCase
         $report = $this->sync($board);
         self::assertNotContains('native_field_changed', $this->warnings($report));
         self::assertSame(['Stage' => 'Live'], $this->displayed('Task'));
+    }
+
+    /** Since 3.35.1: a run over the page limit that goes on past a deferred task says that it may stay unread. */
+    public function testATaskDeferredInARunOverThePageLimitIsSaid(): void
+    {
+        $this->provider = new SinceRecordingProvider(pageSize: 1);
+        $this->provider->addContainer(new RemoteContainer(self::LIST, 'Backlog', ContainerType::List, null, true, false));
+        $board   = $this->board();
+        $options = [['id' => 'o1', 'name' => 'Draft', 'color' => null], ['id' => 'o2', 'name' => 'Live', 'color' => null]];
+        $this->linked($board, 'fStage=create');
+        $this->put($this->withFields('t1', 'Task', 1, [new RemoteCustomField('fStage', 'Stage', SyncFieldType::Dropdown, 'drop_down', $options, [], 'o1', 'Draft')]));
+        $this->sync($board);
+        $this->put(
+            $this->withFields('t1', 'Task', 10_000, [new RemoteCustomField('fStage', 'Stage', SyncFieldType::Dropdown, 'drop_down', $options, [], 'o2', 'Live')]),
+            $this->withFields('n1', 'New 1', 20_000, []),
+        );
+        self::assertSame(SyncStatus::Succeeded, $this->sync($board, createOnly: true)->status);
+        $this->put($this->withFields('n2', 'New 2', 30_000, []));
+
+        $stale = $this->staleSnapshot();
+        try {
+            $report = $this->sync($board);
+        } finally {
+            $this->forget($stale);
+        }
+        self::assertTrue($stale->done);
+        self::assertSame([SyncStatus::Failed, 'response_too_large', 1], [$report->status, $report->errors[0]->code, $report->stat(SyncNativeFieldWriter::DEFERRED)]);
+        self::assertContains('updates_left_unread', $this->warnings($report));
     }
 
     public function testAFieldCreatedByAnotherWriterBeforeTheLockIsTaken(): void

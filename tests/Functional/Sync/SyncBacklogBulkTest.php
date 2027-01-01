@@ -72,7 +72,7 @@ final class SyncBacklogBulkTest extends SyncFunctionalTestCase
         // [t1..t4] refused, [t1 t2] read, [t3 t4] refused, then [t3] refused and [t4] read.
         self::assertSame([['t1', 't2', 't3', 't4'], ['t1', 't2'], ['t3', 't4'], ['t3'], ['t4']], $this->calls($provider));
         self::assertSame(3, $report->stat(SyncBacklogDrainer::STAT_DRAINED));
-        self::assertSame([[1, 'unavailable', 'invalid_response']], $this->states($board));
+        self::assertSame([[1, 'unavailable', 'bad_request']], $this->states($board));
         self::assertFalse($this->connection($board)->isStatusHistoryUnavailable(), 'one task, not the feature');
     }
 
@@ -83,7 +83,10 @@ final class SyncBacklogBulkTest extends SyncFunctionalTestCase
 
         $report = $this->sync($board, $provider);
         self::assertSame(0, $report->stat(SyncBacklogDrainer::STAT_DRAINED), 'nothing done');
-        self::assertSame([[1, 'pending', 'invalid_response']], $this->states($board));
+        // Since 3.35.1: two tasks were asked alone: not served either (the ClickApp is off).
+        self::assertSame(2, $provider->singleCalls);
+        self::assertSame([[1, 'unavailable', 'not_found']], $this->states($board));
+        self::assertTrue($this->connection($board)->isStatusHistoryUnavailable());
 
         $this->due();
         $provider->history = ['t1' => [new RemoteStatusTime('Done', null, 2, true)]];
@@ -151,7 +154,7 @@ final class SyncBacklogBulkTest extends SyncFunctionalTestCase
         $provider->refuse     = ['t1', 't2', 't3', 't4'];
         $this->sync($board, $provider);
         self::assertTrue($this->connection($board)->isStatusHistoryUnavailable(), 'both halves refused: the feature is off');
-        self::assertSame([[3, 'unavailable', 'invalid_response']], $this->states($board));
+        self::assertSame([[3, 'unavailable', 'bad_request']], $this->states($board));
         self::assertCount(5, $provider->bulkCalls, 'the chunk, its two halves and one task of each alone, no more');
     }
 
@@ -166,7 +169,7 @@ final class SyncBacklogBulkTest extends SyncFunctionalTestCase
         // The chunk, both halves, t1 alone (read), then t2 is the refusal of its half and [t3 t4] narrows down.
         self::assertSame([['t1', 't2', 't3', 't4'], ['t1', 't2'], ['t3', 't4'], ['t1'], ['t3'], ['t4']], $this->calls($provider));
         self::assertSame(2, $report->stat(SyncBacklogDrainer::STAT_DRAINED));
-        self::assertSame([[1, 'unavailable', 'invalid_response']], $this->states($board));
+        self::assertSame([[1, 'unavailable', 'bad_request']], $this->states($board));
         self::assertFalse($this->connection($board)->isStatusHistoryUnavailable(), 'two tasks, not the feature');
     }
 
@@ -182,7 +185,7 @@ final class SyncBacklogBulkTest extends SyncFunctionalTestCase
         // what refused its half.
         self::assertSame([['t1', 't2', 't3', 't4'], ['t1', 't2'], ['t3', 't4'], ['t1'], ['t3'], ['t2']], $this->calls($provider));
         self::assertSame(2, $report->stat(SyncBacklogDrainer::STAT_DRAINED));
-        self::assertSame([[1, 'unavailable', 'invalid_response']], $this->states($board));
+        self::assertSame([[1, 'unavailable', 'bad_request']], $this->states($board));
         self::assertFalse($this->connection($board)->isStatusHistoryUnavailable(), 'two tasks, not the feature');
     }
 
@@ -273,7 +276,7 @@ final class SyncBacklogBulkTest extends SyncFunctionalTestCase
 
         self::assertSame([['t1', 't2'], ['t1'], ['t2']], $this->calls($provider));
         self::assertTrue($this->connection($board)->isStatusHistoryUnavailable());
-        self::assertSame([[1, 'unavailable', 'invalid_response']], $this->states($board));
+        self::assertSame([[1, 'unavailable', 'bad_request']], $this->states($board));
     }
 
     public function testNarrowingStopsAtItsRequestCap(): void
@@ -291,7 +294,7 @@ final class SyncBacklogBulkTest extends SyncFunctionalTestCase
         self::assertCount(13, $provider->bulkCalls, 'the chunk and 12 narrowing requests');
         $codes = array_column($this->states($board), 2);
         self::assertContains(SyncBacklogDrainer::NARROW_STOPPED, $codes, 'the tasks not reached count an attempt');
-        self::assertContains('invalid_response', $codes);
+        self::assertContains('bad_request', $codes);
         self::assertFalse($this->connection($board)->isStatusHistoryUnavailable());
     }
 
@@ -329,7 +332,7 @@ final class SyncBacklogBulkTest extends SyncFunctionalTestCase
         $this->sync($board, $provider);
 
         self::assertCount(1, $provider->bulkCalls);
-        self::assertSame([[1, 'unavailable', 'invalid_response']], $this->states($board));
+        self::assertSame([[1, 'unavailable', 'bad_request']], $this->states($board));
     }
 
     /**

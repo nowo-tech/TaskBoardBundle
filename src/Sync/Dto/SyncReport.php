@@ -9,7 +9,10 @@ use DateTimeInterface;
 
 use function array_map;
 use function array_values;
+use function ceil;
+use function in_array;
 use function is_array;
+use function max;
 
 /**
  * Since 1.23: the outcome of a run (or of its slices so far). JSON-safe and secret-free ({@see self::toArray()} is
@@ -17,6 +20,23 @@ use function is_array;
  */
 final readonly class SyncReport
 {
+    /**
+     * Since 3.35.1: counters of the details left — those the run can read now, the requests they need, the requests spent on
+     * details, and the Unix times the first and the last one were made: the run's own pace.
+     */
+    public const DETAILS_DUE = 'backlog.due';
+
+    public const DETAILS_DUE_UNITS = 'backlog.dueUnits';
+
+    public const DETAILS_UNITS = 'backlog.units';
+
+    public const DETAILS_SINCE = 'backlog.since';
+
+    public const DETAILS_UNTIL = 'backlog.until';
+
+    /** Since 3.35.1: a pace measured over less time is a guess. */
+    private const MIN_MEASURED_SECONDS = 10;
+
     /**
      * @param list<SyncConflict> $conflicts
      * @param list<SyncError> $warnings
@@ -68,6 +88,8 @@ final readonly class SyncReport
         public PeopleCounts $people = new PeopleCounts(),
         /** Since 1.25: the time phase (mode and counters). */
         public TimeCounts $time = new TimeCounts(),
+        /** Since 3.35.1: how far the run is (null: a run recorded before). */
+        public ?SyncProgress $progress = null,
     ) {
     }
 
@@ -83,10 +105,62 @@ final readonly class SyncReport
         return $this->stats[$name] ?? 0;
     }
 
-    /** Since 1.26.3: tasks handled so far (written + skipped), the numerator of the progress bar. */
+    /**
+     * Since 1.26.3: tasks handled so far (written + skipped), the numerator of the progress bar. Since 3.35.1 a task of the
+     * page being read counts once its files and comments are done, so the number moves inside a page.
+     */
     public function processed(): int
     {
-        return $this->written() + $this->skipped();
+        return max(0, $this->written() + $this->skipped() - ($this->progress->left ?? 0));
+    }
+
+    /**
+     * Since 3.35.1: what {@see self::$total} is worth — `exact` once every task was read, `estimated` while they are read
+     * (the provider's own count, which may leave out subtasks and closed tasks), `unknown` without one or once the run is
+     * past it.
+     *
+     * @return 'estimated'|'exact'|'unknown'
+     */
+    public function totalKind(): string
+    {
+        if ($this->total === null || $this->total < 1) {
+            return 'unknown';
+        }
+        if (!in_array($this->progress->phase ?? SyncProgress::TASKS, [SyncProgress::PEOPLE, SyncProgress::TASKS, SyncProgress::CONTENTS], true)) {
+            return 'exact';
+        }
+
+        return $this->processed() < $this->total || $this->status->isTerminal() ? 'estimated' : 'unknown';
+    }
+
+    /**
+     * Since 3.35.1: every task is imported and the run goes on with the details its budgets left (never a final state).
+     */
+    public function completingDetails(): bool
+    {
+        return $this->progress?->phase === SyncProgress::DETAILS && !$this->status->isTerminal();
+    }
+
+    /** Since 3.35.1: details the run can read now (a row waiting for its next attempt does not count). */
+    public function detailsPending(): int
+    {
+        return $this->stat(self::DETAILS_DUE);
+    }
+
+    /**
+     * Since 3.35.1: the minutes `$units` requests (default: those of the details pending) need at the pace this run
+     * measured, waits included; null without a measure ({@see self::MIN_MEASURED_SECONDS}) or with nothing pending.
+     */
+    public function detailsMinutes(?int $units = null): ?int
+    {
+        $units ??= $this->stat(self::DETAILS_DUE_UNITS);
+        $done    = $this->stat(self::DETAILS_UNITS);
+        $seconds = $this->stat(self::DETAILS_UNTIL) - $this->stat(self::DETAILS_SINCE);
+        if ($units < 1 || $done < 1 || $seconds < self::MIN_MEASURED_SECONDS) {
+            return null;
+        }
+
+        return max(1, (int) ceil($units * $seconds / $done / 60));
     }
 
     public function skipped(): int
@@ -155,6 +229,7 @@ final readonly class SyncReport
             'perColumn'           => $this->perColumn,
             'people'              => $this->people->toArray(),
             'time'                => $this->time->toArray(),
+            'progress'            => $this->progress?->toArray(),
         ];
     }
 
@@ -197,6 +272,7 @@ final readonly class SyncReport
             perColumn: self::intMap($list('perColumn')),
             people: PeopleCounts::fromArray($list('people')),
             time: TimeCounts::fromArray($list('time')),
+            progress: SyncProgress::fromValue($data['progress'] ?? null),
         );
     }
 

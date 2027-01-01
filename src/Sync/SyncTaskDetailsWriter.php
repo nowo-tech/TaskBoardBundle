@@ -52,6 +52,9 @@ final readonly class SyncTaskDetailsWriter
     /** The remote date of the task when all its threads were last read. */
     public const META_REPLIES_READ = 'repliesRead';
 
+    /** Since 3.35.1: how far the threads of a version are read while the reply budget leaves some (gone once all are). */
+    public const META_REPLIES_PROGRESS = 'repliesProgress';
+
     private const BASELINE_COMPLETED = 'completed';
 
     /** Remote keys are untrusted: the stats of a run stay bounded. */
@@ -101,6 +104,10 @@ final readonly class SyncTaskDetailsWriter
             if ($marker !== null) {
                 $meta[$key] = $marker;
             }
+        }
+        $progress = $item->getRemoteMeta()[self::META_REPLIES_PROGRESS] ?? null;
+        if (!$repliesRead && is_array($progress) && ($progress['version'] ?? null) === $remote->remoteUpdatedAt->getTimestamp()) {
+            $meta[self::META_REPLIES_PROGRESS] = $progress;
         }
         $changedId   = $item->setCustomId($details->customId);
         $changedMeta = $item->setRemoteMeta($meta);
@@ -188,12 +195,12 @@ final readonly class SyncTaskDetailsWriter
         }
         // Since 3.31.0 (ClickUp P1): with the backlog, a bulk provider is asked 100 tasks per request at the end of the run,
         // and a task past the per-run budget waits in the backlog instead of being left out.
-        if ($ctx->backlogOn && ($provider instanceof BulkStatusHistoryProviderInterface || ($ctx->stats[self::STAT_STATUS_CALLS] ?? 0) >= $this->maxStatusCalls)) {
+        if ($ctx->backlogOn && ($provider instanceof BulkStatusHistoryProviderInterface || $ctx->spent(self::STAT_STATUS_CALLS) >= $this->maxStatusCalls)) {
             $ctx->defer(SyncBacklogKind::StatusHistory, $item->getExternalId());
 
             return $last;
         }
-        if (($ctx->stats[self::STAT_STATUS_CALLS] ?? 0) >= $this->maxStatusCalls) {
+        if ($ctx->spent(self::STAT_STATUS_CALLS) >= $this->maxStatusCalls) {
             return $last;
         }
         $ctx->count(self::STAT_STATUS_CALLS);

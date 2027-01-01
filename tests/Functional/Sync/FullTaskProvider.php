@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\TaskBoardBundle\Tests\Functional\Sync;
 
+use Closure;
 use DateTimeImmutable;
 use Nowo\TaskBoardBundle\Sync\Exception\ProviderException;
 use Nowo\TaskBoardBundle\Sync\Provider\ProviderCredential;
@@ -61,10 +62,14 @@ final class FullTaskProvider extends InMemoryTaskProvider implements StatusHisto
     /** @var list<string|null> since 3.31.0: the cursor each comment read started from */
     public array $commentFrom = [];
 
+    /** Since 3.35.1: called at each comment read (what it takes). */
+    public ?Closure $onComments = null;
+
     public function fetchCommentsWithin(ProviderCredential $credential, string $taskId, ReplyBudget $budget): iterable
     {
         $this->commentFrom[] = $budget->from;
-        $budget->next        = $this->commentNext[$taskId][$budget->from ?? ''] ?? null;
+        ($this->onComments ?? static fn (): null => null)($taskId);
+        $budget->next = $this->commentNext[$taskId][$budget->from ?? ''] ?? null;
         for ($thread = 0; $thread < $this->threads; ++$thread) {
             $budget->take();
         }

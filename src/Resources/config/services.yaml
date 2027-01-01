@@ -210,6 +210,8 @@ services:
             $quickAddRequirements: '%nowo_task_board.quick_add.requirements%'
             # Since 3.16.0 (TB-SYNC-CREATOR): set by the extension with sync.creator.on_list only (never autowired).
             $syncPeople: null
+            # Since 3.35.1: set by the extension with sync.enabled only (never autowired).
+            $syncComments: null
             # Since 3.17.0 (TB-MODAL-ONLY): UiKit's direct-GET map (its reopen parameter name), when UiKit is installed.
             $dialogContent: '@?nowo_ui_kit.remote_dialog_content_map'
             # Since 3.20.0 (Beacon 2026-12-15): the meta line of the board index rows.

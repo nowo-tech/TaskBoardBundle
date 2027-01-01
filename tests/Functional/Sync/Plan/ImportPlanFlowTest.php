@@ -179,7 +179,8 @@ final class ImportPlanFlowTest extends ImportPlanTestCase
         $this->plans()->chooseWorkspace($plan = $this->fresh($plan), $plan->getVersion(), 'w:1', $this->admin);
         $this->client->request('POST', $url . '/step/tree', ['open' => 's:1', 'task_board_import_plan' => ['version' => '3']]);
         self::assertResponseStatusCodeSame(403);
-        $this->client->request('POST', $url . '/step/tree', ['task_board_import_plan' => ['version' => '3', 'opened' => 's:1,bad id', 'layout' => 'single', 'containers' => ['s:1', 'L1'], '_token' => PredictableCsrfTokenManager::value('task_board_import_plan_tree')]]);
+        $this->client->request('POST', $url . '/step/tree', ['task_board_import_plan' => ['version' => '3', 'opened' => 's:1,f:1,bad id', 'layout' => 'single', 'containers' => ['L1', 'L2'], '_token' => PredictableCsrfTokenManager::value('task_board_import_plan_tree')]]);
+        // Since 3.35.1 two sources are two that do not contain each other (a ticked space holds its lists).
         // Unreleased (F5): the Lists step's refusal is shown inline (422, the ticks kept), not as a flash.
         self::assertResponseStatusCodeSame(422);
         self::assertSelectorTextContains('[data-testid="nowo-task-plan-tree-errors"]', 'exactly one');

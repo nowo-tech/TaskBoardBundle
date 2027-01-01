@@ -7,6 +7,8 @@ namespace Nowo\TaskBoardBundle\Tests\Functional\Sync;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
 use Nowo\TaskBoardBundle\Event\BoardAccessCheckEvent;
 use Nowo\TaskBoardBundle\Event\TaskBoardEvents;
+use Nowo\TaskBoardBundle\Sync\Dto\SyncProgress;
+use Nowo\TaskBoardBundle\Sync\Dto\SyncReport;
 use Nowo\TaskBoardBundle\Sync\Provider\ContainerType;
 use Nowo\TaskBoardBundle\Sync\Provider\RemoteContainer;
 use Nowo\TaskBoardBundle\Sync\Testing\InMemoryTaskProvider;
@@ -14,6 +16,7 @@ use Symfony\Component\DomCrawler\Crawler;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 
 use function array_replace_recursive;
+use function json_encode;
 
 /**
  * Since 2.5.0 (TB-16): `sync.badge.style: strip` draws the connection as one UiKit notice strip — provider · list and the
@@ -46,6 +49,20 @@ final class ConnectionStripTest extends SyncFunctionalTestCase
             self::assertCount(1, $strip->filter('.nowo-task-sync-strip__actions [data-testid="nowo-task-sync-header-refresh"][disabled]'));
             self::assertCount(1, $strip->filter('[data-testid="nowo-task-sync-connection-link"]'));
         }
+    }
+
+    /** Since 3.35.1: the tasks are in and the run goes on with their details: the strip says so, never "completed". */
+    public function testTheStripSaysWhichDetailsAreLeft(): void
+    {
+        [$board, $runId] = $this->pausedRun();
+        $report          = ['status' => 'paused', 'created' => 2, 'total' => 2, 'progress' => ['phase' => SyncProgress::DETAILS], 'stats' => [SyncReport::DETAILS_DUE => 7]];
+        $this->em->getConnection()->executeStatement('UPDATE task_board_sync_runs SET report = ? WHERE id = ?', [json_encode($report), $runId]);
+        $this->em->clear();
+        $this->login($this->owner);
+
+        $strip = $this->strip($this->client->request('GET', self::BASE . $board->getId() . '?view=board'));
+
+        self::assertStringStartsWith('Tasks imported; completing details (7 pending).', $strip->filter('[data-testid="nowo-task-sync-line"]')->text());
     }
 
     public function testReadersGetAnIndeterminateBarAndNoActions(): void

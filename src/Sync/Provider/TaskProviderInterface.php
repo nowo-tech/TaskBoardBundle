@@ -22,7 +22,7 @@ interface TaskProviderInterface
 
     public function capabilities(): ProviderCapabilities;
 
-    /** The `TaskLink.import_source` written and matched (ClickUp: "clickup", shared with the file imports). */
+    /** The `TaskLink.import_source` written and matched (ClickUp: "clickup", shared with the file imports). Read before each slice. */
     public function importScope(ProviderCredential $credential): string;
 
     /** One level of the remote tree; `$parentId` null = the top level (ClickUp: workspaces). */

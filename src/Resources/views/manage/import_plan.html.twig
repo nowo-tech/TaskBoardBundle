@@ -106,7 +106,7 @@
                         {% if form %}
                             {#- Since 3.26.0 (A): the server's count of the ticked nodes; the script keeps it current. -#}
                             {% set _counts = {space: 0, folder: 0, list: 0} %}
-                            {% for _level in tree %}{% for _node in _level %}{% set _n = 'c_' ~ _node.id|replace({':': '_'}) %}{% if _node.type.value in ['space', 'folder', 'list'] and form.containers[_n] is defined and form.containers[_n].vars.checked %}{% set _counts = _counts|merge({(_node.type.value): _counts[_node.type.value] + 1}) %}{% endif %}{% endfor %}{% endfor %}
+                            {% for _level in tree %}{% for _node in _level %}{% set _n = 'c_' ~ _node.id|replace({':': '_'}) %}{% if _node.type.value in ['space', 'folder', 'list'] and form.containers[_n] is defined and form.containers[_n].vars.checked and (covered ?? {})[_node.id] is not defined %}{% set _counts = _counts|merge({(_node.type.value): _counts[_node.type.value] + 1}) %}{% endif %}{% endfor %}{% endfor %}
                             {% set _parts = [] %}
                             {% for _type, _count in _counts %}{% if _count > 0 %}{% set _parts = _parts|merge([('task_board.import_plan.tree.summary.' ~ _type ~ '.' ~ (_count == 1 ? 'one' : 'other'))|trans({'%count%': _count}, _b)]) %}{% endif %}{% endfor %}
                             {% set _invalid = form.containers.vars.errors|length > 0 %}
@@ -186,8 +186,8 @@
                                         <div class="nowo-task-plan__new-name">{{ form_row(form['n_' ~ item.id]) }}</div>
                                     </fieldset>
                                 {% else %}
-                                <div class="{{ nowo_ui_class('table_wrap', _b) }} nowo-task-plan__wide" tabindex="0" role="region" aria-labelledby="nowo-task-plan-boards-caption">
-                                    <table class="{{ nowo_ui_class('table', _b) }}" data-testid="nowo-task-plan-boards">
+                                <div class="{{ nowo_ui_class('table_wrap', _b) }} nowo-task-sync-table nowo-task-plan__wide" data-nowo-ui-responsive="cards" tabindex="0" role="region" aria-labelledby="nowo-task-plan-boards-caption">
+                                    <table class="{{ nowo_ui_class('table', _b) }} nowo-ui-table--cards" data-testid="nowo-task-plan-boards">
                                         <caption id="nowo-task-plan-boards-caption" class="visually-hidden">{{ 'task_board.import_plan.boards.title'|trans({}, _b) }}</caption>
                                         <thead>
                                             <tr>
@@ -203,8 +203,8 @@
                                                         {{ item.sourceLabel }}
                                                         {% if item.sourcePath is not empty %}<span class="{{ nowo_ui_class('muted', _b) }} nowo-task-small">{{ item.sourcePath|join(' › ') }}</span>{% endif %}
                                                     </th>
-                                                    <td>{{ form_widget(form['t_' ~ item.id], {attr: {'aria-labelledby': 'nowo-task-plan-source-' ~ item.id}}) }}</td>
-                                                    <td>{{ form_widget(form['n_' ~ item.id], {attr: {'aria-label': 'task_board.import_plan.boards.name_of'|trans({'%source%': item.sourceLabel}, _b)}}) }}{{ form_errors(form['n_' ~ item.id]) }}</td>
+                                                    <td data-label="{{ 'task_board.import_plan.boards.target'|trans({}, _b) }}">{{ form_widget(form['t_' ~ item.id], {attr: {'aria-labelledby': 'nowo-task-plan-source-' ~ item.id}}) }}</td>
+                                                    <td data-label="{{ 'task_board.import_plan.boards.name'|trans({}, _b) }}">{{ form_widget(form['n_' ~ item.id], {attr: {'aria-label': 'task_board.import_plan.boards.name_of'|trans({'%source%': item.sourceLabel}, _b)}}) }}{{ form_errors(form['n_' ~ item.id]) }}</td>
                                                 </tr>
                                             {% endfor %}
                                         </tbody>
@@ -229,8 +229,8 @@
                             {{ form_start(form, {attr: {class: 'nowo-task-plan__form'}}) }}
                                 {{ form_widget(form.version) }}
                                 {% for table in tables %}
-                                    <div class="{{ nowo_ui_class('table_wrap', _b) }} nowo-task-plan__wide nowo-task-mb-3" tabindex="0" role="region" aria-labelledby="nowo-task-plan-status-caption-{{ table.key }}">
-                                        <table class="{{ nowo_ui_class('table', _b) }}" data-testid="nowo-task-plan-status-table">
+                                    <div class="{{ nowo_ui_class('table_wrap', _b) }} nowo-task-sync-table nowo-task-plan__wide nowo-task-mb-3" data-nowo-ui-responsive="cards" tabindex="0" role="region" aria-labelledby="nowo-task-plan-status-caption-{{ table.key }}">
+                                        <table class="{{ nowo_ui_class('table', _b) }} nowo-ui-table--cards" data-testid="nowo-task-plan-status-table">
                                             <caption id="nowo-task-plan-status-caption-{{ table.key }}">{{ 'task_board.import_plan.statuses.boards'|trans({'%boards%': table.items|join(', ')}, _b) }}</caption>
                                             <thead>
                                                 <tr>
@@ -245,7 +245,7 @@
                                                             {{ status }}
                                                             {% if table.types[loop.index0] %}<span class="{{ nowo_ui_class('badge_neutral', _b) }} nowo-task-badge">{{ ('task_board.import_plan.statuses.type.' ~ table.types[loop.index0])|trans({}, _b) }}</span>{% endif %}
                                                         </th>
-                                                        <td>{{ form_widget(form['s_' ~ table.key ~ '_' ~ loop.index0], {attr: {'aria-labelledby': 'nowo-task-plan-status-' ~ table.key ~ '-' ~ loop.index0}}) }}</td>
+                                                        <td data-label="{{ 'task_board.import_plan.statuses.column'|trans({}, _b) }}">{{ form_widget(form['s_' ~ table.key ~ '_' ~ loop.index0], {attr: {'aria-labelledby': 'nowo-task-plan-status-' ~ table.key ~ '-' ~ loop.index0}}) }}</td>
                                                     </tr>
                                                 {% else %}
                                                     <tr><td colspan="2">{{ 'task_board.import_plan.statuses.none'|trans({}, _b) }}</td></tr>
@@ -276,8 +276,8 @@
                                 </dl>
                                 {{ form_start(form, {attr: {class: 'nowo-task-plan__form'}}) }}
                                     {{ form_widget(form.version) }}
-                                    <div class="{{ nowo_ui_class('table_wrap', _b) }} nowo-task-plan__wide nowo-task-mb-3" tabindex="0" role="region" aria-labelledby="nowo-task-plan-fields-caption">
-                                        <table class="{{ nowo_ui_class('table', _b) }}" data-testid="nowo-task-plan-field-table">
+                                    <div class="{{ nowo_ui_class('table_wrap', _b) }} nowo-task-sync-table nowo-task-plan__wide nowo-task-mb-3" data-nowo-ui-responsive="cards" tabindex="0" role="region" aria-labelledby="nowo-task-plan-fields-caption">
+                                        <table class="{{ nowo_ui_class('table', _b) }} nowo-ui-table--cards" data-testid="nowo-task-plan-field-table">
                                             <caption id="nowo-task-plan-fields-caption" class="visually-hidden">{{ 'task_board.import_plan.fields.title'|trans({}, _b) }}</caption>
                                             <thead>
                                                 <tr>
@@ -292,9 +292,9 @@
                                                     {% set _name = 'f_' ~ field.id %}
                                                     <tr data-testid="nowo-task-plan-field-row">
                                                         <th scope="row" id="nowo-task-plan-field-{{ field.id }}">{{ field.name }}</th>
-                                                        <td>{#- Since 3.26.0 (Q-C-8): the type's name, else the provider's own. -#}{% set _typeKey = 'task_board.import_plan.fields.type.' ~ field.type %}{% set _typeLabel = _typeKey|trans({}, _b) %}<span data-testid="nowo-task-plan-field-type">{{ _typeLabel != _typeKey ? _typeLabel : field.remoteType }}</span>{% if field.nativeType is null %} <span class="{{ nowo_ui_class('badge_neutral', _b) }} nowo-task-badge">{{ 'task_board.import_plan.fields.synced_only'|trans({}, _b) }}</span>{% endif %}</td>
-                                                        <td>{{ field.sources }}</td>
-                                                        <td>{% if form[_name] is defined %}{{ form_widget(form[_name], {attr: {'aria-labelledby': 'nowo-task-plan-field-' ~ field.id, 'data-testid': 'nowo-task-plan-field-choice'}}) }}{{ form_errors(form[_name]) }}{% endif %}</td>
+                                                        <td data-label="{{ 'task_board.import_plan.fields.type'|trans({}, _b) }}">{#- Since 3.26.0 (Q-C-8): the type's name, else the provider's own. -#}{% set _typeKey = 'task_board.import_plan.fields.type.' ~ field.type %}{% set _typeLabel = _typeKey|trans({}, _b) %}<span data-testid="nowo-task-plan-field-type">{{ _typeLabel != _typeKey ? _typeLabel : field.remoteType }}</span>{% if field.nativeType is null %} <span class="{{ nowo_ui_class('badge_neutral', _b) }} nowo-task-badge">{{ 'task_board.import_plan.fields.synced_only'|trans({}, _b) }}</span>{% endif %}</td>
+                                                        <td data-label="{{ 'task_board.import_plan.fields.sources'|trans({}, _b) }}">{{ field.sources }}</td>
+                                                        <td data-label="{{ 'task_board.import_plan.fields.import_as'|trans({}, _b) }}">{% if form[_name] is defined %}{{ form_widget(form[_name], {attr: {'aria-labelledby': 'nowo-task-plan-field-' ~ field.id, 'data-testid': 'nowo-task-plan-field-choice'}}) }}{{ form_errors(form[_name]) }}{% endif %}</td>
                                                     </tr>
                                                 {% endfor %}
                                             </tbody>

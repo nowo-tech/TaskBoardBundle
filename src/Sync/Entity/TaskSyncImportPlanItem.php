@@ -26,6 +26,9 @@ use function array_values;
 #[ORM\Index(name: 'idx_task_board_sync_import_plan_items_board', columns: ['board_id'])]
 class TaskSyncImportPlanItem
 {
+    /** Since 3.35.1: the count of the board's details still to read once its tasks are in (0: none, or its tasks come first). */
+    public const REPORT_DETAILS = 'details';
+
     #[ORM\Id]
     #[ORM\Column(type: 'string', length: 36)]
     private string $id;
@@ -233,13 +236,14 @@ class TaskSyncImportPlanItem
         $this->errorCode = $errorCode;
     }
 
-    /** Back to its first phase that is still to do (a retry or a re-import of the plan). */
+    /** Back to its first phase that is still to do (a retry or a re-import of the plan), with none of the counts of the import before. */
     public function reset(): void
     {
         $this->status    = ImportPlanItemStatus::Pending->value;
         $this->phase     = ($this->connectionId === null ? ImportPlanPhase::Link : ImportPlanPhase::Sync)->value;
         $this->errorCode = null;
         $this->runId     = null;
+        $this->report    = [];
     }
 
     public function getConnectionId(): ?string

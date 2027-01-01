@@ -17,6 +17,7 @@ use Nowo\TaskBoardBundle\Sync\Dto\SyncConflict;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncCursor;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncError;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncMode;
+use Nowo\TaskBoardBundle\Sync\Dto\SyncOptions;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncPhase;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncReport;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncStatus;
@@ -37,6 +38,7 @@ use Nowo\TaskBoardBundle\Sync\Provider\TaskProviderRegistry;
 use Nowo\TaskBoardBundle\Sync\Testing\InMemoryTaskProvider;
 use Nowo\TaskBoardBundle\Tests\Stub\TestUser;
 use PHPUnit\Framework\TestCase;
+use stdClass;
 
 use function hash;
 use function iterator_to_array;
@@ -161,6 +163,23 @@ final class SyncValueObjectsTest extends TestCase
         self::assertSame("Para\n**Bold** *it* [link](https://example.test)\n- one", $sanitizer->html('<p>Para</p><strong>Bold</strong> <em>it</em> <a href="https://example.test">link</a><li>one</li><script>x</script>', 1000));
         self::assertFalse($sanitizer->isSafeUrl('no-scheme'));
         self::assertTrue($sanitizer->isSafeUrl(' HTTPS://x '));
+    }
+
+    public function testARunGoesOnWithWhatItWasAskedFor(): void
+    {
+        $from   = new DateTimeImmutable('2030-01-01T00:00:00+00:00');
+        $cursor = SyncCursor::fromArray((new SyncCursor('run-1', createOnly: true, timeEntries: true, timeFrom: $from, timeFallbackPerTask: true))->toArray());
+        $slice  = (new SyncOptions(actor: new stdClass(), full: true, maxPages: 5, listAsTag: true))->continuing($cursor);
+        self::assertSame([true, true, true, false], [$slice->createOnly, $slice->timeEntries, $slice->timeFallbackPerTask, $slice->archiveRemoteDeletions]);
+        self::assertEquals($from, $slice->timeFrom);
+        self::assertSame([true, 5, true], [$slice->full, $slice->maxPages, $slice->listAsTag], 'the rest is the slice\'s own');
+
+        // A run of an earlier version did not keep it: the slice's options hold, as before.
+        $old = SyncCursor::fromArray(['runId' => 'run-1']);
+        self::assertNull($old->createOnly);
+        $options = new SyncOptions(actor: new stdClass(), archiveRemoteDeletions: false, createOnly: true);
+        self::assertEquals($options, $options->continuing($old));
+        self::assertTrue((new SyncOptions(actor: new stdClass()))->continuing($old)->archiveRemoteDeletions);
     }
 
     public function testTheReportAndTheCursorRoundTrip(): void

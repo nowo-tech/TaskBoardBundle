@@ -317,6 +317,79 @@ This document describes how to upgrade between versions of TaskBoard Bundle.
 
 ## Unreleased
 
+From **3.35.0**: no schema change, no new configuration.
+
+- **`SyncStatus::isTerminal()` is `true` for `Refused`**, and so is `terminal` in the JSON of
+  `…/connection/progress/{runId}`. A host that reads `terminal` stops polling a refused run, as it should: nothing happens
+  until someone resumes it. `isResumable()` is still `true`: to know that a run is over for good, ask
+  `isTerminal() && !isResumable()`.
+- **A sync with a time budget may stay `paused` for longer** when `sync.backlog.enabled` is on: the tasks are in and
+  `lastSuccessAt` and the watermark are set, and the run goes on with the details left. Whoever chains the slices (the
+  bundle's message handler and import plans do; a host's own loop on `SyncOptions::$timeBudgetSeconds`, as it already
+  must) goes on until the report is not resumable. `SyncReport::completingDetails()` tells that state.
+  - While it reads details, **a sync asked for goes on with that run**: `full`, `timeFrom` and the other options of a run's start
+    have no effect, and tasks deleted at the source are archived by the next run. Cancel the run first if you need them now.
+  - **A cancel does not take back a slice already queued** in your transport: handled later, it starts a new incremental run (a
+    `SyncRequest` names a board, not a run). As before; the time in which it can happen is longer now.
+  - **The default runner (`InlineSyncRunner`) sets no time budget**, so its runs end as before, with *Still pending* when details
+    are left, and the next sync goes on. Import plans, and a `sync.runner` of your own that sets
+    `SyncOptions::$timeBudgetSeconds`, read them to the end.
+- **An adapter of your own that reads comment threads** (`ThreadedCommentProviderInterface`): `ReplyBudget::wants()` now also
+  answers `false` for a thread an earlier read of the same version finished; ask it for each thread, and read first those of
+  `ReplyBudget::misses()`. Without asking, a task with more threads than `sync.comments.max_reply_calls_per_run` counts an attempt
+  per read that stores nothing new (`no_progress`), also after the task changed, and is left as unavailable after `sync.backlog.max_attempts`.
+- **JSON of `…/connection/progress/{runId}`**: new keys `state`, `phase`, `phaseLabel`, `line`, `bar`, `totalKind`, `details`, `lastProgress` and
+  `lastProgressAt`; the ones it had are the same. **`ConnectionBadgeProvider`** adds `view` and `refusal` to its data.
+- **Import wizard**: a ticked space or folder together with one of its own lists now counts as one source (the space or folder)
+  instead of being refused.
+- **Reports**: new keys `progress` (`phase`, `left`, `at`), and `drainStalls`, `drainLeast`, `drainStored` and `caughtUp` in the cursor, new counters `backlog.due`,
+  `backlog.dueUnits`, `backlog.units`, `backlog.since`, `backlog.until`, and `processed()` leaves out the tasks of the page whose
+  files and comments are still being read.
+- **Backlog rows of time in status** no longer carry `invalid_response`: the codes are `unexpected_status`,
+  `unreadable_answer`, `nothing_asked_for` and `bad_request`.
+- **Overridden templates keep working.** `_connection_progress`, `_connection_strip`, `_connection_badge` and
+  `_import_plan_run` of a host that copied them show the numbers as before, and the link at the end instead of the new
+  notices. To get them, wrap the content in `data-nowo-task-sync-region="…"` with its announcer and pass the `state` value (see
+  `manage/connection.html.twig`). A copy of `_import_plan_preview` keeps its texts (`import_plan.preview.eta`, `total` and
+  `confirm` are still there; the bundle's own template uses new keys with plural forms).
+- **Overridden templates and the notices of a run that ended or is queued.** A host's copy keeps working, without them:
+  - `connection`: new variables `queued` (bool: asked for, no worker started it yet) and `outcome` (`{status, text}` of a run
+    that failed or was stopped, or null). While `queued` is true `refusal` is null, so a copy shows the message of the
+    answer (*The refresh is queued.*) until the page is reloaded; to follow it, copy the element with
+    `data-controller="nowo-task-board-sync-queued"`.
+  - `connection_badge`: `sync.outcome` (`{status, text}` or null; the reason is there for managers only). A copy inside no
+    `data-nowo-task-sync-region="…"` shows how the run ended in its status text, with the link to the page.
+  - `_import_plan_run`: `progress.items` has each board's `created`, `updated` and `skipped`, and the sentence is their sum: a copy
+    whose table reads `item.report` may show other numbers while a board is being read. `pendingItems` is new.
+  - The tables have the classes `nowo-ui-table--cards` and `nowo-task-sync-table`, `data-nowo-ui-responsive="cards"` on their
+    wrapper and `data-label` on their cells: a copy keeps its table as it was.
+- **JSON**: `…/connection/progress/{runId}` has `outcome` (text or null), and `line` is how the run ended once `terminal` is true.
+  The plan's progress JSON has `created`, `updated` and `skipped` per item.
+- **`TaskBoardSyncService::run()` and `runLinked()` answer `rate_limited`, with `retryAfterSeconds`, also when the provider's limit
+  is met at the first request**: it was `failed`, or a `RateLimitedException` from `run()` on a board not linked yet. A loop that
+  goes on while `isResumable()` needs no change. `sync.error.rate_limited` now says to try again in a few minutes.
+- **The sync history has a `failed` row for a run refused before it started** (or that code on the run it would have resumed, unless the refusal is about the user who asked). The
+  report and the events are the same as before.
+- **With the default runner a poll of the progress goes on with a run the provider asked to wait**, once the wait is over. Not with
+  the run of a board an import plan is at, and not with one that was already waiting before this version: a sync of
+  yours or the plan goes on with that one; or cancel it.
+- **A run keeps *Add new only* and tracked time until it ends** (`createOnly`, `timeEntries`, `timeFrom`, `timeFallbackPerTask`, in the
+  stored cursor): a sync that goes on with it ends it as it was started. For other options end it first with
+  `TaskBoardSyncService::requestCancel()` (the connection page has *Cancel* while the run waits, not after it failed). An import
+  with *Update changed* does that itself: it cancels an unfinished *Add new only* run and starts its own.
+- **What *Add new only* leaves comes with the next sync that updates.** Before, the changes such a run skipped were read again only
+  when the task changed once more. The first run that updates now reads once from where the first of those runs started (see
+  [sync.md](sync.md#how-a-run-works)). **What earlier versions skipped is not known**: a board that was imported with *Add new only*
+  needs one full refresh. The mark is the key `updatesLeftSince` of the connection's `options`; 3.35.0 ignores it.
+- **A run reads the connection again once it holds the board's lock**: flush your own changes to a `TaskBoardConnection` before you
+  call `run()` or `runLinked()`; what is not flushed is dropped.
+- **An adapter of your own whose list has several passes**, each oldest update first, may say so with `RemoteTaskPage::$morePasses`
+  (default `false`).
+- **The answer of *Refresh* on a host with a worker** redirects to the connection page with `?queued=…` (a mark of that page,
+  no right depends on it).
+- **Overridden translations**: `import_plan.progress.summary` and `sync.error.backlog_pending` have plural forms on `%count%`; a
+  text of your own without forms still works.
+
 ## To 3.35.0
 
 From **3.34.1**:

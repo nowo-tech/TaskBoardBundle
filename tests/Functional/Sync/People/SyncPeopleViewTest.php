@@ -10,13 +10,20 @@ use Nowo\TaskBoardBundle\Entity\TaskComment;
 use Nowo\TaskBoardBundle\Enum\TaskChangeType;
 use Nowo\TaskBoardBundle\Service\TaskChangeRecorder;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncComment;
+use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncItem;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncPerson;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncPersonMapping;
 use Nowo\TaskBoardBundle\Sync\Provider\RemotePerson;
 use Nowo\TaskBoardBundle\Sync\View\SyncPeopleViewProvider;
 use Nowo\TaskBoardBundle\Tests\Functional\App\Entity\AppUser;
+use PHPUnit\Framework\Attributes\DataProvider;
 use ReflectionProperty;
+use Symfony\Bridge\Doctrine\Middleware\Debug\DebugDataHolder;
 use Symfony\Contracts\Translation\TranslatorInterface;
+
+use function array_filter;
+use function count;
+use function str_contains;
 
 /**
  * Since 1.25: how a synced task shows its remote people — the creator, comment authors, people assigned or watching
@@ -110,6 +117,112 @@ final class SyncPeopleViewTest extends PeopleFunctionalTestCase
         self::assertStringContainsString('User 2 (ClickUp)', (string) $this->client->getResponse()->getContent());
     }
 
+    /** Since 3.35.1: one read for the comments of a page, those they answer and the people of both. */
+    #[DataProvider('commentCounts')]
+    public function testTheCommentsOfAPageAreReadOnce(int $count): void
+    {
+        [$comments, $expected] = $this->conversation($count);
+        $holder                = self::getContainer()->get('doctrine.debug_data_holder');
+        self::assertInstanceOf(DebugDataHolder::class, $holder);
+        $views = $this->views();
+        $holder->reset();
+
+        $views->preloadComments($comments);
+        $asked = $this->asked($holder);
+        self::assertSame(1, $asked, 'one query');
+        $read = [];
+        foreach ($comments as $comment) {
+            $meta   = $views->commentMetaOf($comment);
+            $read[] = [$views->commentAuthorOf($comment)?->name, $meta === null ? null : $meta['reply'], $meta['replyTo']->name ?? null];
+        }
+        self::assertSame($expected, $read);
+        self::assertSame($asked, $this->asked($holder), 'and nothing more for each comment');
+
+        // Without the read of the page each comment is still answered; nothing outlives the request.
+        $views->reset();
+        self::assertSame($expected[0][0], $views->commentAuthorOf($comments[0])?->name);
+        self::assertSame($asked + 1, $this->asked($holder));
+    }
+
+    /** Since 3.35.1: the task page asks the same number of queries whatever its comments. */
+    public function testTheTaskPageAsksTheSameForManyComments(): void
+    {
+        $asked = [];
+        foreach ([2, 60] as $count) {
+            [$comments] = $this->conversation($count);
+            $path       = '/tools/task-board/task/' . $comments[0]->getTask()->getId();
+            $owner      = $this->em->find(AppUser::class, $this->owner->getId());
+            self::assertInstanceOf(AppUser::class, $owner);
+            $this->login($owner);
+            $this->client->request('GET', $path);
+            $holder = self::getContainer()->get('doctrine.debug_data_holder');
+            self::assertInstanceOf(DebugDataHolder::class, $holder);
+            $holder->reset();
+            $this->client->request('GET', $path);
+            self::assertResponseIsSuccessful();
+            $asked[$count] = count(array_filter($this->statements($holder), static fn (string $sql): bool => str_contains($sql, 'task_board_sync_comments')));
+        }
+        self::assertSame([2 => 1, 60 => 1], $asked);
+    }
+
+    /** @return iterable<string, array{int}> */
+    public static function commentCounts(): iterable
+    {
+        yield '2 comments' => [2];
+        yield '60 comments' => [60];
+    }
+
+    /**
+     * Local comments, imported ones, replies to them, and replies to a comment that is not here.
+     *
+     * @return array{0: list<TaskComment>, 1: list<array{0: string|null, 1: bool|null, 2: string|null}>} the comments, and per
+     *                                                                                                   comment its author, whether it is a reply and to whom
+     */
+    private function conversation(int $count): array
+    {
+        [$task, , , $people] = $this->scenario($count);
+        $item                = $this->em->getRepository(TaskSyncItem::class)->findOneBy(['task' => $task]);
+        self::assertInstanceOf(TaskSyncItem::class, $item);
+        $comments = [];
+        $expected = [];
+        for ($i = 0; $i < $count; ++$i) {
+            $comment = new TaskComment($task, $this->owner, 'Words ' . $i);
+            $this->em->persist($comment);
+            $comments[] = $comment;
+            if ($i % 4 === 2) {
+                $expected[] = [null, null, null];
+                continue;
+            }
+            $sync = (new TaskSyncComment($item, $comment, 'n' . $i, 'h', 'h'))->setAuthorPerson($people[$i % 2 === 0 ? 'author' : 'assignee']);
+            if ($i % 4 !== 0) {
+                $sync->describe($i % 4 === 1 ? 'n' . ($i - 1) : 'not-here', null, null, null);
+            }
+            $this->em->persist($sync);
+            $expected[] = [$i % 2 === 0 ? 'User 2' : 'User 3', $i % 4 !== 0, $i % 4 === 1 ? 'User 2' : null];
+        }
+        $this->em->flush();
+
+        return [$comments, $expected];
+    }
+
+    private function asked(DebugDataHolder $holder): int
+    {
+        return count(array_filter($this->statements($holder), static fn (string $sql): bool => str_contains($sql, 'task_board_sync')));
+    }
+
+    /** @return list<string> */
+    private function statements(DebugDataHolder $holder): array
+    {
+        $statements = [];
+        foreach ($holder->getData() as $queries) {
+            foreach ($queries as $query) {
+                $statements[] = (string) $query['sql'];
+            }
+        }
+
+        return $statements;
+    }
+
     private function views(): SyncPeopleViewProvider
     {
         $translator = self::getContainer()->get('translator');
@@ -124,10 +237,10 @@ final class SyncPeopleViewTest extends PeopleFunctionalTestCase
      *
      * @return array{0: Task, 1: TaskComment, 2: TaskComment, 3: array<string, TaskSyncPerson>, 4: AppUser}
      */
-    private function scenario(): array
+    private function scenario(int $number = 0): array
     {
-        $board   = $this->board();
-        $mallory = $this->user('mallory@example.test');
+        $board   = $this->board('Board ' . $number);
+        $mallory = $this->user('mallory' . $number . '@example.test');
         $service = $this->directories();
         $dir     = $service->directoryForDraft($board, 'clickup', '9000001');
         $session = $service->session($dir, $board);
@@ -141,7 +254,7 @@ final class SyncPeopleViewTest extends PeopleFunctionalTestCase
         $this->em->flush();
         $connection = $this->connection($board, $dir);
         $task       = $this->task($board, 'Imported');
-        $item       = $this->item($connection, $task, '86a1x1');
+        $item       = $this->item($connection, $task, '86a1x' . $number);
         $item->setCreatorPerson($people['creator'])->setUnmatchedPeople('assignee', [$people['assignee']->getId(), 'gone']);
         $comment = new TaskComment($task, $this->owner, 'Remote words');
         $local   = new TaskComment($task, $this->owner, 'Local words');

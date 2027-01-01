@@ -4,14 +4,17 @@ declare(strict_types=1);
 
 namespace Nowo\TaskBoardBundle\Tests\Functional\Field;
 
+use Closure;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use InvalidArgumentException;
+use Nowo\TaskBoardBundle\Doctrine\LockConflict;
 use Nowo\TaskBoardBundle\Doctrine\LockConflictChain;
 use Nowo\TaskBoardBundle\Doctrine\TransactionRollback;
+use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
 use Nowo\TaskBoardBundle\Entity\TaskCustomField;
 use Nowo\TaskBoardBundle\Entity\TaskCustomFieldValue;
@@ -20,6 +23,7 @@ use Nowo\TaskBoardBundle\Field\TaskCustomFieldManager;
 use Nowo\TaskBoardBundle\Field\TaskCustomFieldPersonalData;
 use Nowo\TaskBoardBundle\Field\TaskCustomFieldRefusedException;
 use Nowo\TaskBoardBundle\Tests\Functional\FunctionalTestCase;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
 use Symfony\Component\Security\Core\Authentication\Token\UsernamePasswordToken;
@@ -29,13 +33,22 @@ use function array_column;
 use function array_keys;
 use function array_map;
 use function array_unique;
+use function fgets;
+use function is_resource;
 use function iterator_to_array;
 use function json_decode;
 use function json_encode;
+use function microtime;
+use function proc_close;
+use function proc_open;
 use function range;
 use function str_contains;
 use function str_repeat;
+use function stream_get_contents;
+use function usleep;
 use function usort;
+
+use const PHP_BINARY;
 
 /**
  * Since 3.3.0 (CU-3, REQ-RUNTIME-003): field definitions carry a version (an edit or delete from an older one is
@@ -272,14 +285,209 @@ final class CustomFieldDefinitionTest extends FunctionalTestCase
         return $board;
     }
 
+    /**
+     * Since 3.35.1: a move to another board is written, and not committed yet, when the value's write starts: the write waits
+     * for it, and the board of the locked row decides the field.
+     */
+    #[DataProvider('writers')]
+    public function testAValueWaitsForAMoveInProgressAndIsWrittenWithAFieldOfTheNewBoard(bool $onlyIfUnchanged): void
+    {
+        $this->needsTwoWriters();
+        [$fields, $own, $shared, $target, $task] = $this->taskAboutToMove();
+        $write                                   = $this->writer($fields, $task, $onlyIfUnchanged);
+
+        [$started, $ended, $committed] = $this->whileMoving('moved', $task, $target, function () use ($write, $own): void {
+            $this->refused(static fn () => $write($own), TaskCustomFieldRefusedException::NOT_FOUND);
+        });
+        self::assertNotNull($committed);
+        self::assertLessThan($committed, $started, 'the move was not committed when the write started');
+        self::assertGreaterThanOrEqual($committed, $ended, 'the write waited for it');
+        self::assertSame($this->board->getId(), $task->getBoard()->getId(), 'this writer still has the board it read');
+        self::assertSame([], $this->fieldsWithAValue($task));
+
+        $write($shared);
+        self::assertSame([$shared->getId()], $this->fieldsWithAValue($task));
+    }
+
+    /** Since 3.35.1: the other order: the move waits for a value being written, then both are kept. */
+    public function testAMoveWaitsForAValueBeingWritten(): void
+    {
+        $this->needsTwoWriters();
+        [$fields, , $shared, $target, $task] = $this->taskAboutToMove();
+        $connection                          = $this->em->getConnection();
+        $connection->beginTransaction();
+        $fields->setField($task, $shared->getId(), 'text', $this->owner);
+        [$process, $pipes] = $this->move('moved', $task, $target);
+        usleep(1_000_000);
+        $committed = microtime(true);
+        $connection->commit();
+        self::assertSame("locked\n", fgets($pipes[1]));
+
+        self::assertGreaterThanOrEqual($committed, (float) $this->end($process, $pipes), 'the move waited');
+        self::assertSame([$shared->getId()], $this->fieldsWithAValue($task));
+        self::assertSame($target->getId(), $this->boardOf($task));
+    }
+
+    /**
+     * Since 3.35.1: the move holds both boards, and has not reached the task yet, when the value is written. MySQL and
+     * MariaDB: the write needs no board, so both finish. PostgreSQL checks the task's board when a flush updates the task
+     * for the second time, so the two cross: one of them is told so, nothing of it is kept, and it works when repeated.
+     */
+    #[DataProvider('writers')]
+    public function testAValueAndAMoveThatHoldsTheBoardsNeverKeepHalf(bool $onlyIfUnchanged): void
+    {
+        $this->needsTwoWriters();
+        [$fields, , $shared, $target, $task] = $this->taskAboutToMove();
+        $write                               = $this->writer($fields, $task, $onlyIfUnchanged);
+        $lost                                = false;
+
+        [, $ended, $committed] = $this->whileMoving('boards', $task, $target, static function () use ($write, $shared, &$lost): void {
+            try {
+                $write($shared);
+            } catch (Throwable $failure) {
+                self::assertTrue(LockConflict::is($failure), $failure->getMessage());
+                $lost = true;
+            }
+        });
+
+        if (!$this->em->getConnection()->getDatabasePlatform() instanceof PostgreSQLPlatform) {
+            self::assertFalse($lost);
+            self::assertNotNull($committed);
+            self::assertLessThan($committed, $ended, 'the write did not wait for the boards');
+        }
+        self::assertFalse($lost && $committed === null, 'at most one loses');
+        self::assertSame($lost ? [] : [$shared->getId()], $this->fieldsWithAValue($task));
+        self::assertSame($committed === null ? $this->board->getId() : $target->getId(), $this->boardOf($task));
+
+        if ($lost) {
+            $task = $this->em->find(Task::class, $task->getId());
+            self::assertInstanceOf(Task::class, $task);
+            $this->writer($fields, $task, $onlyIfUnchanged)($shared);
+        }
+        if ($committed === null) {
+            $this->whileMoving('moved', $task, $target, static fn (): null => null);
+        }
+        self::assertSame([[$shared->getId()], $target->getId()], [$this->fieldsWithAValue($task), $this->boardOf($task)]);
+    }
+
+    /** @return Closure(TaskCustomField): mixed */
+    private function writer(TaskCustomFieldManager $fields, Task $task, bool $onlyIfUnchanged): Closure
+    {
+        return $onlyIfUnchanged
+            ? fn (TaskCustomField $field): bool => $fields->setFieldIfUnchanged($task, $field->getId(), 'text', $this->owner, static fn (): bool => true)
+            : function (TaskCustomField $field) use ($fields, $task): void {
+                $fields->setField($task, $field->getId(), 'text', $this->owner);
+            };
+    }
+
+    /** @return array{0: TaskCustomFieldManager, 1: TaskCustomField, 2: TaskCustomField, 3: TaskBoard, 4: Task} */
+    private function taskAboutToMove(): array
+    {
+        $fields = $this->fields();
+        $own    = $fields->define($this->owner, $this->board, null, 'Own', CustomFieldType::Text);
+        $shared = $fields->define($this->owner, null, $this->board->getTenantKey(), 'Shared', CustomFieldType::Text);
+
+        return [$fields, $own, $shared, $this->board('Target'), $this->task($this->board, 'Moved meanwhile')];
+    }
+
+    /**
+     * Runs `$write` here while another process holds the locks of a move.
+     *
+     * @param callable(): mixed $write
+     *
+     * @return array{0: float, 1: float, 2: float|null} when the write started and ended, and the move's commit (null: the
+     *                                                  database chose the move as the victim of a deadlock)
+     */
+    private function whileMoving(string $mode, Task $task, TaskBoard $to, callable $write): array
+    {
+        [$process, $pipes] = $this->move($mode, $task, $to);
+        self::assertSame("locked\n", fgets($pipes[1]), 'the move holds its locks');
+        $started = microtime(true);
+        $write();
+        $ended = microtime(true);
+        $moved = $this->end($process, $pipes);
+
+        return [$started, $ended, $moved === 'conflict' ? null : (float) $moved];
+    }
+
+    /**
+     * Starts `tests/Fixtures/Deadlock/board_move_worker.php`: it is about to take its first lock.
+     *
+     * @return array{0: resource, 1: array<int, resource>}
+     */
+    private function move(string $mode, Task $task, TaskBoard $to): array
+    {
+        $process = proc_open([PHP_BINARY, __DIR__ . '/../../Fixtures/Deadlock/board_move_worker.php', $mode, $task->getId(), $to->getId(), '1000000'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+        self::assertTrue(is_resource($process));
+        self::assertSame("started\n", fgets($pipes[1]));
+
+        return [$process, $pipes];
+    }
+
+    /**
+     * @param resource $process
+     * @param array<int, resource> $pipes
+     */
+    private function end($process, array $pipes): string
+    {
+        $moved  = (string) stream_get_contents($pipes[1]);
+        $errors = (string) stream_get_contents($pipes[2]);
+        self::assertSame(0, proc_close($process), $errors . $moved);
+        self::assertMatchesRegularExpression('/^(\d+(\.\d+)?|conflict)$/', $moved);
+
+        return $moved;
+    }
+
+    private function boardOf(Task $task): string
+    {
+        return (string) $this->em->getConnection()->fetchOne('SELECT board_id FROM task_board_tasks WHERE id = ?', [$task->getId()]);
+    }
+
+    /** @return list<string> */
+    private function fieldsWithAValue(Task $task): array
+    {
+        return array_map(strval(...), $this->em->getConnection()->fetchFirstColumn('SELECT field_id FROM task_board_custom_field_values WHERE task_id = ?', [$task->getId()]));
+    }
+
+    /** @return iterable<string, array{bool}> */
+    public static function writers(): iterable
+    {
+        yield 'setField' => [false];
+        yield 'setFieldIfUnchanged' => [true];
+    }
+
+    /** Since 3.35.1: as above on one connection, which every database runs: the statement changes the row under the entity. */
+    public function testTheLockedRowDecidesTheBoardAlsoOnOneConnection(): void
+    {
+        $fields = $this->fields();
+        $own    = $fields->define($this->owner, $this->board, null, 'Own', CustomFieldType::Text);
+        $shared = $fields->define($this->owner, null, $this->board->getTenantKey(), 'Shared', CustomFieldType::Text);
+        $target = $this->board('Target');
+        $task   = $this->task($this->board, 'Moved meanwhile');
+        $db     = $this->em->getConnection();
+        $db->executeStatement('UPDATE task_board_tasks SET board_id = ? WHERE id = ?', [$target->getId(), $task->getId()]);
+
+        $this->refused(fn () => $fields->setField($task, $own->getId(), 'text', $this->owner), TaskCustomFieldRefusedException::NOT_FOUND);
+        $fields->setField($task, $shared->getId(), 'text', $this->owner);
+        self::assertSame([$shared->getId()], $db->fetchFirstColumn('SELECT field_id FROM task_board_custom_field_values WHERE task_id = ?', [$task->getId()]));
+
+        $db->executeStatement('DELETE FROM task_board_custom_field_values');
+        $db->executeStatement('DELETE FROM task_board_tasks WHERE id = ?', [$task->getId()]);
+        $this->refused(fn () => $fields->setField($task, $shared->getId(), 'text', $this->owner), TaskCustomFieldRefusedException::NOT_FOUND);
+    }
+
     private function secondConnection(): Connection
     {
-        $main = $this->em->getConnection();
-        if ($main->getDatabasePlatform() instanceof SQLitePlatform) {
+        $this->needsTwoWriters();
+
+        return DriverManager::getConnection($this->em->getConnection()->getParams());
+    }
+
+    private function needsTwoWriters(): void
+    {
+        if ($this->em->getConnection()->getDatabasePlatform() instanceof SQLitePlatform) {
             self::markTestSkipped('One writer at a time: there is no second connection to race with.');
         }
-
-        return DriverManager::getConnection($main->getParams());
     }
 
     private function fields(): TaskCustomFieldManager

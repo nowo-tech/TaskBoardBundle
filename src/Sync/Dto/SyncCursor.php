@@ -47,9 +47,26 @@ final readonly class SyncCursor
         public int $timeSplitSeconds = 0,
         /**
          * Since 3.31.1 (audit ZQU-v2-L3): the slice ended before the backlog drain (its time was spent): the next slice
-         * drains without scanning for deletions again.
+         * drains without scanning for deletions again. Since 3.35.1 also with the phase `done`: the run's tasks and
+         * tracked time are in, and the next slice goes on with the details left.
          */
         public bool $drainPending = false,
+        /** Since 3.35.1: slices of details in a row that kept nothing new (the run ends after a few of them). */
+        public int $drainStalls = 0,
+        /** Since 3.35.1: the least the backlog could still ask for so far; null before the first drain. */
+        public ?int $drainLeast = null,
+        /** Since 3.35.1: comments, files and checklist subtasks the run had stored when its last drain ended. */
+        public int $drainStored = 0,
+        /** Since 3.35.1: the last slices read the tasks changed since the import; the next one is for the details. */
+        public bool $caughtUp = false,
+        /**
+         * Since 3.35.1: what the run was asked for, so that whoever goes on with it does the same ({@see SyncOptions::continuing()});
+         * null: a run of an earlier version, which did not keep it.
+         */
+        public ?bool $createOnly = null,
+        public bool $timeEntries = false,
+        public ?DateTimeImmutable $timeFrom = null,
+        public bool $timeFallbackPerTask = false,
     ) {
     }
 
@@ -75,6 +92,14 @@ final readonly class SyncCursor
             'timeSplitStart'      => $this->timeSplitStart?->format(DateTimeInterface::ATOM),
             'timeSplitSeconds'    => $this->timeSplitSeconds,
             'drainPending'        => $this->drainPending,
+            'drainStalls'         => $this->drainStalls,
+            'drainLeast'          => $this->drainLeast,
+            'drainStored'         => $this->drainStored,
+            'caughtUp'            => $this->caughtUp,
+            'createOnly'          => $this->createOnly,
+            'timeEntries'         => $this->timeEntries,
+            'timeFrom'            => $this->timeFrom?->format(DateTimeInterface::ATOM),
+            'timeFallbackPerTask' => $this->timeFallbackPerTask,
         ];
     }
 
@@ -108,6 +133,14 @@ final readonly class SyncCursor
             timeSplitStart: SyncValues::date($data['timeSplitStart'] ?? null),
             timeSplitSeconds: SyncValues::int($data['timeSplitSeconds'] ?? 0),
             drainPending: ($data['drainPending'] ?? false) === true,
+            drainStalls: SyncValues::int($data['drainStalls'] ?? 0),
+            drainLeast: isset($data['drainLeast']) ? SyncValues::int($data['drainLeast']) : null,
+            drainStored: SyncValues::int($data['drainStored'] ?? 0),
+            caughtUp: ($data['caughtUp'] ?? false) === true,
+            createOnly: isset($data['createOnly']) ? $data['createOnly'] === true : null,
+            timeEntries: ($data['timeEntries'] ?? false) === true,
+            timeFrom: SyncValues::date($data['timeFrom'] ?? null),
+            timeFallbackPerTask: ($data['timeFallbackPerTask'] ?? false) === true,
         );
     }
 }

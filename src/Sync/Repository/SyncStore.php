@@ -6,12 +6,15 @@ namespace Nowo\TaskBoardBundle\Sync\Repository;
 
 use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\Query;
 use Nowo\TaskBoardBundle\Doctrine\TaskBoardSavepoint;
 use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
 use Nowo\TaskBoardBundle\Support\ExactKey;
 use Nowo\TaskBoardBundle\Sync\Backlog\Entity\TaskSyncBacklogItem;
 use Nowo\TaskBoardBundle\Sync\Diagnostics\Entity\TaskSyncCapture;
+use Nowo\TaskBoardBundle\Sync\Dto\SyncReport;
+use Nowo\TaskBoardBundle\Sync\Dto\SyncStatus;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskBoardConnection;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncAttachment;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncComment;
@@ -79,6 +82,45 @@ final readonly class SyncStore
             ->setParameter('id', $connectionId)
             ->setParameter('run', $runId)
             ->execute();
+    }
+
+    /**
+     * Since 3.35.1: the report of a running run, as one statement of its own (no unit of work, so nothing else the caller
+     * has pending is written). A run that ended or was taken over meanwhile keeps what it has.
+     */
+    public function recordProgress(string $runId, SyncReport $report, DateTimeImmutable $now): void
+    {
+        $this->entityManager->createQuery('UPDATE ' . TaskSyncRun::class . ' r SET r.report = :report, r.heartbeatAt = :now WHERE r.id = :id AND r.status = :running')
+            ->setParameter('report', $report->toArray(), 'json')
+            ->setParameter('now', $now, 'datetime_immutable')
+            ->setParameter('id', $runId)
+            ->setParameter('running', SyncStatus::Running->value)
+            ->execute();
+    }
+
+    /**
+     * Since 3.35.1: the run each of these connections is running now, by connection id, as the database holds it.
+     *
+     * @param list<string> $connectionIds
+     *
+     * @return array<string, TaskSyncRun>
+     */
+    public function runningRuns(array $connectionIds): array
+    {
+        if ($connectionIds === []) {
+            return [];
+        }
+        /** @var list<TaskSyncRun> $runs */
+        $runs = $this->entityManager->createQuery('SELECT r FROM ' . TaskSyncRun::class . ' r JOIN r.connection c WHERE c.id IN (:ids) AND r.id = c.runningRunId')
+            ->setParameter('ids', $connectionIds)
+            ->setHint(Query::HINT_REFRESH, true)
+            ->getResult();
+        $running = [];
+        foreach ($runs as $run) {
+            $running[$run->getConnection()->getId()] = $run;
+        }
+
+        return $running;
     }
 
     public function releaseLock(string $connectionId, string $runId): void
@@ -273,6 +315,23 @@ final readonly class SyncStore
         return $this->entityManager->find(TaskSyncRun::class, $id);
     }
 
+    /**
+     * Since 3.35.1: the runs of these ids, by id, in one query.
+     *
+     * @param list<string> $ids
+     *
+     * @return array<string, TaskSyncRun>
+     */
+    public function findRuns(array $ids): array
+    {
+        $runs = [];
+        foreach ($ids === [] ? [] : $this->entityManager->getRepository(TaskSyncRun::class)->findBy(['id' => $ids]) as $run) {
+            $runs[$run->getId()] = $run;
+        }
+
+        return $runs;
+    }
+
     public function isCancelRequested(string $runId): bool
     {
         $value = $this->entityManager->createQueryBuilder()
@@ -303,6 +362,28 @@ final readonly class SyncStore
             ->getResult();
 
         return $runs;
+    }
+
+    /**
+     * Since 3.35.1: the run that says how the connection is, the same one on every page: the one that holds the lock, the one
+     * that waits for its next slice, else the one that changed last.
+     */
+    public function currentRun(TaskBoardConnection $connection, ?TaskSyncRun $latest = null): ?TaskSyncRun
+    {
+        $lock = $connection->getRunningRunId();
+        $run  = $lock === null ? null : $this->findRun($lock);
+        if ($run instanceof TaskSyncRun) {
+            return $run;
+        }
+        // The lock may be of something else that is no run (a diagnosis, people mapped again): it hides nothing.
+        $id  = $connection->getCursor()?->runId;
+        $run = $id === null ? null : $this->findRun($id);
+        if ($run?->getStatus()->isTerminal() === false) {
+            return $run;
+        }
+        $latest ??= $this->latestRuns($connection, 1)[0] ?? null;
+
+        return $run instanceof TaskSyncRun && (!$latest instanceof TaskSyncRun || $run->getHeartbeatAt() > $latest->getHeartbeatAt()) ? $run : $latest;
     }
 
     /** Keeps the `$keep` most recent runs of the connection. */

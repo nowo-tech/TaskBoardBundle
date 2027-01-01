@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\TaskBoardBundle\Tests\Functional\Sync;
 
+use Closure;
 use Nowo\TaskBoardBundle\Sync\Exception\ProviderBadRequestException;
 use Nowo\TaskBoardBundle\Sync\Exception\ProviderException;
 use Nowo\TaskBoardBundle\Sync\Provider\BulkStatusHistoryProviderInterface;
@@ -62,14 +63,32 @@ final class BulkTaskProvider extends InMemoryTaskProvider implements BulkStatusH
     /** Answer every history it has, asked for or not. */
     public bool $answerAll = false;
 
+    /** Since 3.35.1: called at each task detail request (what it takes, a failure). */
+    public ?Closure $onDetail = null;
+
+    /** Since 3.35.1: called at each bulk request. */
+    public ?Closure $onBulk = null;
+
+    /** Since 3.35.1: the error of the one-task request. */
+    public ?ProviderException $singleFailure = null;
+
+    /** @var list<string> since 3.35.1: the tasks whose detail was asked for */
+    public array $detailCalls = [];
+
     public function fetchTaskDetail(ProviderCredential $credential, string $taskId): ?RemoteTask
     {
+        $this->detailCalls[] = $taskId;
+        ($this->onDetail ?? static fn (): null => null)($taskId);
+
         return null;
     }
 
     public function fetchStatusHistory(ProviderCredential $credential, string $taskId): ?array
     {
         ++$this->singleCalls;
+        if ($this->singleFailure instanceof ProviderException) {
+            throw $this->singleFailure;
+        }
 
         return $this->history[$taskId] ?? null;
     }
@@ -77,6 +96,7 @@ final class BulkTaskProvider extends InMemoryTaskProvider implements BulkStatusH
     public function fetchStatusHistories(ProviderCredential $credential, array $taskIds): array
     {
         $this->bulkCalls[] = $taskIds;
+        ($this->onBulk ?? static fn (): null => null)($taskIds);
         if (isset($this->slowCalls[count($this->bulkCalls)])) {
             sleep($this->slowCalls[count($this->bulkCalls)]);
         }

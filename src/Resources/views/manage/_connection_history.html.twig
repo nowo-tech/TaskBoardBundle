@@ -10,9 +10,10 @@
     {% if runs is empty %}
         <div class="{{ nowo_ui_class('card_body', 'NowoTaskBoardBundle') }} {{ nowo_ui_class('muted', 'NowoTaskBoardBundle') }}">{{ 'task_board.sync.history.empty'|trans({}, 'NowoTaskBoardBundle') }}</div>
     {% else %}
-        {#- A scrolling region is reachable with the keyboard (WCAG 2.1.1, axe scrollable-region-focusable). -#}
-        <div class="{{ nowo_ui_class('table_wrap', 'NowoTaskBoardBundle') }}" tabindex="0" role="region" aria-labelledby="nowo-task-sync-history-title">
-            <table class="{{ nowo_ui_class('table', 'NowoTaskBoardBundle') }}">
+        {#- A scrolling region is reachable with the keyboard (WCAG 2.1.1, axe scrollable-region-focusable). Since 3.35.1 the rows
+            are cards where the table has less than 40rem: this card is the narrow column of the page. -#}
+        <div class="{{ nowo_ui_class('table_wrap', 'NowoTaskBoardBundle') }} nowo-task-sync-table nowo-task-sync-table--edge nowo-ui-table-wrap--flush" data-nowo-ui-responsive="cards" tabindex="0" role="region" aria-labelledby="nowo-task-sync-history-title">
+            <table class="{{ nowo_ui_class('table', 'NowoTaskBoardBundle') }} nowo-ui-table--cards">
                 <caption class="visually-hidden">{{ 'task_board.sync.history.caption'|trans({}, 'NowoTaskBoardBundle') }}</caption>
                 <thead>
                     <tr>
@@ -26,10 +27,10 @@
                     {% for run in runs %}
                         {% set report = run.report %}
                         <tr>
-                            <td><time datetime="{{ run.startedAt|date('c') }}">{{ run.startedAt|date('Y-m-d H:i') }}</time></td>
-                            <td>{{ ('task_board.sync.trigger.' ~ run.trigger)|trans({}, 'NowoTaskBoardBundle') }}{% if run.actor %} · {{ labels.member_label(run.actor) }}{% endif %}</td>
-                            <td>{{ ('task_board.sync.status.' ~ run.status.value)|trans({}, 'NowoTaskBoardBundle') }}{% if run.dryRun %} ({{ 'task_board.sync.history.dry_run'|trans({}, 'NowoTaskBoardBundle') }}){% endif %}</td>
-                            <td>
+                            <td data-label="{{ 'task_board.sync.history.started'|trans({}, 'NowoTaskBoardBundle') }}"><time datetime="{{ run.startedAt|date('c') }}">{{ run.startedAt|date('Y-m-d H:i') }}</time></td>
+                            <td data-label="{{ 'task_board.sync.history.by'|trans({}, 'NowoTaskBoardBundle') }}">{{ ('task_board.sync.trigger.' ~ run.trigger)|trans({}, 'NowoTaskBoardBundle') }}{% if run.actor %} · {{ labels.member_label(run.actor) }}{% endif %}</td>
+                            <td data-label="{{ 'task_board.sync.history.status'|trans({}, 'NowoTaskBoardBundle') }}">{% if report and report.completingDetails %}{{ 'task_board.sync.progress.details'|trans({'%count%': report.detailsPending}, 'NowoTaskBoardBundle') }}{% else %}{{ ('task_board.sync.status.' ~ run.status.value)|trans({}, 'NowoTaskBoardBundle') }}{% endif %}{% if run.dryRun %} ({{ 'task_board.sync.history.dry_run'|trans({}, 'NowoTaskBoardBundle') }}){% endif %}</td>
+                            <td data-label="{{ 'task_board.sync.history.result'|trans({}, 'NowoTaskBoardBundle') }}">
                                 {{ summaries[loop.index0]|default('') }}
                                 {% if report and (report.conflicts is not empty or report.warnings is not empty or report.errors is not empty or report.refusalCode) %}
                                     <details class="nowo-task-sync__details">
@@ -42,7 +43,7 @@
                                                 <li>{{ item.messageKey|trans(item.params, 'NowoTaskBoardBundle') }}</li>
                                             {% endfor %}
                                             {% if report.refusalCode %}
-                                                <li>{{ ('task_board.sync.refusal.' ~ report.refusalCode)|trans({}, 'NowoTaskBoardBundle') }}</li>
+                                                <li>{{ include('@NowoTaskBoardBundle/manage/_sync_refusal.html.twig', {code: report.refusalCode}, with_context: false) }}</li>
                                             {% endif %}
                                         </ul>
                                     </details>

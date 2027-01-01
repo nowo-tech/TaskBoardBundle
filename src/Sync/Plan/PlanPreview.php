@@ -16,15 +16,17 @@ use function max;
  */
 final readonly class PlanPreview
 {
-    public const WARNING_TIME_MEMBER       = 'time_member_mode';
-    public const WARNING_WORKSPACE_BEFORE  = 'workspace_imported_before';
-    public const WARNING_WORKSPACE_BUSY    = 'workspace_busy';
-    public const WARNING_ESTIMATED         = 'estimated';
+    public const WARNING_TIME_MEMBER      = 'time_member_mode';
+    public const WARNING_WORKSPACE_BEFORE = 'workspace_imported_before';
+    public const WARNING_WORKSPACE_BUSY   = 'workspace_busy';
+    public const WARNING_ESTIMATED        = 'estimated';
+    /** Since 3.35.1: a source with more tasks than the preview reads, and no count of them. */
+    public const WARNING_AT_LEAST          = 'at_least';
     public const WARNING_PEOPLE_UNREVIEWED = 'people_unreviewed';
     public const WARNING_TRUNCATED         = 'preview_truncated';
 
     /**
-     * @param list<array{itemId: string, label: string, board: string, newBoard: bool, tasks: int, subtasks: int, closed: int, archived: int, attachments: int, attachmentBytes: int, columns: int, estimated: bool, error: string|null}> $items
+     * @param list<array{itemId: string, label: string, board: string, newBoard: bool, tasks: int, subtasks: int, closed: int, archived: int, attachments: int, attachmentBytes: int, columns: int, estimated: bool, atLeast?: bool, error: string|null}> $items
      * @param list<string> $warnings
      * @param array{mapped: int, unreviewed: int, total: int} $people
      * @param array{native: int, synced: int, excluded: int, skipped: list<array{name: string, type: string}>} $fields since
@@ -56,6 +58,12 @@ final readonly class PlanPreview
         }
 
         return $sum;
+    }
+
+    /** Since 3.35.1: whether some board has more than what was counted, so the totals and the time are the least they can be. */
+    public function isAtLeast(): bool
+    {
+        return array_filter($this->items, static fn (array $item): bool => ($item['atLeast'] ?? false) || $item['error'] !== null) !== [];
     }
 
     public function boardsToCreate(): int

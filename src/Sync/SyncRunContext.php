@@ -18,6 +18,7 @@ use Nowo\TaskBoardBundle\Sync\Dto\SyncError;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncMode;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncOptions;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncPhase;
+use Nowo\TaskBoardBundle\Sync\Dto\SyncProgress;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncReport;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncStatus;
 use Nowo\TaskBoardBundle\Sync\Dto\TimeCounts;
@@ -28,6 +29,8 @@ use Nowo\TaskBoardBundle\Sync\Provider\ProviderCredential;
 use Nowo\TaskBoardBundle\Sync\Provider\TaskProviderInterface;
 
 use function array_filter;
+use function array_values;
+use function in_array;
 use function str_starts_with;
 
 use const ARRAY_FILTER_USE_KEY;
@@ -61,6 +64,8 @@ final class SyncRunContext
     public int $pageCap = 0;
     /** Since audit EG-I11: the task list stopped advancing; the watermark must not move past unseen tasks. */
     public bool $pagingStopped = false;
+    /** Since 3.35.1: the run failed because it, or this slice, has read its most task pages. */
+    public bool $pageCapped = false;
 
     /**
      * Since 1.27.0: tasks the sync itself completed on this page (a provider's done date may be applied to them).
@@ -126,6 +131,39 @@ final class SyncRunContext
 
     /** Since 3.31.1 (audit ZQU-v2-L3): the slice paused before the backlog drain; the next one drains first. */
     public bool $drainPending = false;
+
+    /** Since 3.35.1: {@see SyncCursor::$drainStalls}. */
+    public int $drainStalls = 0;
+
+    /** Since 3.35.1: {@see SyncCursor::$drainLeast}. */
+    public ?int $drainLeast = null;
+
+    /** Since 3.35.1: {@see SyncCursor::$drainStored}. */
+    public int $drainStored = 0;
+
+    /** Since 3.35.1: {@see SyncCursor::$caughtUp}. */
+    public bool $caughtUp = false;
+
+    /** Since 3.35.1: this slice brought the run to its end (tasks and tracked time), whatever details are left. */
+    public bool $completed = false;
+
+    /** Since 3.35.1: the step shown ({@see SyncProgress}), the page's tasks not finished yet and the last advance. */
+    public string $step = SyncProgress::TASKS;
+
+    public int $pageLeft = 0;
+
+    public ?DateTimeImmutable $progressAt = null;
+
+    /** Since 3.35.1: the Unix time the progress was last written (at most one write every few seconds). */
+    public int $progressWrittenAt = 0;
+
+    /**
+     * Since 3.35.1: what the run had spent of its per-run budgets when this slice started, for a slice that only reads
+     * pending details (it gets the budgets of a new run, as the next run would).
+     *
+     * @var array<string, int>
+     */
+    public array $spentBefore = [];
 
     /**
      * Since 1.27.0 (TB-SYNC-3): the board's custom field definitions loaded or created on this page (remote id =>
@@ -260,6 +298,26 @@ final class SyncRunContext
         $this->stats[$name] = ($this->stats[$name] ?? 0) + $by;
     }
 
+    /** Since 3.35.1: what counts against a per-run budget (a counter of {@see self::$stats}, or `bytes`). */
+    public function spent(string $name): int
+    {
+        return ($name === 'bytes' ? $this->bytes : $this->stat($name)) - ($this->spentBefore[$name] ?? 0);
+    }
+
+    /** Since 3.35.1: the per-run budgets start again. */
+    public function renewBudgets(): void
+    {
+        // @igor-ignore - Built per sync run, not a shared service.
+        $this->spentBefore = ['bytes' => $this->bytes] + $this->stats;
+    }
+
+    /** Since 3.35.1: takes back warnings that no longer hold (the backlog's, at each drain). */
+    public function withdraw(string ...$codes): void
+    {
+        // @igor-ignore - Built per sync run, not a shared service.
+        $this->warnings = array_values(array_filter($this->warnings, static fn (SyncError $warning): bool => !in_array($warning->code, $codes, true)));
+    }
+
     /**
      * Since 3.31.0 (ClickUp P1): something a per-run budget leaves unread goes to the backlog (nothing without
      * `sync.backlog.enabled` or on a dry run: the run then behaves as before 3.31.0).
@@ -307,6 +365,14 @@ final class SyncRunContext
             timeSplitStart: $this->timeSplitStart,
             timeSplitSeconds: $this->timeSplitSeconds,
             drainPending: $this->drainPending,
+            drainStalls: $this->drainStalls,
+            drainLeast: $this->drainLeast,
+            drainStored: $this->drainStored,
+            caughtUp: $this->caughtUp,
+            createOnly: $this->options->createOnly,
+            timeEntries: $this->options->timeEntries,
+            timeFrom: $this->options->timeFrom,
+            timeFallbackPerTask: $this->options->timeFallbackPerTask,
         );
     }
 
@@ -344,6 +410,7 @@ final class SyncRunContext
             perColumn: $this->perColumn,
             people: PeopleCounts::fromCounters($this->stats),
             time: TimeCounts::fromCounters($this->timeMode, $this->stats),
+            progress: new SyncProgress($status === SyncStatus::Succeeded ? SyncProgress::DONE : $this->step, $this->pageLeft, $this->progressAt),
         );
     }
 }

@@ -20,7 +20,9 @@
 
     {% if connection %}
         {% block nowo_task_board_connection_linked %}
-            <div class="nowo-task-grid nowo-task-sync" data-testid="nowo-task-sync-linked">
+            {#- Since 3.35.1: replaced by the script with this page's own HTML when a queued run starts and when a run ends (the announcer stays). -#}
+            <p class="visually-hidden" role="status" aria-live="polite" aria-atomic="true" data-nowo-task-sync-announcer="connection"></p>
+            <div class="nowo-task-grid nowo-task-sync" data-testid="nowo-task-sync-linked" data-nowo-task-sync-region="connection" tabindex="-1">
                 <div class="nowo-task-grid__cell nowo-task-grid__main">
                     <section class="{{ nowo_ui_class('card', 'NowoTaskBoardBundle') }}" aria-labelledby="nowo-task-sync-status-title">
                         <div class="{{ nowo_ui_class('card_header', 'NowoTaskBoardBundle') }}">
@@ -49,8 +51,21 @@
 
                             {% if activeRun %}
                                 {{ include(templates.connection_progress) }}
+                            {% elseif queued|default(false) %}
+                                {#- Since 3.35.1: asked for, and no worker took it yet: the page asks for itself until it starts. -#}
+                                <p class="{{ nowo_ui_class('flash_info', 'NowoTaskBoardBundle') }}" role="note"
+                                    data-controller="nowo-task-board-sync-queued"
+                                    data-nowo-task-board-sync-queued-interval-value="{{ pollInterval|default(2000) }}"
+                                    data-testid="nowo-task-sync-queued">{{ 'task_board.sync.queued'|trans({}, 'NowoTaskBoardBundle') }}</p>
                             {% elseif latestSummary %}
-                                <p class="nowo-task-sync__summary" data-testid="nowo-task-sync-summary">{{ latestSummary }}</p>
+                                {#- Since 3.35.1: that it failed (and why) or was stopped, and what to do, before its numbers. -#}
+                                {% if outcome|default(null) %}
+                                    <p class="{{ nowo_ui_class(outcome.status == 'failed' ? 'flash_error' : 'flash_warning', 'NowoTaskBoardBundle') }}" role="note" data-nowo-task-sync-news data-testid="nowo-task-sync-outcome">{{ outcome.text }} {{ 'task_board.sync.outcome.retry_help'|trans({'%provider%': (provider ? provider.labelKey : 'task_board.sync.provider.unknown')|trans({}, 'NowoTaskBoardBundle')}, 'NowoTaskBoardBundle') }}</p>
+                                {% endif %}
+                                <p class="nowo-task-sync__summary" data-nowo-task-sync-news data-testid="nowo-task-sync-summary">{{ latestSummary }}</p>
+                            {% endif %}
+                            {% if refusal|default(null) %}
+                                <p class="{{ nowo_ui_class('flash_warning', 'NowoTaskBoardBundle') }}" role="note" data-nowo-task-sync-news data-testid="nowo-task-sync-refusal">{{ include('@NowoTaskBoardBundle/manage/_sync_refusal.html.twig', {code: refusal}, with_context: false) }} {{ 'task_board.sync.refusal.resume_help'|trans({'%provider%': (provider ? provider.labelKey : 'task_board.sync.provider.unknown')|trans({}, 'NowoTaskBoardBundle')}, 'NowoTaskBoardBundle') }}</p>
                             {% endif %}
 
                             {# Since 1.27.0 (TB-SYNC-2): mapped / unmapped people and the People page. #}

@@ -9,6 +9,7 @@ use Normalizer;
 use Nowo\TaskBoardBundle\Import\ClickUp\ClickUpTaskMapper;
 use Nowo\TaskBoardBundle\Import\Dto\ImportedTaskDto;
 use Nowo\TaskBoardBundle\Sync\Content\RemoteContentSanitizer;
+use Nowo\TaskBoardBundle\Sync\Exception\ProviderAnswerException;
 use Nowo\TaskBoardBundle\Sync\Exception\ProviderErrorCode;
 use Nowo\TaskBoardBundle\Sync\Exception\ProviderException;
 use Nowo\TaskBoardBundle\Sync\Field\SyncFieldType;
@@ -57,7 +58,11 @@ use Psr\Cache\CacheItemPoolInterface;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 
+use function array_diff_key;
 use function array_filter;
+use function array_flip;
+use function array_intersect_key;
+use function array_is_list;
 use function array_key_exists;
 use function array_keys;
 use function array_map;
@@ -86,6 +91,7 @@ use function max;
 use function mb_scrub;
 use function mb_strcut;
 use function mb_strtolower;
+use function min;
 use function parse_url;
 use function preg_match;
 use function preg_match_all;
@@ -116,6 +122,12 @@ final readonly class ClickUpTaskProvider implements TaskProviderInterface, Threa
     public const BASE_URI = 'https://api.clickup.com/api/v2/';
 
     public const ID = 'clickup';
+
+    /** Since 3.35.1: the bulk time in status request. */
+    public const BULK_STATUS_PATH = 'task/bulk_time_in_status/task_ids';
+
+    /** Since 3.35.1: the top-level names a log may repeat; any other key of an answer may be an id. */
+    private const KNOWN_ANSWER_KEYS = ['current_status', 'status_history', 'tasks', 'data', 'err', 'error', 'ECODE', 'message'];
 
     /** Tasks per page of GET list/{id}/task. */
     public const PAGE_SIZE = 100;
@@ -395,41 +407,74 @@ final readonly class ClickUpTaskProvider implements TaskProviderInterface, Threa
         $budget->next = $more;
 
         // The API answers newest first; each thread follows its comment, oldest reply first.
+        $comments = array_reverse($comments);
+        $threads  = $this->threads($credential, $comments, $replies, $budget);
         $threaded = [];
-        $left     = $this->maxComments - count($comments);
-        foreach (array_reverse($comments) as $comment) {
-            $threaded[] = $comment;
-            if (!isset($replies[$comment->id]) || !$budget->wants($comment->id, $replies[$comment->id])) {
-                continue;
-            }
-            // Audit ZQU-v-L1: a thread the task's cap (a total) leaves out is said, not deferred.
-            if ($left <= 0) {
-                ++$budget->capped;
-                continue;
-            }
-            if (!$budget->take()) {
-                continue;
-            }
-            // Audit GW-L6: a request that brings no reply also counts against the task's cap.
-            // Audit GW-I9: a comment deleted meanwhile (404) has no thread; it does not fail the run.
-            // Unconfirmed against the live API (GET comment/{id}/reply); validated by Beacon after deploy.
-            $thread = [];
-            $rows   = $this->items($this->getOrNull($credential, sprintf('comment/%s/reply', $this->checkId($comment->id))) ?? [], 'comments');
-            if ($rows === []) {
-                --$left;
-            }
-            foreach ($rows as $row) {
-                $reply = $this->toRemoteComment($row, $comment->id);
-                if ($reply instanceof RemoteComment && $left > 0) {
-                    $thread[] = $reply;
-                    --$left;
-                }
-            }
-            usort($thread, static fn (RemoteComment $a, RemoteComment $b): int => $a->createdAt <=> $b->createdAt);
-            array_push($threaded, ...$thread);
+        foreach ($comments as $comment) {
+            array_push($threaded, $comment, ...($threads[$comment->id] ?? []));
         }
 
         return $threaded;
+    }
+
+    /**
+     * The replies of the comments, one request per thread within the budget. Since 3.35.1 the threads with replies not
+     * kept here yet come first, and a thread an earlier read of this version finished is not asked again: reads that each
+     * have a small budget finish the task.
+     *
+     * @param list<RemoteComment> $comments oldest first
+     * @param array<array-key, int> $replies comment id => replies the provider counts
+     *
+     * @return array<array-key, list<RemoteComment>>
+     */
+    private function threads(ProviderCredential $credential, array $comments, array $replies, ReplyBudget $budget): array
+    {
+        // Which threads fit in the task's cap (a total) does not depend on the order they are read in, nor on the budget.
+        $left   = $this->maxComments - count($comments);
+        $room   = [];
+        $missed = [];
+        $rest   = [];
+        foreach ($comments as $comment) {
+            $id    = $comment->id;
+            $count = $replies[$id] ?? 0;
+            $read  = $count > 0 && $budget->isRead($id);
+            if ($count === 0 || (!$read && !$budget->wants($id, $count))) {
+                continue;
+            }
+            if ($left <= 0) {
+                // Audit ZQU-v-L1: a thread the task's cap leaves out is said, not deferred.
+                $budget->capped += $read ? 0 : 1;
+                continue;
+            }
+            $room[$id] = min($left, $count);
+            $left -= $room[$id];
+            if (!$read && $budget->misses($id, $count)) {
+                $missed[] = $id;
+            } elseif (!$read) {
+                $rest[] = $id;
+            }
+        }
+        $threads = [];
+        foreach ([...$missed, ...$rest] as $id) {
+            if (!$budget->wants($id, $replies[$id]) || !$budget->take()) {
+                continue;
+            }
+            // Audit GW-I9: a comment deleted meanwhile (404) has no thread; it does not fail the run.
+            // Unconfirmed against the live API (GET comment/{id}/reply); validated by Beacon after deploy.
+            $thread = [];
+            foreach ($this->items($this->getOrNull($credential, sprintf('comment/%s/reply', $this->checkId($id))) ?? [], 'comments') as $row) {
+                $reply = $this->toRemoteComment($row, $id);
+                if ($reply instanceof RemoteComment && count($thread) < $room[$id] + $left) {
+                    $thread[] = $reply;
+                }
+            }
+            // More replies than the provider counted take the room no thread needs.
+            $left -= max(0, count($thread) - $room[$id]);
+            usort($thread, static fn (RemoteComment $a, RemoteComment $b): int => $a->createdAt <=> $b->createdAt);
+            $threads[$id] = $thread;
+        }
+
+        return $threads;
     }
 
     /**
@@ -1476,16 +1521,42 @@ final readonly class ClickUpTaskProvider implements TaskProviderInterface, Threa
         if ($ids === []) {
             return [];
         }
+        // Since 3.35.1: the repeated `task_ids` go in the path (`http_build_query()` would number them); a diagnostic run is
+        // given the bare path and never the answer's keys, which are task ids.
+        $answer = $this->http->getJson(self::BASE_URI . self::BULK_STATUS_PATH . '?' . implode('&', $ids), [], ['Authorization' => ClickUpAuthorization::header($credential)], self::ID . ':' . $credential->connectionRef);
+        $shape  = $this->bulkShape($answer);
+        $named  = array_intersect_key($answer, array_flip(self::KNOWN_ANSWER_KEYS));
+        $credential->capture?->observe(self::BULK_STATUS_PATH, ['task_ids' => ''], $named + ['answers' => array_values(array_diff_key($answer, $named))]);
         $histories = [];
-        foreach ($this->get($credential, 'task/bulk_time_in_status/task_ids?' . implode('&', $ids)) as $taskId => $data) {
+        foreach ($answer as $taskId => $data) {
             // A numeric id comes back as an int key (PHP arrays).
             $taskId = (string) $taskId;
             if (preg_match(self::ID_PATTERN, $taskId) === 1 && is_array($data)) {
                 $histories[$taskId] = $this->history($data);
             }
         }
+        if (array_intersect_key($histories, array_flip($taskIds)) === []) {
+            throw new ProviderAnswerException(ProviderAnswerException::NOTHING_ASKED_FOR, null, $shape);
+        }
 
         return $histories;
+    }
+
+    /**
+     * Since 3.35.1: what a bulk answer looks like, for the log: the keys of a good one are task ids, so only names of the
+     * fixed list below are ever repeated.
+     *
+     * @param array<mixed> $answer
+     *
+     * @return array{type: string, entries: int, known_keys: list<string>}
+     */
+    private function bulkShape(array $answer): array
+    {
+        return [
+            'type'       => $answer === [] ? 'empty' : (array_is_list($answer) ? 'list' : 'object'),
+            'entries'    => count($answer),
+            'known_keys' => array_values(array_filter(self::KNOWN_ANSWER_KEYS, static fn (string $key): bool => array_key_exists($key, $answer))),
+        ];
     }
 
     /**
@@ -1652,7 +1723,7 @@ final readonly class ClickUpTaskProvider implements TaskProviderInterface, Threa
             default                              => null,
         };
 
-        return new RemoteTaskPage($tasks, $next, $next === null, $last && $next !== null);
+        return new RemoteTaskPage($tasks, $next, $next === null, $last && $next !== null, !$archived && $this->includeArchived);
     }
 
     private function page(?string $cursor): int

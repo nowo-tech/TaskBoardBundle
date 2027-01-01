@@ -43,7 +43,8 @@ use function max;
 /**
  * Since 3.2.0 (CU-2, design §8.7): the dry run of a plan from the provider — no write. Per item it reads at most
  * `sync.plans.preview_max_pages` task pages and counts tasks, subtasks, closed and archived tasks and declared attachment
- * sizes; beyond that the counts are scaled from the source's task count and marked estimated. Then the requests the
+ * sizes; beyond that the counts are scaled from the source's task count and marked estimated, or (since 3.35.1), when the
+ * source has no count, they are those of the tasks read, marked "at least". Then the requests the
  * import needs (task pages, a comment read per task when comments are imported, a detail read for one task in ten)
  * and the minutes at the token's rate ({@see ProviderRateBudget}), the host's board quota, the time access of the
  * token (Q-CU-15) and the tenant's earlier plans of the workspace (Q-CU-12).
@@ -91,7 +92,10 @@ final readonly class ImportPlanPreviewer
             $row     = $this->item($provider, $credential, $item, $calls);
             $items[] = $row;
             $requests += $this->requests($plan, $row);
-            if ($row['estimated'] && !in_array(PlanPreview::WARNING_ESTIMATED, $warnings, true)) {
+            if ($row['atLeast'] && !in_array(PlanPreview::WARNING_AT_LEAST, $warnings, true)) {
+                $warnings[] = PlanPreview::WARNING_AT_LEAST;
+            }
+            if ($row['estimated'] && !$row['atLeast'] && !in_array(PlanPreview::WARNING_ESTIMATED, $warnings, true)) {
                 $warnings[] = PlanPreview::WARNING_ESTIMATED;
             }
         }
@@ -144,7 +148,7 @@ final readonly class ImportPlanPreviewer
     }
 
     /**
-     * @return array{itemId: string, label: string, board: string, newBoard: bool, tasks: int, subtasks: int, closed: int, archived: int, attachments: int, attachmentBytes: int, columns: int, estimated: bool, error: string|null}
+     * @return array{itemId: string, label: string, board: string, newBoard: bool, tasks: int, subtasks: int, closed: int, archived: int, attachments: int, attachmentBytes: int, columns: int, estimated: bool, atLeast: bool, error: string|null}
      */
     private function item(TaskProviderInterface $provider, ProviderCredential $credential, TaskSyncImportPlanItem $item, int &$calls): array
     {
@@ -172,13 +176,17 @@ final readonly class ImportPlanPreviewer
             return ['error' => $exception->errorCode->value] + $row;
         }
         if ($cursor !== null) {
-            // More pages than read: scaled from the source's count when it has one, else at least one more page.
+            $row['estimated'] = true;
+            // More pages than read: scaled from the source's count when it has one.
             $known = $source->openTaskCount ?? 0;
-            $scale = max($row['tasks'] + self::PAGE_SIZE, $known) / max(1, $row['tasks']);
+            if ($known <= $row['tasks']) {
+                // Since 3.35.1: nobody knows how many are left: what was read is said as such ("at least").
+                return ['atLeast' => true] + $row;
+            }
+            $scale = $known / max(1, $row['tasks']);
             foreach (['tasks', 'subtasks', 'closed', 'archived', 'attachments', 'attachmentBytes'] as $key) {
                 $row[$key] = (int) ceil($row[$key] * $scale);
             }
-            $row['estimated'] = true;
         }
 
         return $row;
@@ -187,14 +195,14 @@ final readonly class ImportPlanPreviewer
     /**
      * An item's row before anything is read.
      *
-     * @return array{itemId: string, label: string, board: string, newBoard: bool, tasks: int, subtasks: int, closed: int, archived: int, attachments: int, attachmentBytes: int, columns: int, estimated: bool, error: string|null}
+     * @return array{itemId: string, label: string, board: string, newBoard: bool, tasks: int, subtasks: int, closed: int, archived: int, attachments: int, attachmentBytes: int, columns: int, estimated: bool, atLeast: bool, error: string|null}
      */
     private function row(TaskSyncImportPlanItem $item): array
     {
         return [
             'itemId'  => $item->getId(), 'label' => $item->getSourceLabel(), 'board' => $item->getBoardName(), 'newBoard' => $item->isCreateBoard(),
             'tasks'   => 0, 'subtasks' => 0, 'closed' => 0, 'archived' => 0, 'attachments' => 0, 'attachmentBytes' => 0,
-            'columns' => $this->columnsToCreate($item), 'estimated' => false, 'error' => null,
+            'columns' => $this->columnsToCreate($item), 'estimated' => false, 'atLeast' => false, 'error' => null,
         ];
     }
 

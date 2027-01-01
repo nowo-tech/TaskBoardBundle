@@ -105,6 +105,43 @@ final readonly class SyncBacklog
         return array_map($this->row(...), $rows);
     }
 
+    /**
+     * Since 3.35.1: what `$kinds` have due now — the rows, and the tasks they belong to.
+     *
+     * @param list<SyncBacklogKind> $kinds
+     *
+     * @return array{rows: int, tasks: int}
+     */
+    public function load(string $connectionId, array $kinds, DateTimeImmutable $now): array
+    {
+        $row = $this->connection()->createQueryBuilder()
+            ->select('COUNT(*) AS n', 'COUNT(DISTINCT item_id) AS tasks')
+            ->from(self::TABLE)
+            ->where('connection_id = :connection')->andWhere('kind IN (:kinds)')->andWhere('state IN (:states)')
+            ->andWhere('(next_attempt_at IS NULL OR next_attempt_at <= :now)')
+            ->setParameter('connection', $connectionId)
+            ->setParameter('kinds', array_map(static fn (SyncBacklogKind $kind): string => $kind->value, $kinds), ArrayParameterType::STRING)
+            ->setParameter('states', [self::PENDING, self::UNAVAILABLE], ArrayParameterType::STRING)
+            ->setParameter('now', $now, Types::DATETIME_IMMUTABLE)
+            ->executeQuery()->fetchAssociative();
+
+        return ['rows' => (int) ($row['n'] ?? 0), 'tasks' => (int) ($row['tasks'] ?? 0)];
+    }
+
+    /**
+     * Since 3.35.1: rows a version before 3.35.1 gave up on with a code that no longer exists for their kind are due now,
+     * with no attempts: the reason they failed for is told apart, and worked round, since then. Each row once (the code
+     * goes). Returns the rows changed.
+     */
+    public function forgive(string $connectionId, SyncBacklogKind $kind, string $errorCode, DateTimeImmutable $now): int
+    {
+        return (int) $this->connection()->executeStatement(
+            'UPDATE ' . self::TABLE . ' SET state = ?, attempts = 0, last_error_code = NULL, next_attempt_at = NULL, updated_at = ? WHERE connection_id = ? AND kind = ? AND state IN (?, ?) AND last_error_code = ?',
+            [self::PENDING, $now, $connectionId, $kind->value, self::PENDING, self::UNAVAILABLE, $errorCode],
+            [1 => Types::DATETIME_IMMUTABLE],
+        );
+    }
+
     /** The row of a scope (e.g. the time fallback's position), whatever its state; null when none. */
     public function scope(string $connectionId, SyncBacklogKind $kind, string $scopeKey): ?SyncBacklogRow
     {
@@ -120,11 +157,12 @@ final readonly class SyncBacklog
 
     /**
      * Compare-and-set: moves the row's cursor from what it had when it was read to `$cursor`, still pending. False when
-     * the row changed meanwhile (another process moved it, or a later need rewrote it).
+     * the row changed meanwhile (another process moved it, or a later need rewrote it). Since 3.35.1 `$marker` is the remote
+     * version the cursor belongs to (null: the row keeps the one it has).
      */
-    public function advance(SyncBacklogRow $row, ?string $cursor, DateTimeImmutable $now): bool
+    public function advance(SyncBacklogRow $row, ?string $cursor, DateTimeImmutable $now, ?string $marker = null): bool
     {
-        return $this->compareAndSet($row, ['cursor_value' => $this->cut($cursor, 255), 'state' => self::PENDING, 'last_error_code' => null, 'next_attempt_at' => null], $now);
+        return $this->compareAndSet($row, ['cursor_value' => $this->cut($cursor, 255), 'remote_marker' => $this->cut($marker, 64) ?? $row->remoteMarker, 'state' => self::PENDING, 'last_error_code' => null, 'next_attempt_at' => null], $now);
     }
 
     /** Compare-and-set: the row is read (done). False when it changed meanwhile: it stays as the other writer left it. */
@@ -135,19 +173,61 @@ final readonly class SyncBacklog
 
     /**
      * Compare-and-set: one more failed attempt. The row stays pending until `$maxAttempts` (then unavailable, asked again
-     * a day later); `$unavailable` makes it unavailable at once (the provider refused the feature or the access).
+     * a day later); `$unavailable` makes it unavailable at once (the provider refused the feature or the access). Since 3.35.1
+     * `$again` is the same need as the failed read left it: its cursor and its remote version are kept for the next attempt.
      */
-    public function fail(SyncBacklogRow $row, string $errorCode, DateTimeImmutable $now, int $maxAttempts, int $retrySeconds, bool $unavailable = false): bool
+    public function fail(SyncBacklogRow $row, string $errorCode, DateTimeImmutable $now, int $maxAttempts, int $retrySeconds, bool $unavailable = false, ?SyncBacklogRequest $again = null): bool
     {
         $attempts    = $row->attempts + 1;
         $unavailable = $unavailable || $attempts >= max(1, $maxAttempts);
 
         return $this->compareAndSet($row, [
+            'cursor_value'    => $again instanceof SyncBacklogRequest ? $this->cut($again->cursor, 255) : $row->cursor,
+            'remote_marker'   => $again instanceof SyncBacklogRequest ? $this->cut($again->remoteMarker, 64) : $row->remoteMarker,
             'state'           => $unavailable ? self::UNAVAILABLE : self::PENDING,
             'attempts'        => $attempts,
             'last_error_code' => $this->cut($errorCode, 32),
             'next_attempt_at' => $unavailable ? $now->add(new DateInterval(self::UNAVAILABLE_RETRY)) : $now->add(new DateInterval('PT' . max(1, $retrySeconds) . 'S')),
         ], $now);
+    }
+
+    /**
+     * Since 3.35.1: the rows that are not due yet, per kind, state and reason, with the first of their next attempts.
+     *
+     * @return list<array{kind: SyncBacklogKind, unavailable: bool, code: string, count: int, nextAt: DateTimeImmutable}>
+     */
+    public function waiting(string $connectionId, DateTimeImmutable $now): array
+    {
+        $rows = $this->connection()->fetchAllAssociative(
+            'SELECT kind, state, last_error_code, COUNT(*) AS n, MIN(next_attempt_at) AS next_at FROM ' . self::TABLE
+            . ' WHERE connection_id = ? AND state IN (?, ?) AND next_attempt_at > ? GROUP BY kind, state, last_error_code ORDER BY kind, state, last_error_code',
+            [$connectionId, self::PENDING, self::UNAVAILABLE, $now],
+            [3 => Types::DATETIME_IMMUTABLE],
+        );
+        $waiting = [];
+        foreach ($rows as $row) {
+            $kind = SyncBacklogKind::tryFrom((string) $row['kind']);
+            if ($kind instanceof SyncBacklogKind) {
+                $waiting[] = ['kind' => $kind, 'unavailable' => $row['state'] === self::UNAVAILABLE, 'code' => (string) ($row['last_error_code'] ?? ''), 'count' => (int) $row['n'], 'nextAt' => new DateTimeImmutable((string) $row['next_at'])];
+            }
+        }
+
+        return $waiting;
+    }
+
+    /**
+     * Since 3.35.1: how much the open rows of the connection can still ask for: the attempts each one has left, and one for the
+     * row itself. Settling a row, or a failed attempt of one, lowers it; reading a row again, or moving its cursor, does not.
+     */
+    public function left(string $connectionId, int $maxAttempts): int
+    {
+        $most = max(1, $maxAttempts);
+
+        return (int) $this->connection()->fetchOne(
+            'SELECT SUM(CASE WHEN state = ? THEN 1 WHEN attempts >= ? THEN 2 ELSE 1 + ? - attempts END) FROM ' . self::TABLE . ' WHERE connection_id = ? AND state IN (?, ?)',
+            [self::UNAVAILABLE, $most, $most, $connectionId, self::PENDING, self::UNAVAILABLE],
+            [1 => Types::INTEGER, 2 => Types::INTEGER],
+        );
     }
 
     /** Rows of the connection not read yet (pending or unavailable), every kind. */
