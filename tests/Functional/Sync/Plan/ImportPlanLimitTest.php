@@ -111,8 +111,10 @@ final class ImportPlanLimitTest extends ImportPlanTestCase
         $plan = $this->fresh($plan);
         $this->plans()->start($plan, $plan->getVersion(), $this->admin);
         self::assertSame([[], []], array_map(static fn (TaskSyncImportPlanItem $item): array => $item->getReport(), $this->itemsOf($plan)));
-        // The first board is gone, and the connection with it before the second: no run at all.
+        // The first board is gone, and the connection with it before the second: no run at all. Written behind the
+        // services' back, as another process would: the runner must not see the items this test loaded before.
         $this->sql('UPDATE task_board_sync_import_plan_items SET board_id = NULL WHERE id = ?', [$this->itemsOf($plan)[0]->getId()]);
+        $this->em->clear();
         TestCredentialResolver::$available = false;
 
         self::assertSame(ImportPlanStatus::Failed, $this->runner()->runSlice($plan->getId(), 60));
