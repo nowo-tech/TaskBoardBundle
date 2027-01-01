@@ -177,7 +177,7 @@ final class SyncValueObjectsTest extends TestCase
         // A run of an earlier version did not keep it: the slice's options hold, as before.
         $old = SyncCursor::fromArray(['runId' => 'run-1']);
         self::assertNull($old->createOnly);
-        $options = new SyncOptions(actor: new stdClass(), createOnly: true, archiveRemoteDeletions: false);
+        $options = new SyncOptions(actor: new stdClass(), archiveRemoteDeletions: false, createOnly: true);
         self::assertEquals($options, $options->continuing($old));
         self::assertTrue((new SyncOptions(actor: new stdClass()))->continuing($old)->archiveRemoteDeletions);
     }

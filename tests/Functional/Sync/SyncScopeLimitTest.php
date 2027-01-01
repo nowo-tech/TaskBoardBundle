@@ -73,13 +73,13 @@ final class SyncScopeLimitTest extends ImportPlanTestCase
         $provider = $this->limits(70);
         $url      = self::BASE . $board->getId() . '/connection/progress/' . $paused->runId;
 
-        self::assertSame('rate_limited', $this->status($url));
+        self::assertSame('rate_limited', $this->progressStatus($url));
         $asked = $provider->asked;
         $clock->sleep(69);
-        self::assertSame('rate_limited', $this->status($url));
+        self::assertSame('rate_limited', $this->progressStatus($url));
         self::assertSame($asked, $provider->asked, 'not asked before the wait is over');
         $clock->sleep(1);
-        self::assertSame('succeeded', $this->status($url));
+        self::assertSame('succeeded', $this->progressStatus($url));
     }
 
     public function testTheLinkFormSaysItAndLinksNothing(): void
@@ -125,7 +125,7 @@ final class SyncScopeLimitTest extends ImportPlanTestCase
         return [$report->status, $report->retryAfterSeconds];
     }
 
-    private function status(string $url): mixed
+    private function progressStatus(string $url): mixed
     {
         $this->client->request('GET', $url);
         $json = json_decode((string) $this->client->getResponse()->getContent(), true);

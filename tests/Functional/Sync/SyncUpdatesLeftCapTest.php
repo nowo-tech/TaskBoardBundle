@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\TaskBoardBundle\Tests\Functional\Sync;
 
+use DateTimeImmutable;
 use Nowo\TaskBoardBundle\Entity\Task;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncError;
@@ -149,7 +150,7 @@ final class SyncUpdatesLeftCapTest extends SyncFunctionalTestCase
     {
         $since = $this->connection($board)->updatesLeftSince();
 
-        return $since === null ? null : $since->getTimestamp() - SinceRecordingProvider::EPOCH;
+        return $since instanceof DateTimeImmutable ? $since->getTimestamp() - SinceRecordingProvider::EPOCH : null;
     }
 
     private function connection(TaskBoard $board): TaskBoardConnection

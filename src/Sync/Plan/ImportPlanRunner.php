@@ -345,7 +345,7 @@ final readonly class ImportPlanRunner
 
             return null;
         }
-        $directory  = $plan->getDirectory();
+        $directory = $plan->getDirectory();
         if ($directory instanceof TaskSyncDirectory) {
             // @igor-ignore - Request data: the connection row this call created; not service state.
             $connection->setDirectory($this->entityManager->find(TaskSyncDirectory::class, $directory->getId()));

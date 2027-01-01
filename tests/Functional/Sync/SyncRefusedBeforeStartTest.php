@@ -92,8 +92,8 @@ final class SyncRefusedBeforeStartTest extends SyncFunctionalTestCase
 
     public function testARefusedSliceEndsOnItsOwnRunWhichGoesOnLater(): void
     {
-        $board  = $this->board();
-        $paused = $this->paused($board);
+        $board                             = $this->board();
+        $paused                            = $this->paused($board);
         TestCredentialResolver::$available = false;
         $this->worker($board);
 
