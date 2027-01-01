@@ -7,9 +7,11 @@ namespace Nowo\TaskBoardBundle\Tests\Functional\Sync;
 use DateTimeImmutable;
 use Doctrine\ORM\Events;
 use Nowo\TaskBoardBundle\Entity\TaskBoard;
+use Nowo\TaskBoardBundle\Sync\Dto\SyncMode;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncOptions;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncReport;
 use Nowo\TaskBoardBundle\Sync\Dto\SyncStatus;
+use Nowo\TaskBoardBundle\Sync\Dto\SyncTrigger;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskBoardConnection;
 use Nowo\TaskBoardBundle\Sync\Entity\TaskSyncRun;
 use Nowo\TaskBoardBundle\Sync\Repository\SyncStore;
@@ -191,6 +193,47 @@ final class SyncRefusedBeforeStartTest extends SyncFunctionalTestCase
         $follows = '[data-nowo-task-board-sync-progress-url-value$="' . $paused->runId . '"]';
         self::assertCount(1, $this->strip($board)->filter($follows));
         self::assertCount(1, $this->client->request('GET', self::BASE . $board->getId() . '/connection')->filter($follows));
+    }
+
+    public function testAStrangerOnABoardThatIsNotLinkedIsRefusedWithoutAHistory(): void
+    {
+        $board    = $this->board();
+        $stranger = $this->user('stranger@example.com');
+        $this->put($this->remote('r1', 'One', 1));
+        self::assertNull($this->connectionOf($board));
+
+        $report = $this->sync($board, actor: $stranger);
+
+        self::assertSame([SyncStatus::Failed, 'actor_not_allowed', ''], [$report->status, $report->errors[0]->code ?? null, $report->runId]);
+        self::assertNull($this->connectionOf($board), 'nothing is linked');
+        self::assertSame([], $this->history($board), 'no run to write the refusal on');
+        self::assertSame(SyncStatus::Succeeded, $this->sync($board)->status, 'its manager links it then');
+    }
+
+    public function testTheRunThatHoldsTheLockIsTheOneThePagesFollow(): void
+    {
+        $board  = $this->board();
+        $paused = $this->paused($board);
+        // A dry run is going while the run that waits keeps its cursor: the lock names the dry run.
+        $connection = $this->connectionOf($board);
+        self::assertInstanceOf(TaskBoardConnection::class, $connection);
+        $now    = new DateTimeImmutable();
+        $dryRun = new TaskSyncRun(TaskSyncRun::newId(), $connection, $board->getId(), null, SyncTrigger::Manual->value, SyncMode::Incremental->value, true, $now);
+        $this->em->persist($dryRun);
+        $this->em->flush();
+        $store = self::getContainer()->get(SyncStore::class);
+        self::assertInstanceOf(SyncStore::class, $store);
+        self::assertTrue($store->acquireLock($connection, $dryRun->getId(), $now, $now->modify('-10 minutes')));
+        $this->em->clear();
+
+        $connection = $this->connectionOf($board);
+        self::assertInstanceOf(TaskBoardConnection::class, $connection);
+        self::assertSame($paused->runId, $connection->getCursor()?->runId);
+        self::assertSame($dryRun->getId(), $store->currentRun($connection)?->getId());
+        $this->refreshOwner();
+        $this->login($this->owner);
+        self::assertCount(1, $this->strip($board)->filter('[data-nowo-task-board-sync-progress-url-value$="' . $dryRun->getId() . '"]'));
+        self::assertCount(0, $this->strip($board)->filter('[data-nowo-task-board-sync-progress-url-value$="' . $paused->runId . '"]'));
     }
 
     public function testARunThatEndedMeanwhileKeepsHowItEnded(): void
