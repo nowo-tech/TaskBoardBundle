@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+- [[3.35.1] - 2027-01-01](#3351---2027-01-01)
 - [[3.35.0] - 2026-12-31](#3350---2026-12-31)
 - [[3.34.1] - 2026-12-30](#3341---2026-12-30)
 - [[3.34.0] - 2026-12-29](#3340---2026-12-29)
@@ -182,6 +183,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.35.1] - 2027-01-01
+
 ### Fixed (import and sync, after 3.35.0)
 
 - **The numbers of a running import move while a page is being read.** The step (tasks, files and comments, deletions,
@@ -194,7 +197,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reads *Importing*, and *Resume* is offered when it waits for a reason or when the next slice is two minutes late.
 - **A run that a limit of the host stopped (`refused`) is no longer shown as running.** The connection page and the strip
   say why, *Refresh* is available and goes on where it stopped, and the run can be cancelled. See
-  [UPGRADING](UPGRADING.md#unreleased).
+  [UPGRADING](UPGRADING.md#to-3351).
 - **A run with a time budget reads its pending details to the end**, slice after slice, instead of leaving them for the next
   sync (`sync.backlog.enabled`). The pages say "Tasks imported; completing details (N pending)", with the time left at the
   pace the run measured. The board counts as synced, and its tracked time is read, before those slices. Task details and time
@@ -245,7 +248,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   changed* ends an unfinished *Add new only* run and starts its own.
 - **The changes an *Add new only* import skips are no longer lost**: the next sync that updates reads them, once,
   within the page limit of a run (`sync.max_pages_per_run`; past it the next syncs go on, and the report says when some may stay unread). See
-  [UPGRADING](UPGRADING.md#unreleased) for boards imported that way before.
+  [UPGRADING](UPGRADING.md#to-3351) for boards imported that way before.
 - **The board strip and badge no longer say *running* for a run that failed and can be resumed**: they give the reason, and *Refresh*
   is available, as on the connection page.
 - **An import that starts again counts from zero** on its page, in its JSON and in the events: a board it did not reach kept the
@@ -5861,7 +5864,7 @@ First stable release of **TaskBoard Bundle**.
 - Doctrine ORM ^2.15 || ^3.0
 - `nowo-tech/time-track-bundle` ^1.0 (required in 1.0.x; optional from 1.1.0)
 
-[Unreleased]: https://github.com/nowo-tech/TaskBoardBundle/compare/v3.35.0...HEAD
+[Unreleased]: https://github.com/nowo-tech/TaskBoardBundle/compare/v3.35.1...HEAD
 [1.9.0]: https://github.com/nowo-tech/TaskBoardBundle/compare/v1.8.4...v1.9.0
 [1.8.4]: https://github.com/nowo-tech/TaskBoardBundle/compare/v1.8.3...v1.8.4
 [1.8.3]: https://github.com/nowo-tech/TaskBoardBundle/compare/v1.8.2...v1.8.3
